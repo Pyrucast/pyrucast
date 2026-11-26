@@ -759,6 +759,25 @@ gorge = pyrucast.mesh.points_in_torus(piece, [0.0, 0.0, 3.0], [0.0, 0.0, 1.0], 5
 
 assert alesage.cell_count > 0
 
+# ANCHOR: selections_axisymetrie
+# The meridian section of the same tube, in axisymmetric coordinates:
+# r from 5 to 8, z from 0 to 10.
+c = pyrucast.Coords.axisymmetric()
+ligne = pyrucast.mesh.line(c.add_node([5.0, 0.0]), c.add_node([8.0, 0.0]), 3)
+meridien = pyrucast.mesh.extrude(ligne, [0.0, 10.0], 10)
+
+# The bore: the cylinder of radius 5 about the axis, that is the segment r = 5
+# of the meridian.
+alesage = pyrucast.mesh.points_on_cylinder(meridien, [0.0, 0.0], [0.0, 10.0], 5.0)
+
+# The bottom face: the plane z = 0, normal to the axis.
+fond = pyrucast.mesh.points_on_plane(meridien, [0.0, 0.0], [0.0, 1.0])
+# ANCHOR_END: selections_axisymetrie
+
+# 11 nodes along the bore (10 layers), 4 across the bottom (3 segments).
+assert pyrucast.mesh.consolidate(alesage).cell_count == 11
+assert pyrucast.mesh.consolidate(fond).cell_count == 4
+
 
 # ── Tetrahedralisation of a volume ──────────────────────────────────────────
 
