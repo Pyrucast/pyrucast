@@ -60,6 +60,7 @@
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::mesh::{Mesh, SubMesh};
+use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use std::collections::HashSet;
@@ -119,7 +120,7 @@ pub fn points_in_sphere(
     ctx.check_on_axis(center, "center", SPHERE_HINT)?;
     ctx.check_radius(radius, "radius")?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| distance(x, center) <= radius + tol)
+    Ok(ctx.select(mesh, |x| distance(x, center) <= radius + tol))
 }
 
 /// Nodes **on** the sphere of centre `center` and radius `radius`.
@@ -167,7 +168,7 @@ pub fn points_on_sphere(
     ctx.check_on_axis(center, "center", SPHERE_HINT)?;
     ctx.check_radius(radius, "radius")?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| (distance(x, center) - radius).abs() <= tol)
+    Ok(ctx.select(mesh, |x| (distance(x, center) - radius).abs() <= tol))
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +224,7 @@ pub fn points_on_plane(
     let n = ctx.unit_vector(normal, "normal")?;
     ctx.check_axial(&n, "normal", PLANE_HINT)?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| signed_gap(x, origin, &n).abs() <= tol)
+    Ok(ctx.select(mesh, |x| signed_gap(x, origin, &n).abs() <= tol))
 }
 
 /// Nodes **below** the plane through `origin` with normal `normal` — the
@@ -274,7 +275,7 @@ pub fn points_below_plane(
     let n = ctx.unit_vector(normal, "normal")?;
     ctx.check_axial(&n, "normal", HALF_SPACE_HINT)?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| signed_gap(x, origin, &n) <= tol)
+    Ok(ctx.select(mesh, |x| signed_gap(x, origin, &n) <= tol))
 }
 
 // ---------------------------------------------------------------------------
@@ -323,7 +324,7 @@ pub fn points_on_line(mesh: &Mesh, a: &[f64], b: &[f64], tol: Option<f64>) -> Re
     ctx.check_on_axis(b, "b", LINE_HINT)?;
     let axis = ctx.axis(a, b, "a", "b")?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| axis.radius_at(x).1 <= tol)
+    Ok(ctx.select(mesh, |x| axis.radius_at(x).1 <= tol))
 }
 
 // ---------------------------------------------------------------------------
@@ -386,10 +387,11 @@ pub fn points_in_cylinder(
     ctx.check_radius(radius, "radius")?;
     let axis = ctx.axis(base, top, "base", "top")?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| {
+    let span = -tol..=axis.length + tol;
+    Ok(ctx.select(mesh, |x| {
         let (t, rho) = axis.radius_at(x);
-        axis.spans(t, tol) && rho <= radius + tol
-    })
+        span.contains(&t) && rho <= radius + tol
+    }))
 }
 
 /// Nodes **on** the lateral surface of the finite cylinder of axis
@@ -449,10 +451,11 @@ pub fn points_on_cylinder(
     ctx.check_radius(radius, "radius")?;
     let axis = ctx.axis(base, top, "base", "top")?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| {
+    let span = -tol..=axis.length + tol;
+    Ok(ctx.select(mesh, |x| {
         let (t, rho) = axis.radius_at(x);
-        axis.spans(t, tol) && (rho - radius).abs() <= tol
-    })
+        span.contains(&t) && (rho - radius).abs() <= tol
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -517,10 +520,15 @@ pub fn points_in_cone(
     ctx.check_radius(top_radius, "top_radius")?;
     let axis = ctx.axis(base, top, "base", "top")?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| {
+    let span = -tol..=axis.length + tol;
+    Ok(ctx.select(mesh, |x| {
         let (t, rho) = axis.radius_at(x);
-        axis.spans(t, tol) && rho <= axis.taper(t, base_radius, top_radius) + tol
-    })
+        // The radius at `t`, held at its end value past each end section, so
+        // the `tol` margins see a flat extension rather than a radius running
+        // past the apex.
+        let local = base_radius + (top_radius - base_radius) * (t / axis.length).clamp(0.0, 1.0);
+        span.contains(&t) && rho <= local + tol
+    }))
 }
 
 /// Nodes **on** the lateral surface of the cone of axis `base → top`, radius
@@ -583,10 +591,13 @@ pub fn points_on_cone(
     // of `g / √(1 + k²)`, with `k` the radius growth per unit length.
     let k = (top_radius - base_radius) / axis.length;
     let band = tol * (1.0 + k * k).sqrt();
-    ctx.select(mesh, |x| {
+    let span = -tol..=axis.length + tol;
+    Ok(ctx.select(mesh, |x| {
         let (t, rho) = axis.radius_at(x);
-        axis.spans(t, tol) && (rho - axis.taper(t, base_radius, top_radius)).abs() <= band
-    })
+        // The radius at `t`, held at its end value as in `points_in_cone`.
+        let local = base_radius + (top_radius - base_radius) * (t / axis.length).clamp(0.0, 1.0);
+        span.contains(&t) && (rho - local).abs() <= band
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -649,7 +660,7 @@ pub fn points_in_torus(
     let ctx = Context::new(mesh, tol, "points_in_torus")?;
     let torus = ctx.torus(center, axis, major_radius, minor_radius)?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| torus.gap(x) <= minor_radius + tol)
+    Ok(ctx.select(mesh, |x| torus.gap(x) <= minor_radius + tol))
 }
 
 /// Nodes **on** the torus of centre `center`, axis `axis`, major radius
@@ -704,7 +715,7 @@ pub fn points_on_torus(
     let ctx = Context::new(mesh, tol, "points_on_torus")?;
     let torus = ctx.torus(center, axis, major_radius, minor_radius)?;
     let tol = ctx.tol;
-    ctx.select(mesh, |x| (torus.gap(x) - minor_radius).abs() <= tol)
+    Ok(ctx.select(mesh, |x| (torus.gap(x) - minor_radius).abs() <= tol))
 }
 
 // ---------------------------------------------------------------------------
@@ -746,7 +757,7 @@ struct Context {
 
 impl Context {
     /// Read the dimension and the frame off the mesh and resolve `tol`
-    /// (`None` ⇒ default).
+    /// (`None` ⇒ [`default_tol`]).
     ///
     /// An empty mesh has no `Coords`, hence no dimension and no frame: `dim`
     /// is 0 and `axisymmetric` false, so the checks against them pass —
@@ -759,28 +770,21 @@ impl Context {
                 "{op}: tol must be ≥ 0, got {t}"
             )));
         }
-        if mesh.is_empty() {
+        let Some(first) = mesh.items().first() else {
             return Ok(Self {
                 dim: 0,
                 tol: tol.unwrap_or(0.0),
                 op,
                 axisymmetric: false,
             });
-        }
-        let (dim, axisymmetric) = {
-            let coords = mesh.coords()?;
-            let c = coords.read();
-            (c.dim() as usize, c.is_axisymmetric())
         };
-        let tol = match tol {
-            Some(t) => t,
-            None => default_tol(mesh)?,
-        };
+        let coords = first.read().coords();
+        let c = coords.read();
         Ok(Self {
-            dim,
-            tol,
+            dim: c.dim() as usize,
+            tol: tol.unwrap_or_else(|| default_tol(mesh, &c)),
             op,
-            axisymmetric,
+            axisymmetric: c.is_axisymmetric(),
         })
     }
 
@@ -899,7 +903,7 @@ impl Context {
     /// [`to_poi1`](fn@super::to_poi1) node for node. A submesh with no
     /// selected node yields an empty POI1 submesh rather than disappearing:
     /// the caller can index the result alongside the source.
-    fn select(&self, mesh: &Mesh, keep: impl Fn(&[f64]) -> bool) -> Result<Mesh> {
+    fn select(&self, mesh: &Mesh, keep: impl Fn(&[f64]) -> bool) -> Mesh {
         let mut out = Mesh::empty();
         for sm in mesh {
             // Snapshot the node list, then release the submesh guard: building
@@ -916,19 +920,23 @@ impl Context {
                     .collect();
                 (s.coords(), unique)
             };
+            // The ids come from a connectivity, so they name live nodes: each
+            // was checked when its cell was added, and no node is ever removed.
             let kept: Vec<NodeId> = {
                 let c = coords.read();
-                let mut kept = Vec::new();
-                for nid in nodes {
-                    if keep(c.position(nid)?) {
-                        kept.push(nid);
-                    }
-                }
-                kept
+                nodes
+                    .into_iter()
+                    .filter(|&nid| keep(c.position_alive(nid)))
+                    .collect()
             };
-            out.add_sub(Handle::new(SubMesh::poi1_from_node_ids(coords, &kept)?))?;
+            // Neither step can refuse: a POI1 cell holds one node, the ids are
+            // live, and every zone of `mesh` shares the `Coords` of `out`.
+            let poi1 =
+                SubMesh::poi1_from_node_ids(coords, &kept).expect("live ids make a POI1 zone");
+            out.add_sub(Handle::new(poi1))
+                .expect("the zones of one mesh share their Coords");
         }
-        Ok(out)
+        out
     }
 }
 
@@ -960,20 +968,6 @@ impl Axis {
             })
             .sum();
         (t, rho2.sqrt())
-    }
-
-    /// Whether the axial coordinate `t` falls between the two end sections,
-    /// with a `tol` margin at each end.
-    fn spans(&self, t: f64, tol: f64) -> bool {
-        t >= -tol && t <= self.length + tol
-    }
-
-    /// Radius of a cone at axial coordinate `t`, clamped to the end sections
-    /// so the `tol` margins above see a flat extension rather than a radius
-    /// running past the apex.
-    fn taper(&self, t: f64, base_radius: f64, top_radius: f64) -> f64 {
-        let s = (t / self.length).clamp(0.0, 1.0);
-        base_radius + (top_radius - base_radius) * s
     }
 }
 
@@ -1033,17 +1027,16 @@ fn signed_gap(x: &[f64], origin: &[f64], normal: &[f64]) -> f64 {
 /// Tying the tolerance to the model's own size is what makes the operators
 /// scale-free — the same call works on a millimetre bracket and on a
 /// kilometre dam. A mesh whose nodes are all coincident has no scale to speak
-/// of and gets an exact test (`0`).
-fn default_tol(mesh: &Mesh) -> Result<f64> {
-    let coords = mesh.coords()?;
-    let c = coords.read();
+/// of and gets an exact test (`0`). `c` is the mesh's `Coords`, read.
+fn default_tol(mesh: &Mesh, c: &Coords) -> f64 {
     let dim = c.dim() as usize;
     let mut lo = vec![f64::INFINITY; dim];
     let mut hi = vec![f64::NEG_INFINITY; dim];
     for sm in mesh {
         let s = sm.read();
+        // Ids of a connectivity name live nodes, as in `Context::select`.
         for &nid in s.connectivity() {
-            for (k, &v) in c.position(nid)?.iter().enumerate() {
+            for (k, &v) in c.position_alive(nid).iter().enumerate() {
                 lo[k] = lo[k].min(v);
                 hi[k] = hi[k].max(v);
             }
@@ -1062,7 +1055,7 @@ fn default_tol(mesh: &Mesh) -> Result<f64> {
         })
         .sum::<f64>()
         .sqrt();
-    Ok(1e-6 * diagonal)
+    1e-6 * diagonal
 }
 
 #[cfg(test)]
