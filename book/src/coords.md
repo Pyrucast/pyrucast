@@ -54,6 +54,12 @@ Côté **mécanique**, l'axisymétrie ajoute la déformation orthoradiale
 géométrie : voir [Élasticité linéaire](mecanique/elasticite.md#théorie). La
 **thermique** n'a rien à changer.
 
+Côté **sélection de nœuds**, les opérateurs `points_*` nomment les surfaces de
+la pièce de révolution : `points_on_cylinder` d'axe \\( r = 0 \\) prend la
+paroi \\( r = R \\), `points_on_plane` de normale `[0, 1]` une face
+\\( z = c \\), et une forme qui ne tourne pas autour de l'axe est refusée —
+voir [Sélection de nœuds](algorithmes/maillage-topologie.md#repère-de-travail).
+
 Côté **visualisation**, un tracé axisymétrique montre par défaut la section
 méridienne ; l'option `revolve` de `plot` la balaie pour dessiner le corps de
 révolution lui-même — voir

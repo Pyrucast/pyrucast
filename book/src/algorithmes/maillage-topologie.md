@@ -343,10 +343,16 @@ elle n'est donc pas dans cette famille et ne renvoie pas de POI1, mais un
 
 ### Repère de travail
 
-Les nœuds sont testés dans les coordonnées où ils sont **stockés**. En
-[axisymétrie](../coords.md), c'est le demi-plan méridien `(r, z)` et non le
-solide de révolution : une « sphère » y est un cercle du méridien. Le tore,
-qui a besoin d'un axe hors du plan pour être un tore, est **3D seulement**.
+Le [repère](../coords.md) des `Coords` dit dans quel espace vit la forme
+nommée. Les nœuds sont toujours testés dans les coordonnées où ils sont
+stockés ; le repère décide des formes qu'un appel peut nommer.
+
+**En cartésien**, la forme est celle de l'espace du maillage. En 2D, le plan
+est une droite, la sphère un cercle, et le cylindre — dont l'axe, donné par
+deux points du plan, est dans le plan — les deux segments à distance `radius`
+de cet axe. Le cercle d'un trou ou d'un arbre se prend donc avec
+`points_on_sphere`. Le tore demande un axe hors du plan : il est refusé en 2D
+cartésien.
 
 ```python
 {{#include ../../../tests/python/test_doc_ops_maillage.py:selections}}
@@ -356,6 +362,35 @@ En 3D, les formes de révolution sélectionnent alésages, arbres et gorges :
 
 ```python
 {{#include ../../../tests/python/test_doc_ops_maillage.py:selections_courbes}}
+```
+
+**En axisymétrique**, le maillage est le demi-plan méridien `(r, z)` d'une
+pièce de révolution, et chaque nœud y représente un anneau entier de la pièce.
+Le nom désigne alors une surface de la pièce, et un anneau ne peut être sur une
+surface que si elle tourne autour de l'axe `r = 0` : les points qui fixent
+l'axe de la forme (extrémités d'un cylindre ou d'un cône, centre d'une sphère
+ou d'un tore, points d'une droite) sont sur `r = 0`, et la normale d'un plan
+comme l'axe d'un tore valent `[0, ±1]`. Toute autre géométrie est refusée.
+Quand la surface voulue existe sur la pièce, le message indique l'appel qui la
+sélectionne : la droite `r = r0` du méridien, par exemple, est le cylindre
+`points_on_cylinder(mesh, [0, z0], [0, z1], r0)`. Dans le méridien, chaque
+surface devient :
+
+| Surface de la pièce | Appel | Nœuds sélectionnés dans le méridien |
+|---|---|---|
+| plan `z = c` | `points_on_plane(mesh, [0, c], [0, 1])` | la droite `z = c` |
+| cylindre de rayon `R`, de `z0` à `z1` | `points_on_cylinder(mesh, [0, z0], [0, z1], R)` | le segment `r = R`, de `z0` à `z1` |
+| cône de rayon `R0` en `z0` et `R1` en `z1` | `points_on_cone(mesh, [0, z0], [0, z1], R0, R1)` | le segment de `(R0, z0)` à `(R1, z1)` |
+| sphère de rayon `R` et de centre `zc` | `points_on_sphere(mesh, [0, zc], R)` | le demi-cercle de rayon `R` et de centre `(0, zc)` |
+| tore de rayons `R` et `a`, de centre `zc` | `points_on_torus(mesh, [0, zc], [0, 1], R, a)` | le cercle de rayon `a` et de centre `(R, zc)` |
+| axe de révolution | `points_on_line(mesh, [0, z0], [0, z1])` | les nœuds de `r = 0` |
+
+Les versions `in` suivent la même règle : `points_in_cylinder` prend le
+rectangle `r ≤ R` entre `z0` et `z1`, `points_below_plane` un côté d'un plan
+`z = c`.
+
+```python
+{{#include ../../../tests/python/test_doc_ops_maillage.py:selections_axisymetrie}}
 ```
 
 Côté Rust, `ops::mesh::points_on_plane(&mesh, &origin, &normal, tol)` et
