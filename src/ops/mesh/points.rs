@@ -1,5 +1,4 @@
-//! Node selection by geometric region — the Cast3m `POIN … PLAN / DROIT /
-//! CYLI / SPHE / …` family.
+//! Node selection by geometric region.
 //!
 //! Every operator here answers the same question with a different region:
 //! *which nodes of this mesh sit in (or on) that shape?* They all share one
@@ -36,10 +35,27 @@
 //!
 //! # Coordinates
 //!
-//! Nodes are tested in the coordinates they are **stored** in. Under an
-//! axisymmetric [`CoordinateFrame`](crate::coords::CoordinateFrame)
-//! that is the meridian half-plane `(r, z)`, not the 3-D body of revolution:
-//! a "sphere" there is a circle in the `(r, z)` plane, not a sphere in space.
+//! The [`CoordinateFrame`](crate::coords::CoordinateFrame) of the mesh decides
+//! which space the named shape lives in. Nodes are always tested in the
+//! coordinates they are stored in; the frame decides which shapes a call may
+//! name.
+//!
+//! - **Cartesian**, in `dim` dimensions: the shape of that space. In 2-D a
+//!   "plane" is a line, a "sphere" a circle, and a "cylinder", whose axis lies
+//!   in the plane, the two segments at distance `radius` from that axis. The
+//!   circle of a hole or of a shaft is therefore [`points_on_sphere`].
+//! - **Axisymmetric**: the mesh is the meridian half-plane `(r, z)` of a body
+//!   of revolution, and a node stands for a whole ring of that body. A name
+//!   designates a surface of the body, which a ring can lie on only when the
+//!   surface is of revolution about the axis `r = 0`. A point that fixes the
+//!   shape's axis (a cylinder's or a cone's end, a sphere's or a torus's
+//!   centre, a line's point) therefore lies on `r = 0`, and a direction (a
+//!   plane's normal, a torus's axis) is `[0, ±1]`; any other geometry is an
+//!   error, whose message names the call that selects the intended surface.
+//!   In the meridian, the plane `z = c` is the line `z = c`, a cylinder of
+//!   radius `R` the segment `r = R`, a cone an oblique segment, a sphere a
+//!   circle centred on the axis, and a torus the circle of radius
+//!   `minor_radius` centred at `(major_radius, zc)`.
 
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
@@ -52,19 +68,20 @@ use std::collections::HashSet;
 // Public operators — spheres
 // ---------------------------------------------------------------------------
 
-/// Nodes **inside** the sphere of centre `center` and radius `radius`
-/// (Cast3m `POIN … DEDANS` on a sphere).
+/// Nodes **inside** the sphere of centre `center` and radius `radius`.
 ///
 /// Keeps the nodes at a distance `≤ radius + tol` from `center` — the closed
 /// ball, grown by the tolerance. In 2-D the "sphere" is a disc, in 1-D a
 /// segment: `center` simply has to match the mesh dimension.
 ///
 /// See the [module documentation](self) for the shared result layout (one
-/// POI1 submesh per input submesh) and the meaning of `tol` (`None` ⇒
-/// `1e-6 ×` the bounding-box diagonal).
+/// POI1 submesh per input submesh), the meaning of `tol` (`None` ⇒
+/// `1e-6 ×` the bounding-box diagonal) and the shapes an axisymmetric mesh
+/// accepts.
 ///
 /// Errors if `center`'s length is not the coordinate dimension, if `radius`
-/// is negative, or if `tol` is negative.
+/// is negative, if `tol` is negative, or, under axisymmetric coordinates, if
+/// `center` is off the axis `r = 0`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -84,7 +101,7 @@ use std::collections::HashSet;
 /// // The result is a POI1 mesh: one cell per retained node.
 /// let dedans = points::points_in_sphere(&maillage, &[0.0, 0.0, 0.0], 1.0, None)?;
 /// assert_eq!(dedans.cell_count(), 4);
-/// // Rayon nul : l'origine seule.
+/// // Zero radius: the origin alone.
 /// assert_eq!(points::points_in_sphere(&maillage, &[0.0, 0.0, 0.0], 0.0, None)?
 ///     .cell_count(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -97,23 +114,24 @@ pub fn points_in_sphere(
 ) -> Result<Mesh> {
     let ctx = Context::new(mesh, tol, "points_in_sphere")?;
     ctx.check_point(center, "center")?;
+    ctx.check_on_axis(center, "center", SPHERE_HINT)?;
     ctx.check_radius(radius, "radius")?;
     let tol = ctx.tol;
     ctx.select(mesh, |x| distance(x, center) <= radius + tol)
 }
 
-/// Nodes **on** the sphere of centre `center` and radius `radius`
-/// (Cast3m `POIN … SPHE`).
+/// Nodes **on** the sphere of centre `center` and radius `radius`.
 ///
 /// Keeps the nodes whose distance to `center` is within `tol` of `radius` —
 /// a spherical shell of thickness `2 tol`, so nodes just inside and just
 /// outside both make it. In 2-D this selects a circle.
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
 /// Errors if `center`'s length is not the coordinate dimension, if `radius`
-/// is negative, or if `tol` is negative.
+/// is negative, if `tol` is negative, or, under axisymmetric coordinates, if
+/// `center` is off the axis `r = 0`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -142,6 +160,7 @@ pub fn points_on_sphere(
 ) -> Result<Mesh> {
     let ctx = Context::new(mesh, tol, "points_on_sphere")?;
     ctx.check_point(center, "center")?;
+    ctx.check_on_axis(center, "center", SPHERE_HINT)?;
     ctx.check_radius(radius, "radius")?;
     let tol = ctx.tol;
     ctx.select(mesh, |x| (distance(x, center) - radius).abs() <= tol)
@@ -151,21 +170,23 @@ pub fn points_on_sphere(
 // Public operators — planes
 // ---------------------------------------------------------------------------
 
-/// Nodes **on** the plane through `origin` with normal `normal`
-/// (Cast3m `POIN … PLAN`).
+/// Nodes **on** the plane through `origin` with normal `normal`.
 ///
 /// Keeps the nodes whose signed distance to the plane is at most `tol` in
 /// absolute value — a slab of thickness `2 tol` centred on the plane. This
 /// is *the* way to grab a boundary face of a box mesh to pin a boundary
 /// condition on. `normal` need not be normalized. In 2-D the "plane" is a
 /// line, in 3-D a plane: `origin` and `normal` just have to match the mesh
-/// dimension.
+/// dimension. Under axisymmetric coordinates a plane of the body is normal to
+/// the axis: `normal` is `[0, ±1]` and the plane is the line `z = c` of the
+/// meridian.
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
 /// Errors if `origin` or `normal` do not have the coordinate dimension, if
-/// `normal` is the zero vector, or if `tol` is negative.
+/// `normal` is the zero vector, if `tol` is negative, or, under axisymmetric
+/// coordinates, if `normal` is not along the axis.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -181,7 +202,7 @@ pub fn points_on_sphere(
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
 /// # let maillage = Mesh::from_submesh(sm);
-/// // Le plan z = 0 : trois nœuds y tombent.
+/// // The plane z = 0: three nodes lie on it.
 /// let plan = points::points_on_plane(
 ///     &maillage, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], None)?;
 /// assert_eq!(plan.cell_count(), 3);
@@ -196,6 +217,7 @@ pub fn points_on_plane(
     let ctx = Context::new(mesh, tol, "points_on_plane")?;
     ctx.check_point(origin, "origin")?;
     let n = ctx.unit_vector(normal, "normal")?;
+    ctx.check_axial(&n, "normal", PLANE_HINT)?;
     let tol = ctx.tol;
     ctx.select(mesh, |x| signed_gap(x, origin, &n).abs() <= tol)
 }
@@ -207,13 +229,15 @@ pub fn points_on_plane(
 /// the plane itself is included (and, like everywhere in this module, a `tol`
 /// band beyond it). There is no separate `points_above_plane`: flip the
 /// normal, `points_below_plane(mesh, o, [-nx, -ny, -nz], tol)` is the other
-/// half-space.
+/// half-space. Under axisymmetric coordinates `normal` is `[0, ±1]`, as for
+/// [`points_on_plane`].
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
 /// Errors if `origin` or `normal` do not have the coordinate dimension, if
-/// `normal` is the zero vector, or if `tol` is negative.
+/// `normal` is the zero vector, if `tol` is negative, or, under axisymmetric
+/// coordinates, if `normal` is not along the axis.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -244,6 +268,7 @@ pub fn points_below_plane(
     let ctx = Context::new(mesh, tol, "points_below_plane")?;
     ctx.check_point(origin, "origin")?;
     let n = ctx.unit_vector(normal, "normal")?;
+    ctx.check_axial(&n, "normal", HALF_SPACE_HINT)?;
     let tol = ctx.tol;
     ctx.select(mesh, |x| signed_gap(x, origin, &n) <= tol)
 }
@@ -252,19 +277,20 @@ pub fn points_below_plane(
 // Public operators — line
 // ---------------------------------------------------------------------------
 
-/// Nodes **on** the (infinite) line through `a` and `b`
-/// (Cast3m `POIN … DROIT`).
+/// Nodes **on** the (infinite) line through `a` and `b`.
 ///
 /// Keeps the nodes at a distance `≤ tol` from the line — a cylinder of radius
 /// `tol` about it, unbounded in both directions. For a *bounded* selection
 /// use [`points_in_cylinder`] with a small radius: it clips the axial extent
-/// to the `a → b` segment.
+/// to the `a → b` segment. Under axisymmetric coordinates the only line of the
+/// body is the axis itself: `a` and `b` lie on `r = 0`.
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
 /// Errors if `a` or `b` do not have the coordinate dimension, if they
-/// coincide (no direction), or if `tol` is negative.
+/// coincide (no direction), if `tol` is negative, or, under axisymmetric
+/// coordinates, if `a` or `b` is off the axis `r = 0`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -289,6 +315,8 @@ pub fn points_on_line(mesh: &Mesh, a: &[f64], b: &[f64], tol: Option<f64>) -> Re
     let ctx = Context::new(mesh, tol, "points_on_line")?;
     ctx.check_point(a, "a")?;
     ctx.check_point(b, "b")?;
+    ctx.check_on_axis(a, "a", LINE_HINT)?;
+    ctx.check_on_axis(b, "b", LINE_HINT)?;
     let axis = ctx.axis(a, b, "a", "b")?;
     let tol = ctx.tol;
     ctx.select(mesh, |x| axis.radius_at(x).1 <= tol)
@@ -299,19 +327,24 @@ pub fn points_on_line(mesh: &Mesh, a: &[f64], b: &[f64], tol: Option<f64>) -> Re
 // ---------------------------------------------------------------------------
 
 /// Nodes **inside** the finite cylinder of axis `base → top` and radius
-/// `radius` (Cast3m `POIN … DEDANS` on a cylinder).
+/// `radius`.
 ///
 /// The cylinder is **capped**: a node is kept when it is within `radius + tol`
 /// of the axis *and* its axial coordinate lies between the two end sections
 /// (again with a `tol` margin). Use [`points_on_line`] instead for an
-/// unbounded selection about the same axis.
+/// unbounded selection about the same axis. In 2-D the axis lies in the
+/// plane, so the cylinder is the band between two segments; the disc of a
+/// hole or of a shaft is [`points_in_sphere`]. Under axisymmetric coordinates
+/// `base` and `top` lie on the axis `r = 0`, and the cylinder is the rectangle
+/// `r ≤ radius` of the meridian.
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
 /// Errors if `base` or `top` do not have the coordinate dimension, if they
-/// coincide (zero-length axis), if `radius` is negative, or if `tol` is
-/// negative.
+/// coincide (zero-length axis), if `radius` is negative, if `tol` is
+/// negative, or, under axisymmetric coordinates, if `base` or `top` is off
+/// the axis `r = 0`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -344,6 +377,8 @@ pub fn points_in_cylinder(
     let ctx = Context::new(mesh, tol, "points_in_cylinder")?;
     ctx.check_point(base, "base")?;
     ctx.check_point(top, "top")?;
+    ctx.check_on_axis(base, "base", CYLINDER_HINT)?;
+    ctx.check_on_axis(top, "top", CYLINDER_HINT)?;
     ctx.check_radius(radius, "radius")?;
     let axis = ctx.axis(base, top, "base", "top")?;
     let tol = ctx.tol;
@@ -354,20 +389,25 @@ pub fn points_in_cylinder(
 }
 
 /// Nodes **on** the lateral surface of the finite cylinder of axis
-/// `base → top` and radius `radius` (Cast3m `POIN … CYLI`).
+/// `base → top` and radius `radius`.
 ///
 /// Keeps the nodes within `tol` of the *tube* — distance to the axis within
 /// `tol` of `radius` — whose axial coordinate lies between the two end
 /// sections. The end **discs are not part of the selection**: they are two
 /// flat faces, and [`points_on_plane`] cuts those. This is the usual way to
-/// grab the bore of a tube or the outside of a shaft.
+/// grab the bore of a tube or the outside of a shaft. In 2-D the axis lies in
+/// the plane, so the tube is two segments at distance `radius` from it; the
+/// circle of a hole or of a shaft is [`points_on_sphere`]. Under axisymmetric
+/// coordinates `base` and `top` lie on the axis `r = 0`, and the tube is the
+/// segment `r = radius` of the meridian.
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
 /// Errors if `base` or `top` do not have the coordinate dimension, if they
-/// coincide (zero-length axis), if `radius` is negative, or if `tol` is
-/// negative.
+/// coincide (zero-length axis), if `radius` is negative, if `tol` is
+/// negative, or, under axisymmetric coordinates, if `base` or `top` is off
+/// the axis `r = 0`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -400,6 +440,8 @@ pub fn points_on_cylinder(
     let ctx = Context::new(mesh, tol, "points_on_cylinder")?;
     ctx.check_point(base, "base")?;
     ctx.check_point(top, "top")?;
+    ctx.check_on_axis(base, "base", CYLINDER_HINT)?;
+    ctx.check_on_axis(top, "top", CYLINDER_HINT)?;
     ctx.check_radius(radius, "radius")?;
     let axis = ctx.axis(base, top, "base", "top")?;
     let tol = ctx.tol;
@@ -414,20 +456,22 @@ pub fn points_on_cylinder(
 // ---------------------------------------------------------------------------
 
 /// Nodes **inside** the cone of axis `base → top`, radius `base_radius` at
-/// `base` and `top_radius` at `top` (Cast3m `POIN … DEDANS` on a cone).
+/// `base` and `top_radius` at `top`.
 ///
 /// The shape is a **truncated cone** (a frustum), which covers the two
 /// degenerate cases people actually mean by "cone": `top_radius = 0` gives a
 /// true cone whose apex is `top`, and `top_radius = base_radius` gives a
 /// cylinder. It is capped like [`points_in_cylinder`]: a node is kept when
 /// its distance to the axis is at most the local radius (grown by `tol`) and
-/// its axial coordinate lies between the two end sections.
+/// its axial coordinate lies between the two end sections. Under axisymmetric
+/// coordinates `base` and `top` lie on the axis `r = 0`.
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
 /// Errors if `base` or `top` do not have the coordinate dimension, if they
-/// coincide, if either radius is negative, or if `tol` is negative.
+/// coincide, if either radius is negative, if `tol` is negative, or, under
+/// axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -462,6 +506,8 @@ pub fn points_in_cone(
     let ctx = Context::new(mesh, tol, "points_in_cone")?;
     ctx.check_point(base, "base")?;
     ctx.check_point(top, "top")?;
+    ctx.check_on_axis(base, "base", CONE_HINT)?;
+    ctx.check_on_axis(top, "top", CONE_HINT)?;
     ctx.check_radius(base_radius, "base_radius")?;
     ctx.check_radius(top_radius, "top_radius")?;
     let axis = ctx.axis(base, top, "base", "top")?;
@@ -473,19 +519,22 @@ pub fn points_in_cone(
 }
 
 /// Nodes **on** the lateral surface of the cone of axis `base → top`, radius
-/// `base_radius` at `base` and `top_radius` at `top` (Cast3m `POIN … CONE`).
+/// `base_radius` at `base` and `top_radius` at `top`.
 ///
 /// Keeps the nodes within `tol` of the slanted surface — the distance is the
 /// **perpendicular** one, not the radial one, so the band stays `tol` wide
 /// however steep the cone is — and whose axial coordinate lies between the
 /// two end sections. As for [`points_on_cylinder`] the end discs are not part
-/// of the selection.
+/// of the selection. Under axisymmetric coordinates `base` and `top` lie on
+/// the axis `r = 0`, and the surface is the segment from
+/// `(base_radius, z_base)` to `(top_radius, z_top)` of the meridian.
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
 /// Errors if `base` or `top` do not have the coordinate dimension, if they
-/// coincide, if either radius is negative, or if `tol` is negative.
+/// coincide, if either radius is negative, if `tol` is negative, or, under
+/// axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -518,6 +567,8 @@ pub fn points_on_cone(
     let ctx = Context::new(mesh, tol, "points_on_cone")?;
     ctx.check_point(base, "base")?;
     ctx.check_point(top, "top")?;
+    ctx.check_on_axis(base, "base", CONE_HINT)?;
+    ctx.check_on_axis(top, "top", CONE_HINT)?;
     ctx.check_radius(base_radius, "base_radius")?;
     ctx.check_radius(top_radius, "top_radius")?;
     let axis = ctx.axis(base, top, "base", "top")?;
@@ -546,14 +597,19 @@ pub fn points_on_cone(
 /// way to select the material around a fillet or a rounded groove. `axis`
 /// need not be normalized.
 ///
-/// **3-D only**: a torus needs an out-of-plane axis to be a torus at all.
+/// **3-D or axisymmetric**: a torus needs an axis out of the plane of a
+/// Cartesian 2-D mesh. Under axisymmetric coordinates the torus turns about
+/// the axis of revolution — `center` is `[0, zc]` and `axis` is `[0, ±1]` —
+/// and its section is the disc of radius `minor_radius` centred at
+/// `(major_radius, zc)` of the meridian.
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
-/// Errors if the mesh is not 3-D, if `center` or `axis` do not have three
-/// components, if `axis` is the zero vector, if either radius is negative, or
-/// if `tol` is negative.
+/// Errors if the mesh is neither 3-D nor axisymmetric, if `center` or `axis`
+/// do not have the coordinate dimension, if `axis` is the zero vector, if
+/// either radius is negative, if `tol` is negative, or, under axisymmetric
+/// coordinates, if `center` is off the axis `r = 0` or `axis` is not along it.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -598,14 +654,17 @@ pub fn points_in_torus(
 /// `minor_radius`. The torus being closed, there is no cap to worry about
 /// here, unlike the cylinder and the cone.
 ///
-/// **3-D only**, same as [`points_in_torus`].
+/// **3-D or axisymmetric**, same as [`points_in_torus`]: under axisymmetric
+/// coordinates the surface is the circle of radius `minor_radius` centred at
+/// `(major_radius, zc)` of the meridian.
 ///
-/// See the [module documentation](self) for the shared result layout and the
-/// meaning of `tol`.
+/// See the [module documentation](self) for the shared result layout, the
+/// meaning of `tol` and the shapes an axisymmetric mesh accepts.
 ///
-/// Errors if the mesh is not 3-D, if `center` or `axis` do not have three
-/// components, if `axis` is the zero vector, if either radius is negative, or
-/// if `tol` is negative.
+/// Errors if the mesh is neither 3-D nor axisymmetric, if `center` or `axis`
+/// do not have the coordinate dimension, if `axis` is the zero vector, if
+/// either radius is negative, if `tol` is negative, or, under axisymmetric
+/// coordinates, if `center` is off the axis `r = 0` or `axis` is not along it.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -645,17 +704,42 @@ pub fn points_on_torus(
 // Shared engine
 // ---------------------------------------------------------------------------
 
+/// Largest radial component a unit direction may keep and still count as the
+/// axis of revolution: a normal computed rather than typed, such as
+/// `[6e-17, 1]`, is accepted.
+const AXIAL_TOL: f64 = 1e-12;
+
+// What each refusal under axisymmetric coordinates tells the caller: the call
+// that selects the surface they most likely meant, or why there is none.
+const PLANE_HINT: &str = "the line r = r0 of the meridian is the cylinder \
+     points_on_cylinder(mesh, [0, z0], [0, z1], r0)";
+const HALF_SPACE_HINT: &str = "the side r ≤ r0 of the meridian is the cylinder \
+     points_in_cylinder(mesh, [0, z0], [0, z1], r0)";
+const LINE_HINT: &str = "a line of the meridian off the axis turns into a plane, \
+     a cylinder or a cone: points_on_plane, points_on_cylinder or points_on_cone";
+const SPHERE_HINT: &str = "a circle of the meridian off the axis turns into a \
+     torus: points_on_torus";
+const CYLINDER_HINT: &str = "a cylinder of the body turns about the axis of revolution";
+const CONE_HINT: &str = "a cone of the body turns about the axis of revolution";
+const TORUS_HINT: &str = "a torus of the body turns about the axis of revolution";
+
 /// What every operator of this module needs before it can test a node: the
 /// mesh dimension (to validate the geometry arguments), the resolved
-/// tolerance, and the operator name (to prefix its error messages).
+/// tolerance, the operator name (to prefix its error messages), and whether
+/// the mesh is the meridian of a body of revolution.
 struct Context {
     dim: usize,
     tol: f64,
     op: &'static str,
+    /// Whether the nodes live in the meridian half-plane `(r, z)`: a node then
+    /// stands for a ring, and a shape is accepted only when it is of
+    /// revolution about the axis `r = 0`.
+    axisymmetric: bool,
 }
 
 impl Context {
-    /// Read the dimension off the mesh and resolve `tol` (`None` ⇒ default).
+    /// Read the dimension and the frame off the mesh and resolve `tol`
+    /// (`None` ⇒ default).
     ///
     /// An empty mesh has no `Coords` and therefore no dimension; `dim` is left
     /// at 0 and every check passes trivially, since [`Self::select`] has
@@ -673,14 +757,24 @@ impl Context {
                 dim: 0,
                 tol: tol.unwrap_or(0.0),
                 op,
+                axisymmetric: false,
             });
         }
-        let dim = mesh.coords()?.read().dim() as usize;
+        let (dim, axisymmetric) = {
+            let coords = mesh.coords()?;
+            let c = coords.read();
+            (c.dim() as usize, c.is_axisymmetric())
+        };
         let tol = match tol {
             Some(t) => t,
             None => default_tol(mesh)?,
         };
-        Ok(Self { dim, tol, op })
+        Ok(Self {
+            dim,
+            tol,
+            op,
+            axisymmetric,
+        })
     }
 
     fn check_point(&self, p: &[f64], name: &str) -> Result<()> {
@@ -699,6 +793,35 @@ impl Context {
         if r < 0.0 || r.is_nan() {
             return Err(PyrucastError::Message(format!(
                 "{}: {name} must be ≥ 0, got {r}",
+                self.op
+            )));
+        }
+        Ok(())
+    }
+
+    /// Under axisymmetric coordinates, a point that fixes a shape's axis (a
+    /// cylinder's or a cone's end, a sphere's or a torus's centre, a line's
+    /// point) must lie on the axis `r = 0`: off it, the revolved shape is not
+    /// the one the operator names. `hint` tells the caller what to call.
+    fn check_on_axis(&self, p: &[f64], name: &str, hint: &str) -> Result<()> {
+        if self.axisymmetric && p[0].abs() > self.tol {
+            return Err(PyrucastError::Message(format!(
+                "{}: under axisymmetric coordinates {name} must lie on the axis r = 0, \
+                 got r = {}; {hint}",
+                self.op, p[0]
+            )));
+        }
+        Ok(())
+    }
+
+    /// Under axisymmetric coordinates, a unit direction (a plane's normal, a
+    /// torus's axis) must be the axis of revolution `[0, ±1]`. `hint` tells
+    /// the caller what to call.
+    fn check_axial(&self, unit: &[f64], name: &str, hint: &str) -> Result<()> {
+        if self.axisymmetric && unit[0].abs() > AXIAL_TOL {
+            return Err(PyrucastError::Message(format!(
+                "{}: under axisymmetric coordinates {name} must be along the axis of \
+                 revolution, [0, ±1], got {unit:?}; {hint}",
                 self.op
             )));
         }
@@ -735,20 +858,28 @@ impl Context {
         })
     }
 
-    /// Validate the torus arguments (3-D only) and return the tested shape.
+    /// Validate the torus arguments (3-D, or axisymmetric about the axis) and
+    /// return the tested shape.
+    ///
+    /// The same [`Torus::gap`] serves both: in the meridian, with `center` on
+    /// the axis and `axis = [0, ±1]`, it is the distance to the point
+    /// `(major_radius, zc)`.
     fn torus(&self, center: &[f64], axis: &[f64], major: f64, minor: f64) -> Result<Torus> {
-        if self.dim != 0 && self.dim != 3 {
+        if self.dim != 0 && self.dim != 3 && !self.axisymmetric {
             return Err(PyrucastError::Message(format!(
-                "{}: a torus needs a 3-D mesh, this one is {}-D",
+                "{}: a torus needs a 3-D or an axisymmetric mesh, this one is {}-D",
                 self.op, self.dim
             )));
         }
         self.check_point(center, "center")?;
+        self.check_on_axis(center, "center", TORUS_HINT)?;
         self.check_radius(major, "major_radius")?;
         self.check_radius(minor, "minor_radius")?;
+        let axis = self.unit_vector(axis, "axis")?;
+        self.check_axial(&axis, "axis", TORUS_HINT)?;
         Ok(Torus {
             center: center.to_vec(),
-            axis: self.unit_vector(axis, "axis")?,
+            axis,
             major,
         })
     }
@@ -935,10 +1066,16 @@ mod tests {
     use crate::handle::Handle;
 
     /// A 3×3 grid of POI1 nodes over [0, 2]², one node per integer pair, as a
-    /// single-submesh mesh. Returns the mesh and the node ids row by row
-    /// (`y` slowest).
+    /// single-submesh Cartesian mesh. Returns the mesh and the node ids row by
+    /// row (`y` slowest).
     fn grid2d() -> (Mesh, Vec<NodeId>) {
-        let coords = Handle::new(Coords::new(2).unwrap());
+        grid_in(Coords::new(2).unwrap())
+    }
+
+    /// The same 3×3 grid in `coords`, whose dimension is 2: in a meridian
+    /// half-plane, `x` is `r` and `y` is `z`.
+    fn grid_in(coords: Coords) -> (Mesh, Vec<NodeId>) {
+        let coords = Handle::new(coords);
         let mut mesh = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::POI1));
         let mut ids = Vec::new();
         for j in 0..3 {
@@ -1180,6 +1317,143 @@ mod tests {
         assert!(points_on_line(&mesh, &[1.0, 1.0], &[1.0, 1.0], None).is_err());
         // A torus needs a 3-D mesh.
         assert!(points_in_torus(&mesh, &[0.0, 0.0], &[0.0, 1.0], 1.0, 0.1, None).is_err());
+    }
+
+    #[test]
+    fn axisymmetric_shapes_must_turn_about_the_axis() {
+        // n[3 z + r] sits at (r, z), for r and z in {0, 1, 2}.
+        let (m, n) = grid_in(Coords::axisymmetric());
+
+        // Each operator, given a shape that is not of revolution about r = 0.
+        let refused = [
+            (
+                "on_plane",
+                points_on_plane(&m, &[0.0, 1.0], &[1.0, 0.0], None),
+            ),
+            (
+                "below_plane",
+                points_below_plane(&m, &[1.0, 0.0], &[1.0, 0.0], None),
+            ),
+            ("line a", points_on_line(&m, &[1.0, 0.0], &[0.0, 2.0], None)),
+            ("line b", points_on_line(&m, &[0.0, 0.0], &[1.0, 2.0], None)),
+            ("in_sphere", points_in_sphere(&m, &[1.0, 1.0], 1.0, None)),
+            ("on_sphere", points_on_sphere(&m, &[1.0, 1.0], 1.0, None)),
+            (
+                "in_cylinder base",
+                points_in_cylinder(&m, &[1.0, 0.0], &[0.0, 2.0], 0.5, None),
+            ),
+            (
+                "in_cylinder top",
+                points_in_cylinder(&m, &[0.0, 0.0], &[1.0, 2.0], 0.5, None),
+            ),
+            (
+                "on_cylinder base",
+                points_on_cylinder(&m, &[1.0, 0.0], &[0.0, 2.0], 0.5, None),
+            ),
+            (
+                "on_cylinder top",
+                points_on_cylinder(&m, &[0.0, 0.0], &[1.0, 2.0], 0.5, None),
+            ),
+            (
+                "in_cone base",
+                points_in_cone(&m, &[1.0, 0.0], &[0.0, 2.0], 1.0, 0.0, None),
+            ),
+            (
+                "in_cone top",
+                points_in_cone(&m, &[0.0, 0.0], &[1.0, 2.0], 1.0, 0.0, None),
+            ),
+            (
+                "on_cone base",
+                points_on_cone(&m, &[1.0, 0.0], &[0.0, 2.0], 1.0, 0.0, None),
+            ),
+            (
+                "on_cone top",
+                points_on_cone(&m, &[0.0, 0.0], &[1.0, 2.0], 1.0, 0.0, None),
+            ),
+            (
+                "in_torus center",
+                points_in_torus(&m, &[1.0, 1.0], &[0.0, 1.0], 1.0, 0.5, None),
+            ),
+            (
+                "in_torus axis",
+                points_in_torus(&m, &[0.0, 1.0], &[1.0, 0.0], 1.0, 0.5, None),
+            ),
+            (
+                "on_torus center",
+                points_on_torus(&m, &[1.0, 1.0], &[0.0, 1.0], 1.0, 0.5, None),
+            ),
+            (
+                "on_torus axis",
+                points_on_torus(&m, &[0.0, 1.0], &[1.0, 0.0], 1.0, 0.5, None),
+            ),
+        ];
+        for (case, result) in &refused {
+            assert!(result.is_err(), "{case} must be refused");
+        }
+        // The message names the call that selects the intended surface.
+        let message = refused[0].1.as_ref().err().unwrap().to_string();
+        assert!(message.contains("points_on_cylinder"), "{message}");
+
+        // The same shapes turned about the axis are accepted, and select in
+        // the meridian the surface of the body they name.
+        let sel = |r: Result<Mesh>| selected(&r.unwrap());
+        // The plane z = 1 is the row z = 1; its lower side, the two rows z ≤ 1.
+        assert_eq!(
+            sel(points_on_plane(&m, &[0.0, 1.0], &[0.0, 1.0], None)),
+            vec![n[3], n[4], n[5]]
+        );
+        assert_eq!(
+            sel(points_below_plane(&m, &[0.0, 1.0], &[0.0, 1.0], None)),
+            n[..6].to_vec()
+        );
+        // The axis itself.
+        assert_eq!(
+            sel(points_on_line(&m, &[0.0, 0.0], &[0.0, 1.0], None)),
+            vec![n[0], n[3], n[6]]
+        );
+        // The sphere of radius 1 centred at the origin: (1, 0) and (0, 1).
+        assert_eq!(
+            sel(points_on_sphere(&m, &[0.0, 0.0], 1.0, None)),
+            vec![n[1], n[3]]
+        );
+        assert_eq!(
+            sel(points_in_sphere(&m, &[0.0, 0.0], 1.0, None)),
+            vec![n[0], n[1], n[3]]
+        );
+        // The cylinder of radius 1 over z ∈ [0, 1] is the segment r = 1.
+        assert_eq!(
+            sel(points_on_cylinder(&m, &[0.0, 0.0], &[0.0, 1.0], 1.0, None)),
+            vec![n[1], n[4]]
+        );
+        assert_eq!(
+            sel(points_in_cylinder(&m, &[0.0, 0.0], &[0.0, 1.0], 1.0, None)),
+            vec![n[0], n[1], n[3], n[4]]
+        );
+        // The cone from radius 2 at z = 0 to its apex at z = 2 is the segment
+        // from (2, 0) to (0, 2).
+        assert_eq!(
+            sel(points_on_cone(&m, &[0.0, 0.0], &[0.0, 2.0], 2.0, 0.0, None)),
+            vec![n[2], n[4], n[6]]
+        );
+        assert_eq!(
+            sel(points_in_cone(&m, &[0.0, 0.0], &[0.0, 2.0], 2.0, 0.0, None)),
+            vec![n[0], n[1], n[2], n[3], n[4], n[6]]
+        );
+    }
+
+    #[test]
+    fn torus_is_a_circle_of_the_meridian() {
+        // n[3 z + r] sits at (r, z), for r and z in {0, 1, 2}.
+        let (m, n) = grid_in(Coords::axisymmetric());
+
+        // The torus about the axis, centred at z = 1, of radii 1 and 1: in the
+        // meridian, the circle of radius 1 centred at (1, 1).
+        let on = points_on_torus(&m, &[0.0, 1.0], &[0.0, 1.0], 1.0, 1.0, None).unwrap();
+        assert_eq!(selected(&on), vec![n[1], n[3], n[5], n[7]]);
+
+        // Its solid adds the centre of that circle.
+        let inside = points_in_torus(&m, &[0.0, 1.0], &[0.0, -1.0], 1.0, 1.0, None).unwrap();
+        assert_eq!(selected(&inside), vec![n[1], n[3], n[4], n[5], n[7]]);
     }
 
     #[test]

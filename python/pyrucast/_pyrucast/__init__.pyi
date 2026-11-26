@@ -2062,7 +2062,8 @@ class Mesh:
         Nodes inside the sphere of centre `center` and radius `radius`.
         
         Keeps the nodes at a distance `≤ radius + tol` from `center`. In 2-D the
-        sphere is a disc.
+        sphere is a disc. Under axisymmetric coordinates the sphere is centred on
+        the axis: `center` is `[0, zc]`.
         
         # Parameters
         
@@ -2079,14 +2080,16 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if a point does not have the dimension of the mesh, if `radius` is negative, or if `tol` is negative.
+        `RuntimeError` if a point does not have the dimension of the mesh, if `radius` is negative, if `tol` is negative, or, under axisymmetric coordinates, if `center` is off the axis `r = 0`.
         """
     def points_on_sphere(self, center: typing.Sequence[builtins.float], radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
         Nodes on the sphere of centre `center` and radius `radius`.
         
         Keeps the nodes whose distance to `center` is within `tol` of `radius`, on
-        either side. In 2-D this selects a circle.
+        either side. In 2-D this selects a circle, which is also how to grab the
+        edge of a hole or of a shaft. Under axisymmetric coordinates the sphere is
+        centred on the axis: `center` is `[0, zc]`.
         
         # Parameters
         
@@ -2103,14 +2106,17 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if a point does not have the dimension of the mesh, if `radius` is negative, or if `tol` is negative.
+        `RuntimeError` if a point does not have the dimension of the mesh, if `radius` is negative, if `tol` is negative, or, under axisymmetric coordinates, if `center` is off the axis `r = 0`.
         """
     def points_on_plane(self, origin: typing.Sequence[builtins.float], normal: typing.Sequence[builtins.float], tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
         Nodes on the plane through `origin` with normal `normal`.
         
         Keeps the nodes within `tol` of the plane — the usual way to grab a boundary
-        face of a box mesh. In 2-D the plane is a line.
+        face of a box mesh. In 2-D the plane is a line. Under axisymmetric
+        coordinates a plane of the body is normal to the axis: `normal` is
+        `[0, ±1]`, and the line `r = r0` of the meridian is the cylinder
+        `pyrucast.mesh.points_on_cylinder`.
         
         # Parameters
         
@@ -2127,14 +2133,16 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if a point does not have the dimension of the mesh, if `normal` is the zero vector, or if `tol` is negative.
+        `RuntimeError` if a point does not have the dimension of the mesh, if `normal` is the zero vector, if `tol` is negative, or, under axisymmetric coordinates, if `normal` is not along the axis.
         """
     def points_below_plane(self, origin: typing.Sequence[builtins.float], normal: typing.Sequence[builtins.float], tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
         Nodes below the plane through `origin`: the side `normal` points away from.
         
         The half-space includes the plane. There is no `points_above_plane`: flip the
-        normal and this is the other half-space.
+        normal and this is the other half-space. Under axisymmetric coordinates
+        `normal` is `[0, ±1]`, and the side `r ≤ r0` of the meridian is the cylinder
+        `pyrucast.mesh.points_in_cylinder`.
         
         # Parameters
         
@@ -2151,7 +2159,7 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if a point does not have the dimension of the mesh, if `normal` is the zero vector, or if `tol` is negative.
+        `RuntimeError` if a point does not have the dimension of the mesh, if `normal` is the zero vector, if `tol` is negative, or, under axisymmetric coordinates, if `normal` is not along the axis.
         """
     def points_on_line(self, a: typing.Sequence[builtins.float], b: typing.Sequence[builtins.float], tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
@@ -2159,7 +2167,11 @@ class Mesh:
         
         Keeps the nodes at a distance `≤ tol` from the line, with no bound along it —
         `pyrucast.mesh.points_in_cylinder` with a small radius gives a selection
-        clipped to the segment `a → b`.
+        clipped to the segment `a → b`. Under axisymmetric coordinates the only line
+        of the body is the axis itself: `a` and `b` lie on `r = 0`. A line of the
+        meridian off the axis is a plane, a cylinder or a cone of the body:
+        `pyrucast.mesh.points_on_plane`, `pyrucast.mesh.points_on_cylinder` or
+        `pyrucast.mesh.points_on_cone`.
         
         # Parameters
         
@@ -2175,14 +2187,18 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if a point does not have the dimension of the mesh, if `a` and `b` coincide, or if `tol` is negative.
+        `RuntimeError` if a point does not have the dimension of the mesh, if `a` and `b` coincide, if `tol` is negative, or, under axisymmetric coordinates, if `a` or `b` is off the axis `r = 0`.
         """
     def points_in_cylinder(self, base: typing.Sequence[builtins.float], top: typing.Sequence[builtins.float], radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
         Nodes inside the finite cylinder of axis `base → top` and radius `radius`.
         
         The cylinder is capped: a node is kept when it is within `radius + tol` of the
-        axis **and** its axial coordinate falls between the two end sections.
+        axis **and** its axial coordinate falls between the two end sections. In 2-D
+        the axis lies in the plane, so the cylinder is the band between two
+        segments; the disc of a hole or of a shaft is `pyrucast.mesh.points_in_sphere`.
+        Under axisymmetric coordinates `base` and `top` lie on the axis `r = 0`, and
+        the cylinder is the rectangle `r ≤ radius` of the meridian.
         
         # Parameters
         
@@ -2199,7 +2215,7 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if `radius` is negative, or if `tol` is negative.
+        `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if `radius` is negative, if `tol` is negative, or, under axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
         """
     def points_on_cylinder(self, base: typing.Sequence[builtins.float], top: typing.Sequence[builtins.float], radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
@@ -2207,6 +2223,11 @@ class Mesh:
         
         The end discs are **not** part of the selection — they are flat faces, which
         `pyrucast.mesh.points_on_plane` cuts. This is how you grab the bore of a tube.
+        In 2-D the axis lies in the plane, so the tube is two segments at distance
+        `radius` from it; the circle of a hole or of a shaft is
+        `pyrucast.mesh.points_on_sphere`. Under axisymmetric coordinates `base` and
+        `top` lie on the axis `r = 0`, and the tube is the segment `r = radius` of
+        the meridian.
         
         # Parameters
         
@@ -2223,7 +2244,7 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if `radius` is negative, or if `tol` is negative.
+        `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if `radius` is negative, if `tol` is negative, or, under axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
         """
     def points_in_cone(self, base: typing.Sequence[builtins.float], top: typing.Sequence[builtins.float], base_radius: builtins.float, top_radius: builtins.float = 0.0, tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
@@ -2231,7 +2252,8 @@ class Mesh:
         
         Its radius is `base_radius` at `base` and `top_radius` at `top`: the default
         `top_radius=0` gives a true cone whose apex is `top`, `top_radius=base_radius`
-        a cylinder. Capped like `pyrucast.mesh.points_in_cylinder`.
+        a cylinder. Capped like `pyrucast.mesh.points_in_cylinder`. Under
+        axisymmetric coordinates `base` and `top` lie on the axis `r = 0`.
         
         # Parameters
         
@@ -2249,7 +2271,7 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if a radius is negative, or if `tol` is negative.
+        `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if a radius is negative, if `tol` is negative, or, under axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
         """
     def points_on_cone(self, base: typing.Sequence[builtins.float], top: typing.Sequence[builtins.float], base_radius: builtins.float, top_radius: builtins.float = 0.0, tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
@@ -2258,7 +2280,9 @@ class Mesh:
         The distance to the slanted surface is the perpendicular one, so the band
         stays `tol` wide however steep the cone is. As for
         `pyrucast.mesh.points_on_cylinder`, the end discs are not part of the
-        selection.
+        selection. Under axisymmetric coordinates `base` and `top` lie on the axis
+        `r = 0`, and the surface is the segment from `(base_radius, z_base)` to
+        `(top_radius, z_top)` of the meridian.
         
         # Parameters
         
@@ -2276,15 +2300,19 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if a radius is negative, or if `tol` is negative.
+        `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if a radius is negative, if `tol` is negative, or, under axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
         """
     def points_in_torus(self, center: typing.Sequence[builtins.float], axis: typing.Sequence[builtins.float], major_radius: builtins.float, minor_radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
-        Nodes inside the torus of centre `center` and axis `axis`, in 3-D.
+        Nodes inside the torus of centre `center` and axis `axis`.
         
         The section is circular: the torus is the set of points at a distance
         `≤ minor_radius` from the circle of radius `major_radius` drawn around
-        `center` in the plane normal to `axis`.
+        `center` in the plane normal to `axis`. The mesh is 3-D or axisymmetric: a
+        Cartesian 2-D mesh has no axis out of its plane. Under axisymmetric
+        coordinates the torus turns about the axis of revolution — `center` is
+        `[0, zc]` and `axis` is `[0, ±1]` — and its section is the disc of radius
+        `minor_radius` centred at `(major_radius, zc)` of the meridian.
         
         # Parameters
         
@@ -2303,14 +2331,17 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if the mesh is not 3-D, if a point does not have the dimension of the mesh, if `axis` is the zero vector, if a radius is negative, or if `tol` is negative.
+        `RuntimeError` if the mesh is neither 3-D nor axisymmetric, if a point does not have the dimension of the mesh, if `axis` is the zero vector, if a radius is negative, if `tol` is negative, or, under axisymmetric coordinates, if `center` is off the axis `r = 0` or `axis` is not along it.
         """
     def points_on_torus(self, center: typing.Sequence[builtins.float], axis: typing.Sequence[builtins.float], major_radius: builtins.float, minor_radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
         r"""
-        Nodes on the torus of centre `center` and axis `axis`, in 3-D.
+        Nodes on the torus of centre `center` and axis `axis`.
         
         Keeps the nodes within `tol` of the tube's surface. The torus being closed,
-        there is no cap to worry about.
+        there is no cap to worry about. The mesh is 3-D or axisymmetric, as for
+        `pyrucast.mesh.points_in_torus`: under axisymmetric coordinates the surface
+        is the circle of radius `minor_radius` centred at `(major_radius, zc)` of
+        the meridian.
         
         # Parameters
         
@@ -2329,7 +2360,7 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if the mesh is not 3-D, if a point does not have the dimension of the mesh, if `axis` is the zero vector, if a radius is negative, or if `tol` is negative.
+        `RuntimeError` if the mesh is neither 3-D nor axisymmetric, if a point does not have the dimension of the mesh, if `axis` is the zero vector, if a radius is negative, if `tol` is negative, or, under axisymmetric coordinates, if `center` is off the axis `r = 0` or `axis` is not along it.
         """
     def consolidate(self) -> Mesh:
         r"""
@@ -8825,7 +8856,9 @@ def points_below_plane(mesh: Mesh, origin: typing.Sequence[builtins.float], norm
     Nodes below the plane through `origin`: the side `normal` points away from.
     
     The half-space includes the plane. There is no `points_above_plane`: flip the
-    normal and this is the other half-space.
+    normal and this is the other half-space. Under axisymmetric coordinates
+    `normal` is `[0, ±1]`, and the side `r ≤ r0` of the meridian is the cylinder
+    `pyrucast.mesh.points_in_cylinder`.
     
     # Parameters
     
@@ -8842,7 +8875,7 @@ def points_below_plane(mesh: Mesh, origin: typing.Sequence[builtins.float], norm
     
     # Raises
     
-    `RuntimeError` if a point does not have the dimension of the mesh, if `normal` is the zero vector, or if `tol` is negative.
+    `RuntimeError` if a point does not have the dimension of the mesh, if `normal` is the zero vector, if `tol` is negative, or, under axisymmetric coordinates, if `normal` is not along the axis.
     """
 
 def points_in_cone(mesh: Mesh, base: typing.Sequence[builtins.float], top: typing.Sequence[builtins.float], base_radius: builtins.float, top_radius: builtins.float = 0.0, tol: typing.Optional[builtins.float] = None) -> Mesh:
@@ -8851,7 +8884,8 @@ def points_in_cone(mesh: Mesh, base: typing.Sequence[builtins.float], top: typin
     
     Its radius is `base_radius` at `base` and `top_radius` at `top`: the default
     `top_radius=0` gives a true cone whose apex is `top`, `top_radius=base_radius`
-    a cylinder. Capped like `pyrucast.mesh.points_in_cylinder`.
+    a cylinder. Capped like `pyrucast.mesh.points_in_cylinder`. Under
+    axisymmetric coordinates `base` and `top` lie on the axis `r = 0`.
     
     # Parameters
     
@@ -8869,7 +8903,7 @@ def points_in_cone(mesh: Mesh, base: typing.Sequence[builtins.float], top: typin
     
     # Raises
     
-    `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if a radius is negative, or if `tol` is negative.
+    `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if a radius is negative, if `tol` is negative, or, under axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
     """
 
 def points_in_cylinder(mesh: Mesh, base: typing.Sequence[builtins.float], top: typing.Sequence[builtins.float], radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
@@ -8877,7 +8911,11 @@ def points_in_cylinder(mesh: Mesh, base: typing.Sequence[builtins.float], top: t
     Nodes inside the finite cylinder of axis `base → top` and radius `radius`.
     
     The cylinder is capped: a node is kept when it is within `radius + tol` of the
-    axis **and** its axial coordinate falls between the two end sections.
+    axis **and** its axial coordinate falls between the two end sections. In 2-D
+    the axis lies in the plane, so the cylinder is the band between two
+    segments; the disc of a hole or of a shaft is `pyrucast.mesh.points_in_sphere`.
+    Under axisymmetric coordinates `base` and `top` lie on the axis `r = 0`, and
+    the cylinder is the rectangle `r ≤ radius` of the meridian.
     
     # Parameters
     
@@ -8894,7 +8932,7 @@ def points_in_cylinder(mesh: Mesh, base: typing.Sequence[builtins.float], top: t
     
     # Raises
     
-    `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if `radius` is negative, or if `tol` is negative.
+    `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if `radius` is negative, if `tol` is negative, or, under axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
     """
 
 def points_in_sphere(mesh: Mesh, center: typing.Sequence[builtins.float], radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
@@ -8902,7 +8940,8 @@ def points_in_sphere(mesh: Mesh, center: typing.Sequence[builtins.float], radius
     Nodes inside the sphere of centre `center` and radius `radius`.
     
     Keeps the nodes at a distance `≤ radius + tol` from `center`. In 2-D the
-    sphere is a disc.
+    sphere is a disc. Under axisymmetric coordinates the sphere is centred on
+    the axis: `center` is `[0, zc]`.
     
     # Parameters
     
@@ -8919,16 +8958,20 @@ def points_in_sphere(mesh: Mesh, center: typing.Sequence[builtins.float], radius
     
     # Raises
     
-    `RuntimeError` if a point does not have the dimension of the mesh, if `radius` is negative, or if `tol` is negative.
+    `RuntimeError` if a point does not have the dimension of the mesh, if `radius` is negative, if `tol` is negative, or, under axisymmetric coordinates, if `center` is off the axis `r = 0`.
     """
 
 def points_in_torus(mesh: Mesh, center: typing.Sequence[builtins.float], axis: typing.Sequence[builtins.float], major_radius: builtins.float, minor_radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
     r"""
-    Nodes inside the torus of centre `center` and axis `axis`, in 3-D.
+    Nodes inside the torus of centre `center` and axis `axis`.
     
     The section is circular: the torus is the set of points at a distance
     `≤ minor_radius` from the circle of radius `major_radius` drawn around
-    `center` in the plane normal to `axis`.
+    `center` in the plane normal to `axis`. The mesh is 3-D or axisymmetric: a
+    Cartesian 2-D mesh has no axis out of its plane. Under axisymmetric
+    coordinates the torus turns about the axis of revolution — `center` is
+    `[0, zc]` and `axis` is `[0, ±1]` — and its section is the disc of radius
+    `minor_radius` centred at `(major_radius, zc)` of the meridian.
     
     # Parameters
     
@@ -8947,7 +8990,7 @@ def points_in_torus(mesh: Mesh, center: typing.Sequence[builtins.float], axis: t
     
     # Raises
     
-    `RuntimeError` if the mesh is not 3-D, if a point does not have the dimension of the mesh, if `axis` is the zero vector, if a radius is negative, or if `tol` is negative.
+    `RuntimeError` if the mesh is neither 3-D nor axisymmetric, if a point does not have the dimension of the mesh, if `axis` is the zero vector, if a radius is negative, if `tol` is negative, or, under axisymmetric coordinates, if `center` is off the axis `r = 0` or `axis` is not along it.
     """
 
 def points_on_cone(mesh: Mesh, base: typing.Sequence[builtins.float], top: typing.Sequence[builtins.float], base_radius: builtins.float, top_radius: builtins.float = 0.0, tol: typing.Optional[builtins.float] = None) -> Mesh:
@@ -8957,7 +9000,9 @@ def points_on_cone(mesh: Mesh, base: typing.Sequence[builtins.float], top: typin
     The distance to the slanted surface is the perpendicular one, so the band
     stays `tol` wide however steep the cone is. As for
     `pyrucast.mesh.points_on_cylinder`, the end discs are not part of the
-    selection.
+    selection. Under axisymmetric coordinates `base` and `top` lie on the axis
+    `r = 0`, and the surface is the segment from `(base_radius, z_base)` to
+    `(top_radius, z_top)` of the meridian.
     
     # Parameters
     
@@ -8975,7 +9020,7 @@ def points_on_cone(mesh: Mesh, base: typing.Sequence[builtins.float], top: typin
     
     # Raises
     
-    `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if a radius is negative, or if `tol` is negative.
+    `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if a radius is negative, if `tol` is negative, or, under axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
     """
 
 def points_on_cylinder(mesh: Mesh, base: typing.Sequence[builtins.float], top: typing.Sequence[builtins.float], radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
@@ -8984,6 +9029,11 @@ def points_on_cylinder(mesh: Mesh, base: typing.Sequence[builtins.float], top: t
     
     The end discs are **not** part of the selection — they are flat faces, which
     `pyrucast.mesh.points_on_plane` cuts. This is how you grab the bore of a tube.
+    In 2-D the axis lies in the plane, so the tube is two segments at distance
+    `radius` from it; the circle of a hole or of a shaft is
+    `pyrucast.mesh.points_on_sphere`. Under axisymmetric coordinates `base` and
+    `top` lie on the axis `r = 0`, and the tube is the segment `r = radius` of
+    the meridian.
     
     # Parameters
     
@@ -9000,7 +9050,7 @@ def points_on_cylinder(mesh: Mesh, base: typing.Sequence[builtins.float], top: t
     
     # Raises
     
-    `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if `radius` is negative, or if `tol` is negative.
+    `RuntimeError` if a point does not have the dimension of the mesh, if `base` and `top` coincide, if `radius` is negative, if `tol` is negative, or, under axisymmetric coordinates, if `base` or `top` is off the axis `r = 0`.
     """
 
 def points_on_line(mesh: Mesh, a: typing.Sequence[builtins.float], b: typing.Sequence[builtins.float], tol: typing.Optional[builtins.float] = None) -> Mesh:
@@ -9009,7 +9059,11 @@ def points_on_line(mesh: Mesh, a: typing.Sequence[builtins.float], b: typing.Seq
     
     Keeps the nodes at a distance `≤ tol` from the line, with no bound along it —
     `pyrucast.mesh.points_in_cylinder` with a small radius gives a selection
-    clipped to the segment `a → b`.
+    clipped to the segment `a → b`. Under axisymmetric coordinates the only line
+    of the body is the axis itself: `a` and `b` lie on `r = 0`. A line of the
+    meridian off the axis is a plane, a cylinder or a cone of the body:
+    `pyrucast.mesh.points_on_plane`, `pyrucast.mesh.points_on_cylinder` or
+    `pyrucast.mesh.points_on_cone`.
     
     # Parameters
     
@@ -9025,7 +9079,7 @@ def points_on_line(mesh: Mesh, a: typing.Sequence[builtins.float], b: typing.Seq
     
     # Raises
     
-    `RuntimeError` if a point does not have the dimension of the mesh, if `a` and `b` coincide, or if `tol` is negative.
+    `RuntimeError` if a point does not have the dimension of the mesh, if `a` and `b` coincide, if `tol` is negative, or, under axisymmetric coordinates, if `a` or `b` is off the axis `r = 0`.
     """
 
 def points_on_plane(mesh: Mesh, origin: typing.Sequence[builtins.float], normal: typing.Sequence[builtins.float], tol: typing.Optional[builtins.float] = None) -> Mesh:
@@ -9033,7 +9087,10 @@ def points_on_plane(mesh: Mesh, origin: typing.Sequence[builtins.float], normal:
     Nodes on the plane through `origin` with normal `normal`.
     
     Keeps the nodes within `tol` of the plane — the usual way to grab a boundary
-    face of a box mesh. In 2-D the plane is a line.
+    face of a box mesh. In 2-D the plane is a line. Under axisymmetric
+    coordinates a plane of the body is normal to the axis: `normal` is
+    `[0, ±1]`, and the line `r = r0` of the meridian is the cylinder
+    `pyrucast.mesh.points_on_cylinder`.
     
     # Parameters
     
@@ -9050,7 +9107,7 @@ def points_on_plane(mesh: Mesh, origin: typing.Sequence[builtins.float], normal:
     
     # Raises
     
-    `RuntimeError` if a point does not have the dimension of the mesh, if `normal` is the zero vector, or if `tol` is negative.
+    `RuntimeError` if a point does not have the dimension of the mesh, if `normal` is the zero vector, if `tol` is negative, or, under axisymmetric coordinates, if `normal` is not along the axis.
     """
 
 def points_on_sphere(mesh: Mesh, center: typing.Sequence[builtins.float], radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
@@ -9058,7 +9115,9 @@ def points_on_sphere(mesh: Mesh, center: typing.Sequence[builtins.float], radius
     Nodes on the sphere of centre `center` and radius `radius`.
     
     Keeps the nodes whose distance to `center` is within `tol` of `radius`, on
-    either side. In 2-D this selects a circle.
+    either side. In 2-D this selects a circle, which is also how to grab the
+    edge of a hole or of a shaft. Under axisymmetric coordinates the sphere is
+    centred on the axis: `center` is `[0, zc]`.
     
     # Parameters
     
@@ -9075,15 +9134,18 @@ def points_on_sphere(mesh: Mesh, center: typing.Sequence[builtins.float], radius
     
     # Raises
     
-    `RuntimeError` if a point does not have the dimension of the mesh, if `radius` is negative, or if `tol` is negative.
+    `RuntimeError` if a point does not have the dimension of the mesh, if `radius` is negative, if `tol` is negative, or, under axisymmetric coordinates, if `center` is off the axis `r = 0`.
     """
 
 def points_on_torus(mesh: Mesh, center: typing.Sequence[builtins.float], axis: typing.Sequence[builtins.float], major_radius: builtins.float, minor_radius: builtins.float, tol: typing.Optional[builtins.float] = None) -> Mesh:
     r"""
-    Nodes on the torus of centre `center` and axis `axis`, in 3-D.
+    Nodes on the torus of centre `center` and axis `axis`.
     
     Keeps the nodes within `tol` of the tube's surface. The torus being closed,
-    there is no cap to worry about.
+    there is no cap to worry about. The mesh is 3-D or axisymmetric, as for
+    `pyrucast.mesh.points_in_torus`: under axisymmetric coordinates the surface
+    is the circle of radius `minor_radius` centred at `(major_radius, zc)` of
+    the meridian.
     
     # Parameters
     
@@ -9102,7 +9164,7 @@ def points_on_torus(mesh: Mesh, center: typing.Sequence[builtins.float], axis: t
     
     # Raises
     
-    `RuntimeError` if the mesh is not 3-D, if a point does not have the dimension of the mesh, if `axis` is the zero vector, if a radius is negative, or if `tol` is negative.
+    `RuntimeError` if the mesh is neither 3-D nor axisymmetric, if a point does not have the dimension of the mesh, if `axis` is the zero vector, if a radius is negative, if `tol` is negative, or, under axisymmetric coordinates, if `center` is off the axis `r = 0` or `axis` is not along it.
     """
 
 def positions(mesh: Mesh, components: typing.Optional[typing.Sequence[builtins.str]] = None) -> NodeField:

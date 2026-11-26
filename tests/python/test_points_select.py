@@ -221,8 +221,8 @@ def test_invalid_arguments_raise():
 
 def test_axisymmetric_selection_reads_the_meridian_plane():
     """Under axisymmetry the nodes are tested in the (r, z) half-plane where they
-    are stored: the "circle" is a circle of the meridian, not a sphere of the
-    solide de révolution."""
+    are stored: the sphere centred on the axis is the circle of the meridian at
+    distance `radius` from its centre."""
     c = pyrucast.Coords.axisymmetric()
     m = pyrucast.Mesh(c, "POI1")
     for p in ([1.0, 0.0], [0.0, 1.0], [2.0, 0.0]):

@@ -1085,8 +1085,8 @@ def main(out: str | None = None) -> dict[str, float]:
     )
     solid = pc.mesh.transfinite(bottom, outer, top, inner)
     flat_faces = pc.mesh.consolidate(
-        pc.mesh.points_on_line(solid, [1.0, 0.0], [1.4, 0.0])
-        | pc.mesh.points_on_line(solid, [0.7071, 1.79], [1.0, 1.79])
+        pc.mesh.points_on_plane(solid, [0.0, 0.0], [0.0, 1.0])
+        | pc.mesh.points_on_plane(solid, [0.0, 1.79], [0.0, 1.0])
     )
 
     fes = pc.FiniteElementSpace(solid)
@@ -6308,10 +6308,10 @@ def main(out: str | None = None) -> dict[str, float]:
     p1 = coords.add_node([R_IN_1, 0.0])
     p3 = coords.add_node([R_OUT_1, 0.0])
     row = pc.mesh.extrude(pc.mesh.line(p1, p3, N_1), [0.0, HEIGHT_1], 1)
-    inner = pc.mesh.points_on_line(row, [R_IN_1, 0.0], [R_IN_1, HEIGHT_1])
+    inner = pc.mesh.points_on_cylinder(row, [0.0, 0.0], [0.0, HEIGHT_1], R_IN_1)
     outer_edge = pc.mesh.elements_on(
         pc.mesh.border(row),
-        pc.mesh.points_on_line(row, [R_OUT_1, 0.0], [R_OUT_1, HEIGHT_1]),
+        pc.mesh.points_on_cylinder(row, [0.0, 0.0], [0.0, HEIGHT_1], R_OUT_1),
     )
     conduction = pc.model.heat_conduction(pc.FiniteElementSpace(row))
     blocked = pc.model.dirichlet(inner, conduction, "T")
