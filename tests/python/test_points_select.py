@@ -7,8 +7,6 @@ is the ``mesh.nearest_node`` method and not an operator of this family.
 
 """
 
-import math
-
 import pyrucast
 import pytest
 
@@ -28,11 +26,11 @@ def _coords_of(sel, sub=0):
     return [sel.node(sub, i, 0).position() for i in range(sel.cell_counts()[sub])]
 
 
-# --- sphères ---------------------------------------------------------------
+# --- spheres ---------------------------------------------------------------
 
 
 def test_sphere_in_and_on_2d():
-    # A cross of 5 points about the origin, at distance 0 and 1.
+    # Four points at distances 0, 1, 1 and 2 from the origin.
     _, m = _poi1(2, [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [2.0, 0.0]])
 
     inside = pyrucast.mesh.points_in_sphere(m, [0.0, 0.0], 1.0)
@@ -43,13 +41,13 @@ def test_sphere_in_and_on_2d():
     assert _coords_of(on) == [[1.0, 0.0], [0.0, 1.0]]
 
 
-# --- plans -----------------------------------------------------------------
+# --- planes ----------------------------------------------------------------
 
 
 def test_plane_on_and_below():
     _, m = _poi1(3, [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
 
-    # La face z = 0 : la normale n'a pas besoin d'être unitaire.
+    # The face z = 0: the normal need not be of unit length.
     face = pyrucast.mesh.points_on_plane(m, [0.0, 0.0, 0.0], [0.0, 0.0, 3.0])
     assert _coords_of(face) == [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]
 
@@ -57,12 +55,12 @@ def test_plane_on_and_below():
     below = pyrucast.mesh.points_below_plane(m, [0.0, 0.0, 1.0], [0.0, 0.0, 1.0])
     assert len(_coords_of(below)) == 3
 
-    # Normale retournée : l'autre demi-espace, plan compris.
+    # Flipped normal: the other half-space, plane included.
     above = pyrucast.mesh.points_below_plane(m, [0.0, 0.0, 1.0], [0.0, 0.0, -1.0])
     assert _coords_of(above) == [[0.0, 0.0, 1.0]]
 
 
-# --- droite et cylindre ----------------------------------------------------
+# --- line and cylinder -----------------------------------------------------
 
 
 def test_line_is_infinite_where_the_cylinder_is_capped():
@@ -96,7 +94,7 @@ def test_cylinder_surface_excludes_the_end_discs():
     assert len(_coords_of(solid)) == 3
 
 
-# --- cône ------------------------------------------------------------------
+# --- cone ------------------------------------------------------------------
 
 
 def test_cone_defaults_to_an_apex_and_degenerates_to_a_cylinder():
@@ -116,7 +114,7 @@ def test_cone_defaults_to_an_apex_and_degenerates_to_a_cylinder():
     assert len(_coords_of(cyl)) == 3
 
 
-# --- tore ------------------------------------------------------------------
+# --- torus -----------------------------------------------------------------
 
 
 def test_torus_tube_around_its_directrix():
@@ -138,7 +136,7 @@ def test_torus_tube_around_its_directrix():
     assert len(_coords_of(inside)) == 3
 
 
-def test_torus_needs_a_3d_mesh():
+def test_torus_refuses_a_cartesian_2d_mesh():
     _, m = _poi1(2, [[0.0, 0.0]])
     with pytest.raises(RuntimeError):
         pyrucast.mesh.points_in_torus(m, [0.0, 0.0], [0.0, 1.0], 2.0, 0.5)
@@ -164,7 +162,7 @@ def test_result_mirrors_the_submeshes_including_empty_zones():
     # The second zone selects nothing but stays present and empty.
     assert sel.cell_counts() == [2, 0]
 
-    # `consolidate_mesh` is the way back to a single POI1 zone.
+    # `pyrucast.mesh.consolidate` is the way back to a single POI1 zone.
     assert pyrucast.mesh.consolidate(sel).cell_counts() == [2]
 
 
@@ -207,22 +205,22 @@ def test_nearest_node_is_the_single_node_query():
 def test_invalid_arguments_raise():
     _, m = _poi1(2, [[0.0, 0.0]])
 
-    with pytest.raises(RuntimeError):  # mauvaise dimension
+    with pytest.raises(RuntimeError):  # wrong dimension
         pyrucast.mesh.points_in_sphere(m, [0.0, 0.0, 0.0], 1.0)
-    with pytest.raises(RuntimeError):  # rayon négatif
+    with pytest.raises(RuntimeError):  # negative radius
         pyrucast.mesh.points_in_sphere(m, [0.0, 0.0], -1.0)
-    with pytest.raises(RuntimeError):  # tolérance négative
+    with pytest.raises(RuntimeError):  # negative tolerance
         pyrucast.mesh.points_in_sphere(m, [0.0, 0.0], 1.0, tol=-1e-9)
-    with pytest.raises(RuntimeError):  # normale nulle
+    with pytest.raises(RuntimeError):  # zero normal
         pyrucast.mesh.points_on_plane(m, [0.0, 0.0], [0.0, 0.0])
-    with pytest.raises(RuntimeError):  # axe de longueur nulle
+    with pytest.raises(RuntimeError):  # zero-length axis
         pyrucast.mesh.points_on_line(m, [1.0, 1.0], [1.0, 1.0])
 
 
 def test_axisymmetric_selection_reads_the_meridian_plane():
     """Under axisymmetry the nodes are tested in the (r, z) half-plane where they
-    are stored: the sphere centred on the axis is the circle of the meridian at
-    distance `radius` from its centre."""
+    are stored: the sphere centred on the axis is the half-circle of the
+    meridian at distance `radius` from its centre."""
     c = pyrucast.Coords.axisymmetric()
     m = pyrucast.Mesh(c, "POI1")
     for p in ([1.0, 0.0], [0.0, 1.0], [2.0, 0.0]):
@@ -230,4 +228,3 @@ def test_axisymmetric_selection_reads_the_meridian_plane():
 
     on = pyrucast.mesh.points_on_sphere(m, [0.0, 0.0], 1.0)
     assert _coords_of(on) == [[1.0, 0.0], [0.0, 1.0]]
-    assert math.isclose(_coords_of(on)[0][0], 1.0)

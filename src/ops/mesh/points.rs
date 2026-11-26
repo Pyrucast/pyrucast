@@ -2,7 +2,7 @@
 //!
 //! Every operator here answers the same question with a different region:
 //! *which nodes of this mesh sit in (or on) that shape?* They all share one
-//! shape, so they compose and read alike:
+//! signature, so they compose and read alike:
 //!
 //! ```text
 //! points_<in|on|below>_<shape>(mesh, …geometry…, tol) -> Mesh (POI1)
@@ -50,12 +50,12 @@
 //!   surface is of revolution about the axis `r = 0`. A point that fixes the
 //!   shape's axis (a cylinder's or a cone's end, a sphere's or a torus's
 //!   centre, a line's point) therefore lies on `r = 0`, and a direction (a
-//!   plane's normal, a torus's axis) is `[0, ±1]`; any other geometry is an
-//!   error, whose message names the call that selects the intended surface.
-//!   In the meridian, the plane `z = c` is the line `z = c`, a cylinder of
-//!   radius `R` the segment `r = R`, a cone an oblique segment, a sphere a
-//!   circle centred on the axis, and a torus the circle of radius
-//!   `minor_radius` centred at `(major_radius, zc)`.
+//!   plane's normal, a torus's axis) is `[0, ±1]`. Any other geometry is an
+//!   error, whose message names the call that selects the intended surface
+//!   when the body has one. In the meridian, the plane `z = c` is the line
+//!   `z = c`, a cylinder of radius `R` the segment `r = R`, a cone an oblique
+//!   segment, a sphere a half-circle centred on the axis, and a torus the
+//!   circle of radius `minor_radius` centred at `(major_radius, zc)`.
 
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
@@ -72,7 +72,9 @@ use std::collections::HashSet;
 ///
 /// Keeps the nodes at a distance `≤ radius + tol` from `center` — the closed
 /// ball, grown by the tolerance. In 2-D the "sphere" is a disc, in 1-D a
-/// segment: `center` simply has to match the mesh dimension.
+/// segment: `center` simply has to match the mesh dimension. Under
+/// axisymmetric coordinates `center` lies on the axis `r = 0`, and the ball is
+/// the half-disc of the meridian centred there.
 ///
 /// See the [module documentation](self) for the shared result layout (one
 /// POI1 submesh per input submesh), the meaning of `tol` (`None` ⇒
@@ -96,13 +98,13 @@ use std::collections::HashSet;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
-/// // The **closed** ball, widened by the tolerance: all four nodes are in it.
-/// // The result is a POI1 mesh: one cell per retained node.
-/// let dedans = points::points_in_sphere(&maillage, &[0.0, 0.0, 0.0], 1.0, None)?;
-/// assert_eq!(dedans.cell_count(), 4);
+/// # let mesh = Mesh::from_submesh(sm);
+/// // The **closed** ball, grown by the tolerance: all four nodes are in it.
+/// // The result is a POI1 mesh: one cell per kept node.
+/// let inside = points::points_in_sphere(&mesh, &[0.0, 0.0, 0.0], 1.0, None)?;
+/// assert_eq!(inside.cell_count(), 4);
 /// // Zero radius: the origin alone.
-/// assert_eq!(points::points_in_sphere(&maillage, &[0.0, 0.0, 0.0], 0.0, None)?
+/// assert_eq!(points::points_in_sphere(&mesh, &[0.0, 0.0, 0.0], 0.0, None)?
 ///     .cell_count(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -124,7 +126,9 @@ pub fn points_in_sphere(
 ///
 /// Keeps the nodes whose distance to `center` is within `tol` of `radius` —
 /// a spherical shell of thickness `2 tol`, so nodes just inside and just
-/// outside both make it. In 2-D this selects a circle.
+/// outside both make it. In 2-D this selects a circle. Under axisymmetric
+/// coordinates `center` lies on the axis `r = 0`, and the sphere is the
+/// half-circle of the meridian centred there.
 ///
 /// See the [module documentation](self) for the shared result layout, the
 /// meaning of `tol` and the shapes an axisymmetric mesh accepts.
@@ -146,10 +150,10 @@ pub fn points_in_sphere(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // The **surface** alone: the three nodes at distance 1, not the origin.
-/// let dessus = points::points_on_sphere(&maillage, &[0.0, 0.0, 0.0], 1.0, None)?;
-/// assert_eq!(dessus.cell_count(), 3);
+/// let on = points::points_on_sphere(&mesh, &[0.0, 0.0, 0.0], 1.0, None)?;
+/// assert_eq!(on.cell_count(), 3);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn points_on_sphere(
@@ -201,11 +205,11 @@ pub fn points_on_sphere(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // The plane z = 0: three nodes lie on it.
-/// let plan = points::points_on_plane(
-///     &maillage, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], None)?;
-/// assert_eq!(plan.cell_count(), 3);
+/// let face = points::points_on_plane(
+///     &mesh, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], None)?;
+/// assert_eq!(face.cell_count(), 3);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn points_on_plane(
@@ -252,11 +256,11 @@ pub fn points_on_plane(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // The half-space **on the side opposite the normal**, plane included.
-/// let dessous = points::points_below_plane(
-///     &maillage, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], None)?;
-/// assert_eq!(dessous.cell_count(), 3); // z ≤ 0
+/// let below = points::points_below_plane(
+///     &mesh, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], None)?;
+/// assert_eq!(below.cell_count(), 3); // z ≤ 0
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn points_below_plane(
@@ -305,10 +309,10 @@ pub fn points_below_plane(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // The x axis, a **whole line** and not a segment: the origin and (1,0,0).
-/// let axe = points::points_on_line(&maillage, &[0.0, 0.0, 0.0], &[1.0, 0.0, 0.0], None)?;
-/// assert_eq!(axe.cell_count(), 2);
+/// let x_axis = points::points_on_line(&mesh, &[0.0, 0.0, 0.0], &[1.0, 0.0, 0.0], None)?;
+/// assert_eq!(x_axis.cell_count(), 2);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn points_on_line(mesh: &Mesh, a: &[f64], b: &[f64], tol: Option<f64>) -> Result<Mesh> {
@@ -359,11 +363,11 @@ pub fn points_on_line(mesh: &Mesh, a: &[f64], b: &[f64], tol: Option<f64>) -> Re
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // A cylinder about the z axis, from the origin to (0,0,1), radius 0.5:
 /// // it holds the two nodes on the axis, not those at distance 1.
 /// let cyl = points::points_in_cylinder(
-///     &maillage, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 0.5, None)?;
+///     &mesh, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 0.5, None)?;
 /// assert_eq!(cyl.cell_count(), 2);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -422,12 +426,12 @@ pub fn points_in_cylinder(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
-/// // The **wall** alone: at radius 1 about the z axis, the nodes (1,0,0) and
-/// // (0,1,0) — provided they lie between the two bases.
-/// let paroi = points::points_on_cylinder(
-///     &maillage, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, None)?;
-/// assert_eq!(paroi.cell_count(), 2);
+/// # let mesh = Mesh::from_submesh(sm);
+/// // The **wall** alone: (1,0,0) and (0,1,0), at distance 1 from the z axis
+/// // and on the end section z = 0, which the selection includes.
+/// let wall = points::points_on_cylinder(
+///     &mesh, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, None)?;
+/// assert_eq!(wall.cell_count(), 2);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn points_on_cylinder(
@@ -464,7 +468,9 @@ pub fn points_on_cylinder(
 /// cylinder. It is capped like [`points_in_cylinder`]: a node is kept when
 /// its distance to the axis is at most the local radius (grown by `tol`) and
 /// its axial coordinate lies between the two end sections. Under axisymmetric
-/// coordinates `base` and `top` lie on the axis `r = 0`.
+/// coordinates `base` and `top` lie on the axis `r = 0`, and the cone is the
+/// region of the meridian between the axis and the segment from
+/// `(base_radius, z_base)` to `(top_radius, z_top)`.
 ///
 /// See the [module documentation](self) for the shared result layout, the
 /// meaning of `tol` and the shapes an axisymmetric mesh accepts.
@@ -486,12 +492,11 @@ pub fn points_on_cylinder(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
-/// // A truncated cone: two radii, hence the full cone as well as the
-/// // cylinder (equal radii) or the tip (final radius zero).
+/// # let mesh = Mesh::from_submesh(sm);
+/// // Radius 1 at the base and 0 at the top: a true cone, whose apex is (0,0,1).
 /// let cone = points::points_in_cone(
-///     &maillage, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, 0.0, None)?;
-/// // The three nodes of the z = 0 plane (inside the base disc) **and** the tip.
+///     &mesh, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, 0.0, None)?;
+/// // The three nodes of the z = 0 plane (inside the base disc) **and** the apex.
 /// assert_eq!(cone.cell_count(), 4);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -549,11 +554,12 @@ pub fn points_in_cone(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
-/// let paroi = points::points_on_cone(
-///     &maillage, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, 0.0, None)?;
-/// // The sheet alone: the base circle and the apex, not the disc's centre.
-/// assert_eq!(paroi.cell_count(), 3);
+/// # let mesh = Mesh::from_submesh(sm);
+/// let lateral = points::points_on_cone(
+///     &mesh, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, 0.0, None)?;
+/// // The lateral surface alone: the two nodes on the base circle and the
+/// // apex, not the centre of the base.
+/// assert_eq!(lateral.cell_count(), 3);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn points_on_cone(
@@ -624,12 +630,12 @@ pub fn points_on_cone(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // A torus about the z axis, major radius 1, minor radius 0.25: it catches
 /// // the two nodes of the z = 0 plane that are at distance 1 from the axis.
-/// let tore = points::points_in_torus(
-///     &maillage, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, 0.25, None)?;
-/// assert_eq!(tore.cell_count(), 2);
+/// let torus = points::points_in_torus(
+///     &mesh, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, 0.25, None)?;
+/// assert_eq!(torus.cell_count(), 2);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn points_in_torus(
@@ -679,10 +685,11 @@ pub fn points_in_torus(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 1..4 { sm.add_cell(&[n[0].id(), n[i].id()]).unwrap(); }
-/// # let maillage = Mesh::from_submesh(sm);
-/// // The torus's **surface**: the same nodes, which sit exactly on it.
+/// # let mesh = Mesh::from_submesh(sm);
+/// // Minor radius 0: the surface shrinks to the directrix, the circle of
+/// // radius 1 in the plane z = 0, which holds (1,0,0) and (0,1,0).
 /// let surface = points::points_on_torus(
-///     &maillage, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, 0.0, None)?;
+///     &mesh, &[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], 1.0, 0.0, None)?;
 /// assert_eq!(surface.cell_count(), 2);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -741,9 +748,9 @@ impl Context {
     /// Read the dimension and the frame off the mesh and resolve `tol`
     /// (`None` ⇒ default).
     ///
-    /// An empty mesh has no `Coords` and therefore no dimension; `dim` is left
-    /// at 0 and every check passes trivially, since [`Self::select`] has
-    /// nothing to select from anyway.
+    /// An empty mesh has no `Coords`, hence no dimension and no frame: `dim`
+    /// is 0 and `axisymmetric` false, so the checks against them pass —
+    /// [`Self::select`] has nothing to select from anyway.
     fn new(mesh: &Mesh, tol: Option<f64>, op: &'static str) -> Result<Self> {
         if let Some(t) = tol
             && (t < 0.0 || t.is_nan())
@@ -1066,15 +1073,10 @@ mod tests {
     use crate::handle::Handle;
 
     /// A 3×3 grid of POI1 nodes over [0, 2]², one node per integer pair, as a
-    /// single-submesh Cartesian mesh. Returns the mesh and the node ids row by
-    /// row (`y` slowest).
-    fn grid2d() -> (Mesh, Vec<NodeId>) {
-        grid_in(Coords::new(2).unwrap())
-    }
-
-    /// The same 3×3 grid in `coords`, whose dimension is 2: in a meridian
-    /// half-plane, `x` is `r` and `y` is `z`.
-    fn grid_in(coords: Coords) -> (Mesh, Vec<NodeId>) {
+    /// single-submesh mesh in `coords`, whose dimension is 2 (in a meridian
+    /// half-plane, `x` is `r` and `y` is `z`). Returns the mesh and the node
+    /// ids row by row (`y` slowest).
+    fn grid(coords: Coords) -> (Mesh, Vec<NodeId>) {
         let coords = Handle::new(coords);
         let mut mesh = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::POI1));
         let mut ids = Vec::new();
@@ -1096,7 +1098,7 @@ mod tests {
 
     #[test]
     fn sphere_selects_disc_then_circle() {
-        let (mesh, n) = grid2d();
+        let (mesh, n) = grid(Coords::new(2).unwrap());
 
         // Disc of radius 1 about the centre (1, 1): the centre and its four
         // edge neighbours; the corners are at √2.
@@ -1114,7 +1116,7 @@ mod tests {
 
     #[test]
     fn plane_cuts_a_row_and_a_half_space() {
-        let (mesh, n) = grid2d();
+        let (mesh, n) = grid(Coords::new(2).unwrap());
 
         // The line y = 1, normal +y: the middle row.
         let on = points_on_plane(&mesh, &[0.0, 1.0], &[0.0, 1.0], None).unwrap();
@@ -1132,7 +1134,7 @@ mod tests {
 
     #[test]
     fn line_is_unbounded_where_the_cylinder_is_capped() {
-        let (mesh, n) = grid2d();
+        let (mesh, n) = grid(Coords::new(2).unwrap());
 
         // The diagonal through (0, 0) and (1, 1) — the segment given is short,
         // but the line is infinite, so (2, 2) is on it too.
@@ -1305,7 +1307,7 @@ mod tests {
 
     #[test]
     fn invalid_arguments_are_rejected() {
-        let (mesh, _) = grid2d();
+        let (mesh, _) = grid(Coords::new(2).unwrap());
 
         // Wrong dimension for the geometry argument.
         assert!(points_in_sphere(&mesh, &[0.0, 0.0, 0.0], 1.0, None).is_err());
@@ -1315,14 +1317,14 @@ mod tests {
         // Degenerate direction and axis.
         assert!(points_on_plane(&mesh, &[0.0, 0.0], &[0.0, 0.0], None).is_err());
         assert!(points_on_line(&mesh, &[1.0, 1.0], &[1.0, 1.0], None).is_err());
-        // A torus needs a 3-D mesh.
+        // A torus needs a 3-D or an axisymmetric mesh.
         assert!(points_in_torus(&mesh, &[0.0, 0.0], &[0.0, 1.0], 1.0, 0.1, None).is_err());
     }
 
     #[test]
     fn axisymmetric_shapes_must_turn_about_the_axis() {
         // n[3 z + r] sits at (r, z), for r and z in {0, 1, 2}.
-        let (m, n) = grid_in(Coords::axisymmetric());
+        let (m, n) = grid(Coords::axisymmetric());
 
         // Each operator, given a shape that is not of revolution about r = 0.
         let refused = [
@@ -1444,7 +1446,7 @@ mod tests {
     #[test]
     fn torus_is_a_circle_of_the_meridian() {
         // n[3 z + r] sits at (r, z), for r and z in {0, 1, 2}.
-        let (m, n) = grid_in(Coords::axisymmetric());
+        let (m, n) = grid(Coords::axisymmetric());
 
         // The torus about the axis, centred at z = 1, of radii 1 and 1: in the
         // meridian, the circle of radius 1 centred at (1, 1).

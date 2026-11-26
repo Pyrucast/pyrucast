@@ -186,7 +186,7 @@ pub fn difference(a: PyRef<PyMesh>, b: PyRef<PyMesh>) -> PyMesh {
     }
 }
 
-// --- Node selection by geometric region (Cast3m `POIN … SPHE / CYLI / …`) ---
+// --- Node selection by geometric region ---
 //
 // One operator per (shape, side). They all return a POI1 mesh mirroring
 // `mesh` submesh by submesh — one zone per input zone, possibly empty — and
@@ -468,7 +468,9 @@ pub fn points_on_cylinder(
 /// Its radius is `base_radius` at `base` and `top_radius` at `top`: the default
 /// `top_radius=0` gives a true cone whose apex is `top`, `top_radius=base_radius`
 /// a cylinder. Capped like `pyrucast.mesh.points_in_cylinder`. Under
-/// axisymmetric coordinates `base` and `top` lie on the axis `r = 0`.
+/// axisymmetric coordinates `base` and `top` lie on the axis `r = 0`, and the
+/// cone is the region of the meridian between the axis and the segment from
+/// `(base_radius, z_base)` to `(top_radius, z_top)`.
 ///
 /// # Parameters
 ///

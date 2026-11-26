@@ -370,9 +370,9 @@ Le nom désigne alors une surface de la pièce, et un anneau ne peut être sur u
 surface que si elle tourne autour de l'axe `r = 0` : les points qui fixent
 l'axe de la forme (extrémités d'un cylindre ou d'un cône, centre d'une sphère
 ou d'un tore, points d'une droite) sont sur `r = 0`, et la normale d'un plan
-comme l'axe d'un tore valent `[0, ±1]`. Toute autre géométrie est refusée,
-avec un message qui indique l'appel qui sélectionne la surface voulue — la
-droite `r = r0` du méridien, par exemple, est le cylindre
+comme l'axe d'un tore valent `[0, ±1]`. Toute autre géométrie est refusée.
+Quand la surface voulue existe sur la pièce, le message indique l'appel qui la
+sélectionne : la droite `r = r0` du méridien, par exemple, est le cylindre
 `points_on_cylinder(mesh, [0, z0], [0, z1], r0)`. Dans le méridien, chaque
 surface devient :
 
@@ -381,7 +381,7 @@ surface devient :
 | plan `z = c` | `points_on_plane(mesh, [0, c], [0, 1])` | la droite `z = c` |
 | cylindre de rayon `R`, de `z0` à `z1` | `points_on_cylinder(mesh, [0, z0], [0, z1], R)` | le segment `r = R`, de `z0` à `z1` |
 | cône de rayon `R0` en `z0` et `R1` en `z1` | `points_on_cone(mesh, [0, z0], [0, z1], R0, R1)` | le segment de `(R0, z0)` à `(R1, z1)` |
-| sphère de rayon `R` et de centre `zc` | `points_on_sphere(mesh, [0, zc], R)` | le cercle de rayon `R` et de centre `(0, zc)` |
+| sphère de rayon `R` et de centre `zc` | `points_on_sphere(mesh, [0, zc], R)` | le demi-cercle de rayon `R` et de centre `(0, zc)` |
 | tore de rayons `R` et `a`, de centre `zc` | `points_on_torus(mesh, [0, zc], [0, 1], R, a)` | le cercle de rayon `a` et de centre `(R, zc)` |
 | axe de révolution | `points_on_line(mesh, [0, z0], [0, z1])` | les nœuds de `r = 0` |
 

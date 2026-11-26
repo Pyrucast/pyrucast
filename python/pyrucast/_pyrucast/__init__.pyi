@@ -2253,7 +2253,9 @@ class Mesh:
         Its radius is `base_radius` at `base` and `top_radius` at `top`: the default
         `top_radius=0` gives a true cone whose apex is `top`, `top_radius=base_radius`
         a cylinder. Capped like `pyrucast.mesh.points_in_cylinder`. Under
-        axisymmetric coordinates `base` and `top` lie on the axis `r = 0`.
+        axisymmetric coordinates `base` and `top` lie on the axis `r = 0`, and the
+        cone is the region of the meridian between the axis and the segment from
+        `(base_radius, z_base)` to `(top_radius, z_top)`.
         
         # Parameters
         
@@ -8885,7 +8887,9 @@ def points_in_cone(mesh: Mesh, base: typing.Sequence[builtins.float], top: typin
     Its radius is `base_radius` at `base` and `top_radius` at `top`: the default
     `top_radius=0` gives a true cone whose apex is `top`, `top_radius=base_radius`
     a cylinder. Capped like `pyrucast.mesh.points_in_cylinder`. Under
-    axisymmetric coordinates `base` and `top` lie on the axis `r = 0`.
+    axisymmetric coordinates `base` and `top` lie on the axis `r = 0`, and the
+    cone is the region of the meridian between the axis and the segment from
+    `(base_radius, z_base)` to `(top_radius, z_top)`.
     
     # Parameters
     
