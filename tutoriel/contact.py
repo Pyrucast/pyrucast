@@ -168,7 +168,9 @@ def main() -> None:
         "model": modele,
         "times": instants,
         "materials": materiaux,
-        "loads": pc.Evolution([(0.0, poids * 0.0), (T_FINAL, poids)]),
+        "loads": pc.Evolution(
+            [(0.0, poids * 0.0), (T_FINAL, poids)], abscissa_type="t"
+        ),
     }
     pc.stepping.step_by_step(donnees)
     # ANCHOR_END: chargement

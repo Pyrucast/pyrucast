@@ -242,7 +242,7 @@ def test_a_heated_plane_strain_body_dilates_out_of_plane(hold):
         "times": [0.0, 1.0],
         "materials": materials,
         "temperature": pyrucast.Evolution(
-            [(0.0, _heated(mesh, 0.0)), (1.0, _heated(mesh, 1.0))]
+            [(0.0, _heated(mesh, 0.0)), (1.0, _heated(mesh, 1.0))], abscissa_type="t"
         ),
         "t_ref": 0.0,
     }

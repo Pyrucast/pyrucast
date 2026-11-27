@@ -16,13 +16,15 @@ from .configuration import configurations
 __all__ = ["Problem", "describe_problem"]
 
 
-def _of_time(spec):
+def _of_time(spec, interpolate):
     """A function of time from a field or an ``Evolution`` of fields; ``None``
-    stays ``None``. Decided here, once: the loop calls it without asking."""
+    stays ``None``. Decided here, once: the loop calls it without asking.
+    ``interpolate`` is the interpolation of the field's kind; the evolution is
+    read at the time under its name, ``t``."""
     if spec is None:
         return lambda _t: None
     if isinstance(spec, Evolution):
-        return spec.interpolate
+        return lambda t: interpolate(spec, [("t", t)])
     return lambda _t: spec
 
 
@@ -149,7 +151,7 @@ def describe_problem(data, options):
             "give one or the other"
         )
 
-    materials_at = _of_time(data["materials"])
+    materials_at = _of_time(data["materials"], Evolution.interpolate_element_field)
     first_materials = materials_at(options.times[0])
     if mechanics is not None:
         fespace = mechanics_domain.fespace()
@@ -261,9 +263,11 @@ def describe_problem(data, options):
         force_names=force_names,
         moment_names=moment_names,
         duality=duality,
-        loads_at=_of_time(data.get("loads")),
+        loads_at=_of_time(data.get("loads"), Evolution.interpolate_node_field),
         base_materials_at=materials_at,
-        prescribed_temperature_at=_of_time(data.get("temperature")),
+        prescribed_temperature_at=_of_time(
+            data.get("temperature"), Evolution.interpolate_node_field
+        ),
         laws=laws,
         law_outputs=law_outputs,
         transient_heat=heat is not None and "cp" in first_materials.components(),

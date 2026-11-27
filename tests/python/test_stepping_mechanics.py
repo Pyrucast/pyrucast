@@ -136,7 +136,8 @@ def test_a_clamped_bar_carries_the_thermal_stress_of_a_prescribed_temperature():
         model, [("E", E), ("nu", NU), ("alpha", ALPHA)]
     )
     heating = pc.Evolution(
-        [(0.0, _uniform(mesh, "T", T_REF)), (1.0, _uniform(mesh, "T", 220.0))]
+        [(0.0, _uniform(mesh, "T", T_REF)), (1.0, _uniform(mesh, "T", 220.0))],
+        abscissa_type="t",
     )
     data = {
         "model": model,
@@ -174,7 +175,8 @@ def test_moduli_depending_on_temperature_keep_the_stress_secant(law):
         out_of_range="extrapolate",
     )
     heating = pc.Evolution(
-        [(0.0, _uniform(mesh, "T", T_REF)), (3.0, _uniform(mesh, "T", 320.0))]
+        [(0.0, _uniform(mesh, "T", T_REF)), (3.0, _uniform(mesh, "T", 320.0))],
+        abscissa_type="t",
     )
     data = {
         "model": model,
@@ -218,11 +220,19 @@ def test_heating_then_pulling_equals_pulling_then_heating():
         rest = _on(support, "imposed", 0.0)
         pulled = _on(support, "imposed", 3e-3 * L)
         if heat_first:
-            temperature = pc.Evolution([(0.0, cold), (1.0, hot), (2.0, hot)])
-            loads = pc.Evolution([(0.0, rest), (1.0, rest), (2.0, pulled)])
+            temperature = pc.Evolution(
+                [(0.0, cold), (1.0, hot), (2.0, hot)], abscissa_type="t"
+            )
+            loads = pc.Evolution(
+                [(0.0, rest), (1.0, rest), (2.0, pulled)], abscissa_type="t"
+            )
         else:
-            temperature = pc.Evolution([(0.0, cold), (1.0, cold), (2.0, hot)])
-            loads = pc.Evolution([(0.0, rest), (1.0, pulled), (2.0, pulled)])
+            temperature = pc.Evolution(
+                [(0.0, cold), (1.0, cold), (2.0, hot)], abscissa_type="t"
+            )
+            loads = pc.Evolution(
+                [(0.0, rest), (1.0, pulled), (2.0, pulled)], abscissa_type="t"
+            )
         data = {
             "model": model,
             "times": [0.0, 0.5, 1.0, 1.5, 2.0],
@@ -254,7 +264,8 @@ def test_an_elastoplastic_bar_pulled_by_its_end_yields_at_sigma_y():
         [
             (0.0, _on(pull_support, "imposed", 0.0)),
             (1.0, _on(pull_support, "imposed", 4e-3 * L)),
-        ]
+        ],
+        abscissa_type="t",
     )
     data = {
         "model": model,

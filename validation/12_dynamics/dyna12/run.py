@@ -44,7 +44,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": TIMES,
         "materials": materials,
-        "loads": pc.Evolution([(t, thrust * f) for t, f in LOAD]),
+        "loads": pc.Evolution([(t, thrust * f) for t, f in LOAD], abscissa_type="t"),
         "dynamics": True,
     }
     pc.stepping.step_by_step(data)

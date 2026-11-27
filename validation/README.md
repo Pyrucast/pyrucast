@@ -1891,7 +1891,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": TIMES,
         "materials": materials,
-        "loads": pc.Evolution(frames),
+        "loads": pc.Evolution(frames, abscissa_type="t"),
     }
     pc.stepping.step_by_step(data)
 
@@ -2044,7 +2044,8 @@ def main(out: str | None = None) -> dict[str, float]:
         "times": TIMES,
         "materials": materials,
         "loads": pc.Evolution(
-            [(0.0, unit_force * 0.0), (TIMES[-1], unit_force * TIMES[-1])]
+            [(0.0, unit_force * 0.0), (TIMES[-1], unit_force * TIMES[-1])],
+            abscissa_type="t",
         ),
     }
     pc.stepping.step_by_step(data)
@@ -2209,7 +2210,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": [t for t, _ in HISTORY],
         "materials": materials,
-        "loads": pc.Evolution(frames),
+        "loads": pc.Evolution(frames, abscissa_type="t"),
     }
     pc.stepping.step_by_step(data)
 
@@ -2379,7 +2380,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": [0.0, 1.0, 2.0],
         "materials": materials,
-        "loads": pc.Evolution(frames),
+        "loads": pc.Evolution(frames, abscissa_type="t"),
     }
     pc.stepping.step_by_step(data)
     behaviour = data["results"][-1]["behaviour"][0]
@@ -2548,7 +2549,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": TIMES,
         "materials": materials,
-        "loads": pc.Evolution([(0.0, unit * 0.0), (1.0, unit)]),
+        "loads": pc.Evolution([(0.0, unit * 0.0), (1.0, unit)], abscissa_type="t"),
     }
     pc.stepping.step_by_step(data)
 
@@ -2736,7 +2737,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": TIMES,
         "materials": materials,
-        "loads": pc.Evolution([(0.0, unit * 0.0), (1.0, unit)]),
+        "loads": pc.Evolution([(0.0, unit * 0.0), (1.0, unit)], abscissa_type="t"),
     }
     pc.stepping.step_by_step(data)
 
@@ -2978,7 +2979,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": TIMES,
         "materials": materials,
-        "loads": pc.Evolution(frames),
+        "loads": pc.Evolution(frames, abscissa_type="t"),
     }
     pc.stepping.step_by_step(data)
 
@@ -3468,7 +3469,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": TIMES,
         "materials": materials,
-        "loads": pc.Evolution(frames),
+        "loads": pc.Evolution(frames, abscissa_type="t"),
     }
     pc.stepping.step_by_step(data)
 
@@ -5525,7 +5526,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": TIMES,
         "materials": materials,
-        "loads": pc.Evolution([(t, thrust * f) for t, f in LOAD]),
+        "loads": pc.Evolution([(t, thrust * f) for t, f in LOAD], abscissa_type="t"),
         "dynamics": True,
     }
     pc.stepping.step_by_step(data)
@@ -5672,7 +5673,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": TIMES,
         "materials": materials,
-        "loads": pc.Evolution([(t, force * f) for t, f in LOAD]),
+        "loads": pc.Evolution([(t, force * f) for t, f in LOAD], abscissa_type="t"),
         "dynamics": True,
     }
     pc.stepping.step_by_step(data)

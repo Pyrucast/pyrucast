@@ -354,7 +354,7 @@ def test_plasticity_never_exceeds_the_yield_stress(stepping_runs):
 
     fes = model.fespace()
     temperature = pyrucast.element_field.interp_to_gauss(
-        varying["temperature"].interpolate(script.T_FINAL), fes
+        varying["temperature"].interpolate_node_field([("t", script.T_FINAL)]), fes
     )
     limit = _yield_stress(temperature, script.TABLE_SIGMA_Y, script.SIGMA_Y)
     vm = pyrucast.element_field.von_mises(model, varying["results"][-1]["behaviour"])

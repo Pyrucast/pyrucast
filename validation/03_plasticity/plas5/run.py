@@ -69,7 +69,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": [0.0, 1.0, 2.0],
         "materials": materials,
-        "loads": pc.Evolution(frames),
+        "loads": pc.Evolution(frames, abscissa_type="t"),
     }
     pc.stepping.step_by_step(data)
     behaviour = data["results"][-1]["behaviour"][0]

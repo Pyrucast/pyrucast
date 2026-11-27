@@ -155,8 +155,12 @@ def main() -> None:
         verticale, [("phi_f_z", -PRESSION)]
     )
     force = pc.node_field.external_forces(verticale, densite_verticale)
-    rampe_force = pc.Evolution([(0.0, force * 0.0), (T_FINAL, force)])
-    rampe_temperature = pc.Evolution([(0.0, t_debut), (T_FINAL, t_fin)])
+    rampe_force = pc.Evolution(
+        [(0.0, force * 0.0), (T_FINAL, force)], abscissa_type="t"
+    )
+    rampe_temperature = pc.Evolution(
+        [(0.0, t_debut), (T_FINAL, t_fin)], abscissa_type="t"
+    )
 
     instants = []
     for i in range(N_PAS + 1):

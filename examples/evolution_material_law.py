@@ -33,7 +33,7 @@ def main() -> None:
     )
 
     # Classic scalar use: E at 150 °C (linear interpolation).
-    print("E(150 °C) =", law.interpolate(150.0), "Pa")
+    print("E(150 °C) =", law.interpolate_scalars([("T", 150.0)])[0], "Pa")
 
     # ── A temperature field on a line of 5 nodes ─────────────────────────────
     c = pc.Coords(1)
@@ -46,7 +46,7 @@ def main() -> None:
         temperature[0].set_value(n, "T", 25.0 * i)  # 0, 25, 50, 75, 100 °C
 
     # ── Field → field: the law applied node by node ──────────────────────────
-    young = law.interpolate(temperature)
+    young = law.interpolate_node_field(temperature)
     print("composante produite :", young.components())  # ['young']
     for i, n in enumerate(nodes):
         t = temperature[0].value(n, "T")

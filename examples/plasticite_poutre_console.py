@@ -26,7 +26,7 @@ pyrucast knows NOTHING about Newton. It provides the pointwise operators:
   (reprojection of a field onto the support/components of another), which
   replace every nodal loop: `residual = f_ext - f_int`, `u = u + du`;
 - an `Evolution` with field values for the **loading history**: the load of each
-  step is interpolated at the pseudo-time (`load_evo.interpolate(t)`).
+  step is interpolated at the pseudo-time (`load_evo.interpolate_node_field(t)`).
 
 The example assembles its own Newton loop: residual `r = F_ext − F_int`,
 increment `δu = K⁻¹ r`, `u ← u + δu`, and the carry-over of the internal state
@@ -145,7 +145,7 @@ def main():
         # interpolation of the Evolution (nodal force field of the step).
         t = step / nsteps
         load_p = p_max_load * t  # nominal shear at the tip (for the display)
-        load_scaled = load_evo.interpolate(t)
+        load_scaled = load_evo.interpolate_node_field(t)
         # Norm of the step load (relative scale of the residual): xᵀx of the field.
         ext_norm = pyrucast.measure.xtx(load_scaled) ** 0.5
         tol = 1e-6 * ext_norm + 1e-12

@@ -81,7 +81,8 @@ def test_contact_stops_the_strip_on_the_floor():
         "times": [0.0, 0.25, 0.5, 0.75, 1.0],
         "materials": materials,
         "loads": pc.Evolution(
-            [(0.0, pull * 0.0 | floor_at), (1.0, pull * 40.0 | floor_at)]
+            [(0.0, pull * 0.0 | floor_at), (1.0, pull * 40.0 | floor_at)],
+            abscissa_type="t",
         ),
     }
     pc.stepping.step_by_step(data)
@@ -122,7 +123,9 @@ def test_automatic_control_cuts_a_large_step_and_lands_on_the_target():
         "model": model,
         "times": [0.0, 1.0],
         "materials": materials,
-        "loads": pc.Evolution([(0.0, unit * 0.0), (1.0, unit * 5.0)]),
+        "loads": pc.Evolution(
+            [(0.0, unit * 0.0), (1.0, unit * 5.0)], abscissa_type="t"
+        ),
         "automatic": True,
         "automatic_target": 1e-3,
         "save_times": [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
@@ -184,7 +187,8 @@ def test_adaptive_steps_reach_the_targets_of_a_plastic_pull():
             [
                 (0.0, _value(support, "imposed", 0.0)),
                 (2.0, _value(support, "imposed", 8e-3 * L)),
-            ]
+            ],
+            abscissa_type="t",
         ),
         "adaptive_step": True,
     }

@@ -22,7 +22,7 @@ def materials_at(problem, temperature, t):
     at_points = element_field.interp_to_gauss(
         temperature.filter_components(["T"]), problem.fespace
     )
-    varied = problem.laws.interpolate(at_points)
+    varied = problem.laws.interpolate_element_field(at_points)
     # One zone per space: the zones of several physics sharing a space are
     # fused (a constant both read, such as `rho`, appears once), the law
     # outputs leave them, and the laws' zone joins them.
