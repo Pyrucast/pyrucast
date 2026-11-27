@@ -500,3 +500,38 @@ fn a_cycle_is_refused_by_name() {
     assert!(e.contains("cycle"), "should say what is wrong: {e}");
     assert!(e.contains("Knot"), "should name the object: {e}");
 }
+
+/// A law saved with the FE space of its support comes back placed on that
+/// subspace — the same object, not a copy.
+#[test]
+fn a_law_keeps_its_support_through_the_archive() -> Result<()> {
+    use pyrucast::containers::evolution::{Evolution, Input, OutOfRange};
+    use pyrucast::containers::field::SubField;
+    use pyrucast::containers::finite_element_space::FiniteElementSpace;
+
+    let (_coords, mesh) = line(2)?;
+    let fes = FiniteElementSpace::lagrange1(&mesh)?;
+    let mut law = Evolution::from_scalars(vec![(20.0, 210e3), (320.0, 190e3)], OutOfRange::Clamp)?
+        .with_support(&fes)?;
+    law.set_abscissa_types(vec!["T".into()])?;
+    law.set_ordinate_type("E".into())?;
+
+    let path = tmp("law.pyr");
+    archive::save(&path, &[("law", &law as &dyn ArchiveRoot), ("fes", &fes)])?;
+    let mut back = archive::load(&path)?;
+    let law2 = back.evolution("law")?;
+    let fes2 = back.fespace("fes")?;
+
+    let sub = law2.get(0)?;
+    let support = sub
+        .read()
+        .support()
+        .cloned()
+        .expect("the law keeps a support");
+    assert!(support.same_object(&fes2.get(0)?));
+    assert_eq!(sub.read().abscissa_types(), ["T"]);
+    let zone = law2.interpolate_element_field(Input::Uniform(&[("T", 170.0)]), None)?;
+    assert!(zone.get(0)?.read().support().same_object(&fes2.get(0)?));
+    assert_eq!(zone.get(0)?.read().value(0, 0, "E")?, 200e3);
+    Ok(())
+}

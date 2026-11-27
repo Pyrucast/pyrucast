@@ -11,9 +11,7 @@
 use pyrucast::aggregate::Aggregate;
 use pyrucast::atoms::{ElementType, Node};
 use pyrucast::containers::element_field::ElementField;
-use pyrucast::containers::evolution::{
-    Evolution, Interpolated, OutOfRange, SubEvolution, SubValue,
-};
+use pyrucast::containers::evolution::{Evolution, OutOfRange, SubEvolution};
 use pyrucast::containers::field::{Field, SubField};
 use pyrucast::containers::finite_element_space::FiniteElementSpace;
 use pyrucast::containers::matrix::{DofOrdering, SubMatrix, Symmetry};
@@ -171,23 +169,14 @@ fn un_champ_aux_points_de_gauss_porte_le_materiau() -> Result<()> {
 #[test]
 fn une_evolution_interpole_scalaires_et_champs() -> Result<()> {
     // Courbe scalaire X→Y : 0→10, 1→20.
-    let se = SubEvolution::new(
-        vec![(0.0, SubValue::Scalar(10.0)), (1.0, SubValue::Scalar(20.0))],
-        OutOfRange::Error,
-    )?;
-    match se.interpolate(0.5, None)? {
-        SubValue::Scalar(v) => assert_eq!(v, 15.0),
-        _ => unreachable!(),
-    }
+    let se = SubEvolution::from_scalars(vec![(0.0, 10.0), (1.0, 20.0)], OutOfRange::Error)?;
+    assert_eq!(se.interpolate_scalar(&[("absc1", 0.5)], None)?, 15.0);
     // Hors plage : Error (défaut) lève ; surcharge Clamp → extrémité.
-    assert!(se.interpolate(2.0, None).is_err());
+    assert!(se.interpolate_scalar(&[("absc1", 2.0)], None).is_err());
 
     // Agrégat scalaire → liste de flottants.
     let e = Evolution::from_scalars(vec![(0.0, 10.0), (1.0, 20.0)], OutOfRange::Error)?;
-    match e.interpolate(0.5, None)? {
-        Interpolated::Scalars(v) => assert_eq!(v, vec![15.0]),
-        _ => unreachable!(),
-    }
+    assert_eq!(e.interpolate_scalars(&[("absc1", 0.5)], None)?, vec![15.0]);
     Ok(())
 }
 // ANCHOR_END: evolution

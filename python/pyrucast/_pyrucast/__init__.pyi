@@ -1189,8 +1189,8 @@ class ElementField:
 @typing.final
 class Evolution:
     r"""
-    An aggregate of tabulated curves (one `SubEvolution` per zone), interpolated
-    linearly against a variable (often time).
+    An aggregate of tabulated curves, interpolated linearly against named
+    variables (often time).
     
     Build high-level with `Evolution(steps, out_of_range="error")` where each
     step is `(abscissa, value)` and `value` is a whole `NodeField`,
@@ -1207,46 +1207,83 @@ class Evolution:
     def frames(self) -> builtins.list[typing.Any]:
         r"""
         The tabulated values as whole fields, one per shared abscissa: a
-        `list[NodeField]` or a `list[ElementField]`. Raises for scalars.
+        `list[NodeField]` or a `list[ElementField]` — the tabulated fields
+        themselves, shared, not copies. Raises for scalars.
         """
-    def __new__(cls, steps: typing.Sequence[tuple[typing.Any, typing.Any]], out_of_range: typing.Optional[builtins.str] = None, abscissa_type: typing.Optional[typing.Any] = None, ordinate_type: typing.Optional[builtins.str] = None) -> Evolution:
+    def __new__(cls, steps: typing.Sequence[tuple[typing.Any, typing.Any]], out_of_range: typing.Optional[builtins.str] = None, abscissa_type: typing.Optional[typing.Any] = None, ordinate_type: typing.Optional[builtins.str] = None, support: typing.Optional[FiniteElementSpace] = None) -> Evolution:
         r"""
-        `Evolution(steps, out_of_range="error")` — build from whole values
-        tabulated at each abscissa; `out_of_range` (default `"error"`) is
-        the policy of every curve built, the evolution keeping none of its
-        own. `steps` is a list of `(abscissa, value)`
-        where `value` is a float, a `NodeField` or an `ElementField`; the kind
-        is taken from the first step. Whole fields are transposed into one
-        curve per zone. The abscissa is a float, or a tuple of floats for a
-        table of several variables (`((T, phi), value)`), read hierarchically
-        — see `SubEvolution`; `abscissa_type` is then a tuple of names.
+        `Evolution(steps, out_of_range="error", abscissa_type=None,
+        ordinate_type=None, support=None)` — build from whole values tabulated
+        at each abscissa.
+        
+        - `steps`: a list of `(abscissa, value)` where `value` is a float, a
+          `NodeField` or an `ElementField`; the kind is taken from the first
+          step. Whole fields are transposed into one curve per zone, their zones
+          **shared**, not copied. The abscissa is a float, or a tuple of floats
+          for a table of several variables (`((T, phi), value)`), read
+          hierarchically — see `SubEvolution`.
+        - `out_of_range`: the policy of every curve built (default `"error"`),
+          the evolution keeping none of its own.
+        - `abscissa_type`, `ordinate_type`: as for `SubEvolution`, set on every
+          curve; `None` names them `absc1`, … and `"value"`. An evolution read
+          by `step_by_step` as a function of time names its variable `"t"`.
+        - `support`: a `FiniteElementSpace` — floats only. The law is placed
+          once on each of its subspaces, one curve per subspace: one law per
+          material when it is a model's `fespace()`.
         """
     def abscissa_type(self) -> typing.Any:
         r"""
-        The abscissa types of the first curve: a name for a curve, a tuple of
-        names for a table, or `None`. Each curve keeps its own — `E(T)` beside
-        `sigma_y(T, phi)` — see `SubEvolution.abscissa_type`.
+        The variable names of the first curve: a name for a curve, a tuple of
+        names for a table (`None` only for an empty evolution). Each curve keeps
+        its own — `E(T)` beside `sigma_y(T, phi)` — see
+        `SubEvolution.abscissa_type`.
         """
     def ordinate_type(self) -> typing.Optional[builtins.str]:
         r"""
-        The ordinate's physical type (scalar evolutions), or `None`.
+        What the first law gives; `None` for an evolution of fields.
         """
-    def interpolate(self, x: typing.Any, out_of_range: typing.Optional[builtins.str] = None) -> typing.Any:
+    def rename_abscissa(self, old: builtins.str, new: builtins.str) -> Evolution:
         r"""
-        Interpolate at `x`.
+        A new evolution where every curve reading `old` reads `new`; the other
+        curves are shared as they are, and this one keeps its names. Raises if
+        no curve reads `old`, or one that does already reads `new`.
+        """
+    def interpolate_scalars(self, x: typing.Any, out_of_range: typing.Optional[builtins.str] = None) -> builtins.list[builtins.float]:
+        r"""
+        Every law at uniform values `x`: a `list[float]`, one per curve, in
+        curve order. The supports play no part.
         
-        - `x` a **float** (curves) or a **tuple of floats** (tables) → every
-          curve interpolated and regrouped: a `list[float]` for scalars, a
-          `NodeField` / `ElementField` for fields;
-        - `x` a **`NodeField`** or **`ElementField`** → that field mapped
-          through every **scalar** curve, like `cos` through a field: each curve
-          reads the input's components named like its `abscissa_type` and
-          writes one component, named after its `ordinate_type`, on the same
-          support — material laws `E(T)`, `sigma_y(T, phi)` evaluated at the
-          state in one call.
+        `x` gives each variable its value, read by name: a list of
+        `(name, value)` pairs (`[("T", 170.0), ("t", 2.0)]`), a float (the
+        variable `absc1`) or a tuple of floats (`absc1`, `absc2`, …). Each
+        curve reads its own variables and ignores the others; a variable a
+        curve reads and `x` lacks raises. Out of range, each curve applies its
+        own `out_of_range` policy; the `out_of_range` argument, when given,
+        overrides them all for this query.
+        """
+    def interpolate_node_field(self, x: typing.Any, out_of_range: typing.Optional[builtins.str] = None) -> NodeField:
+        r"""
+        A `NodeField`: every table of node fields at uniform values `x` (as for
+        `interpolate_scalars`), one zone per curve; or the `NodeField` `x`
+        mapped through every law like `cos` — each law reading its variables
+        from the components named like them and writing one component, named
+        after its ordinate, on the input's zones. A law with a support raises:
+        it applies at Gauss points.
+        """
+    def interpolate_element_field(self, x: typing.Any, out_of_range: typing.Optional[builtins.str] = None) -> ElementField:
+        r"""
+        An `ElementField`, one zone per support carrying one component per
+        curve that applies there:
         
-        Out of range, each curve applies its own `out_of_range` policy; the
-        `out_of_range` argument, when given, overrides them all for this query.
+        - tables of element fields at uniform values `x`: their values;
+        - laws at uniform values `x`: a constant zone on each law's support
+          (a law without one raises);
+        - laws at the `ElementField` `x`: on each input zone, the laws whose
+          support is that zone's, or that have none. A zone no law applies on
+          is left out; a law whose support no input zone lies on raises.
+        
+        Two laws giving one component on one support raise, as does a table of
+        fields at a field.
         """
     def plot(self, view: typing.Optional[tuple[builtins.float, builtins.float, builtins.float]] = None, save: typing.Optional[builtins.str | os.PathLike | pathlib.Path] = None, show_axes: builtins.bool = True, mesh: typing.Optional[Mesh] = None, component: typing.Optional[builtins.str] = None, vmin: typing.Optional[builtins.float] = None, vmax: typing.Optional[builtins.float] = None, cmap: typing.Optional[builtins.str] = None, smooth: builtins.int = 4, frame: typing.Optional[builtins.int] = None, revolve: builtins.bool = False, revolve_angle: builtins.float = 360.0, x_label: typing.Optional[builtins.str] = None, y_label: typing.Optional[builtins.str] = None, title: typing.Optional[builtins.str] = None) -> None:
         r"""
@@ -1257,9 +1294,9 @@ class Evolution:
         `save` writes a PNG/SVG (a single `frame`, default = last for fields);
         omit it for the interactive window. `mesh` supplies the surface for
         field evolutions (node frames default to a point cloud). `x_label` /
-        `y_label` label the curve's axes; `title` names the figure — above a
-        curve, below a field frame (or as the window title), as for
-        `Mesh.plot`.
+        `y_label` label the curve's axes, by default the variable's and the
+        ordinate's names; `title` names the figure — above a curve, below a
+        field frame (or as the window title), as for `Mesh.plot`.
         `revolve` / `revolve_angle` sweep an axisymmetric plot into its body
         of revolution — see `SubMesh.plot`.
         """
@@ -5159,8 +5196,9 @@ class SubElementField:
 @typing.final
 class SubEvolution:
     r"""
-    One tabulated curve: a sorted list of abscissas with the matching values
-    (a float, a `SubNodeField` or a `SubElementField`), interpolated linearly.
+    One tabulated curve or table: a sorted list of abscissas with the matching
+    values — all floats (a law), all `SubNodeField`s or all `SubElementField`s
+    — interpolated linearly.
     
     Build with `SubEvolution(samples, out_of_range="error")` where `samples`
     is a list of `(abscissa, value)` pairs; compose several curves into an
@@ -5171,29 +5209,49 @@ class SubEvolution:
         r"""
         The stored out-of-range policy name.
         """
-    def __new__(cls, samples: typing.Sequence[tuple[typing.Any, typing.Any]], out_of_range: typing.Optional[builtins.str] = None, abscissa_type: typing.Optional[typing.Any] = None, ordinate_type: typing.Optional[builtins.str] = None) -> SubEvolution:
+    def __new__(cls, samples: typing.Sequence[tuple[typing.Any, typing.Any]], out_of_range: typing.Optional[builtins.str] = None, abscissa_type: typing.Optional[typing.Any] = None, ordinate_type: typing.Optional[builtins.str] = None, support: typing.Optional[SubFiniteElementSpace] = None) -> SubEvolution:
         r"""
         `SubEvolution(samples, out_of_range="error", abscissa_type=None,
-        ordinate_type=None)` — one curve, or one table. `samples` is a list of
-        `(abscissa, value)`; the abscissa is a float for a curve, a tuple of
-        floats for a table of several variables (`((T, phi), value)`), read
-        hierarchically — grouped by the first variable, then the second… — so
-        the groups need not share their abscissas. The values must all be of
-        the same kind (and, for fields, on the same support). `out_of_range`
-        defaults to `"error"`. `abscissa_type` names the physical type of each
-        variable — a name, or a tuple of names for a table — used to label plots
-        and to select the field components a field is read from when it is
-        interpolated; `ordinate_type` names the value's type (scalar curves
-        only).
+        ordinate_type=None, support=None)` — one curve, or one table.
+        
+        - `samples`: a list of `(abscissa, value)`. The abscissa is a float for
+          a curve, a tuple of floats for a table of several variables
+          (`((T, phi), value)`), read hierarchically — grouped by the first
+          variable, then the second… — so the groups need not share their
+          abscissas. The values are all floats, all `SubNodeField`s or all
+          `SubElementField`s on one support; fields are **shared**, not copied:
+          a field changed afterwards changes the table (`field * 1.0` freezes a
+          value).
+        - `out_of_range`: `"error"` (default), `"clamp"` or `"extrapolate"`.
+        - `abscissa_type`: the name of each variable — a name, or a tuple of
+          names for a table. It is what the curve reads from its input. `None`
+          names them `absc1`, `absc2`, … from the number of variables.
+        - `ordinate_type`: what a law gives — the component it produces. `None`
+          names it `"value"` on a table of floats; a table of fields has none,
+          its components naming its values.
+        - `support`: the `SubFiniteElementSpace` at whose Gauss points a law
+          applies; `None`, wherever it is handed a zone. Floats only.
         """
     def abscissa_type(self) -> typing.Any:
         r"""
-        The abscissa's physical type: a name for a curve, a tuple of names for
-        a table, or `None`.
+        The name of each variable: a name for a curve, a tuple of names for a
+        table. Never `None`: unnamed, they are `absc1`, `absc2`, …
         """
     def ordinate_type(self) -> typing.Optional[builtins.str]:
         r"""
-        The ordinate's physical type (scalar curves), or `None`.
+        What a law gives (`"value"` unless named); `None` on a table of fields.
+        """
+    def support(self) -> typing.Optional[SubFiniteElementSpace]:
+        r"""
+        The `SubFiniteElementSpace` at whose Gauss points a law applies, or
+        `None` — a law that applies wherever it is handed a zone, or a table of
+        fields.
+        """
+    def rename_abscissa(self, old: builtins.str, new: builtins.str) -> SubEvolution:
+        r"""
+        A copy of this curve whose variable `old` is named `new`; this one
+        keeps its names, and the values are shared. Raises if the curve reads
+        no `old`, or already reads a `new`.
         """
     def __len__(self) -> builtins.int:
         r"""
@@ -5204,20 +5262,30 @@ class SubEvolution:
         The sorted abscissas: floats for a curve, tuples of floats for a table
         (in lexicographic order).
         """
-    def interpolate(self, x: typing.Any, out_of_range: typing.Optional[builtins.str] = None) -> typing.Any:
+    def interpolate_scalar(self, x: typing.Any, out_of_range: typing.Optional[builtins.str] = None) -> builtins.float:
         r"""
-        Interpolate at `x`.
+        The value of a law at `x`, a float.
         
-        - `x` a **float** (a curve) or a **tuple of floats** (a table) → a
-          float / `SubNodeField` / `SubElementField`, the value at `x`;
-        - `x` a **`SubNodeField`** or **`SubElementField`** → a field of the
-          same support whose every entry is this **scalar** curve or table
-          evaluated at the input's `abscissa_type` components (applied like
-          `cos` to a field). The output component is named after
-          `ordinate_type`.
-        
+        `x` gives each variable its value, read by name: a list of
+        `(name, value)` pairs (`[("T", 170.0)]`), a float (the variable
+        `absc1`) or a tuple of floats (`absc1`, `absc2`, …). Names the curve
+        does not read are ignored; a variable it reads and `x` lacks raises.
         `out_of_range` (`"error"` / `"clamp"` / `"extrapolate"`) overrides the
         stored policy for this query.
+        """
+    def interpolate_node_field(self, x: typing.Any, out_of_range: typing.Optional[builtins.str] = None) -> SubNodeField:
+        r"""
+        A `SubNodeField`: a table of node fields at uniform values `x` (as for
+        `interpolate_scalar`), or a law applied like `cos` to the
+        `SubNodeField` `x` — its variables read from the components named like
+        them, its output named after its ordinate, on the same support.
+        """
+    def interpolate_element_field(self, x: typing.Any, out_of_range: typing.Optional[builtins.str] = None) -> SubElementField:
+        r"""
+        A `SubElementField`: a table of element fields at uniform values `x`;
+        a law at uniform values, as a constant zone on its support; or a law
+        applied like `cos` to the `SubElementField` `x`, which must lie on the
+        law's support when it has one.
         """
     def plot(self, view: typing.Optional[tuple[builtins.float, builtins.float, builtins.float]] = None, save: typing.Optional[builtins.str | os.PathLike | pathlib.Path] = None, show_axes: builtins.bool = True, mesh: typing.Optional[Mesh] = None, component: typing.Optional[builtins.str] = None, vmin: typing.Optional[builtins.float] = None, vmax: typing.Optional[builtins.float] = None, cmap: typing.Optional[builtins.str] = None, smooth: builtins.int = 4, frame: typing.Optional[builtins.int] = None, revolve: builtins.bool = False, revolve_angle: builtins.float = 360.0, x_label: typing.Optional[builtins.str] = None, y_label: typing.Optional[builtins.str] = None, title: typing.Optional[builtins.str] = None) -> None:
         r"""

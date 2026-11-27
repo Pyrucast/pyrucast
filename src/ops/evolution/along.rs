@@ -2,7 +2,7 @@
 //! component against the distance travelled along a path of points.
 
 use crate::aggregate::Aggregate;
-use crate::containers::evolution::{Evolution, OutOfRange, SubEvolution, SubValue};
+use crate::containers::evolution::{Evolution, OutOfRange, SubEvolution};
 use crate::containers::field::Field;
 use crate::containers::mesh::Mesh;
 use crate::containers::node_field::NodeField;
@@ -123,9 +123,10 @@ pub fn along(field: &NodeField, line: &Mesh, components: &[&str]) -> Result<Evol
         let samples = abscissas
             .iter()
             .enumerate()
-            .map(|(i, &s)| (s, SubValue::Scalar(values[i * n_comp + k])))
+            .map(|(i, &s)| (s, values[i * n_comp + k]))
             .collect();
-        let sub = SubEvolution::new(samples, OutOfRange::Error)?.with_ordinate_type(Some(name))?;
+        let sub =
+            SubEvolution::from_scalars(samples, OutOfRange::Error)?.with_ordinate_type(name)?;
         out.add_sub(Handle::new(sub))?;
     }
     Ok(out)
