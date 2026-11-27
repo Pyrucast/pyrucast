@@ -103,9 +103,10 @@ le tableau est lu par le protocole tampon puis copié une fois.
 Quelques types Rust **ne sont pas** exposés en classes Python : ce sont des
 détails d'implémentation (`SubModelKind`, le trait que chaque physique
 implémente derrière `SubModel` ;
-`DofOrdering`, l'ordonnancement des DOFs d'une `SubMatrix` ; `SubValue`,
-`OutOfRange`, `ValueKind` et `Interpolated`, internes à l'`Evolution` — une
-valeur tabulée se passe directement en scalaire ou en champ, la politique
+`DofOrdering`, l'ordonnancement des DOFs d'une `SubMatrix` ; `Values`,
+`Input`, `OutOfRange` et `ValueKind`, internes à l'`Evolution` — une valeur
+tabulée se passe directement en scalaire ou en champ, l'entrée d'une
+interpolation en liste de couples `(nom, valeur)` ou en champ, la politique
 hors-plage en chaîne `"error"`/`"clamp"`/`"extrapolate"`).
 
 Les sous-objets `Sub*` (`SubMesh`, `SubFiniteElementSpace`, `SubNodeField`,

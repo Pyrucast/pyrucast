@@ -52,6 +52,10 @@ déplacements, `behaviour` contient la contrainte qu'écrit la loi (`S_*` ou
 | `t_ref` | température sans dilatation | `TEMPERATURE_REFERENCE` |
 | `hooks` | procédures utilisateur, par nom (`HOOKS`) | `REEV_MEC`, `PERSO1`, `AUTOPILO`… |
 
+Une `Evolution` donnée à `materials`, `loads` ou `temperature` est lue au
+temps courant sous le nom `t` : elle se construit avec `abscissa_type="t"`
+(voir [Des variables nommées](evolution.md#des-variables-nommées)).
+
 Les réglages et leurs valeurs par défaut sont ceux de `PAS_DEFA` :
 `precision` et `strain_precision` (1e-4), `max_iterations` (49, 250 en
 convergence forcée ou piloté), `delta_iterations` (10), `max_substeps` (100),
