@@ -51,7 +51,7 @@ exclude = [
     # Dev-only tooling and internal notes, irrelevant to a crates.io consumer.
     "/.claude/", "/.github/", "recall.config.json", "/script/",
     ".git-blame-ignore-revs", "ROADMAP.md", "CONVENTIONS.md",
-    "PAS-A-PAS-CAST3M.md",
+    "PAS-A-PAS-CAST3M.md", "MAILLAGE-QUADRANGULAIRE.md",
     # Code removed for a while, kept to be put back: neither compiled nor
     # published. This very pattern made the 0.5.0 release fail: unanchored, it
     # also took away `src/archive/`, the archive module that `lib.rs` declares
