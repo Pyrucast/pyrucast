@@ -2358,10 +2358,12 @@ impl Evolution {
     }
 
     /// Build an `Evolution` from whole node fields tabulated at each abscissa
-    /// (time-major). The fields are **transposed** into one curve per zone:
-    /// zones are identified by their support (matched across steps), so every
-    /// step must carry the same set of supports as the first. The zones are
-    /// **shared**, not copied. Every curve takes `out_of_range` as its policy.
+    /// (time-major). The fields are **transposed** into one curve per
+    /// sub-field: the zones of every step are grouped by support and
+    /// components, and each group is a curve tabulated at the abscissas of the
+    /// steps that carry it — a zone may appear or end at any step. The zones
+    /// are **shared**, not copied. Every curve takes `out_of_range` as its
+    /// policy.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -2378,7 +2380,7 @@ impl Evolution {
     /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
     /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
     /// // The fields are given **by date**; the evolution transposes them into
-    /// // one curve per zone, the zones being matched by their support.
+    /// // one curve per zone, matched across dates by support and components.
     /// let e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// assert_eq!(e.len(), cold.len());
     /// assert_eq!(e.frame_count()?, 2);
@@ -2394,8 +2396,9 @@ impl Evolution {
     }
 
     /// Build an `Evolution` from whole element fields tabulated at each
-    /// abscissa (time-major). Transposed into one curve per FE subspace zone,
-    /// matched across steps by support — see [`Evolution::from_node_fields`].
+    /// abscissa (time-major). Transposed into one curve per sub-field, grouped
+    /// across steps by FE subspace and components — see
+    /// [`Evolution::from_node_fields`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -2419,8 +2422,8 @@ impl Evolution {
     /// #     f
     /// # };
     /// # let (cold, hot) = (make(20.0), make(120.0));
-    /// // Element fields transpose like nodal fields: one curve per FE
-    /// // subspace, matched by its support.
+    /// // Element fields transpose like nodal fields: one curve per zone,
+    /// // matched by its FE subspace and components.
     /// let e = Evolution::from_element_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// assert_eq!(e.frame_count()?, 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -2454,8 +2457,9 @@ fn element_support_mesh(field: &ElementField) -> Result<crate::containers::mesh:
 }
 
 /// Whole fields tabulated at each abscissa (time-major), transposed into one
-/// curve per zone of the first: the zones are matched across steps by their
-/// support, and shared. Every step must carry the supports of the first.
+/// curve per sub-field: the zones of every step are grouped by support and
+/// components, in order of first appearance, and each group is a curve
+/// tabulated at the abscissas of the steps that carry it. The zones are shared.
 fn transposed<A, F>(
     samples: &[(A, &F)],
     what: &str,
@@ -2466,36 +2470,36 @@ where
     F: Aggregate,
     F::Sub: SubField,
 {
-    let Some(&(_, first)) = samples.first() else {
+    if samples.is_empty() {
         return Err(PyrucastError::Message(format!(
             "Evolution::{what}: no sample"
         )));
-    };
-    if first.is_empty() {
-        return Err(PyrucastError::Message(format!(
-            "Evolution::{what}: the first field has no zone"
-        )));
     }
-    let mut evolution = Evolution {
-        subs: Vec::with_capacity(first.len()),
-    };
-    for zone in first.iter() {
-        let support = zone.read().support();
-        let mut tabulated = Vec::with_capacity(samples.len());
-        for (x, field) in samples {
-            let on = field
-                .iter()
-                .find(|h| h.read().support().same_object(&support))
-                .ok_or_else(|| {
-                    PyrucastError::Message(format!(
-                        "Evolution::{what}: a step is missing a zone present in the first step"
-                    ))
-                })?;
-            tabulated.push((x.clone(), on.clone()));
+    let mut groups: Vec<Vec<(A, Handle<F::Sub>)>> = Vec::new();
+    for (x, field) in samples {
+        for zone in field.iter() {
+            // Read once, the guard dropped before a group's first zone is
+            // read: a field tabulated at two abscissas is one handle.
+            let (support, components) = {
+                let z = zone.read();
+                (z.support(), z.components().to_vec())
+            };
+            let same = |group: &Vec<(A, Handle<F::Sub>)>| {
+                let first = group[0].1.read();
+                first.support().same_object(&support) && first.components() == components
+            };
+            match groups.iter_mut().find(|g| same(g)) {
+                Some(group) => group.push((x.clone(), zone.clone())),
+                None => groups.push(vec![(x.clone(), zone.clone())]),
+            }
         }
-        evolution.subs.push(Handle::new(curve(tabulated)?));
     }
-    Ok(evolution)
+    Ok(Evolution {
+        subs: groups
+            .into_iter()
+            .map(|tabulated| curve(tabulated).map(Handle::new))
+            .collect::<Result<_>>()?,
+    })
 }
 
 // ─── Archive ────────────────────────────────────────────────────────────────
@@ -2770,6 +2774,85 @@ mod tests {
         let sub = field.get(0).unwrap().read();
         assert_eq!(sub.get(0, 0).unwrap(), 5.0);
         assert_eq!(sub.get(1, 0).unwrap(), 10.0);
+    }
+
+    #[test]
+    fn each_zone_makes_a_curve_where_it_appears() {
+        // A from t = 0 to 1, B from t = 1 to 2: a curve each, on its own steps.
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let support = |x: f64| {
+            let nd = Node::create_in(coords.clone(), &[x]).unwrap();
+            let mut sm = SubMesh::new(coords.clone(), ElementType::POI1);
+            sm.add_cell(&[nd.id()]).unwrap();
+            Handle::new(sm)
+        };
+        let (a, b) = (support(0.0), support(1.0));
+        let field = |zones: &[(&Handle<SubMesh>, f64)]| {
+            let mut f = NodeField::default();
+            for &(sm, v) in zones {
+                f.add_sub(Handle::new(node_field(sm, &[v]))).unwrap();
+            }
+            f
+        };
+        let steps = [
+            (0.0, field(&[(&a, 0.0)])),
+            (1.0, field(&[(&a, 10.0), (&b, 5.0)])),
+            (2.0, field(&[(&b, 7.0)])),
+        ];
+        let steps: Vec<(f64, &NodeField)> = steps.iter().map(|(t, f)| (*t, f)).collect();
+        let held = Evolution::from_node_fields(&steps, OutOfRange::Clamp).unwrap();
+        assert_eq!(held.len(), 2);
+        assert_eq!(held.get(0).unwrap().read().abscissas(), [0.0, 1.0]);
+        assert_eq!(held.get(1).unwrap().read().abscissas(), [1.0, 2.0]);
+        let values = |t: f64| -> Vec<f64> {
+            let f = held
+                .interpolate_node_field(Input::Uniform(&at(t)), None)
+                .unwrap();
+            f.iter().map(|z| z.read().get(0, 0).unwrap()).collect()
+        };
+        assert_eq!(values(0.5), [5.0, 5.0]);
+        assert_eq!(values(1.5), [10.0, 6.0]);
+        // Out of its steps, a curve applies its policy: B starts at t = 1.
+        let strict = Evolution::from_node_fields(&steps, OutOfRange::Error).unwrap();
+        let err = strict
+            .interpolate_node_field(Input::Uniform(&at(0.5)), None)
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("outside the tabulated range [1, 2]"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn two_zones_on_one_support_make_two_curves() {
+        // E and ν in two zones of one subspace, at every step: a curve each.
+        let fes = subspaces(1);
+        let step = |e: f64, nu: f64| {
+            let mut f = ElementField::default();
+            for (name, v) in [("E", e), ("nu", nu)] {
+                let z = ElementField::new(&fes, vec![name.into()])
+                    .unwrap()
+                    .get(0)
+                    .unwrap();
+                z.write().set_uniform(name, v).unwrap();
+                f.add_sub(z).unwrap();
+            }
+            f
+        };
+        let (f0, f1) = (step(1.0, 0.3), step(2.0, 0.4));
+        let e =
+            Evolution::from_element_fields(&[(0.0, &f0), (1.0, &f1)], OutOfRange::Error).unwrap();
+        assert_eq!(e.len(), 2);
+        let at_1 = e
+            .interpolate_element_field(Input::Uniform(&at(1.0)), None)
+            .unwrap();
+        let value = |name: &str| {
+            at_1.iter()
+                .find_map(|z| z.read().value(0, 0, name).ok())
+                .unwrap()
+        };
+        assert_eq!((value("E"), value("nu")), (2.0, 0.4));
     }
 
     // ─── Names & field-through-curve interpolation ───────────────────────────

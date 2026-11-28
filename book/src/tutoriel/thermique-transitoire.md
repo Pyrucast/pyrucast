@@ -216,6 +216,16 @@ une fenêtre, elle montre le maillage avec un **curseur** qui passe d'un
 instant à l'autre. Pour ce livre, `frame` en fixe trois, sur une même échelle :
 de la température du fluide, −80 °C, à celle de l'alésage, 250 °C.
 
+**Les champs y entrent sur les zones de la température initiale.** Un champ
+calculé porte aussi, en zones à part, les nœuds de l'échange avec le fluide et
+ceux de l'alésage imposé, que les deux matériaux portent déjà ; la température
+initiale n'a que les zones des deux matériaux. Dans une évolution, chaque zone
+donne sa courbe, tabulée aux instants où elle existe : les courbes de l'échange
+et de l'alésage commenceraient à 150 s, et l'on ne choisit un instant par son
+numéro (`frame`) que si toutes les courbes ont les mêmes instants.
+`restrict_like(initiale)` lit chaque champ sur les zones de la température
+initiale.
+
 ![Température à 1 500 s](img/thermique-transitoire-t1500.svg)
 
 À 1 500 s, l'alésage vient d'atteindre 250 °C, et la chaleur n'a gagné que

@@ -266,12 +266,23 @@ def main() -> None:
     # FR — Les champs de température, un par instant, rangés dans une
     #      évolution : dans la fenêtre, un curseur passe d'un instant à
     #      l'autre. L'échelle va du fluide (−80 °C) à l'alésage (250 °C).
+    #      Chaque champ est lu sur les zones de la température initiale,
+    #      celles des deux matériaux : un champ calculé porte aussi, en zones à
+    #      part, les nœuds de l'échange et de l'alésage, et une évolution ne se
+    #      trace par numéro d'instant que si toutes ses courbes ont les mêmes
+    #      instants.
     # EN — The temperature fields, one per instant, stored in an evolution:
     #      in the window, a slider moves from one instant to the next. The
-    #      scale runs from the fluid (−80 °C) to the bore (250 °C).
+    #      scale runs from the fluid (−80 °C) to the bore (250 °C). Each field
+    #      is read on the zones of the initial temperature, those of the two
+    #      materials: a computed field also carries, in zones apart, the nodes
+    #      of the exchange and of the bore, and an evolution is plotted by
+    #      instant number only when all its curves share their instants.
+    initiale = resultats[0]["temperature"]
     champs = []
     for resultat in resultats:
-        champs.append((resultat["time"], resultat["temperature"]))
+        temperature = resultat["temperature"].restrict_like(initiale)
+        champs.append((resultat["time"], temperature))
     evolution = pc.Evolution(champs)
 
     for pas in PAS_TRACES:

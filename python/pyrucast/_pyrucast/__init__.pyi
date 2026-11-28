@@ -1226,8 +1226,10 @@ class Evolution:
         
         - `steps`: a list of `(abscissa, value)` where `value` is a float, a
           `NodeField` or an `ElementField`; the kind is taken from the first
-          step. Whole fields are transposed into one curve per zone, their zones
-          **shared**, not copied. The abscissa is a float, or a tuple of floats
+          step. Whole fields are transposed into one curve per zone — the
+          zones of every step grouped by support and components, each curve
+          tabulated at the steps that carry it — their zones **shared**, not
+          copied. The abscissa is a float, or a tuple of floats
           for a table of several variables (`((T, phi), value)`), read
           hierarchically — see `SubEvolution`.
         - `out_of_range`: the policy of every curve built (default `"error"`),

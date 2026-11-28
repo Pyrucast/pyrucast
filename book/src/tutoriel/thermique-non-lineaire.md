@@ -191,8 +191,10 @@ Au dernier instant, le point le plus froid est à 21,67 °C au lieu de
 ```
 
 **Pas de boucle de tracés : une évolution se parcourt.** Plutôt que de tracer
-les 101 instants l'un après l'autre, on range les champs, ramenés en °C, dans
-une `pc.Evolution` de champs, et on la trace d'un seul appel. Dans la fenêtre,
+les 101 instants l'un après l'autre, on range les champs, ramenés en °C et lus
+sur les zones de la température initiale comme au
+[transitoire](thermique-transitoire.md#le-champ-au-fil-du-temps), dans une
+`pc.Evolution` de champs, et on la trace d'un seul appel. Dans la fenêtre,
 un **curseur** sous la pièce passe d'un instant à l'autre : on le fait glisser
 à la souris, ou on avance d'un pas avec les flèches ← et →. Au-dessus du
 curseur s'affichent le numéro de l'instant et le temps, sous le nom donné par

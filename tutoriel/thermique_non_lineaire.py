@@ -313,15 +313,19 @@ def main() -> None:
     #      évolution et tracés d'un seul appel : dans la fenêtre, un curseur
     #      parcourt les instants. L'échelle reste celle du transitoire, du
     #      fluide (−80 °C) à l'alésage (250 °C). `frame` choisit l'instant de
-    #      l'image enregistrée : le pas 50, à 7 500 s.
+    #      l'image enregistrée : le pas 50, à 7 500 s. Comme au transitoire,
+    #      chaque champ est lu sur les zones de la température initiale.
     # EN — The 101 fields with radiation, back in °C, stored in an evolution
     #      and plotted in a single call: in the window, a slider runs through
     #      the instants. The scale stays the transient's, from the fluid
     #      (−80 °C) to the bore (250 °C). `frame` picks the saved image's
-    #      instant: step 50, at 7,500 s.
+    #      instant: step 50, at 7,500 s. As in the transient, each field is
+    #      read on the zones of the initial temperature.
+    initiale = avec["results"][0]["temperature"]
     champs = []
     for resultat in avec["results"]:
-        champs.append((resultat["time"], resultat["temperature"] - ZERO_ABSOLU))
+        temperature = resultat["temperature"].restrict_like(initiale)
+        champs.append((resultat["time"], temperature - ZERO_ABSOLU))
     evolution = pc.Evolution(champs, abscissa_type="t")
     evolution.plot(
         mesh=volume,

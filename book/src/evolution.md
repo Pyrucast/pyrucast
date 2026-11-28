@@ -97,14 +97,20 @@ La politique se donne à la construction (`out_of_range="clamp"`), se lit par
 
 `Evolution([(t₀, champ₀), (t₁, champ₁), …])` prend un champ entier par
 abscisse, un `NodeField` ou un `ElementField`. Elle en fait une courbe par
-zone : les zones sont celles du premier champ, et chaque champ suivant doit
-porter une zone sur chacun de ces supports ; une zone qu'il aurait en plus est
-ignorée. Toutes les valeurs d'une courbe ont le même support et les mêmes
-composantes. Le champ interpolé est posé sur le même support que les champs
-d'origine : il se combine avec eux zone à zone.
+zone : les zones de tous les champs sont rangées par support et par
+composantes, dans l'ordre où elles apparaissent, et chaque groupe devient une
+courbe, tabulée aux abscisses des champs qui le portent. Toutes les valeurs
+d'une courbe ont donc le même support et les mêmes composantes ; d'une courbe à
+l'autre, ils changent. Une zone peut apparaître ou disparaître à n'importe quel
+pas : hors des abscisses de sa courbe, la politique hors plage s'applique. Un
+chargement qui ne commence qu'à t = 1 se donne donc à zéro dès le premier pas :
+en `"error"`, sa courbe refuserait les instants d'avant, et en `"clamp"`, elle
+l'appliquerait en avance. Le champ interpolé est posé sur le même support que
+les champs d'origine : il se combine avec eux zone à zone.
 
-`shared_abscissas()` rend les abscisses, communes à toutes les zones, et
-`frames()` les champs tabulés, un par abscisse.
+`shared_abscissas()` rend les abscisses quand toutes les courbes ont les
+mêmes, et refuse sinon ; `frames()` rend alors les champs tabulés, un par
+abscisse.
 
 ```python
 {{#include ../../tests/python/test_doc_evolution.py:champ}}
