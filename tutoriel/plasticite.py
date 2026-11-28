@@ -159,7 +159,11 @@ def main() -> None:
         [(0.0, force * 0.0), (T_FINAL, force)], abscissa_type="t"
     )
     rampe_temperature = pc.Evolution(
-        [(0.0, t_debut), (T_FINAL, t_fin)], abscissa_type="t"
+        [
+            (0.0, pc.element_field.interp_to_gauss(t_debut, fes)),
+            (T_FINAL, pc.element_field.interp_to_gauss(t_fin, fes)),
+        ],
+        abscissa_type="t",
     )
 
     instants = []
@@ -177,7 +181,7 @@ def main() -> None:
         "times": instants,
         "materials": materiaux,
         "loads": rampe_force,
-        "temperature": rampe_temperature,
+        "variables": rampe_temperature,
         "t_ref": T_REF,
     }
     pc.stepping.step_by_step(sigma_y_constante)

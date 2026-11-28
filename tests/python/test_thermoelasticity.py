@@ -215,11 +215,9 @@ def _unit_square(hold):
     return mesh, nodes, model
 
 
-def _heated(mesh, value):
-    field = pyrucast.NodeField(mesh, ["T"])
-    for zone in field:
-        zone.add_to_component("T", value)
-    return field
+def _heated(model, value):
+    """A uniform prescribed temperature at the Gauss points of `model`."""
+    return pyrucast.ElementField(model.fespace(), [("T", value)])
 
 
 def _check(u, stress, nodes, expected):
@@ -233,7 +231,7 @@ def _check(u, stress, nodes, expected):
 
 @pytest.mark.parametrize("hold", sorted(OUT_OF_PLANE))
 def test_a_heated_plane_strain_body_dilates_out_of_plane(hold):
-    mesh, nodes, model = _unit_square(hold)
+    _mesh, nodes, model = _unit_square(hold)
     materials = pyrucast.element_field.material_field(
         model, [("E", 1.0), ("nu", NU_Z), ("alpha", 1.0)]
     )
@@ -241,8 +239,8 @@ def test_a_heated_plane_strain_body_dilates_out_of_plane(hold):
         "model": model,
         "times": [0.0, 1.0],
         "materials": materials,
-        "temperature": pyrucast.Evolution(
-            [(0.0, _heated(mesh, 0.0)), (1.0, _heated(mesh, 1.0))], abscissa_type="t"
+        "variables": pyrucast.Evolution(
+            [(0.0, _heated(model, 0.0)), (1.0, _heated(model, 1.0))], abscissa_type="t"
         ),
         "t_ref": 0.0,
     }

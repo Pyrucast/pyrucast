@@ -123,27 +123,25 @@ def _clamped_bar(law="elasticity"):
     return mesh, model
 
 
-def _uniform(mesh, component, value):
-    field = pc.NodeField(mesh, [component])
-    for zone in field:
-        zone.add_to_component(component, value)
-    return field
+def _temperature(model, value):
+    """A uniform prescribed temperature at the Gauss points of `model`."""
+    return pc.ElementField(model.fespace(), [("T", value)])
 
 
 def test_a_clamped_bar_carries_the_thermal_stress_of_a_prescribed_temperature():
-    mesh, model = _clamped_bar()
+    _mesh, model = _clamped_bar()
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("alpha", ALPHA)]
     )
     heating = pc.Evolution(
-        [(0.0, _uniform(mesh, "T", T_REF)), (1.0, _uniform(mesh, "T", 220.0))],
+        [(0.0, _temperature(model, T_REF)), (1.0, _temperature(model, 220.0))],
         abscissa_type="t",
     )
     data = {
         "model": model,
         "times": [0.0, 0.5, 1.0],
         "materials": materials,
-        "temperature": heating,
+        "variables": heating,
         "t_ref": T_REF,
     }
     pc.stepping.step_by_step(data)
@@ -164,7 +162,7 @@ def test_moduli_depending_on_temperature_keep_the_stress_secant(law):
     at every step — for an elastic law and for a plastic one below its yield
     stress, each computing its stress from its elastic strain with the moduli
     of the end of the step."""
-    mesh, model = _clamped_bar(law)
+    _mesh, model = _clamped_bar(law)
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("alpha", ALPHA), ("sigma_y", 1e6)]
     )
@@ -175,7 +173,7 @@ def test_moduli_depending_on_temperature_keep_the_stress_secant(law):
         out_of_range="extrapolate",
     )
     heating = pc.Evolution(
-        [(0.0, _uniform(mesh, "T", T_REF)), (3.0, _uniform(mesh, "T", 320.0))],
+        [(0.0, _temperature(model, T_REF)), (3.0, _temperature(model, 320.0))],
         abscissa_type="t",
     )
     data = {
@@ -183,7 +181,7 @@ def test_moduli_depending_on_temperature_keep_the_stress_secant(law):
         "times": [0.0, 1.0, 2.0, 3.0],
         "materials": materials,
         "material_laws": young,
-        "temperature": heating,
+        "variables": heating,
         "t_ref": T_REF,
     }
     pc.stepping.step_by_step(data)
@@ -209,14 +207,14 @@ def test_heating_then_pulling_equals_pulling_then_heating():
     )
     finals = []
     for heat_first in (True, False):
-        mesh, _fes, node, solid, model = _supported_strip()
+        _mesh, _fes, node, solid, model = _supported_strip()
         right = [node(NX, j) for j in range(NY + 1)]
         pull, support = _fix(solid, right, "u_x")
         model = model | pull
         materials = pc.element_field.material_field(
             model, [("E", E), ("nu", NU), ("alpha", ALPHA)]
         )
-        cold, hot = _uniform(mesh, "T", T_REF), _uniform(mesh, "T", 220.0)
+        cold, hot = _temperature(model, T_REF), _temperature(model, 220.0)
         rest = _on(support, "imposed", 0.0)
         pulled = _on(support, "imposed", 3e-3 * L)
         if heat_first:
@@ -238,7 +236,7 @@ def test_heating_then_pulling_equals_pulling_then_heating():
             "times": [0.0, 0.5, 1.0, 1.5, 2.0],
             "materials": materials,
             "material_laws": young,
-            "temperature": temperature,
+            "variables": temperature,
             "loads": loads,
             "t_ref": T_REF,
         }
