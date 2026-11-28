@@ -12,7 +12,14 @@ from functools import reduce
 from operator import or_
 
 from .. import element_field, node_field
-from .._pyrucast import ElementField, Evolution, FiniteElementSpace, Model, NodeField
+from .._pyrucast import (
+    ElementField,
+    Evolution,
+    FiniteElementSpace,
+    Model,
+    NodeField,
+    SubEvolution,
+)
 from .configuration import configurations
 
 __all__ = ["Problem", "describe_problem"]
@@ -30,53 +37,57 @@ def _of_time(spec, interpolate):
     return lambda _t: spec
 
 
-def _given_by_laws(laws):
-    """What each material law gives, and where: its support → the names its
-    curves give there, ``None`` keying the laws that apply on every zone."""
+def _constant_materials_at(materials, laws):
+    """The constant part of the materials as a function of time, built once.
+
+    Each zone loses the components a material law gives on its support (a law
+    without support: on every zone), an emptied zone goes, and the rest is
+    fused into one zone per support, as the physics read their materials. A
+    field is reduced and fused here. An ``Evolution`` of fields is reduced
+    curve by curve, each keeping its out-of-range policy and the name of its
+    variable, and the field it gives at an instant is fused then."""
     given = {}
-    for i in range(len(laws)):
-        law = laws[i]
+    for law in laws or ():
         given.setdefault(law.support(), set()).add(law.ordinate_type())
-    return given
+    everywhere = given.pop(None, set())
 
+    def kept(zone):
+        taken = everywhere | given.get(zone.support(), set())
+        return [c for c in zone.components() if c not in taken]
 
-def _constant_part(field, given):
-    """``field`` without what the laws give: each zone loses the components a
-    law gives on its support, an emptied zone goes, and the rest is fused into
-    one zone per support — how the physics read their materials. ``field``
-    itself when there is nothing to take out or to fuse."""
-    zones, changed = [], False
-    for zone in field:
-        taken = given.get(None, set()) | given.get(zone.support(), set())
-        kept = [c for c in zone.components() if c not in taken]
-        if len(kept) < len(zone.components()):
-            changed = True
-            if not kept:
-                continue
-            zone = zone.filter_components(kept)
-        zones.append(zone)
-    if not changed and len({z.support() for z in zones}) == len(zones):
-        return field
-    return element_field.consolidate(reduce(or_, zones, ElementField.empty()))
-
-
-def _constant_materials(materials, laws):
-    """The constant part of the materials, built once: a field, or an
-    ``Evolution`` of fields whose frames are reduced and fused (every curve
-    then takes the first curve's out-of-range policy). A component a law
-    gives on a support is the law's there, and only there."""
-    given = {} if laws is None else _given_by_laws(laws)
     if not isinstance(materials, Evolution):
-        return _constant_part(materials, given)
-    frames = materials.frames()
-    reduced = [_constant_part(frame, given) for frame in frames]
-    if all(r is f for r, f in zip(reduced, frames, strict=True)):
-        return materials
-    return Evolution(
-        list(zip(materials.shared_abscissas(), reduced, strict=True)),
-        out_of_range=materials[0].out_of_range,
-        abscissa_type=materials.abscissa_type(),
+        zones = [
+            zone
+            if len(names) == len(zone.components())
+            else zone.filter_components(names)
+            for zone in materials
+            if (names := kept(zone))
+        ]
+        field = element_field.consolidate(reduce(or_, zones, ElementField.empty()))
+        return lambda _t: field
+    curves = []
+    for k, curve in enumerate(materials):
+        frames = materials[k : k + 1].frames()
+        names = kept(frames[0][0])
+        if len(names) == len(frames[0][0].components()):
+            curves.append(curve)
+        elif names:
+            curves.append(
+                SubEvolution(
+                    [
+                        (x, frame[0].filter_components(names))
+                        for x, frame in zip(curve.abscissas(), frames, strict=True)
+                    ],
+                    out_of_range=curve.out_of_range,
+                    abscissa_type=curve.abscissa_type(),
+                )
+            )
+    if not curves:  # the laws give all of it
+        return lambda _t: ElementField.empty()
+    at = _of_time(
+        reduce(or_, curves, Evolution.empty()), Evolution.interpolate_element_field
     )
+    return lambda t: element_field.consolidate(at(t))
 
 
 # The strain measure a law reads, from the prefix of what it reads.
@@ -216,15 +227,7 @@ def describe_problem(data, options):
     first_materials = _of_time(data["materials"], Evolution.interpolate_element_field)(
         options.times[0]
     )
-    materials_at = _of_time(
-        _constant_materials(data["materials"], laws),
-        Evolution.interpolate_element_field,
-    )
-    outputs_of_laws = (
-        {laws[i].ordinate_type() for i in range(len(laws))}
-        if laws is not None
-        else set()
-    )
+    materials_at = _constant_materials_at(data["materials"], laws)
     if mechanics is not None:
         fespace = mechanics_domain.fespace()
         displacement_names = tuple(mechanics_domain.primal_vars())
@@ -335,7 +338,10 @@ def describe_problem(data, options):
         laws=laws,
         # A heat capacity, constant or given by a law, makes the heat transient.
         transient_heat=heat is not None
-        and ("cp" in first_materials.components() or "cp" in outputs_of_laws),
+        and (
+            "cp" in first_materials.components()
+            or any(law.ordinate_type() == "cp" for law in laws or ())
+        ),
         radiating=heat is not None and len(model.filter("radiation")) > 0,
         weights=weights,
         indirect_domain=(

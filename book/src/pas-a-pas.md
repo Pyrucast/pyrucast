@@ -72,7 +72,10 @@ cuivre ont chacun leurs lois. Une loi sans support s'applique partout.
 **Sur son support, la loi remplace la constante.** La partie constante des
 matériaux se construit une fois, au début du calcul : chaque zone y perd les
 composantes qu'une loi donne sur son sous-espace, et le reste est fusionné en
-une zone par sous-espace. À chaque itération, les zones des lois la rejoignent.
+une zone par sous-espace. Une `Evolution` de matériaux perd ces composantes
+courbe par courbe, chacune gardant sa politique hors plage, et le champ qu'elle
+donne à un instant est fusionné à cet instant. À chaque itération, les zones des
+lois rejoignent la partie constante.
 On peut donc laisser dans les constantes la valeur d'une composante que donne
 une loi, ou l'omettre. Un `cp` donné par une loi rend la thermique transitoire
 comme un `cp` constant.

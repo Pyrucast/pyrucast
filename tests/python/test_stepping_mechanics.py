@@ -472,6 +472,35 @@ def test_a_law_of_time_matches_an_evolution_of_materials():
             )
 
 
+def test_each_curve_of_an_evolution_of_materials_keeps_its_policy():
+    # nu and E tabulated over t ∈ [0, 1], nu raising out of range, E held
+    # beyond it; a law gives nu. The curve of nu goes, the curve of E keeps
+    # its own policy: at t = 2, E = E/2 and σ_xx = E/2 · 1e-3.
+    def curve(model, name, first, last, out_of_range):
+        return pc.Evolution(
+            [
+                (0.0, pc.element_field.material_field(model, [(name, first)])),
+                (1.0, pc.element_field.material_field(model, [(name, last)])),
+            ],
+            out_of_range=out_of_range,
+            abscissa_type="t",
+        )
+
+    results = _pulled_strip(
+        lambda model: (
+            curve(model, "nu", NU, NU, "error") | curve(model, "E", E, 0.5 * E, "clamp")
+        ),
+        lambda model: {
+            "material_laws": pc.Evolution(
+                [(0.0, NU), (2.0, NU)], abscissa_type="t", ordinate_type="nu"
+            )
+        },
+    )
+    stress = results[-1]["behaviour"]
+    for extreme in (stress.max("sigma_xx"), stress.min("sigma_xx")):
+        assert extreme == pytest.approx(0.5 * E * 1e-3, rel=1e-9)
+
+
 def test_a_law_reads_a_provided_variable():
     # E(phi), phi a prescribed variable at the Gauss points, no temperature at
     # all: the pulled strip carries σ_xx = E(0.5)·ε = 0.75 E · 1e-3.
