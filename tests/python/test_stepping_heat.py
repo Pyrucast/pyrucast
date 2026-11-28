@@ -215,3 +215,43 @@ def test_a_chained_relation_is_solved_by_the_lu_with_multipliers():
     temperature = data["results"][-1]["temperature"]
     for i, node in enumerate(nodes):
         assert temperature.value(node, "T") == pytest.approx(i / (len(nodes) - 1))
+
+
+def test_a_heat_capacity_law_makes_the_heat_transient():
+    # `cp` given by a law alone, absent from the constants, makes the heat
+    # transient as the constant does: a constant law gives the constant's
+    # temperatures.
+    def middle(materials_of, laws):
+        mesh, fes, nodes = _rod()
+        conduction = pc.model.heat_conduction(fes)
+        ends, _ = _held(conduction, [nodes[0], nodes[-1]], "T")
+        start = pc.NodeField(mesh, ["T"])
+        start[0].set_value(nodes[1], "T", 1.0)
+        data = {
+            "model": conduction | ends,
+            "times": [0.1 * k for k in range(4)],
+            "materials": materials_of(conduction),
+            "initial": {"temperature": start},
+        }
+        if laws is not None:
+            data["material_laws"] = laws
+        pc.stepping.step_by_step(data)
+        return [r["temperature"].value(nodes[1], "T") for r in data["results"]]
+
+    constant = middle(
+        lambda m: pc.element_field.material_field(
+            m, [("k", 3.0), ("rho", 2.0), ("cp", 5.0)]
+        ),
+        None,
+    )
+    by_law = middle(
+        lambda m: pc.element_field.material_field(m, [("k", 3.0), ("rho", 2.0)]),
+        pc.Evolution(
+            [(0.0, 5.0), (1.0, 5.0)],
+            abscissa_type="T",
+            ordinate_type="cp",
+            out_of_range="clamp",
+        ),
+    )
+    assert 0.0 < constant[1] < 1.0  # transient: the middle cools, not at once
+    assert by_law == pytest.approx(constant, rel=1e-12)
