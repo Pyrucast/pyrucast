@@ -110,15 +110,19 @@ def main() -> None:
 
     # ANCHOR: modele
     # FR — Le champ matériau réunit E et ν, uniformes, et α, champ par
-    #      éléments : `|` les juxtapose, chaque composante d'un seul côté.
+    #      éléments : `|` les juxtapose, chaque composante d'un seul côté, et
+    #      `consolidate` en fait une seule zone par sous-espace.
     # EN — The material field gathers E and ν, uniform, and α, an element
-    #      field: `|` lays them side by side, each component on one side only.
+    #      field: `|` lays them side by side, each component on one side only,
+    #      and `consolidate` makes one zone of them per subspace.
     elasticite = pc.model.elasticity(fes, "full_3d")
     blocage_x = pc.model.dirichlet(encastrement, elasticite, "u_x")
     blocage_y = pc.model.dirichlet(encastrement, elasticite, "u_y")
     blocage_z = pc.model.dirichlet(encastrement, elasticite, "u_z")
     modele = elasticite | blocage_x | blocage_y | blocage_z
-    materiaux = pc.element_field.material_field(modele, [("E", E), ("nu", NU)]) | alpha
+    materiaux = pc.element_field.consolidate(
+        pc.element_field.material_field(modele, [("E", E), ("nu", NU)]) | alpha
+    )
     K = pc.matrix.stiffness(modele, materiaux)
 
     demi_fes = pc.FiniteElementSpace(demi_alesage)

@@ -134,7 +134,7 @@ def main() -> None:
     x = pc.element_field.interp_to_gauss(pc.node_field.positions(volume, ["X"]), fes)
     cloche = pc.field.exp(-(((x - MU) / SIGMA) ** 2))
     alpha = (ALPHA_0 * (1.0 + 3.0 * cloche)).rename_component("X", "alpha")
-    materiaux = (
+    materiaux = pc.element_field.consolidate(
         pc.element_field.material_field(
             modele, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y)]
         )
