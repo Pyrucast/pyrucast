@@ -3548,7 +3548,10 @@ class Model:
         Build a uniform material field for every sub-model of `model` that needs one.
         
         The same pairs are applied to every sub-model that consumes material; the
-        others (constraints) are skipped. The field is then given as it is to
+        others (constraints), and those that read none of the pairs, are skipped. A
+        pair no physics reads is ignored, and a component a physics requires may be
+        left out — a material law may give it: the operator that reads it names it if
+        it is still missing. The field is then given as it is to
         `pyrucast.matrix.stiffness` and `pyrucast.element_field.integrate_behavior`,
         which pick for each sub-model the zone on its FE subspace. Once built, it is
         an ordinary `ElementField`, which can vary in space or be scaled.
@@ -3561,11 +3564,7 @@ class Model:
         
         # Returns
         
-        An `ElementField` with one zone per sub-model that consumes material.
-        
-        # Raises
-        
-        `RuntimeError` if a component a physics requires is missing.
+        An `ElementField` with one zone per sub-model that reads some of the pairs.
         """
     def material_field_per_sub_model(self, components_and_values_per_sub_model: typing.Sequence[typing.Sequence[tuple[builtins.str, builtins.float]]]) -> ElementField:
         r"""
@@ -3579,16 +3578,15 @@ class Model:
         - `model`: the sub-models whose material to build.
         - `components_and_values_per_sub_model`: one list of `(component, value)`
           pairs per sub-model of `model`, in order; an empty list skips that
-          sub-model (a constraint).
+          sub-model (a constraint), as does a list it reads none of.
         
         # Returns
         
-        An `ElementField` with one zone per non-empty list.
+        An `ElementField` with one zone per list its sub-model reads some of.
         
         # Raises
         
-        `RuntimeError` if the number of lists is not the number of sub-models, or if
-        a component a physics requires is missing.
+        `RuntimeError` if the number of lists is not the number of sub-models.
         """
     def integrate_behavior(self, deformation: ElementField, materials: ElementField, prev: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
         r"""
@@ -5793,7 +5791,9 @@ class SubModel:
         Build a uniform material field for one sub-model.
         
         A fresh zone on the FE subspace of the sub-model, filled with the given
-        values.
+        values the physics reads; the others are ignored. A component the physics
+        requires may be left out — a material law may give it: the operator that
+        reads it names it if it is still missing.
         
         # Parameters
         
@@ -5807,8 +5807,8 @@ class SubModel:
         
         # Raises
         
-        `RuntimeError` if a component the physics requires is missing, or for a
-        physics that needs no material (a constraint).
+        `RuntimeError` for a physics that needs no material (a constraint), or that
+        reads none of the given components.
         """
 
 @typing.final
@@ -8507,7 +8507,10 @@ def material_field(model: Model, components_and_values: typing.Sequence[tuple[bu
     Build a uniform material field for every sub-model of `model` that needs one.
     
     The same pairs are applied to every sub-model that consumes material; the
-    others (constraints) are skipped. The field is then given as it is to
+    others (constraints), and those that read none of the pairs, are skipped. A
+    pair no physics reads is ignored, and a component a physics requires may be
+    left out — a material law may give it: the operator that reads it names it if
+    it is still missing. The field is then given as it is to
     `pyrucast.matrix.stiffness` and `pyrucast.element_field.integrate_behavior`,
     which pick for each sub-model the zone on its FE subspace. Once built, it is
     an ordinary `ElementField`, which can vary in space or be scaled.
@@ -8520,11 +8523,7 @@ def material_field(model: Model, components_and_values: typing.Sequence[tuple[bu
     
     # Returns
     
-    An `ElementField` with one zone per sub-model that consumes material.
-    
-    # Raises
-    
-    `RuntimeError` if a component a physics requires is missing.
+    An `ElementField` with one zone per sub-model that reads some of the pairs.
     """
 
 def material_field_per_sub_model(model: Model, components_and_values_per_sub_model: typing.Sequence[typing.Sequence[tuple[builtins.str, builtins.float]]]) -> ElementField:
@@ -8539,16 +8538,15 @@ def material_field_per_sub_model(model: Model, components_and_values_per_sub_mod
     - `model`: the sub-models whose material to build.
     - `components_and_values_per_sub_model`: one list of `(component, value)`
       pairs per sub-model of `model`, in order; an empty list skips that
-      sub-model (a constraint).
+      sub-model (a constraint), as does a list it reads none of.
     
     # Returns
     
-    An `ElementField` with one zone per non-empty list.
+    An `ElementField` with one zone per list its sub-model reads some of.
     
     # Raises
     
-    `RuntimeError` if the number of lists is not the number of sub-models, or if
-    a component a physics requires is missing.
+    `RuntimeError` if the number of lists is not the number of sub-models.
     """
 
 def mazars(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -10279,7 +10277,9 @@ def sub_material_field(sub_model: SubModel, components_and_values: typing.Sequen
     Build a uniform material field for one sub-model.
     
     A fresh zone on the FE subspace of the sub-model, filled with the given
-    values.
+    values the physics reads; the others are ignored. A component the physics
+    requires may be left out — a material law may give it: the operator that
+    reads it names it if it is still missing.
     
     # Parameters
     
@@ -10293,8 +10293,8 @@ def sub_material_field(sub_model: SubModel, components_and_values: typing.Sequen
     
     # Raises
     
-    `RuntimeError` if a component the physics requires is missing, or for a
-    physics that needs no material (a constraint).
+    `RuntimeError` for a physics that needs no material (a constraint), or that
+    reads none of the given components.
     """
 
 def sweep(mesh_a: Mesh, mesh_b: Mesh, n_layers: builtins.int, element_type: typing.Optional[builtins.str] = None) -> Mesh:

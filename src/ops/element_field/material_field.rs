@@ -8,12 +8,15 @@ use crate::handle::Handle;
 /// Build the material [`SubElementField`] of a single material-hungry
 /// sub-model from uniform `(component, value)` pairs.
 ///
-/// Every **required** component (`material_components`) must be present, in
-/// declaration order. Every **optional** component
-/// (`optional_material_components`, e.g. `alpha` for thermal expansion) is kept
-/// only if supplied, appended after the required ones. Any other pair is
-/// dropped. Errors if `sub` needs no material (e.g. `Dirichlet`) or if a
-/// required component is missing from `components_and_values`.
+/// Every component the physics reads is kept when supplied: the **required**
+/// ones (`material_components`) in declaration order, then the **optional**
+/// ones (`optional_material_components`, e.g. `alpha` for thermal expansion).
+/// Any other pair is dropped. A missing component is not an error here: the
+/// reader that needs it says so when it reads (`element_layout`,
+/// `zone_layout`, `resolve_components`) — a law may give it instead. Errors if
+/// `sub` needs no material (e.g. `Dirichlet`), or reads none of the pairs: a
+/// zone carries at least one component, and [`material_field`] skips such a
+/// sub-model instead.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -38,17 +41,17 @@ use crate::handle::Handle;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// let meca = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// // The **required** components must all be there; the **optional** ones —
-/// // `alpha`, the expansion — are kept only if given, and after them. The
-/// // rest is discarded.
+/// // What the physics reads is kept, the **required** components first and
+/// // the **optional** ones — `alpha`, the expansion — after them. The rest is
+/// // discarded.
 /// let m = element_field::sub_material_field(
 ///     &meca.get(0)?.read(),
 ///     &[("E", 210e3), ("nu", 0.3), ("alpha", 1.2e-5), ("inconnu", 1.0)])?;
 /// assert_eq!(m.components(),
 ///            &["E".to_string(), "nu".to_string(), "alpha".to_string()]);
-/// // A missing required component is an error.
-/// assert!(element_field::sub_material_field(
-///     &meca.get(0)?.read(), &[("E", 210e3)]).is_err());
+/// // A missing component is left to the reader that needs it: a law may give it.
+/// let sans_nu = element_field::sub_material_field(&meca.get(0)?.read(), &[("E", 210e3)])?;
+/// assert_eq!(sans_nu.components(), &["E".to_string()]);
 /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// // A constraint has no matter to receive.
 /// let appui = model::dirichlet(&impose, &cible, "T",
@@ -71,19 +74,10 @@ pub fn sub_material_field(
     let mut components: Vec<String> = Vec::with_capacity(required.len() + optional.len());
     let mut values: Vec<f64> = Vec::with_capacity(required.len() + optional.len());
     for req in &required {
-        let v = components_and_values
-            .iter()
-            .find(|(c, _)| *c == req)
-            .map(|(_, v)| *v)
-            .ok_or_else(|| {
-                PyrucastError::Message(format!(
-                    "material_field: missing required component '{}' \
-                     (this physics expects: {:?})",
-                    req, required
-                ))
-            })?;
-        components.push(req.clone());
-        values.push(v);
+        if let Some((_, v)) = components_and_values.iter().find(|(c, _)| *c == req) {
+            components.push(req.clone());
+            values.push(*v);
+        }
     }
     // Optional components: kept only when the caller supplies them.
     //
@@ -99,12 +93,29 @@ pub fn sub_material_field(
             values.push(*v);
         }
     }
+    if components.is_empty() {
+        return Err(PyrucastError::Message(format!(
+            "material_field: this physics reads none of the given components (it reads \
+             {required:?}, and optionally {optional:?})"
+        )));
+    }
     SubElementField::from_uniform_per_component(fespace, components, &values)
+}
+
+/// Whether `sub` reads any of the components of `components_and_values`,
+/// required or optional.
+fn reads_any(sub: &SubModel, components_and_values: &[(&str, f64)]) -> bool {
+    let required = sub.material_components().unwrap_or_default();
+    let optional = sub.optional_material_components();
+    components_and_values
+        .iter()
+        .any(|(c, _)| required.iter().any(|r| r == c) || optional.contains(c))
 }
 
 /// Build a material [`ElementField`] applying the same uniform
 /// `(component, value)` pairs to **every** material-hungry sub-model of
-/// `model`. Sub-models that need no material (`Dirichlet`, …) are skipped.
+/// `model`. Sub-models that need no material (`Dirichlet`, …), or that read
+/// none of the given components, are skipped.
 /// Two sub-models on one subspace that both read a component — `rho`, for a
 /// heat capacity and for a mass — share one zone there, since a subspace
 /// carries each component in one zone.
@@ -149,7 +160,7 @@ pub fn material_field(
     for h in model {
         let opt_sub = {
             let sub = h.read();
-            if sub.material_fespace().is_none() {
+            if sub.material_fespace().is_none() || !reads_any(&sub, components_and_values) {
                 None
             } else {
                 Some(sub_material_field(&sub, components_and_values)?)
@@ -166,7 +177,8 @@ pub fn material_field(
 /// `(component, value)` list.
 ///
 /// `per_sub_model.len()` must equal `model.len()`. An empty
-/// slot (`&[]`) skips that sub-model — typical for `Dirichlet`. Two
+/// slot (`&[]`) skips that sub-model — typical for `Dirichlet` —, as does a list
+/// it reads none of. Two
 /// sub-models on one subspace that both read a component share one zone there,
 /// and must then give it the same value.
 ///
@@ -220,7 +232,7 @@ pub fn material_field_per_sub_model(
     let mut out = ElementField::empty();
     for (i, h) in model.iter().enumerate() {
         let spec = per_sub_model[i];
-        if spec.is_empty() {
+        if spec.is_empty() || !reads_any(&h.read(), spec) {
             continue;
         }
         let sub = sub_material_field(&h.read(), spec)?;
@@ -363,19 +375,32 @@ mod tests {
         assert!(sub_material_field(&dir, &[("k", 1.0)]).is_err());
     }
 
+    /// Nothing the physics reads: no zone to build for the sub-model alone,
+    /// and no zone in `material_field`, which skips it.
     #[test]
-    fn sub_errors_on_empty_list() {
+    fn a_sub_model_reading_none_of_the_names_gets_no_zone() {
         let (_cfg, hc) = single_hc_sub();
-        assert!(sub_material_field(&hc, &[]).is_err());
+        let err = sub_material_field(&hc, &[("E", 1.0)]).unwrap_err();
+        assert!(
+            format!("{err}").contains("reads none of the given components"),
+            "{err}"
+        );
+        let (_c, _a, _b, model) = seg2_heat_model(1.0, false);
+        assert_eq!(material_field(&model, &[("E", 1.0)]).unwrap().len(), 0);
     }
 
+    /// A required component left out is the reader's to name, when it reads.
     #[test]
-    fn sub_errors_on_missing_required_component() {
-        let (_cfg, hc) = single_hc_sub();
-        // "rho" is not what HeatConduction needs ⇒ missing "k".
-        let err = sub_material_field(&hc, &[("rho", 1.0)]).unwrap_err();
-        let msg = format!("{}", err);
-        assert!(msg.contains("'k'"), "unexpected error: {}", msg);
+    fn a_missing_required_component_is_left_to_the_reader() {
+        let (_c, _a, _b, model) = seg2_heat_model(1.0, false);
+        // `rho` is optional for conduction; `k`, required, is not given.
+        let materials = material_field(&model, &[("rho", 1.0)]).unwrap();
+        assert_eq!(
+            materials.get(0).unwrap().read().components(),
+            &["rho".to_string()]
+        );
+        let err = crate::ops::matrix::stiffness(&model, &materials).unwrap_err();
+        assert!(format!("{err}").contains('k'), "unexpected error: {err}");
     }
 
     #[test]
