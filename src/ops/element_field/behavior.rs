@@ -212,11 +212,7 @@ fn law_material(h: &Handle<SubModel>, materials: &ElementField) -> Result<Handle
         ))
     })?;
     match mat_components {
-        Some(required) => materials.sub_for_fespace_with(
-            &fe,
-            &required.iter().map(String::as_str).collect::<Vec<_>>(),
-            optional,
-        ),
+        Some(required) => materials.sub_for_fespace_with(&fe, &required, optional),
         None => materials.sub_for_fespace(&fe),
     }
 }

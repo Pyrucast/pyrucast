@@ -78,8 +78,9 @@ def initial_state(data, problem, options):
     laws' rest state (``element_field.initial_state``), and, with a thermal
     model, a uniform temperature equal to ``t_ref`` (the stress-free
     temperature). Without one there is no computed temperature: a prescribed
-    one is read from ``variables`` at each instant. The heat laws start from their rest state too: every step then
-    hands each law the state it starts from.
+    one is read from ``variables`` at each instant. The heat laws start from
+    their rest state too: every step then hands each law the state it starts
+    from.
     """
     initial = data.get("initial", {})
     t0 = options.times[0]

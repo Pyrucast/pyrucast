@@ -5256,8 +5256,8 @@ class SubEvolution:
     def rename_abscissa(self, old: builtins.str, new: builtins.str) -> SubEvolution:
         r"""
         A copy of this curve whose variable `old` is named `new`; this one
-        keeps its names, and the values are shared. Raises if the curve reads
-        no `old`, or already reads a `new`.
+        keeps its names, and a table of fields shares its fields with it.
+        Raises if the curve reads no `old`, or already reads a `new`.
         """
     def __len__(self) -> builtins.int:
         r"""

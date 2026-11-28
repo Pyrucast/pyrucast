@@ -32,7 +32,7 @@ from .._pyrucast import NodeField
 from .anderson import Accelerator
 from .control import AutomaticControl, IndirectControl
 from .fields import STRAIN_PREFIXES
-from .materials import gauss_temperature, materials_at
+from .materials import gauss_variables, materials_at
 
 __all__ = [
     "Balance",
@@ -98,8 +98,8 @@ def step_data(data, problem, state, start, t_end, temperature, options):
     # a temperature or alpha.
     imposed_strain = None
     if "alpha" in materials.components():
-        at_points = gauss_temperature(problem, temperature, t_end)
-        if at_points is not None:
+        at_points = gauss_variables(problem, temperature, t_end)
+        if "T" in at_points.components():
             imposed_strain = element_field.thermal_strain(
                 problem.mechanics_domain, at_points, materials, options.t_ref
             )

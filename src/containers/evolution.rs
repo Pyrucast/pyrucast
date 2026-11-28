@@ -56,10 +56,9 @@ use crate::aggregate::Aggregate;
 use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::{Field, SubField};
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
-use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuard};
 use crate::parallel::*;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -301,8 +300,8 @@ impl<const N: usize> Abscissa for [f64; N] {
 /// ```
 /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, MAX_ABSCISSAS};
 /// // One variable too many is refused at build time.
-/// let trop = vec![0.0; MAX_ABSCISSAS + 1];
-/// assert!(SubEvolution::from_scalars(vec![(trop, 1.0)], OutOfRange::Error).is_err());
+/// let too_many = vec![0.0; MAX_ABSCISSAS + 1];
+/// assert!(SubEvolution::from_scalars(vec![(too_many, 1.0)], OutOfRange::Error).is_err());
 /// ```
 pub const MAX_ABSCISSAS: usize = 4;
 
@@ -351,18 +350,15 @@ where
     let (first, w0) = terms.next().expect("a query weighs in at least one sample");
     let mut out = fields[first].read().map_all(|v| v * w0);
     for (i, w) in terms {
-        add_scaled(out.values_mut(), w, fields[i].read().values());
+        // `out += w·fᵢ`, in parallel blocks; each entry written once, so the
+        // result does not depend on the thread count.
+        out.values_mut()
+            .par_iter_mut()
+            .zip(fields[i].read().values().par_iter())
+            .with_min_len(MIN_PARALLEL_LEN)
+            .for_each(|(d, s)| *d += w * s);
     }
     out
-}
-
-/// `dst += w·src`, in parallel blocks; each entry written once, so the result
-/// does not depend on the thread count.
-fn add_scaled(dst: &mut [f64], w: f64, src: &[f64]) {
-    dst.par_iter_mut()
-        .zip(src.par_iter())
-        .with_min_len(MIN_PARALLEL_LEN)
-        .for_each(|(d, s)| *d += w * s);
 }
 
 /// The abscissas of a set of samples, checked and sorted, flattened `dims` per
@@ -582,12 +578,12 @@ impl SubEvolution {
     /// # let coords = Handle::new(Coords::new(1).unwrap());
     /// # let n = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[n.clone()]).unwrap().get(0).unwrap();
-    /// let froid = Handle::new(SubNodeField::from_poi1(&support, vec!["T".into()])?);
-    /// let chaud = Handle::new(SubNodeField::from_poi1(&support, vec!["T".into()])?);
-    /// froid.write().set(0, 0, 20.0)?;
-    /// chaud.write().set(0, 0, 120.0)?;
-    /// let e = SubEvolution::from_node_fields(vec![(0.0, froid), (1.0, chaud.clone())], OutOfRange::Error)?;
-    /// chaud.write().set(0, 0, 220.0)?; // shared: the table sees it
+    /// let cold = Handle::new(SubNodeField::from_poi1(&support, vec!["T".into()])?);
+    /// let hot = Handle::new(SubNodeField::from_poi1(&support, vec!["T".into()])?);
+    /// cold.write().set(0, 0, 20.0)?;
+    /// hot.write().set(0, 0, 120.0)?;
+    /// let e = SubEvolution::from_node_fields(vec![(0.0, cold), (1.0, hot.clone())], OutOfRange::Error)?;
+    /// hot.write().set(0, 0, 220.0)?; // shared: the table sees it
     /// let mid = e.interpolate_node_field(Input::Uniform(&[("absc1", 0.5)]), None)?;
     /// assert_eq!(mid.get(0, 0)?, 120.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -631,11 +627,11 @@ impl SubEvolution {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// let faire = |v: f64| -> pyrucast::Result<Handle<SubElementField>> {
+    /// let make = |v: f64| -> pyrucast::Result<Handle<SubElementField>> {
     ///     Ok(Handle::new(SubElementField::from_uniform_per_component(
     ///         fes.get(0)?, vec!["T".into()], &[v])?))
     /// };
-    /// let e = SubEvolution::from_element_fields(vec![(0.0, faire(20.0)?), (1.0, faire(120.0)?)],
+    /// let e = SubEvolution::from_element_fields(vec![(0.0, make(20.0)?), (1.0, make(120.0)?)],
     ///                                           OutOfRange::Error)?;
     /// assert_eq!(e.kind(), ValueKind::Element);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -690,8 +686,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.dims(), 1);
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.dims(), 1);
     /// ```
     pub fn dims(&self) -> usize {
         self.dims
@@ -703,8 +699,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// let c = courbe.with_ordinate_type("young".into())?;
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// let c = curve.with_ordinate_type("young".into())?;
     /// assert_eq!(c.ordinate_type(), Some("young"));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -751,8 +747,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// let mut c = courbe;
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// let mut c = curve;
     /// c.set_abscissa_types(vec!["time".into()])?;
     /// assert_eq!(c.abscissa_types(), ["time"]);
     /// // One name per variable: a curve has one, and keeps it.
@@ -778,8 +774,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// let mut c = courbe;
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// let mut c = curve;
     /// c.set_ordinate_type("young".into())?;
     /// assert_eq!(c.ordinate_type(), Some("young"));
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -855,10 +851,10 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
     /// // A Young's modulus that depends on temperature: the two names set
     /// // together make the curve a named transfer function.
-    /// let c = courbe
+    /// let c = curve
     ///     .with_abscissa_types(vec!["T".into()])?
     ///     .with_ordinate_type("young".into())?;
     /// assert_eq!((c.abscissa_types(), c.ordinate_type()), (&["T".to_string()][..], Some("young")));
@@ -898,8 +894,8 @@ impl SubEvolution {
     }
 
     /// A copy of this curve whose variable `from` is named `to`; the original
-    /// keeps its names. The values are shared, not copied. Errors if the curve
-    /// reads no `from`, or already reads a `to`.
+    /// keeps its names, and a table of fields shares its fields with it.
+    /// Errors if the curve reads no `from`, or already reads a `to`.
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
@@ -933,8 +929,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.len(), 2); // two tabulated points
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.len(), 2); // two tabulated points
     /// ```
     pub fn len(&self) -> usize {
         self.values.len()
@@ -944,8 +940,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// assert!(!courbe.is_empty());
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert!(!curve.is_empty());
     /// ```
     pub fn is_empty(&self) -> bool {
         self.values.len() == 0
@@ -956,8 +952,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.abscissas(), &[0.0, 1.0]); // always increasing
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.abscissas(), &[0.0, 1.0]); // always increasing
     /// ```
     pub fn abscissas(&self) -> &[f64] {
         &self.abscissas
@@ -967,8 +963,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, ValueKind};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.kind(), ValueKind::Scalar);
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.kind(), ValueKind::Scalar);
     /// ```
     pub fn kind(&self) -> ValueKind {
         self.values.kind()
@@ -978,8 +974,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.out_of_range(), OutOfRange::Clamp);
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.out_of_range(), OutOfRange::Clamp);
     /// ```
     pub fn out_of_range(&self) -> OutOfRange {
         self.out_of_range
@@ -990,8 +986,8 @@ impl SubEvolution {
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
-    /// # let courbe = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.scalar_series()?, vec![(0.0, 20.0), (1.0, 120.0)]);
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.scalar_series()?, vec![(0.0, 20.0), (1.0, 120.0)]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn scalar_series(&self) -> Result<Vec<(f64, f64)>> {
@@ -1061,8 +1057,8 @@ impl SubEvolution {
     ///     .with_abscissa_types(vec!["T".into(), "phi".into()])?;
     /// // At T = 20 the curve in φ gives 360, at T = 500 its own curve gives
     /// // 248; between them, linearly in T. The order of the input is free.
-    /// let attendu = 360.0 + (248.0 - 360.0) * (300.0 - 20.0) / 480.0;
-    /// assert!((sy.interpolate_scalar(&[("phi", 0.4), ("T", 300.0)], None)? - attendu).abs() < 1e-9);
+    /// let expected = 360.0 + (248.0 - 360.0) * (300.0 - 20.0) / 480.0;
+    /// assert!((sy.interpolate_scalar(&[("phi", 0.4), ("T", 300.0)], None)? - expected).abs() < 1e-9);
     /// // A variable the input lacks is refused, and named.
     /// assert!(sy.interpolate_scalar(&[("T", 300.0)], None).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1109,10 +1105,10 @@ impl SubEvolution {
     /// // A conductivity that depends on temperature: the names hook it onto
     /// // the field — the abscissa names the component read, the ordinate the
     /// // one produced.
-    /// let loi = SubEvolution::from_scalars(vec![(20.0, 50.0), (120.0, 30.0)], OutOfRange::Clamp)?
+    /// let law = SubEvolution::from_scalars(vec![(20.0, 50.0), (120.0, 30.0)], OutOfRange::Clamp)?
     ///     .with_abscissa_types(vec!["T".into()])?
     ///     .with_ordinate_type("k".into())?;
-    /// let k = loi.interpolate_node_field(Input::Field(&*temp.get(0)?.read()), None)?;
+    /// let k = law.interpolate_node_field(Input::Field(&*temp.get(0)?.read()), None)?;
     /// assert_eq!(k.components(), &["k".to_string()]);
     /// assert_eq!(k.value(n[0].id(), "k")?, 30.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1649,11 +1645,11 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// let mut e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # cold.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # hot.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// let mut e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// e.set_abscissa_types(vec!["t".into()])?;
     /// // A load at mid-course: the whole field, zone by zone.
     /// let f = e.interpolate_node_field(Input::Uniform(&[("t", 0.5)]), None)?;
@@ -1686,7 +1682,7 @@ impl Evolution {
                 if let Some((c, s)) = curves.iter().find_map(|c| c.support().map(|s| (c, s))) {
                     return Err(c.gauss_points_err(s));
                 }
-                let refs: Vec<&SubEvolution> = curves.iter().collect();
+                let refs: Vec<&SubEvolution> = curves.iter().map(|c| &**c).collect();
                 field
                     .map_subs(|z| map_through(&refs, z, policy, &|| z.support().read().to_string()))
             }
@@ -1723,9 +1719,9 @@ impl Evolution {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// let etat = ElementField::new(&fes, vec!["T".into(), "phi".into()])?;
-    /// etat.get(0)?.write().set_uniform("T", 260.0)?;
-    /// etat.get(0)?.write().set_uniform("phi", 0.5)?;
+    /// let state = ElementField::new(&fes, vec!["T".into(), "phi".into()])?;
+    /// state.get(0)?.write().set_uniform("T", 260.0)?;
+    /// state.get(0)?.write().set_uniform("phi", 0.5)?;
     /// // E depends on T alone, σ_y on (T, φ): two curves, two components.
     /// let e_t = SubEvolution::from_scalars(vec![(20.0, 210.0), (500.0, 170.0)], OutOfRange::Error)?
     ///     .with_abscissa_types(vec!["T".into()])?.with_ordinate_type("E".into())?;
@@ -1734,10 +1730,10 @@ impl Evolution {
     ///     OutOfRange::Error)?
     ///     .with_abscissa_types(vec!["T".into(), "phi".into()])?
     ///     .with_ordinate_type("sigma_y".into())?;
-    /// let mut lois = Evolution::default();
-    /// lois.add_sub(Handle::new(e_t))?;
-    /// lois.add_sub(Handle::new(sy))?;
-    /// let mat = lois.interpolate_element_field(Input::Field(&etat), None)?;
+    /// let mut laws = Evolution::default();
+    /// laws.add_sub(Handle::new(e_t))?;
+    /// laws.add_sub(Handle::new(sy))?;
+    /// let mat = laws.interpolate_element_field(Input::Field(&state), None)?;
     /// let z = mat.get(0)?;
     /// assert!((z.read().value(0, 0, "E")? - 190.0).abs() < 1e-9);
     /// assert!((z.read().value(0, 0, "sigma_y")? - 300.0).abs() < 1e-9);
@@ -1773,7 +1769,7 @@ impl Evolution {
                         support,
                     } = &c.values
                     else {
-                        return Err(mixed_kind_err());
+                        unreachable!("an Evolution holds one kind of value (check_push)")
                     };
                     let s = support.as_ref().ok_or_else(|| c.no_support_err())?;
                     let xc = c.read_uniform(x)?;
@@ -1815,6 +1811,7 @@ impl Evolution {
                     let zs = zone.support();
                     let applying: Vec<&SubEvolution> = curves
                         .iter()
+                        .map(|c| &**c)
                         .filter(|c| c.support().is_none_or(|s| s.same_object(&zs)))
                         .collect();
                     if applying.is_empty() {
@@ -1828,9 +1825,9 @@ impl Evolution {
         }
     }
 
-    /// The laws of this evolution, cloned — what maps a field. Errors on a
-    /// field-valued evolution.
-    fn laws(&self) -> Result<Vec<SubEvolution>> {
+    /// The laws of this evolution, read in place — what maps a field. Errors
+    /// on a field-valued evolution.
+    fn laws(&self) -> Result<Vec<ReadGuard<SubEvolution>>> {
         self.subs
             .iter()
             .map(|h| {
@@ -1838,7 +1835,7 @@ impl Evolution {
                 if sub.kind() != ValueKind::Scalar {
                     return Err(field_at_field_err());
                 }
-                Ok((*sub).clone())
+                Ok(sub)
             })
             .collect()
     }
@@ -1962,10 +1959,10 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # let chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
     /// // The name is set on **all** the zones at once.
-    /// let mut e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// let mut e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// e.set_abscissa_types(vec!["t".into()])?;
     /// assert_eq!(e.abscissa_types(), ["t"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1991,13 +1988,13 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # let chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
     /// let mut e = Evolution::from_scalars(vec![(0.0, 1.0), (1.0, 2.0)], OutOfRange::Clamp)?;
     /// e.set_ordinate_type("young".into())?;
     /// // On an evolution of fields, the components name the values.
-    /// let mut champs = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
-    /// assert!(champs.set_ordinate_type("young".into()).is_err());
+    /// let mut fields = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
+    /// assert!(fields.set_ordinate_type("young".into()).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn set_ordinate_type(&mut self, t: String) -> Result<()> {
@@ -2079,9 +2076,9 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # let chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// let e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// let e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// // A grid common to every zone — what a frame slider requires.
     /// assert_eq!(e.shared_abscissas()?, vec![0.0, 1.0]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -2137,15 +2134,15 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// let e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # cold.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # hot.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// let e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// // The tabulated frame k, regrouped into a multi-zone field.
     /// let f = e.node_frame(1)?;
     /// assert_eq!(f.get(0)?.read().value(n[0].id(), "T")?, 120.0);
-    /// assert!(f.get(0)?.same_object(&chaud.get(0)?)); // the field itself
+    /// assert!(f.get(0)?.same_object(&hot.get(0)?)); // the field itself
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn node_frame(&self, k: usize) -> Result<NodeField> {
@@ -2156,7 +2153,11 @@ impl Evolution {
                     .get(k)
                     .cloned()
                     .ok_or_else(|| frame_err(k, fields.len()))?,
-                _ => return Err(not_node_err()),
+                _ => {
+                    return Err(PyrucastError::Message(
+                        "Evolution: expected node-field values".into(),
+                    ))
+                }
             };
             field.add_sub(zone)?;
         }
@@ -2182,13 +2183,13 @@ impl Evolution {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let faire = |v: f64| {
+    /// # let make = |v: f64| {
     /// #     let f = ElementField::new(&fes, vec!["T".into()]).unwrap();
     /// #     f.get(0).unwrap().write().set_uniform("T", v).unwrap();
     /// #     f
     /// # };
-    /// # let (froid, chaud) = (faire(20.0), faire(120.0));
-    /// let e = Evolution::from_element_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// # let (cold, hot) = (make(20.0), make(120.0));
+    /// let e = Evolution::from_element_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// let f = e.element_frame(1)?;
     /// assert_eq!(f.get(0)?.read().value(0, 0, "T")?, 120.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -2201,7 +2202,11 @@ impl Evolution {
                     .get(k)
                     .cloned()
                     .ok_or_else(|| frame_err(k, fields.len()))?,
-                _ => return Err(not_element_err()),
+                _ => {
+                    return Err(PyrucastError::Message(
+                        "Evolution: expected element-field values".into(),
+                    ))
+                }
             };
             field.add_sub(zone)?;
         }
@@ -2370,12 +2375,12 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # let chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
     /// // The fields are given **by date**; the evolution transposes them into
     /// // one curve per zone, the zones being matched by their support.
-    /// let e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
-    /// assert_eq!(e.len(), froid.len());
+    /// let e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
+    /// assert_eq!(e.len(), cold.len());
     /// assert_eq!(e.frame_count()?, 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -2383,34 +2388,9 @@ impl Evolution {
         samples: &[(A, &NodeField)],
         out_of_range: OutOfRange,
     ) -> Result<Self> {
-        if samples.is_empty() {
-            return Err(PyrucastError::Message(
-                "Evolution::from_node_fields: no sample".into(),
-            ));
-        }
-        let first = samples[0].1;
-        if first.is_empty() {
-            return Err(PyrucastError::Message(
-                "Evolution::from_node_fields: the first field has no zone".into(),
-            ));
-        }
-        let mut evolution = Evolution {
-            subs: Vec::with_capacity(first.len()),
-        };
-        for z in 0..first.len() {
-            let support = first.get(z)?.read().support();
-            let mut curve = Vec::with_capacity(samples.len());
-            for (x, field) in samples {
-                curve.push((x.clone(), node_sub_on(field, &support)?));
-            }
-            evolution
-                .subs
-                .push(Handle::new(SubEvolution::from_node_fields(
-                    curve,
-                    out_of_range,
-                )?));
-        }
-        Ok(evolution)
+        transposed(samples, "from_node_fields", |curve| {
+            SubEvolution::from_node_fields(curve, out_of_range)
+        })
     }
 
     /// Build an `Evolution` from whole element fields tabulated at each
@@ -2433,15 +2413,15 @@ impl Evolution {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let faire = |v: f64| {
+    /// # let make = |v: f64| {
     /// #     let f = ElementField::new(&fes, vec!["T".into()]).unwrap();
     /// #     f.get(0).unwrap().write().set_uniform("T", v).unwrap();
     /// #     f
     /// # };
-    /// # let (froid, chaud) = (faire(20.0), faire(120.0));
+    /// # let (cold, hot) = (make(20.0), make(120.0));
     /// // Element fields transpose like nodal fields: one curve per FE
     /// // subspace, matched by its support.
-    /// let e = Evolution::from_element_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// let e = Evolution::from_element_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// assert_eq!(e.frame_count()?, 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -2449,47 +2429,10 @@ impl Evolution {
         samples: &[(A, &ElementField)],
         out_of_range: OutOfRange,
     ) -> Result<Self> {
-        if samples.is_empty() {
-            return Err(PyrucastError::Message(
-                "Evolution::from_element_fields: no sample".into(),
-            ));
-        }
-        let first = samples[0].1;
-        if first.is_empty() {
-            return Err(PyrucastError::Message(
-                "Evolution::from_element_fields: the first field has no zone".into(),
-            ));
-        }
-        let mut evolution = Evolution {
-            subs: Vec::with_capacity(first.len()),
-        };
-        for z in 0..first.len() {
-            let support = first.get(z)?.read().support();
-            let mut curve = Vec::with_capacity(samples.len());
-            for (x, field) in samples {
-                curve.push((x.clone(), element_sub_on(field, &support)?));
-            }
-            evolution
-                .subs
-                .push(Handle::new(SubEvolution::from_element_fields(
-                    curve,
-                    out_of_range,
-                )?));
-        }
-        Ok(evolution)
+        transposed(samples, "from_element_fields", |curve| {
+            SubEvolution::from_element_fields(curve, out_of_range)
+        })
     }
-}
-
-fn mixed_kind_err() -> PyrucastError {
-    PyrucastError::Message("Evolution: inconsistent value kinds across sub-evolutions".into())
-}
-
-fn not_node_err() -> PyrucastError {
-    PyrucastError::Message("Evolution: expected node-field values".into())
-}
-
-fn not_element_err() -> PyrucastError {
-    PyrucastError::Message("Evolution: expected element-field values".into())
 }
 
 fn frame_err(k: usize, len: usize) -> PyrucastError {
@@ -2510,33 +2453,49 @@ fn element_support_mesh(field: &ElementField) -> Result<crate::containers::mesh:
     Ok(mesh)
 }
 
-/// The `field`'s sub-field on the given POI1 `support` (matched by handle
-/// identity) — the handle, shared. Errors if no zone carries that support.
-fn node_sub_on(field: &NodeField, support: &Handle<SubMesh>) -> Result<Handle<SubNodeField>> {
-    for h in field.iter() {
-        if h.read().support().same_object(support) {
-            return Ok(h.clone());
-        }
+/// Whole fields tabulated at each abscissa (time-major), transposed into one
+/// curve per zone of the first: the zones are matched across steps by their
+/// support, and shared. Every step must carry the supports of the first.
+fn transposed<A, F>(
+    samples: &[(A, &F)],
+    what: &str,
+    curve: impl Fn(Vec<(A, Handle<F::Sub>)>) -> Result<SubEvolution>,
+) -> Result<Evolution>
+where
+    A: Abscissa + Clone,
+    F: Aggregate,
+    F::Sub: SubField,
+{
+    let Some(&(_, first)) = samples.first() else {
+        return Err(PyrucastError::Message(format!(
+            "Evolution::{what}: no sample"
+        )));
+    };
+    if first.is_empty() {
+        return Err(PyrucastError::Message(format!(
+            "Evolution::{what}: the first field has no zone"
+        )));
     }
-    Err(PyrucastError::Message(
-        "Evolution::from_node_fields: a step is missing a zone present in the first step".into(),
-    ))
-}
-
-/// The `field`'s sub-field on the given FE-subspace `support` — the handle,
-/// shared.
-fn element_sub_on(
-    field: &ElementField,
-    support: &Handle<SubFiniteElementSpace>,
-) -> Result<Handle<SubElementField>> {
-    for h in field.iter() {
-        if h.read().support().same_object(support) {
-            return Ok(h.clone());
+    let mut evolution = Evolution {
+        subs: Vec::with_capacity(first.len()),
+    };
+    for zone in first.iter() {
+        let support = zone.read().support();
+        let mut tabulated = Vec::with_capacity(samples.len());
+        for (x, field) in samples {
+            let on = field
+                .iter()
+                .find(|h| h.read().support().same_object(&support))
+                .ok_or_else(|| {
+                    PyrucastError::Message(format!(
+                        "Evolution::{what}: a step is missing a zone present in the first step"
+                    ))
+                })?;
+            tabulated.push((x.clone(), on.clone()));
         }
+        evolution.subs.push(Handle::new(curve(tabulated)?));
     }
-    Err(PyrucastError::Message(
-        "Evolution::from_element_fields: a step is missing a zone present in the first step".into(),
-    ))
+    Ok(evolution)
 }
 
 // ─── Archive ────────────────────────────────────────────────────────────────

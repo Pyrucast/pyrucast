@@ -3,22 +3,7 @@
 from .. import element_field
 from .._pyrucast import ElementField
 
-__all__ = ["gauss_temperature", "gauss_variables", "materials_at"]
-
-
-def gauss_temperature(problem, temperature, t):
-    """The temperature at the Gauss points of ``problem.fespace`` at ``t``: the
-    one a thermal model computed (``temperature``, at the nodes, brought to the
-    Gauss points), else the ``T`` of the prescribed ``variables``, else
-    ``None``."""
-    if temperature is not None:
-        return element_field.interp_to_gauss(
-            temperature.filter_components(["T"]), problem.fespace
-        )
-    given = problem.variables_at(t)
-    if given is not None and "T" in given.components():
-        return given.filter_components(["T"])
-    return None
+__all__ = ["gauss_variables", "materials_at"]
 
 
 def gauss_variables(problem, temperature, t):
@@ -40,8 +25,8 @@ def gauss_variables(problem, temperature, t):
 def materials_at(problem, temperature, t):
     """The materials at time ``t`` and temperature ``temperature``.
 
-    The constant part — a field, or an ``Evolution`` of fields read at ``t`` —
-    was built once, without what the laws give. When the problem has
+    The constant part, without what the laws give, was built once by
+    ``describe_problem`` and is read here at ``t``. When the problem has
     ``material_laws`` — scalar curves such as ``E(T)``, ``sigma_y(T, phi)`` or
     ``E(t)``, each on its support — they are applied like ``cos`` to
     ``gauss_variables``, and their zones join the constant part: on its

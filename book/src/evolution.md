@@ -235,7 +235,7 @@ composante par loi qui s'y applique** :
 | valeurs nommées | champs | — | la valeur interpolée, sur le support de ses champs |
 | champ | nombres | un sous-espace S | sur la zone d'entrée posée sur S |
 | champ | nombres | aucun | sur chaque zone d'entrée |
-| champ | champs | — | refusé pour l'instant |
+| champ | champs | — | refusé |
 
 Avec un champ en entrée, une zone sur laquelle aucune loi ne s'applique
 n'apparaît pas dans le résultat, et une loi dont le support ne porte aucune

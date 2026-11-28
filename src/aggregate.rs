@@ -958,7 +958,8 @@ macro_rules! impl_dump_pymethod {
     };
 }
 
-/// `==` and `hash` by **identity** for a Python wrapper of a [`crate::handle::Handle`]:
+/// `==` and `hash` by **identity** for a Python wrapper whose `handle` member is
+/// a [`crate::handle::Handle`]:
 /// two Python objects are equal when they wrap the same object
 /// ([`crate::handle::Handle::same_object`]), whatever their content, and hash
 /// alike ([`crate::handle::Handle::id`]) — so that a subspace, a mesh zone or a
@@ -972,18 +973,18 @@ macro_rules! impl_dump_pymethod {
 #[cfg(feature = "python-api")]
 #[macro_export]
 macro_rules! impl_identity_pymethods {
-    ($PyT:ty, $field:ident) => {
+    ($PyT:ty) => {
         #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pymethods)]
         #[pyo3::pymethods]
         impl $PyT {
             /// `a == b`: the same object, not merely the same content.
             fn __eq__(&self, other: pyo3::PyRef<'_, Self>) -> bool {
-                self.$field.same_object(&other.$field)
+                self.handle.same_object(&other.handle)
             }
 
             /// The hash of the object's identity, consistent with `==`.
             fn __hash__(&self) -> u64 {
-                self.$field.id() as u64
+                self.handle.id() as u64
             }
         }
     };

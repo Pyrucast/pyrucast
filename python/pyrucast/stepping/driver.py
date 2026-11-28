@@ -108,9 +108,9 @@ def step_by_step(data):
     model), ``material_laws`` (each on its support), ``initial`` and every
     setting of ``resolve_options`` are optional. At each instant the heat
     problem is solved, then the mechanics with the temperature reached; the
-    results are recorded at ``save_times``. With ``adaptive_step`` the instants between
-    two targets are chosen from the iteration counts and a failed step is
-    replayed shorter. Returns ``data``.
+    results are recorded at ``save_times``. With ``adaptive_step`` the
+    instants between two targets are chosen from the iteration counts and a
+    failed step is replayed shorter. Returns ``data``.
     """
     options = resolve_options(data)
     problem = describe_problem(data, options)

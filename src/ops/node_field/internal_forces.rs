@@ -126,11 +126,7 @@ pub fn internal_forces(
                         })?;
                         let material = materials.sub_for_fespace_with(
                             &domain.material_fespace(),
-                            &domain
-                                .material_components()
-                                .iter()
-                                .map(String::as_str)
-                                .collect::<Vec<_>>(),
+                            &domain.material_components(),
                             domain.optional_material_components(),
                         )?;
                         // What the term applies `Bᵀ` to: the law's output when

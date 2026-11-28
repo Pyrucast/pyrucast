@@ -2,7 +2,9 @@
 //! [`crate::containers::evolution::Evolution`].
 
 use crate::containers::element_field::ElementField;
-use crate::containers::evolution::{Evolution, Input, OutOfRange, SubEvolution};
+use crate::containers::evolution::{
+    default_abscissa_types, Evolution, Input, OutOfRange, SubEvolution,
+};
 use crate::containers::node_field::NodeField;
 use crate::py::element_field::{PyElementField, PySubElementField};
 use crate::py::finite_element_space::{PyFiniteElementSpace, PySubFiniteElementSpace};
@@ -54,22 +56,19 @@ fn abscissa_types_to_py(py: Python<'_>, types: &[String]) -> PyResult<Py<PyAny>>
 /// tuple of floats, `absc1`, `absc2`, … in order. `None` when `x` is none of
 /// these.
 fn extract_uniform(x: &Bound<'_, PyAny>) -> Option<Vec<(String, f64)>> {
-    if let Ok(v) = x.extract::<f64>() {
-        return Some(vec![("absc1".into(), v)]);
-    }
     if let Ok(named) = x.extract::<Vec<(String, f64)>>() {
         return Some(named);
     }
-    if let Ok(numbers) = x.extract::<Vec<f64>>() {
-        return Some(
-            numbers
-                .into_iter()
-                .enumerate()
-                .map(|(i, v)| (format!("absc{}", i + 1), v))
-                .collect(),
-        );
-    }
-    None
+    let numbers = match x.extract::<f64>() {
+        Ok(v) => vec![v],
+        Err(_) => x.extract::<Vec<f64>>().ok()?,
+    };
+    Some(
+        default_abscissa_types(numbers.len())
+            .into_iter()
+            .zip(numbers)
+            .collect(),
+    )
 }
 
 /// Borrow owned `(name, value)` pairs as the [`Input::Uniform`] slice.
@@ -80,23 +79,6 @@ fn as_named(values: &[(String, f64)]) -> Vec<(&str, f64)> {
 const UNIFORM_FORMS: &str =
     "a list of (name, value) pairs, a float (the variable absc1) or a tuple of floats \
      (absc1, absc2, …)";
-
-/// Name the variables, the ordinate and the support of a freshly built table,
-/// as the constructor's keywords say; `None` keeps what the table computed.
-fn name_sub(
-    sub: &mut SubEvolution,
-    py: Python<'_>,
-    abscissa_type: Option<&Py<PyAny>>,
-    ordinate_type: Option<String>,
-) -> PyResult<()> {
-    if let Some(t) = abscissa_type {
-        sub.set_abscissa_types(extract_abscissa_types(t.bind(py))?)?;
-    }
-    if let Some(t) = ordinate_type {
-        sub.set_ordinate_type(t)?;
-    }
-    Ok(())
-}
 
 // ─── SubEvolution (view + builder) ──────────────────────────────────────────
 
@@ -193,7 +175,13 @@ impl PySubEvolution {
                 SubEvolution::from_scalars(pairs, oor)?
             }
         };
-        name_sub(&mut sub, py, abscissa_type.as_ref(), ordinate_type)?;
+        // `None` keeps the names the table computed.
+        if let Some(t) = abscissa_type {
+            sub.set_abscissa_types(extract_abscissa_types(t.bind(py))?)?;
+        }
+        if let Some(t) = ordinate_type {
+            sub.set_ordinate_type(t)?;
+        }
         if let Some(s) = support {
             sub.set_support(Some(s.handle.clone()))?;
         }
@@ -224,8 +212,8 @@ impl PySubEvolution {
     }
 
     /// A copy of this curve whose variable `old` is named `new`; this one
-    /// keeps its names, and the values are shared. Raises if the curve reads
-    /// no `old`, or already reads a `new`.
+    /// keeps its names, and a table of fields shares its fields with it.
+    /// Raises if the curve reads no `old`, or already reads a `new`.
     fn rename_abscissa(&self, old: &str, new: &str) -> PyResult<Self> {
         Ok(Self {
             handle: Handle::new(self.handle.read().rename_abscissa(old, new)?),

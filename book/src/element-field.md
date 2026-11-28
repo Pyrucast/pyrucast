@@ -232,7 +232,7 @@ l'espace de ce sous-modèle, et ignore les autres (Dirichlet…), comme ceux qui
 lisent aucune des composantes données. Il garde ce que chaque physique lit et
 ignore le reste. Une composante qu'une physique attend peut manquer, parce
 qu'une [loi](evolution.md#où-sapplique-une-loi) peut la donner : c'est
-l'opérateur qui la lit qui la réclame si elle manque encore. Deux
+l'opérateur qui la lit qui la réclame si elle manque. Deux
 sous-modèles posés sur un même sous-espace qui lisent une même composante — une
 conduction et une élasticité qui lisent toutes deux `rho` — partagent une seule
 zone, puisqu'un sous-espace porte chaque composante dans une seule zone ; avec

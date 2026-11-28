@@ -251,7 +251,7 @@ pub fn assemble_kind(
                     let m = match sub.material_components() {
                         Some(required) => materials.sub_for_fespace_with(
                             &fespace,
-                            &required.iter().map(String::as_str).collect::<Vec<_>>(),
+                            &required,
                             sub.optional_material_components(),
                         )?,
                         None => materials.sub_for_fespace(&fespace)?,

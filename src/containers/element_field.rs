@@ -976,7 +976,7 @@ impl ElementField {
     pub(crate) fn sub_for_fespace_with(
         &self,
         subfespace: &Handle<SubFiniteElementSpace>,
-        required: &[&str],
+        required: &[String],
         optional: &[&str],
     ) -> Result<Handle<SubElementField>> {
         let zones = self.subs_for_fespace(subfespace);
@@ -1774,16 +1774,18 @@ mod tests {
     fn an_optional_component_in_a_zone_apart_is_refused() {
         let (fes, field) = required_beside_optional();
         let err = field
-            .sub_for_fespace_with(&fes, &["E", "nu"], &["rho"])
+            .sub_for_fespace_with(&fes, &["E".into(), "nu".into()], &["rho"])
             .unwrap_err()
             .to_string();
         assert!(err.contains("'rho' is on the FE space"), "{err}");
         assert!(err.contains("element_field::consolidate"), "{err}");
         // A caller that reads no optional component is handed its zone.
-        assert!(field.sub_for_fespace_with(&fes, &["E", "nu"], &[]).is_ok());
+        assert!(field
+            .sub_for_fespace_with(&fes, &["E".into(), "nu".into()], &[])
+            .is_ok());
         let fused = crate::ops::element_field::consolidate(&field).unwrap();
         let zone = fused
-            .sub_for_fespace_with(&fes, &["E", "nu"], &["rho"])
+            .sub_for_fespace_with(&fes, &["E".into(), "nu".into()], &["rho"])
             .unwrap();
         assert_eq!(zone.read().value(0, 0, "rho").unwrap(), 2.0);
     }
@@ -1794,13 +1796,13 @@ mod tests {
     fn required_components_spread_over_zones_say_consolidate() {
         let (fes, field) = required_beside_optional();
         let err = field
-            .sub_for_fespace_with(&fes, &["E", "rho"], &[])
+            .sub_for_fespace_with(&fes, &["E".into(), "rho".into()], &[])
             .unwrap_err()
             .to_string();
         assert!(err.contains("spread over several zones"), "{err}");
         assert!(err.contains("element_field::consolidate"), "{err}");
         let missing = field
-            .sub_for_fespace_with(&fes, &["E", "k"], &[])
+            .sub_for_fespace_with(&fes, &["E".into(), "k".into()], &[])
             .unwrap_err()
             .to_string();
         assert!(
