@@ -1,29 +1,93 @@
 """What is being solved, read once from the input.
 
 The model is split by physics, each part with its own supports; the loads, the
-materials and a prescribed temperature become functions of time; the names
+materials and the prescribed variables become functions of time; the names
 the convergence tests read are listed. A ``Problem`` never changes during the
 computation: everything that does lives in the ``State``.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import reduce
+from operator import or_
 
 from .. import element_field, node_field
-from .._pyrucast import ElementField, Evolution, FiniteElementSpace, Model, NodeField
+from .._pyrucast import (
+    ElementField,
+    Evolution,
+    FiniteElementSpace,
+    Model,
+    NodeField,
+    SubEvolution,
+)
 from .configuration import configurations
 
 __all__ = ["Problem", "describe_problem"]
 
 
-def _of_time(spec):
+def _of_time(spec, interpolate):
     """A function of time from a field or an ``Evolution`` of fields; ``None``
-    stays ``None``. Decided here, once: the loop calls it without asking."""
+    stays ``None``. Decided here, once: the loop calls it without asking.
+    ``interpolate`` is the interpolation of the field's kind; the evolution is
+    read at the time under its name, ``t``."""
     if spec is None:
         return lambda _t: None
     if isinstance(spec, Evolution):
-        return spec.interpolate
+        return lambda t: interpolate(spec, [("t", t)])
     return lambda _t: spec
+
+
+def _constant_materials_at(materials, laws):
+    """The constant part of the materials as a function of time, built once.
+
+    Each zone loses the components a material law gives on its support (a law
+    without support: on every zone), an emptied zone goes, and the rest is
+    fused into one zone per support, as the physics read their materials. A
+    field is reduced and fused here. An ``Evolution`` of fields is reduced
+    curve by curve, each keeping its out-of-range policy and the name of its
+    variable, and the field it gives at an instant is fused then."""
+    given = {}
+    for law in laws or ():
+        given.setdefault(law.support(), set()).add(law.ordinate_type())
+    everywhere = given.pop(None, set())
+
+    def kept(zone):
+        taken = everywhere | given.get(zone.support(), set())
+        return [c for c in zone.components() if c not in taken]
+
+    if not isinstance(materials, Evolution):
+        zones = [
+            zone
+            if len(names) == len(zone.components())
+            else zone.filter_components(names)
+            for zone in materials
+            if (names := kept(zone))
+        ]
+        field = element_field.consolidate(reduce(or_, zones, ElementField.empty()))
+        return lambda _t: field
+    curves = []
+    for k, curve in enumerate(materials):
+        frames = materials[k : k + 1].frames()
+        names = kept(frames[0][0])
+        if len(names) == len(frames[0][0].components()):
+            curves.append(curve)
+        elif names:
+            curves.append(
+                SubEvolution(
+                    [
+                        (x, frame[0].filter_components(names))
+                        for x, frame in zip(curve.abscissas(), frames, strict=True)
+                    ],
+                    out_of_range=curve.out_of_range,
+                    abscissa_type=curve.abscissa_type(),
+                )
+            )
+    if not curves:  # the laws give all of it
+        return lambda _t: ElementField.empty()
+    at = _of_time(
+        reduce(or_, curves, Evolution.empty()), Evolution.interpolate_element_field
+    )
+    return lambda t: element_field.consolidate(at(t))
 
 
 # The strain measure a law reads, from the prefix of what it reads.
@@ -79,10 +143,13 @@ class Problem:
     moment_names: tuple
     duality: dict
     loads_at: Callable
+    # The constant part of the materials at a time: without the components the
+    # laws give on their supports, one zone per support.
     base_materials_at: Callable
-    prescribed_temperature_at: Callable
+    # The prescribed variables at a time — an element field (its ``T`` the
+    # prescribed temperature), or ``None``.
+    variables_at: Callable
     laws: object | None
-    law_outputs: tuple
     transient_heat: bool
     radiating: bool
     weights: object | None
@@ -109,11 +176,12 @@ class Problem:
 
 def describe_problem(data, options):
     """The ``Problem`` of ``data``: the model split by physics, its loads,
-    materials and prescribed temperature as functions of time.
+    materials and prescribed variables as functions of time.
 
-    Refuses a model with neither a mechanical nor a thermal domain, and a
-    prescribed temperature given alongside a thermal model (the model then
-    computes it).
+    The constant part of the materials is built here, once: without what the
+    material laws give on their supports, one zone per support. Refuses a model
+    with neither a mechanical nor a thermal domain, and prescribed variables
+    that carry ``T`` alongside a thermal model (the model then computes it).
 
     Large displacements are read off the laws: when the mechanical laws read a
     large-transformation measure (``strain_measure`` of their constructor), the
@@ -143,14 +211,23 @@ def describe_problem(data, options):
         raise ValueError(
             "step_by_step: the model has neither a mechanical nor a thermal domain"
         )
-    if heat is not None and data.get("temperature") is not None:
+    variables_at = _of_time(data.get("variables"), Evolution.interpolate_element_field)
+    first_variables = variables_at(options.times[0])
+    if (
+        heat is not None
+        and first_variables is not None
+        and "T" in first_variables.components()
+    ):
         raise ValueError(
-            "step_by_step: `temperature` prescribes what the thermal model computes — "
+            "step_by_step: `variables` carries T, which the thermal model computes — "
             "give one or the other"
         )
 
-    materials_at = _of_time(data["materials"])
-    first_materials = materials_at(options.times[0])
+    laws = data.get("material_laws")
+    first_materials = _of_time(data["materials"], Evolution.interpolate_element_field)(
+        options.times[0]
+    )
+    materials_at = _constant_materials_at(data["materials"], laws)
     if mechanics is not None:
         fespace = mechanics_domain.fespace()
         displacement_names = tuple(mechanics_domain.primal_vars())
@@ -237,12 +314,6 @@ def describe_problem(data, options):
             if len(oriented) > 0:
                 frame_fespace = oriented.fespace()
 
-    laws = data.get("material_laws")
-    # One output component per curve, named by its ordinate type.
-    law_outputs = (
-        tuple(laws[i].ordinate_type() for i in range(len(laws))) if laws else ()
-    )
-
     return Problem(
         model=model,
         mechanics=mechanics,
@@ -261,12 +332,16 @@ def describe_problem(data, options):
         force_names=force_names,
         moment_names=moment_names,
         duality=duality,
-        loads_at=_of_time(data.get("loads")),
+        loads_at=_of_time(data.get("loads"), Evolution.interpolate_node_field),
         base_materials_at=materials_at,
-        prescribed_temperature_at=_of_time(data.get("temperature")),
+        variables_at=variables_at,
         laws=laws,
-        law_outputs=law_outputs,
-        transient_heat=heat is not None and "cp" in first_materials.components(),
+        # A heat capacity, constant or given by a law, makes the heat transient.
+        transient_heat=heat is not None
+        and (
+            "cp" in first_materials.components()
+            or any(law.ordinate_type() == "cp" for law in laws or ())
+        ),
         radiating=heat is not None and len(model.filter("radiation")) > 0,
         weights=weights,
         indirect_domain=(

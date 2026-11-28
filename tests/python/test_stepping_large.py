@@ -83,7 +83,9 @@ def _turned_edge(measure):
         "materials": pc.element_field.material_field(
             model, [("E", 1000.0), ("nu", 0.3)]
         ),
-        "loads": pc.Evolution([(t, turned(t * math.pi / 2)) for t in times]),
+        "loads": pc.Evolution(
+            [(t, turned(t * math.pi / 2)) for t in times], abscissa_type="t"
+        ),
         "precision": 1e-10,
         "strain_precision": 1e-12,
     }
@@ -170,7 +172,9 @@ def test_a_follower_pressure_leaves_a_hydrostatic_cauchy_stress():
     data = {
         "model": model,
         "times": [0.0, 0.5, 1.0],
-        "materials": pc.Evolution([(0.0, materials(0.0)), (1.0, materials(-p))]),
+        "materials": pc.Evolution(
+            [(0.0, materials(0.0)), (1.0, materials(-p))], abscissa_type="t"
+        ),
         "precision": 1e-10,
         "strain_precision": 1e-12,
     }
@@ -219,7 +223,8 @@ def test_a_perfectly_plastic_bar_in_hencky_strain_pulls_with_sigma_y_over_lambda
             [
                 (0.0, _on(pull_support, "imposed", 0.0)),
                 (1.0, _on(pull_support, "imposed", 0.5)),
-            ]
+            ],
+            abscissa_type="t",
         ),
     }
     pc.stepping.step_by_step(data)
@@ -302,7 +307,11 @@ def _turned_with_heat(axis_angle):
     )
     held = _on(cold_support, "imposed", 0.0) | _on(hot_support, "imposed", 100.0)
     data["loads"] = pc.Evolution(
-        [(t, data["loads"].interpolate(t) | held) for t in data["times"]]
+        [
+            (t, data["loads"].interpolate_node_field([("t", t)]) | held)
+            for t in data["times"]
+        ],
+        abscissa_type="t",
     )
     temperatures = []
     data["hooks"] = {
@@ -481,7 +490,7 @@ def test_a_von_mises_truss_snaps_through_under_automatic_control():
             model, [("E", young), ("A", area)]
         ),
         # Past the first limit point the load falls below zero: so does the time.
-        "loads": pc.Evolution([(-1.0, push * -1.0), (1.0, push)]),
+        "loads": pc.Evolution([(-1.0, push * -1.0), (1.0, push)], abscissa_type="t"),
         "automatic": True,
         "automatic_target": 0.01,
         "precision": 1e-10,
@@ -544,7 +553,9 @@ def test_a_taut_string_carries_a_weight_through_its_geometric_stiffness(geometri
         "materials": pc.element_field.material_field(
             model, [("E", young), ("A", area)]
         ),
-        "loads": pc.Evolution([(0.0, pulled | hung * 0.0), (1.0, pulled | hung)]),
+        "loads": pc.Evolution(
+            [(0.0, pulled | hung * 0.0), (1.0, pulled | hung)], abscissa_type="t"
+        ),
         "initial": {"displacement": stretch, "behaviour": tension},
         "geometric_stiffness": geometric,
         "precision": 1e-10,
@@ -595,7 +606,7 @@ def _ramp(times, pull):
         "model": model,
         "times": times,
         "materials": pc.element_field.material_field(model, [("E", 1.0), ("A", 1.0)]),
-        "loads": pc.Evolution([(0.0, force * 0.0), (1.0, force)]),
+        "loads": pc.Evolution([(0.0, force * 0.0), (1.0, force)], abscissa_type="t"),
         "precision": 1e-10,
     }
     return data, s
@@ -694,7 +705,8 @@ def _pressed_square(depth):
         "times": [0.0, 1.0],
         "materials": pc.element_field.material_field(model, [("E", 1.0), ("nu", 0.0)]),
         "loads": pc.Evolution(
-            [(0.0, _on(at, "imposed", 0.0)), (1.0, _on(at, "imposed", -depth))]
+            [(0.0, _on(at, "imposed", 0.0)), (1.0, _on(at, "imposed", -depth))],
+            abscissa_type="t",
         ),
         "precision": 1e-10,
     }

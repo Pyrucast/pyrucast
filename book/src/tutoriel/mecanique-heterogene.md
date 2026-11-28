@@ -82,8 +82,10 @@ milieu de la longueur.
 
 Le champ matériau est la réunion de deux champs par `|` : `E` et `nu`,
 uniformes, donnés par `material_field`, et `alpha`, le champ par éléments
-qu'on vient de calculer. Chaque composante n'est que d'un côté, et le
-résultat est un seul champ matériau à trois composantes.
+qu'on vient de calculer. Chaque composante n'est que d'un côté. `consolidate`
+en fait une seule zone par sous-espace, à trois composantes : une physique lit
+son matériau dans une seule zone, et refuse une composante qu'elle pourrait
+lire, comme `alpha` ou `rho`, posée dans une zone à part.
 
 ## La dilatation et la résolution
 

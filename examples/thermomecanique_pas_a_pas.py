@@ -95,7 +95,9 @@ def main():
     cold[0].add_to_component("imposed", T_REF)
     hot = pc.NodeField(th_mult, ["imposed"])
     hot[0].add_to_component("imposed", T_HOT)
-    loads = pc.Evolution([(0.0, cold), (1.0, hot)], out_of_range="clamp")
+    loads = pc.Evolution(
+        [(0.0, cold), (1.0, hot)], out_of_range="clamp", abscissa_type="t"
+    )
 
     # ── Setup: a single dictionary (fespace + mesh deduced from the
     #    modèle) ───────────────────────────────────────────────────────────────

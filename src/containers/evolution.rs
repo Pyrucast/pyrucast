@@ -1,25 +1,34 @@
-//! Evolution — a value tabulated against a variable, with linear
+//! Evolution — a value tabulated against named variables, with linear
 //! interpolation.
 //!
-//! An *evolution* associates a series of **values** to a **variable** (often
-//! time, but not necessarily) and interpolates linearly between the tabulated
-//! samples. The value at each sample may be a **scalar**, a **node sub-field**
-//! ([`SubNodeField`]) or an **element sub-field** ([`SubElementField`]).
+//! An *evolution* associates a series of **values** to one or several
+//! **variables** (often time, but not necessarily) and interpolates linearly
+//! between the tabulated samples. The values of one table are all **numbers**
+//! (one quantity, a *law*), all **node sub-fields** ([`SubNodeField`]) or all
+//! **element sub-fields** ([`SubElementField`]) — see [`Values`].
 //!
 //! Hierarchy mirroring [`crate::containers::node_field`] /
 //! [`crate::containers::element_field`]:
 //!
 //! - [`SubEvolution`] — one **table**: a sorted list of abscissas plus the
-//!   matching list of [`SubValue`]s (all of the same kind, fields on the same
-//!   support). Interpolating it at `x` yields a single [`SubValue`].
-//! - [`Evolution`] — aggregate of [`SubEvolution`], one per zone (just as a
-//!   [`NodeField`] aggregates [`SubNodeField`]s, one per zone). Interpolating
-//!   it regroups the per-zone results into a [`NodeField`] / [`ElementField`]
-//!   (or, for scalars, a plain `Vec<f64>` — there is no aggregate of floats).
+//!   matching [`Values`].
+//! - [`Evolution`] — aggregate of [`SubEvolution`] (just as a [`NodeField`]
+//!   aggregates [`SubNodeField`]s). Interpolating it concatenates the results
+//!   of its curves: a `Vec<f64>`, a [`NodeField`] or an [`ElementField`].
 //!
-//! The blend between two bracketing field samples reuses the field arithmetic
-//! of [`crate::containers::field`] (`map_all` + `merge_components`, guarded by
-//! `check_same_components`), so no numerics are duplicated here.
+//! # One operation, three outputs
+//!
+//! At every point g the interpolation gives `output(g) = F(x(g), g)`: the input
+//! `x` is either values constant in space ([`Input::Uniform`]) or a field
+//! ([`Input::Field`]), and in both forms each curve reads its variables **by
+//! name** — its [`abscissa_types`](SubEvolution::abscissa_types), always
+//! present (`absc1`, `absc2`, … by default). The output is defined where both
+//! the input and the curve are: uniform values everywhere, a law on its
+//! [`support`](SubEvolution::support) (or everywhere without one), a table of
+//! fields on its fields' support. The kind of output names the function:
+//! [`interpolate_scalars`](Evolution::interpolate_scalars),
+//! [`interpolate_node_field`](Evolution::interpolate_node_field),
+//! [`interpolate_element_field`](Evolution::interpolate_element_field).
 //!
 //! # Out-of-range policy
 //!
@@ -32,34 +41,24 @@
 //! # Example
 //!
 //! ```
-//! use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue};
+//! use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
 //!
-//! // A scalar X→Y curve: 0→10, 1→20.
-//! let se = SubEvolution::new(
-//!     vec![(0.0, SubValue::Scalar(10.0)), (1.0, SubValue::Scalar(20.0))],
-//!     OutOfRange::Error,
-//! )
-//! .unwrap();
-//! match se.interpolate(0.5, None).unwrap() {
-//!     SubValue::Scalar(v) => assert_eq!(v, 15.0),
-//!     _ => unreachable!(),
-//! }
+//! // A scalar X→Y curve: 0→10, 1→20, its variable named `absc1` by default.
+//! let se = SubEvolution::from_scalars(vec![(0.0, 10.0), (1.0, 20.0)], OutOfRange::Error)?;
+//! assert_eq!(se.interpolate_scalar(&[("absc1", 0.5)], None)?, 15.0);
 //! // Out of range with the default Error policy → error; Clamp → endpoint.
-//! assert!(se.interpolate(2.0, None).is_err());
-//! match se.interpolate(2.0, Some(OutOfRange::Clamp)).unwrap() {
-//!     SubValue::Scalar(v) => assert_eq!(v, 20.0),
-//!     _ => unreachable!(),
-//! }
+//! assert!(se.interpolate_scalar(&[("absc1", 2.0)], None).is_err());
+//! assert_eq!(se.interpolate_scalar(&[("absc1", 2.0)], Some(OutOfRange::Clamp))?, 20.0);
+//! # Ok::<(), pyrucast::PyrucastError>(())
 //! ```
 
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::{Field, SubField};
-use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::mesh::SubMesh;
+use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuard};
 use crate::parallel::*;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -68,9 +67,7 @@ use std::fmt;
 /// X-Y plot ([`Evolution::scalar_series_set`]).
 ///
 /// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
-/// # use pyrucast::containers::evolution::ScalarSeriesSet;
+/// # use pyrucast::containers::evolution::{Evolution, OutOfRange, ScalarSeriesSet};
 /// // What an X-Y plot consumes: one labelled series per zone.
 /// let e = Evolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
 /// let series: ScalarSeriesSet = e.scalar_series_set()?;
@@ -85,15 +82,13 @@ pub type ScalarSeriesSet = Vec<(String, Vec<(f64, f64)>)>;
 /// the tabulated `[x_min, x_max]` range.
 ///
 /// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
-/// # let c = SubEvolution::new(
-/// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-/// #     OutOfRange::Error).unwrap();
+/// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+/// # let c = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Error).unwrap();
 /// // Three possible answers to "and beyond the last tabulated point?"
-/// assert!(c.eval_scalar(2.0, Some(OutOfRange::Error)).is_err());
-/// assert_eq!(c.eval_scalar(2.0, Some(OutOfRange::Clamp))?, 120.0);
-/// assert_eq!(c.eval_scalar(2.0, Some(OutOfRange::Extrapolate))?, 220.0);
+/// let at = [("absc1", 2.0)];
+/// assert!(c.interpolate_scalar(&at, Some(OutOfRange::Error)).is_err());
+/// assert_eq!(c.interpolate_scalar(&at, Some(OutOfRange::Clamp))?, 120.0);
+/// assert_eq!(c.interpolate_scalar(&at, Some(OutOfRange::Extrapolate))?, 220.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -111,7 +106,7 @@ impl OutOfRange {
     /// The policy's canonical name.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
+    /// # use pyrucast::containers::evolution::OutOfRange;
     /// assert_eq!(OutOfRange::Extrapolate.name(), "extrapolate");
     /// ```
     pub fn name(self) -> &'static str {
@@ -132,17 +127,15 @@ impl crate::named::Named for OutOfRange {
     }
 }
 
-// ─── SubValue ───────────────────────────────────────────────────────────────
+// ─── Values ─────────────────────────────────────────────────────────────────
 
-/// The kind of value carried by a [`SubValue`] — used for homogeneity checks
-/// and messages.
+/// The kind of the values of a table — what decides the outputs it can give.
 ///
 /// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
-/// # let c = SubEvolution::new(vec![(0.0, SubValue::Scalar(20.0))], OutOfRange::Clamp).unwrap();
-/// // A curve is homogeneous: scalars, nodal fields or element fields, never
-/// // a mixture.
+/// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, ValueKind};
+/// # let c = SubEvolution::from_scalars(vec![(0.0, 20.0)], OutOfRange::Clamp).unwrap();
+/// // A table is homogeneous: numbers, nodal fields or element fields, never a
+/// // mixture — its type says so.
 /// assert_eq!(c.kind(), ValueKind::Scalar);
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -162,49 +155,111 @@ impl ValueKind {
     }
 }
 
-/// A single tabulated value: a scalar, a node sub-field, or an element
-/// sub-field. Stored **inline** (owned) inside a [`SubEvolution`], like the
-/// physics structs inside `SubModel`.
+/// The tabulated values of a [`SubEvolution`], one per sample, all of one
+/// kind: the kind is the variant, held once for the whole table.
+///
+/// - `Scalar` — a **law**: one quantity, named `ordinate_type`, valued at each
+///   abscissa, applying at the Gauss points of `support` (`None`: wherever it is
+///   handed a zone). Only a law has an ordinate and a support.
+/// - `Node` / `Element` — fields on one support, with the same components,
+///   **shared** with whoever else holds them: a field changed afterwards
+///   changes the evolution (`field * 1.0` freezes a value).
 ///
 /// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
-/// # let c = SubEvolution::new(
-/// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-/// #     OutOfRange::Clamp).unwrap();
-/// // A tabulated value is read by variant matching — or, for the scalar
-/// // case, through the `eval_scalar` shortcut.
-/// match c.value_at(0)? {
-///     SubValue::Scalar(v) => assert_eq!(v, 20.0),
-///     SubValue::Node(_) | SubValue::Element(_) => unreachable!(),
+/// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, Values};
+/// let young = SubEvolution::from_scalars(vec![(20.0, 210e3), (320.0, 190e3)], OutOfRange::Clamp)?
+///     .with_ordinate_type("E".into())?;
+/// match young.values() {
+///     Values::Scalar { values, ordinate_type, support } => {
+///         assert_eq!((values.as_slice(), ordinate_type.as_str()), (&[210e3, 190e3][..], "E"));
+///         assert!(support.is_none());
+///     }
+///     Values::Node(_) | Values::Element(_) => unreachable!(),
 /// }
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize, Clone)]
-pub enum SubValue {
-    /// A plain scalar.
-    Scalar(f64),
-    /// Values on the nodes of one zone (a POI1 support).
-    Node(SubNodeField),
-    /// Values per `(cell, Gauss point)` of one FE subspace.
-    Element(SubElementField),
+pub enum Values {
+    /// A law: its value at each abscissa, what it gives, where it applies.
+    Scalar {
+        values: Vec<f64>,
+        ordinate_type: String,
+        support: Option<Handle<SubFiniteElementSpace>>,
+    },
+    /// Values on the nodes of one zone (a POI1 support), one field per sample.
+    Node(Vec<Handle<SubNodeField>>),
+    /// Values per `(cell, Gauss point)` of one FE subspace, one field per sample.
+    Element(Vec<Handle<SubElementField>>),
 }
 
-impl SubValue {
-    /// This value's [`ValueKind`].
+impl Values {
+    /// The kind of these values.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// assert_eq!(SubValue::Scalar(1.0).kind(), ValueKind::Scalar);
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, ValueKind};
+    /// let c = SubEvolution::from_scalars(vec![(0.0, 1.0)], OutOfRange::Error)?;
+    /// assert_eq!(c.values().kind(), ValueKind::Scalar);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn kind(&self) -> ValueKind {
         match self {
-            SubValue::Scalar(_) => ValueKind::Scalar,
-            SubValue::Node(_) => ValueKind::Node,
-            SubValue::Element(_) => ValueKind::Element,
+            Values::Scalar { .. } => ValueKind::Scalar,
+            Values::Node(_) => ValueKind::Node,
+            Values::Element(_) => ValueKind::Element,
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Values::Scalar { values, .. } => values.len(),
+            Values::Node(fields) => fields.len(),
+            Values::Element(fields) => fields.len(),
         }
     }
 }
+
+/// What an evolution is interpolated at. Each curve reads its variables by
+/// name — its abscissa types — in either form; names it does not read are
+/// ignored.
+///
+/// ```
+/// # use pyrucast::containers::evolution::{Input, OutOfRange, SubEvolution};
+/// # use pyrucast::containers::element_field::SubElementField;
+/// let law = SubEvolution::from_scalars(vec![(20.0, 50.0), (120.0, 30.0)], OutOfRange::Clamp)?
+///     .with_abscissa_types(vec!["T".into()])?;
+/// // Values constant in space: one per name, `t` ignored by a law of `T`.
+/// let at: Input<'_, SubElementField> = Input::Uniform(&[("t", 2.0), ("T", 70.0)]);
+/// assert!(matches!(at, Input::Uniform(_)));
+/// assert_eq!(law.interpolate_scalar(&[("t", 2.0), ("T", 70.0)], None)?, 40.0);
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+pub enum Input<'a, F> {
+    /// Values constant in space, one per name.
+    Uniform(&'a [(&'a str, f64)]),
+    /// A field, read point by point.
+    Field(&'a F),
+}
+
+/// The names of the variables of a table whose caller gives none: `absc1`,
+/// `absc2`, …, `absc<dims>`.
+///
+/// ```
+/// # use pyrucast::containers::evolution::default_abscissa_types;
+/// assert_eq!(default_abscissa_types(2), ["absc1", "absc2"]);
+/// ```
+pub fn default_abscissa_types(dims: usize) -> Vec<String> {
+    (1..=dims).map(|i| format!("absc{i}")).collect()
+}
+
+/// What a table of numbers produces when its caller does not name it.
+///
+/// ```
+/// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, DEFAULT_ORDINATE};
+/// let c = SubEvolution::from_scalars(vec![(0.0, 1.0)], OutOfRange::Error)?;
+/// assert_eq!(c.ordinate_type(), Some(DEFAULT_ORDINATE));
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+pub const DEFAULT_ORDINATE: &str = "value";
 
 /// An abscissa: a number for a curve, a tuple of numbers for a table of
 /// several variables — what the constructors take, so that one of each serves
@@ -243,10 +298,10 @@ impl<const N: usize> Abscissa for [f64; N] {
 /// the stack at every Gauss point.
 ///
 /// ```
-/// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, MAX_ABSCISSAS};
+/// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, MAX_ABSCISSAS};
 /// // One variable too many is refused at build time.
-/// let trop = vec![0.0; MAX_ABSCISSAS + 1];
-/// assert!(SubEvolution::new(vec![(trop, SubValue::Scalar(1.0))], OutOfRange::Error).is_err());
+/// let too_many = vec![0.0; MAX_ABSCISSAS + 1];
+/// assert!(SubEvolution::from_scalars(vec![(too_many, 1.0)], OutOfRange::Error).is_err());
 /// ```
 pub const MAX_ABSCISSAS: usize = 4;
 
@@ -281,45 +336,140 @@ impl Weights {
     }
 }
 
-/// `Σ wᵢ·vᵢ` over the weighed samples, all of one kind. For fields the
-/// per-value arithmetic of [`SubField`] (`map_all` + `merge_components`) is
-/// reused; the samples were checked at construction to share support and
-/// components.
-fn blend(values: &[SubValue], weights: &Weights) -> Result<SubValue> {
-    let mut acc: Option<SubValue> = None;
-    for (i, w) in weights.iter() {
-        let term = match &values[i] {
-            SubValue::Scalar(v) => SubValue::Scalar(v * w),
-            SubValue::Node(f) => SubValue::Node(f.map_all(|v| v * w)),
-            SubValue::Element(f) => SubValue::Element(f.map_all(|v| v * w)),
-        };
-        acc = Some(match (acc, term) {
-            (None, t) => t,
-            (Some(SubValue::Scalar(a)), SubValue::Scalar(b)) => SubValue::Scalar(a + b),
-            // Two samples of one field: a mismatched component set is a
-            // genuine error, caught before the merge would union it.
-            (Some(SubValue::Node(a)), SubValue::Node(b)) => {
-                a.check_same_components(&b)?;
-                SubValue::Node(a.merge_components(&b, |x, y| x + y)?)
-            }
-            (Some(SubValue::Element(a)), SubValue::Element(b)) => {
-                a.check_same_components(&b)?;
-                SubValue::Element(a.merge_components(&b, |x, y| x + y)?)
-            }
-            _ => {
-                return Err(PyrucastError::Message(
-                    "evolution: cannot interpolate between values of different kinds".into(),
-                ))
-            }
-        });
+/// `Σ wᵢ·fᵢ` over the weighed field samples, accumulated into **one** fresh
+/// buffer. Each sample is read under its own guard in turn: a field tabulated
+/// at two abscissas is one handle, and `parking_lot` does not hand out a
+/// second read guard on it while a writer waits. The samples were checked at
+/// construction to share their support and components, and nothing rewrites
+/// a sub-field's components in place, so the rows line up.
+fn blend<F>(fields: &[Handle<F>], weights: &Weights) -> F
+where
+    F: SubField + Clone,
+{
+    let mut terms = weights.iter();
+    let (first, w0) = terms.next().expect("a query weighs in at least one sample");
+    let mut out = fields[first].read().map_all(|v| v * w0);
+    for (i, w) in terms {
+        // `out += w·fᵢ`, in parallel blocks; each entry written once, so the
+        // result does not depend on the thread count.
+        out.values_mut()
+            .par_iter_mut()
+            .zip(fields[i].read().values().par_iter())
+            .with_min_len(MIN_PARALLEL_LEN)
+            .for_each(|(d, s)| *d += w * s);
     }
-    Ok(acc.expect("a query weighs in at least one sample"))
+    out
+}
+
+/// The abscissas of a set of samples, checked and sorted, flattened `dims` per
+/// sample — with the order in which to take their values.
+fn sort_abscissas(abscissas: Vec<Vec<f64>>) -> Result<(Vec<f64>, usize, Vec<usize>)> {
+    if abscissas.is_empty() {
+        return Err(PyrucastError::Message(
+            "SubEvolution requires at least one sample".into(),
+        ));
+    }
+    let dims = abscissas[0].len();
+    if dims == 0 || dims > MAX_ABSCISSAS {
+        return Err(PyrucastError::Message(format!(
+            "SubEvolution: an abscissa has between 1 and {MAX_ABSCISSAS} variables, not {dims}"
+        )));
+    }
+    for x in &abscissas {
+        if x.len() != dims {
+            return Err(PyrucastError::Message(format!(
+                "SubEvolution: every abscissa must have {dims} variable(s) like the first, \
+                 one has {}",
+                x.len()
+            )));
+        }
+        if x.iter().any(|c| c.is_nan()) {
+            return Err(PyrucastError::Message("SubEvolution: NaN abscissa".into()));
+        }
+    }
+    // Lexicographic order: what groups a table by its first variable, then by
+    // the second within each group, and so on.
+    let mut order: Vec<usize> = (0..abscissas.len()).collect();
+    order.sort_by(|&a, &b| {
+        abscissas[a]
+            .iter()
+            .zip(&abscissas[b])
+            .map(|(x, y)| x.partial_cmp(y).expect("non-NaN abscissas"))
+            .find(|o| o.is_ne())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    for w in order.windows(2) {
+        if abscissas[w[0]] == abscissas[w[1]] {
+            return Err(PyrucastError::Message(format!(
+                "SubEvolution: duplicate abscissa {:?}",
+                abscissas[w[0]]
+            )));
+        }
+    }
+    let flat = order
+        .iter()
+        .flat_map(|&i| abscissas[i].iter().copied())
+        .collect();
+    Ok((flat, dims, order))
+}
+
+/// Verify that every field sample shares the first one's support and
+/// component names — read once each, one guard at a time.
+fn check_same_layout<F: SubField>(fields: &[Handle<F>], what: &str) -> Result<()> {
+    let (support, components) = {
+        let f0 = fields[0].read();
+        (f0.support(), f0.components().to_vec())
+    };
+    for h in &fields[1..] {
+        let f = h.read();
+        if !f.support().same_object(&support) || f.components() != components.as_slice() {
+            return Err(PyrucastError::Message(format!(
+                "SubEvolution: {what} values must share the same support and components"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a name given twice in uniform values.
+fn check_unique(x: &[(&str, f64)]) -> Result<()> {
+    for (i, (name, _)) in x.iter().enumerate() {
+        if x[..i].iter().any(|(other, _)| other == name) {
+            return Err(PyrucastError::Message(format!(
+                "evolution: '{name}' is given twice"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The names an input gives, quoted, for an error message.
+fn quoted<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let list: Vec<String> = names.map(|n| format!("'{n}'")).collect();
+    if list.is_empty() {
+        "nothing".into()
+    } else {
+        list.join(", ")
+    }
+}
+
+fn two_curves_err(component: &str, place: &str) -> PyrucastError {
+    PyrucastError::Message(format!(
+        "evolution: two curves give the component '{component}' on {place} — give them \
+         different supports, or drop one"
+    ))
+}
+
+fn field_at_field_err() -> PyrucastError {
+    PyrucastError::Message(
+        "evolution: a field-valued evolution is interpolated at uniform values, not at a field"
+            .into(),
+    )
 }
 
 // ─── SubEvolution ───────────────────────────────────────────────────────────
 
-/// One tabulated function: abscissas and the matching values, all of the same
-/// [`ValueKind`] (and, for fields, on the same support).
+/// One tabulated function: abscissas and the matching [`Values`].
 ///
 /// A tabulated map `f : ℝᵐ → ℝⁿ`: a **curve** when each abscissa is a number
 /// (`m = 1`, sorted, strictly increasing), a **table** when it is a tuple of
@@ -331,15 +481,17 @@ fn blend(values: &[SubValue], weights: &Weights) -> Result<SubValue> {
 /// which matters on an irregular table: there, the order of the variables
 /// changes the result.
 ///
+/// Every variable has a name, and a table of numbers names what it gives: see
+/// [`abscissa_types`](Self::abscissa_types) and
+/// [`ordinate_type`](Self::ordinate_type).
+///
 /// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
+/// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
 /// // A temperature rising from 20 to 120 in one time unit.
-/// let c = SubEvolution::new(
-///     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-///     OutOfRange::Clamp)?;
+/// let c = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?
+///     .with_abscissa_types(vec!["t".into()])?;
 /// assert_eq!(c.len(), 2);
-/// assert_eq!(c.eval_scalar(0.5, None)?, 70.0);
+/// assert_eq!(c.interpolate_scalar(&[("t", 0.5)], None)?, 70.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize, Clone)]
@@ -350,135 +502,180 @@ pub struct SubEvolution {
     abscissas: Vec<f64>,
     /// How many variables each abscissa has: 1 for a curve, more for a table.
     dims: usize,
-    /// Tabulated values, one per sample.
-    values: Vec<SubValue>,
+    /// The name of each variable — what a curve reads from its input. Never
+    /// empty: one per variable.
+    abscissa_type: Vec<String>,
     /// Out-of-range policy used when this curve is interpolated directly.
     out_of_range: OutOfRange,
-    /// Physical **type** of each abscissa (e.g. `["T"]`, `["T", "phi"]`),
-    /// empty when unset. Labels plots and — when a field is mapped through a
-    /// scalar curve — names the field components each variable is read from
-    /// (see [`SubEvolution::interpolate_field`]).
-    abscissa_type: Vec<String>,
-    /// Physical **type** of the ordinate, for **scalar** curves only (e.g.
-    /// `"young"`). Optional; labels plots and names the component produced when
-    /// a field is mapped through the curve.
-    ordinate_type: Option<String>,
+    /// The tabulated values, one per sample, all of one kind.
+    values: Values,
 }
 
 impl SubEvolution {
-    /// Build a curve or a table from `(abscissa, value)` samples — the abscissa
-    /// a number for a curve, a tuple (`[f64; m]` or `Vec<f64>`) for a table of
-    /// `m` variables. The samples are sorted; the values must be homogeneous in
-    /// kind and, for fields, on the same support with the same component count.
+    /// Build a law from `(abscissa, number)` samples — the abscissa a number
+    /// for a curve, a tuple (`[f64; m]` or `Vec<f64>`) for a table of `m`
+    /// variables. The samples are sorted; the variables are named
+    /// [`default_abscissa_types`], the ordinate [`DEFAULT_ORDINATE`], and the
+    /// law has no support.
     ///
-    /// Errors:
-    /// - no sample, a `NaN` abscissa, or the same abscissa twice;
-    /// - abscissas of different lengths, or more than [`MAX_ABSCISSAS`] variables;
-    /// - mixed value kinds, or field values on different supports.
+    /// Errors: no sample, a `NaN` abscissa, the same abscissa twice, abscissas
+    /// of different lengths, or more than [`MAX_ABSCISSAS`] variables.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
     /// // The samples are **sorted** at build time: giving them out of order is
     /// // legal, giving them twice at the same abscissa is not.
-    /// let c = SubEvolution::new(
-    ///     vec![(1.0, SubValue::Scalar(120.0)), (0.0, SubValue::Scalar(20.0))],
-    ///     OutOfRange::Clamp)?;
+    /// let c = SubEvolution::from_scalars(vec![(1.0, 120.0), (0.0, 20.0)], OutOfRange::Clamp)?;
     /// assert_eq!(c.abscissas(), &[0.0, 1.0]);
-    /// assert!(SubEvolution::new(
-    ///     vec![(0.0, SubValue::Scalar(1.0)), (0.0, SubValue::Scalar(2.0))],
-    ///     OutOfRange::Error).is_err());
+    /// assert!(SubEvolution::from_scalars(vec![(0.0, 1.0), (0.0, 2.0)], OutOfRange::Error).is_err());
     /// // A table of two variables, tabulated irregularly: two values of the
     /// // second at the first's 20, three at its 500.
-    /// let t = SubEvolution::new(
-    ///     vec![([20.0, 0.0], SubValue::Scalar(300.0)), ([20.0, 1.0], SubValue::Scalar(450.0)),
-    ///          ([500.0, 0.0], SubValue::Scalar(200.0)), ([500.0, 0.5], SubValue::Scalar(260.0)),
-    ///          ([500.0, 1.0], SubValue::Scalar(320.0))],
+    /// let t = SubEvolution::from_scalars(
+    ///     vec![([20.0, 0.0], 300.0), ([20.0, 1.0], 450.0),
+    ///          ([500.0, 0.0], 200.0), ([500.0, 0.5], 260.0), ([500.0, 1.0], 320.0)],
     ///     OutOfRange::Error)?;
     /// assert_eq!((t.dims(), t.len()), (2, 5));
+    /// assert_eq!(t.abscissa_types(), ["absc1", "absc2"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn new<A: Abscissa>(samples: Vec<(A, SubValue)>, out_of_range: OutOfRange) -> Result<Self> {
-        if samples.is_empty() {
-            return Err(PyrucastError::Message(
-                "SubEvolution requires at least one sample".into(),
-            ));
-        }
-        let mut samples: Vec<(Vec<f64>, SubValue)> = samples
+    pub fn from_scalars<A: Abscissa>(
+        samples: Vec<(A, f64)>,
+        out_of_range: OutOfRange,
+    ) -> Result<Self> {
+        let (xs, vs): (Vec<Vec<f64>>, Vec<f64>) = samples
             .into_iter()
             .map(|(x, v)| (x.coordinates(), v))
-            .collect();
-        let dims = samples[0].0.len();
-        if dims == 0 || dims > MAX_ABSCISSAS {
-            return Err(PyrucastError::Message(format!(
-                "SubEvolution: an abscissa has between 1 and {MAX_ABSCISSAS} variables, \
-                 not {dims}"
-            )));
-        }
-        for (x, _) in &samples {
-            if x.len() != dims {
-                return Err(PyrucastError::Message(format!(
-                    "SubEvolution: every abscissa must have {dims} variable(s) like the first, \
-                     one has {}",
-                    x.len()
-                )));
-            }
-            if x.iter().any(|c| c.is_nan()) {
-                return Err(PyrucastError::Message("SubEvolution: NaN abscissa".into()));
-            }
-        }
-        // Lexicographic order: what groups a table by its first variable, then
-        // by the second within each group, and so on.
-        samples.sort_by(|a, b| {
-            a.0.iter()
-                .zip(&b.0)
-                .map(|(x, y)| x.partial_cmp(y).expect("non-NaN abscissas"))
-                .find(|o| o.is_ne())
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        for w in samples.windows(2) {
-            if w[0].0 == w[1].0 {
-                return Err(PyrucastError::Message(format!(
-                    "SubEvolution: duplicate abscissa {:?}",
-                    w[0].0
-                )));
-            }
-        }
-
-        let kind = samples[0].1.kind();
-        for (_, v) in &samples[1..] {
-            if v.kind() != kind {
-                return Err(PyrucastError::Message(format!(
-                    "SubEvolution: mixed value kinds ({} and {})",
-                    kind.label(),
-                    v.kind().label()
-                )));
-            }
-        }
-        let (abscissas, values): (Vec<Vec<f64>>, Vec<SubValue>) = samples.into_iter().unzip();
-        // For field values, every sample must share the first's support and
-        // component count, so the blend is well-defined.
-        check_same_support(&values)?;
-
+            .unzip();
+        let (abscissas, dims, order) = sort_abscissas(xs)?;
         Ok(SubEvolution {
-            abscissas: abscissas.concat(),
+            abscissas,
             dims,
-            values,
+            abscissa_type: default_abscissa_types(dims),
             out_of_range,
-            abscissa_type: Vec::new(),
-            ordinate_type: None,
+            values: Values::Scalar {
+                values: order.iter().map(|&i| vs[i]).collect(),
+                ordinate_type: DEFAULT_ORDINATE.into(),
+                support: None,
+            },
         })
     }
 
-    /// The physical type of each abscissa variable — empty when unset, else
-    /// one per variable.
+    /// Build a table of node sub-fields, **shared** with the caller: a field
+    /// changed afterwards changes the table. The samples are sorted, the
+    /// variables named [`default_abscissa_types`].
+    ///
+    /// Errors: as [`from_scalars`](Self::from_scalars), and fields on different
+    /// supports or with different components.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// let c = courbe.with_abscissa_types(vec!["T".into()])?;
-    /// assert_eq!(c.abscissa_types(), ["T"]);
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::Node;
+    /// # use pyrucast::containers::evolution::{Input, OutOfRange, SubEvolution};
+    /// # use pyrucast::containers::node_field::SubNodeField;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::ops::mesh;
+    /// # let coords = Handle::new(Coords::new(1).unwrap());
+    /// # let n = Node::create_in(coords.clone(), &[0.0]).unwrap();
+    /// # let support = mesh::poi1_from_nodes(&[n.clone()]).unwrap().get(0).unwrap();
+    /// let cold = Handle::new(SubNodeField::from_poi1(&support, vec!["T".into()])?);
+    /// let hot = Handle::new(SubNodeField::from_poi1(&support, vec!["T".into()])?);
+    /// cold.write().set(0, 0, 20.0)?;
+    /// hot.write().set(0, 0, 120.0)?;
+    /// let e = SubEvolution::from_node_fields(vec![(0.0, cold), (1.0, hot.clone())], OutOfRange::Error)?;
+    /// hot.write().set(0, 0, 220.0)?; // shared: the table sees it
+    /// let mid = e.interpolate_node_field(Input::Uniform(&[("absc1", 0.5)]), None)?;
+    /// assert_eq!(mid.get(0, 0)?, 120.0);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn from_node_fields<A: Abscissa>(
+        samples: Vec<(A, Handle<SubNodeField>)>,
+        out_of_range: OutOfRange,
+    ) -> Result<Self> {
+        let (xs, fs): (Vec<Vec<f64>>, Vec<Handle<SubNodeField>>) = samples
+            .into_iter()
+            .map(|(x, f)| (x.coordinates(), f))
+            .unzip();
+        let (abscissas, dims, order) = sort_abscissas(xs)?;
+        let fields: Vec<Handle<SubNodeField>> = order.iter().map(|&i| fs[i].clone()).collect();
+        check_same_layout(&fields, "node")?;
+        Ok(SubEvolution {
+            abscissas,
+            dims,
+            abscissa_type: default_abscissa_types(dims),
+            out_of_range,
+            values: Values::Node(fields),
+        })
+    }
+
+    /// Build a table of element sub-fields, **shared** with the caller — see
+    /// [`from_node_fields`](Self::from_node_fields).
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::element_field::SubElementField;
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, ValueKind};
+    /// # use pyrucast::containers::field::SubField;
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// let make = |v: f64| -> pyrucast::Result<Handle<SubElementField>> {
+    ///     Ok(Handle::new(SubElementField::from_uniform_per_component(
+    ///         fes.get(0)?, vec!["T".into()], &[v])?))
+    /// };
+    /// let e = SubEvolution::from_element_fields(vec![(0.0, make(20.0)?), (1.0, make(120.0)?)],
+    ///                                           OutOfRange::Error)?;
+    /// assert_eq!(e.kind(), ValueKind::Element);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn from_element_fields<A: Abscissa>(
+        samples: Vec<(A, Handle<SubElementField>)>,
+        out_of_range: OutOfRange,
+    ) -> Result<Self> {
+        let (xs, fs): (Vec<Vec<f64>>, Vec<Handle<SubElementField>>) = samples
+            .into_iter()
+            .map(|(x, f)| (x.coordinates(), f))
+            .unzip();
+        let (abscissas, dims, order) = sort_abscissas(xs)?;
+        let fields: Vec<Handle<SubElementField>> = order.iter().map(|&i| fs[i].clone()).collect();
+        check_same_layout(&fields, "element")?;
+        Ok(SubEvolution {
+            abscissas,
+            dims,
+            abscissa_type: default_abscissa_types(dims),
+            out_of_range,
+            values: Values::Element(fields),
+        })
+    }
+
+    /// The tabulated values.
+    ///
+    /// ```
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, Values};
+    /// let c = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
+    /// // The **tabulated** values — without interpolation.
+    /// assert!(matches!(c.values(), Values::Scalar { values, .. } if values == &[20.0, 120.0]));
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn values(&self) -> &Values {
+        &self.values
+    }
+
+    /// The name of each variable — never empty, one per variable.
+    ///
+    /// ```
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// let c = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
+    /// assert_eq!(c.abscissa_types(), ["absc1"]); // named by default
+    /// assert_eq!(c.with_abscissa_types(vec!["T".into()])?.abscissa_types(), ["T"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn abscissa_types(&self) -> &[String] {
@@ -488,52 +685,82 @@ impl SubEvolution {
     /// How many variables each abscissa has: 1 for a curve, more for a table.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.dims(), 1);
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.dims(), 1);
     /// ```
     pub fn dims(&self) -> usize {
         self.dims
     }
 
-    /// The ordinate's physical type (scalar curves), if set.
+    /// What a law gives — `Some` on a table of numbers (named
+    /// [`DEFAULT_ORDINATE`] unless set), `None` on a table of fields, whose
+    /// components name its values.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// let c = courbe.with_ordinate_type(Some("young".into()))?;
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// let c = curve.with_ordinate_type("young".into())?;
     /// assert_eq!(c.ordinate_type(), Some("young"));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn ordinate_type(&self) -> Option<&str> {
-        self.ordinate_type.as_deref()
+        match &self.values {
+            Values::Scalar { ordinate_type, .. } => Some(ordinate_type),
+            Values::Node(_) | Values::Element(_) => None,
+        }
     }
 
-    /// Set (or clear, with an empty list) the physical type of each abscissa
-    /// variable. Errors unless one type is given per variable.
+    /// Where a law applies: the Gauss points of this FE subspace. `None` on a
+    /// law that applies wherever it is handed a zone, and on a table of fields
+    /// (which lies on its fields' support).
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// let mut c = courbe;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// let law = SubEvolution::from_scalars(vec![(20.0, 210e3), (320.0, 190e3)], OutOfRange::Clamp)?;
+    /// assert!(law.support().is_none());
+    /// let steel = law.with_support(Some(fes.get(0)?))?;
+    /// assert!(steel.support().is_some_and(|s| s.same_object(&fes.get(0).unwrap())));
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn support(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        match &self.values {
+            Values::Scalar { support, .. } => support.as_ref(),
+            Values::Node(_) | Values::Element(_) => None,
+        }
+    }
+
+    /// Rename the variables, one name per variable. Errors on another count of
+    /// names (an empty list included): a variable always has a name.
+    ///
+    /// ```
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// let mut c = curve;
     /// c.set_abscissa_types(vec!["time".into()])?;
     /// assert_eq!(c.abscissa_types(), ["time"]);
-    /// c.set_abscissa_types(Vec::new())?; // et l'on peut le retirer
-    /// assert!(c.abscissa_types().is_empty());
-    /// // One type per variable: a curve has one.
+    /// // One name per variable: a curve has one, and keeps it.
     /// assert!(c.set_abscissa_types(vec!["T".into(), "phi".into()]).is_err());
+    /// assert!(c.set_abscissa_types(Vec::new()).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn set_abscissa_types(&mut self, types: Vec<String>) -> Result<()> {
-        if !types.is_empty() && types.len() != self.dims {
+        if types.len() != self.dims {
             return Err(PyrucastError::Message(format!(
-                "abscissa types: {} given for an abscissa of {} variable(s) — one per variable",
+                "abscissa types: {} given for an abscissa of {} variable(s) — one name per \
+                 variable",
                 types.len(),
                 self.dims
             )));
@@ -542,44 +769,75 @@ impl SubEvolution {
         Ok(())
     }
 
-    /// Set (or clear) the ordinate's physical type. Errors if a type is given
-    /// for a curve that carries fields rather than scalars — only a scalar
-    /// curve has an ordinate to type.
+    /// Name what a law gives. Errors on a table of fields, whose components
+    /// name its values.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// let mut c = courbe;
-    /// c.set_ordinate_type(Some("young".into()))?;
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// let mut c = curve;
+    /// c.set_ordinate_type("young".into())?;
     /// assert_eq!(c.ordinate_type(), Some("young"));
-    /// // An ordinate has a type only on a **scalar** curve: on a curve of
-    /// // fields, setting it fails.
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn set_ordinate_type(&mut self, t: Option<String>) -> Result<()> {
-        if t.is_some() && self.kind() != ValueKind::Scalar {
-            return Err(PyrucastError::Message(format!(
-                "ordinate type applies to scalar evolutions only (this one is {})",
-                self.kind().label()
-            )));
+    pub fn set_ordinate_type(&mut self, t: String) -> Result<()> {
+        match &mut self.values {
+            Values::Scalar { ordinate_type, .. } => {
+                *ordinate_type = t;
+                Ok(())
+            }
+            Values::Node(_) | Values::Element(_) => Err(PyrucastError::Message(format!(
+                "ordinate type applies to scalar evolutions only (this one is {}): a field \
+                 names its values by its components",
+                self.values.kind().label()
+            ))),
         }
-        self.ordinate_type = t;
-        Ok(())
+    }
+
+    /// Set where a law applies (`None`: wherever it is handed a zone). Errors
+    /// on a table of fields, which lies on its fields' support.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// let mut law = SubEvolution::from_scalars(vec![(20.0, 50.0)], OutOfRange::Clamp)?;
+    /// law.set_support(Some(fes.get(0)?))?;
+    /// assert!(law.support().is_some());
+    /// law.set_support(None)?;
+    /// assert!(law.support().is_none());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn set_support(&mut self, s: Option<Handle<SubFiniteElementSpace>>) -> Result<()> {
+        match &mut self.values {
+            Values::Scalar { support, .. } => {
+                *support = s;
+                Ok(())
+            }
+            Values::Node(_) | Values::Element(_) => Err(PyrucastError::Message(
+                "support applies to scalar evolutions only: a table of fields lies on its \
+                 fields' support"
+                    .into(),
+            )),
+        }
     }
 
     /// Builder form of [`SubEvolution::set_abscissa_types`].
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// // Chained form, to set the type at build time.
-    /// let c = SubEvolution::new(
-    ///     vec![(20.0, SubValue::Scalar(210_000.0)), (300.0, SubValue::Scalar(180_000.0))],
-    ///     OutOfRange::Clamp)?
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// // Chained form, to name the variable at build time.
+    /// let c = SubEvolution::from_scalars(vec![(20.0, 210_000.0), (300.0, 180_000.0)], OutOfRange::Clamp)?
     ///     .with_abscissa_types(vec!["T".into()])?;
     /// assert_eq!(c.abscissa_types(), ["T"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -589,34 +847,90 @@ impl SubEvolution {
         Ok(self)
     }
 
-    /// Builder form of [`SubEvolution::set_ordinate_type`] (validated).
+    /// Builder form of [`SubEvolution::set_ordinate_type`].
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// // A Young's modulus that depends on temperature: the two types set
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// // A Young's modulus that depends on temperature: the two names set
     /// // together make the curve a named transfer function.
-    /// let c = courbe
+    /// let c = curve
     ///     .with_abscissa_types(vec!["T".into()])?
-    ///     .with_ordinate_type(Some("young".into()))?;
+    ///     .with_ordinate_type("young".into())?;
     /// assert_eq!((c.abscissa_types(), c.ordinate_type()), (&["T".to_string()][..], Some("young")));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn with_ordinate_type(mut self, t: Option<String>) -> Result<Self> {
+    pub fn with_ordinate_type(mut self, t: String) -> Result<Self> {
         self.set_ordinate_type(t)?;
         Ok(self)
+    }
+
+    /// Builder form of [`SubEvolution::set_support`] — see
+    /// [`support`](Self::support).
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// // The steel's conductivity, at the Gauss points of the steel's subspace.
+    /// let k = SubEvolution::from_scalars(vec![(20.0, 50.0), (500.0, 30.0)], OutOfRange::Clamp)?
+    ///     .with_support(Some(fes.get(0)?))?;
+    /// assert!(k.support().is_some());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn with_support(mut self, support: Option<Handle<SubFiniteElementSpace>>) -> Result<Self> {
+        self.set_support(support)?;
+        Ok(self)
+    }
+
+    /// A copy of this curve whose variable `from` is named `to`; the original
+    /// keeps its names, and a table of fields shares its fields with it.
+    /// Errors if the curve reads no `from`, or already reads a `to`.
+    ///
+    /// ```
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// let c = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
+    /// let in_time = c.rename_abscissa("absc1", "t")?;
+    /// assert_eq!((c.abscissa_types(), in_time.abscissa_types()),
+    ///            (&["absc1".to_string()][..], &["t".to_string()][..]));
+    /// assert!(c.rename_abscissa("T", "t").is_err());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn rename_abscissa(&self, from: &str, to: &str) -> Result<Self> {
+        let Some(i) = self.abscissa_type.iter().position(|n| n == from) else {
+            return Err(PyrucastError::Message(format!(
+                "rename_abscissa: {} reads no '{from}' (it reads {})",
+                self.label(),
+                quoted(self.abscissa_type.iter().map(String::as_str))
+            )));
+        };
+        if from != to && self.abscissa_type.iter().any(|n| n == to) {
+            return Err(PyrucastError::Message(format!(
+                "rename_abscissa: {} already reads '{to}'",
+                self.label()
+            )));
+        }
+        let mut out = self.clone();
+        out.abscissa_type[i] = to.into();
+        Ok(out)
     }
 
     /// Number of samples.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.len(), 2); // deux points tabulés
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.len(), 2); // two tabulated points
     /// ```
     pub fn len(&self) -> usize {
         self.values.len()
@@ -625,25 +939,21 @@ impl SubEvolution {
     /// Whether the curve holds no sample (never true for a constructed one).
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// assert!(!courbe.is_empty());
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert!(!curve.is_empty());
     /// ```
     pub fn is_empty(&self) -> bool {
-        self.values.is_empty()
+        self.values.len() == 0
     }
 
     /// The abscissas, [`dims`](Self::dims) per sample in sample order — for a
     /// curve, its abscissas, sorted strictly increasing.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.abscissas(), &[0.0, 1.0]); // toujours croissantes
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.abscissas(), &[0.0, 1.0]); // always increasing
     /// ```
     pub fn abscissas(&self) -> &[f64] {
         &self.abscissas
@@ -652,46 +962,40 @@ impl SubEvolution {
     /// This curve's value kind.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.kind(), ValueKind::Scalar);
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, ValueKind};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.kind(), ValueKind::Scalar);
     /// ```
     pub fn kind(&self) -> ValueKind {
-        self.values[0].kind()
+        self.values.kind()
     }
 
     /// This curve's stored out-of-range policy.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.out_of_range(), OutOfRange::Clamp);
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.out_of_range(), OutOfRange::Clamp);
     /// ```
     pub fn out_of_range(&self) -> OutOfRange {
         self.out_of_range
     }
 
     /// The `(abscissa, value)` points of a **scalar** curve, in abscissa
-    /// order. Errors if the curve carries fields rather than scalars.
+    /// order. Errors if the curve carries fields, or is a table.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// assert_eq!(courbe.scalar_series()?, vec![(0.0, 20.0), (1.0, 120.0)]);
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// # let curve = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp).unwrap();
+    /// assert_eq!(curve.scalar_series()?, vec![(0.0, 20.0), (1.0, 120.0)]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn scalar_series(&self) -> Result<Vec<(f64, f64)>> {
-        if self.kind() != ValueKind::Scalar {
+        let Values::Scalar { values, .. } = &self.values else {
             return Err(PyrucastError::Message(
                 "scalar_series: this evolution carries fields, not scalars".into(),
             ));
-        }
+        };
         if self.dims != 1 {
             return Err(PyrucastError::Message(format!(
                 "scalar_series: a table of {} variables is not an X-Y curve",
@@ -701,37 +1005,9 @@ impl SubEvolution {
         Ok(self
             .abscissas
             .iter()
-            .zip(&self.values)
-            .map(|(x, v)| match v {
-                SubValue::Scalar(s) => (*x, *s),
-                _ => unreachable!("kind checked above"),
-            })
+            .copied()
+            .zip(values.iter().copied())
             .collect())
-    }
-
-    /// The `k`-th tabulated value (a clone). Errors if `k` is out of range.
-    ///
-    /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// // The **tabulated** value of index k — without interpolation.
-    /// match courbe.value_at(1)? {
-    ///     SubValue::Scalar(v) => assert_eq!(v, 120.0),
-    ///     _ => unreachable!(),
-    /// }
-    /// assert!(courbe.value_at(2).is_err());
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn value_at(&self, k: usize) -> Result<SubValue> {
-        self.values.get(k).cloned().ok_or_else(|| {
-            PyrucastError::Message(format!(
-                "SubEvolution: frame {} out of range (len={})",
-                k,
-                self.values.len()
-            ))
-        })
     }
 
     /// Plot this single curve — see [`Evolution::plot`]. Delegates to a
@@ -759,77 +1035,256 @@ impl SubEvolution {
         )
     }
 
-    /// Interpolate a **curve** at `x`. `policy` overrides the stored
-    /// [`OutOfRange`] for this single query when `Some`. Errors on a table:
-    /// it takes a tuple, see [`interpolate_at`](Self::interpolate_at).
-    ///
-    /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// // Linear interpolation between two tabulated points…
-    /// match courbe.interpolate(0.25, None)? {
-    ///     SubValue::Scalar(v) => assert_eq!(v, 45.0),
-    ///     _ => unreachable!(),
-    /// }
-    /// // …and out of range, the curve's policy applies — unless the call
-    /// // imposes another one.
-    /// assert!(courbe.interpolate(2.0, Some(OutOfRange::Error)).is_err());
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn interpolate(&self, x: f64, policy: Option<OutOfRange>) -> Result<SubValue> {
-        self.interpolate_at(&[x], policy)
-    }
-
-    /// Interpolate at the abscissa `x`, one number per variable.
+    /// Interpolate a **law** at uniform values, read by name. `policy`
+    /// overrides the stored [`OutOfRange`] for this query when `Some`. Errors on
+    /// a table of fields, on a variable the input lacks, or on a name given
+    /// twice.
     ///
     /// A table is read level by level: the two groups of the first variable
-    /// that bracket `x[0]` are found and weighed linearly, each is read the same
-    /// way along the second variable, and so on down to the samples. Out of a
-    /// level's range, the policy applies (`Error`, `Clamp` to the nearest group,
-    /// `Extrapolate` along the two nearest); a group whose next variable takes
-    /// a **single** value is constant along it — a property measured at one
-    /// value only there does not vary with it.
+    /// that bracket its value are found and weighed linearly, each is read the
+    /// same way along the second variable, and so on down to the samples. Out
+    /// of a level's range, the policy applies (`Error`, `Clamp` to the nearest
+    /// group, `Extrapolate` along the two nearest); a group whose next variable
+    /// takes a **single** value is constant along it — a property measured at
+    /// one value only there does not vary with it.
     ///
     /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue};
-    /// let sy = SubEvolution::new(
-    ///     vec![([20.0, 0.0], SubValue::Scalar(300.0)), ([20.0, 1.0], SubValue::Scalar(450.0)),
-    ///          ([500.0, 0.0], SubValue::Scalar(200.0)), ([500.0, 0.5], SubValue::Scalar(260.0)),
-    ///          ([500.0, 1.0], SubValue::Scalar(320.0))],
-    ///     OutOfRange::Error)?;
+    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
+    /// let sy = SubEvolution::from_scalars(
+    ///     vec![([20.0, 0.0], 300.0), ([20.0, 1.0], 450.0),
+    ///          ([500.0, 0.0], 200.0), ([500.0, 0.5], 260.0), ([500.0, 1.0], 320.0)],
+    ///     OutOfRange::Error)?
+    ///     .with_abscissa_types(vec!["T".into(), "phi".into()])?;
     /// // At T = 20 the curve in φ gives 360, at T = 500 its own curve gives
-    /// // 248; between them, linearly in T.
-    /// let attendu = 360.0 + (248.0 - 360.0) * (300.0 - 20.0) / 480.0;
-    /// assert!((sy.eval_scalar_at(&[300.0, 0.4], None)? - attendu).abs() < 1e-9);
-    /// // A tuple of the wrong length is refused.
-    /// assert!(sy.interpolate_at(&[300.0], None).is_err());
+    /// // 248; between them, linearly in T. The order of the input is free.
+    /// let expected = 360.0 + (248.0 - 360.0) * (300.0 - 20.0) / 480.0;
+    /// assert!((sy.interpolate_scalar(&[("phi", 0.4), ("T", 300.0)], None)? - expected).abs() < 1e-9);
+    /// // A variable the input lacks is refused, and named.
+    /// assert!(sy.interpolate_scalar(&[("T", 300.0)], None).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn interpolate_at(&self, x: &[f64], policy: Option<OutOfRange>) -> Result<SubValue> {
-        self.check_arity(x)?;
-        let weights = self.weights(x, policy.unwrap_or(self.out_of_range))?;
-        blend(&self.values, &weights)
+    pub fn interpolate_scalar(&self, x: &[(&str, f64)], policy: Option<OutOfRange>) -> Result<f64> {
+        check_unique(x)?;
+        let Values::Scalar { values, .. } = &self.values else {
+            return Err(PyrucastError::Message(format!(
+                "evolution: {} gives fields, not a number — use interpolate_node_field or \
+                 interpolate_element_field",
+                self.label()
+            )));
+        };
+        let xc = self.read_uniform(x)?;
+        self.scalar_at(
+            values,
+            &xc[..self.dims],
+            policy.unwrap_or(self.out_of_range),
+        )
     }
 
-    /// Refuse an abscissa with the wrong number of variables.
-    fn check_arity(&self, x: &[f64]) -> Result<()> {
-        if x.len() != self.dims {
-            return Err(PyrucastError::Message(format!(
-                "evolution: this {} takes {} variable(s), {} given",
-                if self.dims == 1 { "curve" } else { "table" },
-                self.dims,
-                x.len()
-            )));
+    /// Interpolate into a **node sub-field**: a table of node fields at
+    /// uniform values, or a law mapped through a node field like `cos`, its
+    /// variables read from the components named like them and its output
+    /// named after its ordinate. Errors on a law with a support (it applies at
+    /// Gauss points), a law at uniform values (nothing places it on nodes), a
+    /// table of element fields, or a table of fields at a field.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::Node;
+    /// # use pyrucast::containers::evolution::{Input, OutOfRange, SubEvolution};
+    /// # use pyrucast::containers::field::SubField;
+    /// # use pyrucast::containers::node_field::NodeField;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::ops::mesh;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
+    /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # temp.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// // A conductivity that depends on temperature: the names hook it onto
+    /// // the field — the abscissa names the component read, the ordinate the
+    /// // one produced.
+    /// let law = SubEvolution::from_scalars(vec![(20.0, 50.0), (120.0, 30.0)], OutOfRange::Clamp)?
+    ///     .with_abscissa_types(vec!["T".into()])?
+    ///     .with_ordinate_type("k".into())?;
+    /// let k = law.interpolate_node_field(Input::Field(&*temp.get(0)?.read()), None)?;
+    /// assert_eq!(k.components(), &["k".to_string()]);
+    /// assert_eq!(k.value(n[0].id(), "k")?, 30.0);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn interpolate_node_field(
+        &self,
+        input: Input<'_, SubNodeField>,
+        policy: Option<OutOfRange>,
+    ) -> Result<SubNodeField> {
+        match (input, &self.values) {
+            (Input::Uniform(x), Values::Node(fields)) => {
+                check_unique(x)?;
+                let xc = self.read_uniform(x)?;
+                let w = self.weights(&xc[..self.dims], policy.unwrap_or(self.out_of_range))?;
+                Ok(blend(fields, &w))
+            }
+            (Input::Uniform(_), Values::Scalar { .. }) => Err(PyrucastError::Message(format!(
+                "evolution: {} at uniform values gives one number, which places nothing on \
+                 nodes — interpolate it at a node field, or use interpolate_scalar",
+                self.label()
+            ))),
+            (
+                Input::Field(_),
+                Values::Scalar {
+                    support: Some(s), ..
+                },
+            ) => Err(self.gauss_points_err(s)),
+            (Input::Field(f), Values::Scalar { support: None, .. }) => {
+                map_through(&[self], f, policy, &|| f.support().read().to_string())
+            }
+            (_, Values::Element(_)) => Err(PyrucastError::Message(format!(
+                "evolution: {} gives no node field",
+                self.label()
+            ))),
+            (Input::Field(_), Values::Node(_)) => Err(field_at_field_err()),
         }
-        Ok(())
+    }
+
+    /// Interpolate into an **element sub-field**: a table of element fields at
+    /// uniform values; a law at uniform values, as a constant zone on its
+    /// support; or a law mapped through an element field, on that zone (which
+    /// must lie on the law's support, when it has one). Errors otherwise — see
+    /// [`interpolate_node_field`](Self::interpolate_node_field).
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::evolution::{Input, OutOfRange, SubEvolution};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// // The steel's E(T), placed on the steel's subspace.
+    /// let e = SubEvolution::from_scalars(vec![(20.0, 210e3), (320.0, 190e3)], OutOfRange::Clamp)?
+    ///     .with_abscissa_types(vec!["T".into()])?
+    ///     .with_ordinate_type("E".into())?
+    ///     .with_support(Some(fes.get(0)?))?;
+    /// let zone = e.interpolate_element_field(Input::Uniform(&[("T", 170.0)]), None)?;
+    /// assert_eq!(zone.value(0, 0, "E")?, 200e3);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn interpolate_element_field(
+        &self,
+        input: Input<'_, SubElementField>,
+        policy: Option<OutOfRange>,
+    ) -> Result<SubElementField> {
+        match (input, &self.values) {
+            (Input::Uniform(x), Values::Element(fields)) => {
+                check_unique(x)?;
+                let xc = self.read_uniform(x)?;
+                let w = self.weights(&xc[..self.dims], policy.unwrap_or(self.out_of_range))?;
+                Ok(blend(fields, &w))
+            }
+            (
+                Input::Uniform(x),
+                Values::Scalar {
+                    values,
+                    ordinate_type,
+                    support,
+                },
+            ) => {
+                check_unique(x)?;
+                let s = support.as_ref().ok_or_else(|| self.no_support_err())?;
+                let xc = self.read_uniform(x)?;
+                let v = self.scalar_at(
+                    values,
+                    &xc[..self.dims],
+                    policy.unwrap_or(self.out_of_range),
+                )?;
+                SubElementField::from_uniform_per_component(
+                    s.clone(),
+                    vec![ordinate_type.clone()],
+                    &[v],
+                )
+            }
+            (Input::Field(z), Values::Scalar { support, .. }) => {
+                let zs = z.support();
+                if let Some(s) = support
+                    && !s.same_object(&zs)
+                {
+                    return Err(self.support_not_in_input_err(s));
+                }
+                map_through(&[self], z, policy, &|| zs.read().to_string())
+            }
+            (_, Values::Node(_)) => Err(PyrucastError::Message(format!(
+                "evolution: {} gives no element field",
+                self.label()
+            ))),
+            (Input::Field(_), Values::Element(_)) => Err(field_at_field_err()),
+        }
+    }
+
+    /// The curve, for an error message: `the curve 'E'` for a law.
+    fn label(&self) -> String {
+        match &self.values {
+            Values::Scalar { ordinate_type, .. } => format!("the curve '{ordinate_type}'"),
+            Values::Node(_) => "the curve of node fields".into(),
+            Values::Element(_) => "the curve of element fields".into(),
+        }
+    }
+
+    /// The values uniform `x` gives to this curve's variables, in the curve's
+    /// order — `dims` of them, on the stack.
+    fn read_uniform(&self, x: &[(&str, f64)]) -> Result<[f64; MAX_ABSCISSAS]> {
+        let mut out = [0.0; MAX_ABSCISSAS];
+        for (slot, name) in out.iter_mut().zip(&self.abscissa_type) {
+            *slot = x
+                .iter()
+                .find(|(n, _)| *n == name.as_str())
+                .map(|&(_, v)| v)
+                .ok_or_else(|| self.missing_err(name, x.iter().map(|(n, _)| *n)))?;
+        }
+        Ok(out)
+    }
+
+    fn missing_err<'a>(&self, name: &str, given: impl Iterator<Item = &'a str>) -> PyrucastError {
+        PyrucastError::Message(format!(
+            "evolution: {} reads '{name}'; the input gives {}",
+            self.label(),
+            quoted(given)
+        ))
+    }
+
+    fn no_support_err(&self) -> PyrucastError {
+        PyrucastError::Message(format!(
+            "evolution: {} has no support — give it one, or interpolate it at a field",
+            self.label()
+        ))
+    }
+
+    fn gauss_points_err(&self, s: &Handle<SubFiniteElementSpace>) -> PyrucastError {
+        PyrucastError::Message(format!(
+            "evolution: {} applies at the Gauss points of {} — a node field has none",
+            self.label(),
+            s.read()
+        ))
+    }
+
+    fn support_not_in_input_err(&self, s: &Handle<SubFiniteElementSpace>) -> PyrucastError {
+        PyrucastError::Message(format!(
+            "evolution: {} applies on {}, on which the input has no zone",
+            self.label(),
+            s.read()
+        ))
     }
 
     /// The samples `x` weighs in, and their weights.
     fn weights(&self, x: &[f64], policy: OutOfRange) -> Result<Weights> {
         let mut out = Weights::new();
-        self.gather(0, 0, self.values.len(), x, policy, 1.0, &mut out)?;
+        self.gather(0, 0, self.len(), x, policy, 1.0, &mut out)?;
         Ok(out)
     }
 
@@ -889,11 +1344,8 @@ impl SubEvolution {
             match policy {
                 OutOfRange::Error => {
                     return Err(PyrucastError::Message(format!(
-                        "evolution: abscissa {xl}{} is outside the tabulated range [{}, {}]",
-                        match self.abscissa_type.get(level) {
-                            Some(name) if self.dims > 1 => format!(" ({name})"),
-                            _ => String::new(),
-                        },
+                        "evolution: abscissa {xl} ({}) is outside the tabulated range [{}, {}]",
+                        self.abscissa_type[level],
                         at(s),
                         at(e - 1)
                     )))
@@ -942,156 +1394,53 @@ impl SubEvolution {
         }
     }
 
-    /// Interpolate a **scalar** curve at `x`, returning the value directly.
-    /// Errors if this curve carries fields rather than scalars.
-    ///
-    /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue, ValueKind};
-    /// # let courbe = SubEvolution::new(
-    /// #     vec![(0.0, SubValue::Scalar(20.0)), (1.0, SubValue::Scalar(120.0))],
-    /// #     OutOfRange::Clamp).unwrap();
-    /// // The shortcut without variant matching, for a scalar curve.
-    /// assert_eq!(courbe.eval_scalar(0.5, None)?, 70.0);
-    /// assert_eq!(courbe.eval_scalar(9.0, None)?, 120.0); // Clamp
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn eval_scalar(&self, x: f64, policy: Option<OutOfRange>) -> Result<f64> {
-        self.eval_scalar_at(&[x], policy)
-    }
-
-    /// Interpolate a **scalar** curve or table at the abscissa `x`, returning
-    /// the value directly — see [`interpolate_at`](Self::interpolate_at). Errors
-    /// if it carries fields rather than scalars.
-    ///
-    /// ```
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue};
-    /// // A full grid: the hierarchical reading is the bilinear interpolation.
-    /// let f = SubEvolution::new(
-    ///     vec![([0.0, 0.0], SubValue::Scalar(1.0)), ([0.0, 1.0], SubValue::Scalar(2.0)),
-    ///          ([1.0, 0.0], SubValue::Scalar(3.0)), ([1.0, 1.0], SubValue::Scalar(5.0))],
-    ///     OutOfRange::Error)?;
-    /// assert!((f.eval_scalar_at(&[0.5, 0.5], None)? - 2.75).abs() < 1e-12);
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn eval_scalar_at(&self, x: &[f64], policy: Option<OutOfRange>) -> Result<f64> {
-        if self.kind() != ValueKind::Scalar {
-            return Err(PyrucastError::Message(
-                "evolution: a field can only be mapped through a scalar-valued evolution".into(),
-            ));
-        }
-        self.check_arity(x)?;
-        self.scalar_at(x, policy.unwrap_or(self.out_of_range))
-    }
-
-    /// The scalar value at `x` — kind and arity already checked by the caller,
-    /// once, rather than at every point.
-    fn scalar_at(&self, x: &[f64], policy: OutOfRange) -> Result<f64> {
+    /// The value of a law at `x`, `values` being its numbers — handed in by the
+    /// caller, who matched the kind once rather than at every point.
+    fn scalar_at(&self, values: &[f64], x: &[f64], policy: OutOfRange) -> Result<f64> {
         let weights = self.weights(x, policy)?;
-        Ok(weights
-            .iter()
-            .map(|(i, w)| match self.values[i] {
-                SubValue::Scalar(v) => v * w,
-                _ => unreachable!("a scalar curve, checked by the caller"),
-            })
-            .sum())
-    }
-
-    /// Map `field` through this **scalar** curve or table, node by node (or
-    /// Gauss point by Gauss point).
-    ///
-    /// The function is applied like `cos` to a field: its variables are read
-    /// from the field components **named like the abscissa types**; the result
-    /// is a fresh single-component field on the **same support**, its component
-    /// named after the ordinate type (or `"value"` when none is set). See
-    /// [`Evolution::interpolate_element_field`] to apply several at once.
-    ///
-    /// Errors if the curve is not scalar-valued, has no abscissa type set, or
-    /// the field has no component matching one of them (the requested
-    /// **type correspondence**).
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, SubValue};
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # temp.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// // A conductivity that depends on temperature: the curve is a transfer
-    /// // function, and it is the **types** that hook it onto the field — the
-    /// // abscissa names the component read, the ordinate the one produced.
-    /// let loi = SubEvolution::new(
-    ///     vec![(20.0, SubValue::Scalar(50.0)), (120.0, SubValue::Scalar(30.0))],
-    ///     OutOfRange::Clamp)?
-    ///     .with_abscissa_types(vec!["T".into()])?
-    ///     .with_ordinate_type(Some("k".into()))?;
-    ///
-    /// let k = loi.interpolate_field(&*temp.get(0)?.read(), None)?;
-    /// assert_eq!(k.components(), &["k".to_string()]);
-    /// assert_eq!(k.value(n[0].id(), "k")?, 30.0);
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn interpolate_field<F>(&self, field: &F, policy: Option<OutOfRange>) -> Result<F>
-    where
-        F: SubField + Clone,
-    {
-        map_through(std::slice::from_ref(self), field, policy)
+        Ok(weights.iter().map(|(i, w)| values[i] * w).sum())
     }
 }
 
-/// Map `field` through every scalar curve of `curves`, one output component per
-/// curve, named after its ordinate type (`"value"` when unset).
+/// Map `field` through every law of `curves`, one output component per curve,
+/// named after its ordinate.
 ///
-/// What each curve reads — its kind, its variables' components in the field,
+/// What each curve reads — its values, its variables' components in the field,
 /// its out-of-range policy — is settled **once**, before the rows are walked;
 /// a row then gathers its abscissas on the stack and weighs the samples without
-/// allocating. `policy`, when given, overrides every curve's own.
-fn map_through<F>(curves: &[SubEvolution], field: &F, policy: Option<OutOfRange>) -> Result<F>
+/// allocating. `policy`, when given, overrides every curve's own. `place`
+/// names the zone's support, for the message of a component given twice.
+fn map_through<F>(
+    curves: &[&SubEvolution],
+    field: &F,
+    policy: Option<OutOfRange>,
+    place: &dyn Fn() -> String,
+) -> Result<F>
 where
     F: SubField + Clone,
 {
     let mut names: Vec<String> = Vec::with_capacity(curves.len());
-    let mut reads: Vec<(Vec<usize>, OutOfRange)> = Vec::with_capacity(curves.len());
+    let mut reads: Vec<(&[f64], Vec<usize>, OutOfRange)> = Vec::with_capacity(curves.len());
     for curve in curves {
-        if curve.kind() != ValueKind::Scalar {
-            return Err(PyrucastError::Message(
-                "evolution: a field can only be mapped through a scalar-valued evolution".into(),
-            ));
-        }
-        if curve.abscissa_type.is_empty() {
-            return Err(PyrucastError::Message(
-                "evolution: set the abscissa type to map a field \
-                 (it selects which field component to look up)"
-                    .into(),
-            ));
-        }
+        let Values::Scalar {
+            values,
+            ordinate_type,
+            ..
+        } = &curve.values
+        else {
+            return Err(field_at_field_err());
+        };
         let mut idx = Vec::with_capacity(curve.dims);
         for name in &curve.abscissa_type {
             idx.push(field.component_index(name).ok_or_else(|| {
-                PyrucastError::Message(format!(
-                    "evolution: the field has no component '{name}' matching the abscissa type"
-                ))
+                curve.missing_err(name, field.components().iter().map(String::as_str))
             })?);
         }
-        let name = curve
-            .ordinate_type
-            .clone()
-            .unwrap_or_else(|| "value".to_string());
-        if names.contains(&name) {
-            return Err(PyrucastError::Message(format!(
-                "evolution: two curves produce the component '{name}' — give each its own \
-                 ordinate type"
-            )));
+        if names.contains(ordinate_type) {
+            return Err(two_curves_err(ordinate_type, &place()));
         }
-        names.push(name);
-        reads.push((idx, policy.unwrap_or(curve.out_of_range)));
+        names.push(ordinate_type.clone());
+        reads.push((values.as_slice(), idx, policy.unwrap_or(curve.out_of_range)));
     }
     let nc = field.component_count();
     let k = curves.len();
@@ -1105,55 +1454,21 @@ where
         .with_min_len((MIN_PARALLEL_LEN / nc.max(1)).max(1))
         .try_for_each(|(row, slot)| -> Result<()> {
             let mut x = [0.0_f64; MAX_ABSCISSAS];
-            for (j, (curve, (idx, policy))) in curves.iter().zip(&reads).enumerate() {
+            for (j, (curve, (values, idx, policy))) in curves.iter().zip(&reads).enumerate() {
                 for (v, &i) in idx.iter().enumerate() {
                     x[v] = row[i];
                 }
-                slot[j] = curve.scalar_at(&x[..idx.len()], *policy)?;
+                slot[j] = curve.scalar_at(values, &x[..idx.len()], *policy)?;
             }
             Ok(())
         })?;
     Ok(out)
 }
 
-/// Verify that all field samples share the first sample's support and
-/// component count (scalars are unconstrained).
-fn check_same_support(samples: &[SubValue]) -> Result<()> {
-    match &samples[0] {
-        SubValue::Scalar(_) => Ok(()),
-        SubValue::Node(f0) => {
-            for v in &samples[1..] {
-                if let SubValue::Node(f) = v
-                    && (!f.same_support(f0) || f.component_count() != f0.component_count())
-                {
-                    return Err(PyrucastError::Message(
-                        "SubEvolution: node values must share the same support and components"
-                            .into(),
-                    ));
-                }
-            }
-            Ok(())
-        }
-        SubValue::Element(f0) => {
-            for v in &samples[1..] {
-                if let SubValue::Element(f) = v
-                    && (!f.same_support(f0) || f.component_count() != f0.component_count())
-                {
-                    return Err(PyrucastError::Message(
-                        "SubEvolution: element values must share the same support and components"
-                            .into(),
-                    ));
-                }
-            }
-            Ok(())
-        }
-    }
-}
-
 impl fmt::Debug for SubEvolution {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SubEvolution")
-            .field("samples", &self.values.len())
+            .field("samples", &self.len())
             .field("dims", &self.dims)
             .field("kind", &self.kind().label())
             .field("out_of_range", &self.out_of_range.name())
@@ -1166,7 +1481,7 @@ impl fmt::Display for SubEvolution {
         write!(
             f,
             "SubEvolution: {} sample(s), {} value(s), out_of_range={}",
-            self.values.len(),
+            self.len(),
             self.kind().label(),
             self.out_of_range.name()
         )
@@ -1176,18 +1491,29 @@ impl fmt::Display for SubEvolution {
 impl crate::dump::Dump for SubEvolution {
     fn render(&self, opts: &crate::dump::DumpOptions) -> String {
         use crate::dump::{fmt_float, table};
-        let headers = vec!["abscissa".to_string(), "value".to_string()];
+        let tuple = |names: &[String]| match names {
+            [one] => one.clone(),
+            many => format!("({})", many.join(", ")),
+        };
+        let value_header = match &self.values {
+            Values::Scalar { ordinate_type, .. } => ordinate_type.clone(),
+            Values::Node(fields) => tuple(fields[0].read().components()),
+            Values::Element(fields) => tuple(fields[0].read().components()),
+        };
+        let headers = vec![tuple(&self.abscissa_type), value_header];
         let rows: Vec<Vec<String>> = self
             .abscissas
             .chunks(self.dims)
-            .zip(&self.values)
-            .map(|(x, v)| {
-                let cell = match v {
-                    SubValue::Scalar(s) => fmt_float(*s, opts.precision),
-                    SubValue::Node(f) => {
-                        format!("SubNodeField({} node(s))", f.node_count())
+            .enumerate()
+            .map(|(k, x)| {
+                let cell = match &self.values {
+                    Values::Scalar { values, .. } => fmt_float(values[k], opts.precision),
+                    Values::Node(fields) => {
+                        format!("SubNodeField({} node(s))", fields[k].read().node_count())
                     }
-                    SubValue::Element(f) => format!("SubElementField({} cell(s))", f.cell_count()),
+                    Values::Element(fields) => {
+                        format!("SubElementField({} cell(s))", fields[k].read().cell_count())
+                    }
                 };
                 let abscissa = match x {
                     [one] => fmt_float(*one, opts.precision),
@@ -1209,39 +1535,30 @@ impl crate::dump::Dump for SubEvolution {
 
 // ─── Evolution (aggregate) ──────────────────────────────────────────────────
 
-/// Aggregate of [`SubEvolution`] — one curve per zone.
+/// Aggregate of [`SubEvolution`] — several curves, interpolated together.
 ///
 /// Mirrors the [`NodeField`] / [`ElementField`] hierarchies: a list of
 /// sub-evolution handles with the uniform [`Aggregate`] grammar (`len`,
-/// indexing, iteration, `|`). All sub-evolutions must carry the same value
-/// kind. Interpolating the aggregate interpolates every curve and regroups
-/// the results (see [`Evolution::interpolate`]).
+/// indexing, iteration, `|`). All sub-evolutions carry the same value kind.
+/// Interpolating the aggregate concatenates the results of its curves.
 ///
 /// The aggregate holds no [`OutOfRange`] policy: out of range, each curve
 /// applies its own, whatever the union (`a | b`) or slice it sits in.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
+/// # use pyrucast::containers::evolution::{Evolution, OutOfRange, SubEvolution};
 /// # use pyrucast::handle::Handle;
 /// let e = Evolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
-/// assert_eq!(e.len(), 1); // one curve per zone; here a single one
-/// match e.interpolate(0.5, None)? {
-///     Interpolated::Scalars(v) => assert_eq!(v, vec![70.0]),
-///     _ => unreachable!(),
-/// }
+/// assert_eq!(e.len(), 1); // a single curve here
+/// assert_eq!(e.interpolate_scalars(&[("absc1", 0.5)], None)?, vec![70.0]);
 /// // Two curves joined: out of range, each one follows its own policy.
-/// let clamped = SubEvolution::new(
-///     vec![(0.0, SubValue::Scalar(1.0)), (1.0, SubValue::Scalar(2.0))], OutOfRange::Clamp)?;
-/// let extended = SubEvolution::new(
-///     vec![(0.0, SubValue::Scalar(3.0)), (1.0, SubValue::Scalar(4.0))], OutOfRange::Extrapolate)?;
+/// let clamped = SubEvolution::from_scalars(vec![(0.0, 1.0), (1.0, 2.0)], OutOfRange::Clamp)?;
+/// let extended = SubEvolution::from_scalars(vec![(0.0, 3.0), (1.0, 4.0)], OutOfRange::Extrapolate)?;
 /// let mut both = Evolution::default();
 /// both.add_sub(Handle::new(clamped))?;
 /// both.add_sub(Handle::new(extended))?;
-/// match both.interpolate(2.0, None)? {
-///     Interpolated::Scalars(v) => assert_eq!(v, vec![2.0, 5.0]),
-///     _ => unreachable!(),
-/// }
+/// assert_eq!(both.interpolate_scalars(&[("absc1", 2.0)], None)?, vec![2.0, 5.0]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize, Default)]
@@ -1275,291 +1592,50 @@ crate::impl_aggregate!(
 );
 crate::impl_aggregate_dump!(Evolution);
 
-/// The result of interpolating an [`Evolution`]: an aggregate of the per-zone
-/// results, except for scalars where a plain `Vec<f64>` is returned (there is
-/// no aggregate of floats).
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue, ValueKind};
-/// // Interpolating an aggregate returns an aggregate — except for scalars,
-/// // of which no aggregate exists: a `Vec<f64>`, one value per zone.
-/// let e = Evolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
-/// match e.interpolate(0.25, None)? {
-///     Interpolated::Scalars(v) => assert_eq!(v, vec![45.0]),
-///     Interpolated::Node(_) | Interpolated::Element(_) => unreachable!(),
-/// }
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub enum Interpolated {
-    /// One scalar per sub-evolution.
-    Scalars(Vec<f64>),
-    /// One node sub-field per sub-evolution, regrouped into a [`NodeField`].
-    Node(NodeField),
-    /// One element sub-field per sub-evolution, regrouped into an [`ElementField`].
-    Element(ElementField),
-}
-
 impl Evolution {
-    /// Interpolate every sub-evolution at `x` and regroup the results.
-    ///
-    /// Out of range, each curve applies its own [`OutOfRange`]; `policy`,
-    /// when `Some`, overrides them all for this query.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// let e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
-    /// // A load at mid-course: the whole field, zone by zone.
-    /// match e.interpolate(0.5, None)? {
-    ///     Interpolated::Node(f) => assert_eq!(f.get(0)?.read().value(n[0].id(), "T")?, 70.0),
-    ///     _ => unreachable!(),
-    /// }
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn interpolate(&self, x: f64, policy: Option<OutOfRange>) -> Result<Interpolated> {
-        self.interpolate_at(&[x], policy)
-    }
-
-    /// Interpolate every sub-evolution at the abscissa `x` — one number per
-    /// variable — and regroup the results; [`interpolate`](Self::interpolate)
-    /// is its one-variable form.
-    ///
-    /// ```
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// let e = Evolution::from_scalars(
-    ///     vec![([0.0, 0.0], 1.0), ([0.0, 1.0], 2.0), ([1.0, 0.0], 3.0), ([1.0, 1.0], 5.0)],
-    ///     OutOfRange::Error)?;
-    /// match e.interpolate_at(&[0.5, 0.5], None)? {
-    ///     Interpolated::Scalars(v) => assert!((v[0] - 2.75).abs() < 1e-12),
-    ///     _ => unreachable!(),
-    /// }
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn interpolate_at(&self, x: &[f64], policy: Option<OutOfRange>) -> Result<Interpolated> {
-        if self.subs.is_empty() {
-            return Err(PyrucastError::Message(
-                "Evolution: cannot interpolate an empty evolution".into(),
-            ));
-        }
-        match self.subs[0].read().kind() {
-            ValueKind::Scalar => {
-                let mut out = Vec::with_capacity(self.subs.len());
-                for h in &self.subs {
-                    match h.read().interpolate_at(x, policy)? {
-                        SubValue::Scalar(v) => out.push(v),
-                        _ => return Err(mixed_kind_err()),
-                    }
-                }
-                Ok(Interpolated::Scalars(out))
-            }
-            ValueKind::Node => {
-                let mut field = NodeField::default();
-                for h in &self.subs {
-                    match h.read().interpolate_at(x, policy)? {
-                        SubValue::Node(sf) => field.add_sub(Handle::new(sf))?,
-                        _ => return Err(mixed_kind_err()),
-                    }
-                }
-                Ok(Interpolated::Node(field))
-            }
-            ValueKind::Element => {
-                let mut field = ElementField::default();
-                for h in &self.subs {
-                    match h.read().interpolate_at(x, policy)? {
-                        SubValue::Element(sf) => field.add_sub(Handle::new(sf))?,
-                        _ => return Err(mixed_kind_err()),
-                    }
-                }
-                Ok(Interpolated::Element(field))
-            }
-        }
-    }
-
-    /// The abscissa types of the **first** sub-evolution — one per variable,
-    /// empty when unset or for an empty evolution. The curves of one evolution
-    /// may read different variables (`E(T)` beside `σ_y(T, φ)`): each keeps its
-    /// own, see [`SubEvolution::abscissa_types`].
+    /// Interpolate every law at uniform values, read by name: one number per
+    /// curve, in curve order. The supports play no part. Errors on an empty
+    /// evolution, a table of fields, or a variable the input lacks.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange, SubEvolution};
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// let mut e = Evolution::from_scalars(vec![(0.0, 1.0), (1.0, 2.0)], OutOfRange::Clamp)?;
-    /// assert!(e.abscissa_types().is_empty());
-    /// e.set_abscissa_types(vec!["time".into()])?;
-    /// assert_eq!(e.abscissa_types(), ["time"]);
+    /// let law = |name: &str, a: f64, b: f64| -> pyrucast::Result<Handle<SubEvolution>> {
+    ///     Ok(Handle::new(SubEvolution::from_scalars(vec![(20.0, a), (320.0, b)], OutOfRange::Clamp)?
+    ///         .with_abscissa_types(vec!["T".into()])?
+    ///         .with_ordinate_type(name.into())?))
+    /// };
+    /// let mut laws = Evolution::default();
+    /// laws.add_sub(law("E", 210e3, 190e3)?)?;
+    /// laws.add_sub(law("nu", 0.30, 0.31)?)?;
+    /// let v = laws.interpolate_scalars(&[("T", 170.0)], None)?;
+    /// assert!((v[0] - 200e3).abs() < 1e-6 && (v[1] - 0.305).abs() < 1e-12);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn abscissa_types(&self) -> Vec<String> {
-        match self.subs.first() {
-            Some(h) => h.read().abscissa_types().to_vec(),
-            None => Vec::new(),
-        }
-    }
-
-    /// The ordinate's physical type (scalar evolutions), if set. `None` for an
-    /// empty evolution.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// let mut e = Evolution::from_scalars(vec![(20.0, 210e3), (300.0, 180e3)], OutOfRange::Clamp)?;
-    /// e.set_ordinate_type(Some("young".into()))?;
-    /// assert_eq!(e.ordinate_type(), Some("young".into()));
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn ordinate_type(&self) -> Option<String> {
-        self.subs
-            .first()
-            .and_then(|h| h.read().ordinate_type().map(str::to_string))
-    }
-
-    /// Set (or clear, with an empty list) the abscissa types on **every**
-    /// sub-evolution — one per variable. Errors if a curve has another number
-    /// of variables.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// // The type is set on **all** the zones at once.
-    /// let mut e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
-    /// e.set_abscissa_types(vec!["time".into()])?;
-    /// assert_eq!(e.abscissa_types(), ["time"]);
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn set_abscissa_types(&mut self, types: Vec<String>) -> Result<()> {
-        for h in &self.subs {
-            h.write().set_abscissa_types(types.clone())?;
-        }
-        Ok(())
-    }
-
-    /// Set (or clear) the ordinate type on **every** sub-evolution. Errors on a
-    /// field-valued evolution (only scalar curves have an ordinate to type).
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// let mut e = Evolution::from_scalars(vec![(0.0, 1.0), (1.0, 2.0)], OutOfRange::Clamp)?;
-    /// e.set_ordinate_type(Some("young".into()))?;
-    /// // On an evolution of fields, the ordinate has no type to carry.
-    /// let mut champs = Evolution::from_node_fields(
-    ///     &[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
-    /// assert!(champs.set_ordinate_type(Some("young".into())).is_err());
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn set_ordinate_type(&mut self, t: Option<String>) -> Result<()> {
-        for h in &self.subs {
-            h.write().set_ordinate_type(t.clone())?;
-        }
-        Ok(())
-    }
-
-    /// The curves of a scalar-valued evolution, cloned — what maps a field
-    /// ([`Evolution::interpolate_node_field`] /
-    /// [`Evolution::interpolate_element_field`]). Errors on an empty or a
-    /// field-valued evolution.
-    fn scalar_curves(&self) -> Result<Vec<SubEvolution>> {
-        if self.subs.is_empty() {
-            return Err(PyrucastError::Message(
-                "evolution: an empty evolution maps no field".into(),
-            ));
-        }
+    pub fn interpolate_scalars(
+        &self,
+        x: &[(&str, f64)],
+        policy: Option<OutOfRange>,
+    ) -> Result<Vec<f64>> {
+        self.check_not_empty()?;
         self.subs
             .iter()
-            .map(|h| {
-                let sub = h.read();
-                if sub.kind() != ValueKind::Scalar {
-                    return Err(PyrucastError::Message(
-                        "evolution: a field can only be mapped through a scalar-valued evolution"
-                            .into(),
-                    ));
-                }
-                Ok((*sub).clone())
-            })
+            .map(|h| h.read().interpolate_scalar(x, policy))
             .collect()
     }
 
-    /// Map a whole [`NodeField`] through every **scalar** curve of this
-    /// evolution, like `cos` through a field: each curve reads its variables
-    /// from the components named like its abscissa types and writes one
-    /// component, named after its ordinate type — see
-    /// [`SubEvolution::interpolate_field`]. Same decomposition as the input.
+    /// Interpolate into a whole [`NodeField`]: every table of node fields at
+    /// uniform values, one zone per curve; or a node field mapped through every
+    /// law like `cos`, each law reading its variables from the components
+    /// named like them and writing one component, named after its ordinate —
+    /// the same zones as the input. Errors as
+    /// [`SubEvolution::interpolate_node_field`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
+    /// # use pyrucast::containers::evolution::{Evolution, Input, OutOfRange};
     /// # use pyrucast::containers::field::SubField;
     /// # use pyrucast::containers::node_field::NodeField;
     /// # use pyrucast::coords::Coords;
@@ -1569,38 +1645,69 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut temp = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # temp.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// // The curve as a **transfer function**: it is the types that hook it
-    /// // onto the field — the abscissa names the component read, the ordinate
-    /// // the one produced.
-    /// let mut loi = Evolution::from_scalars(
-    ///     vec![(20.0, 50.0), (120.0, 30.0)], OutOfRange::Clamp)?;
-    /// loi.set_abscissa_types(vec!["T".into()])?;
-    /// loi.set_ordinate_type(Some("k".into()))?;
-    /// let k = loi.interpolate_node_field(&temp, None)?;
-    /// assert_eq!(k.get(0)?.read().value(n[0].id(), "k")?, 30.0);
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # cold.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # hot.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// let mut e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
+    /// e.set_abscissa_types(vec!["t".into()])?;
+    /// // A load at mid-course: the whole field, zone by zone.
+    /// let f = e.interpolate_node_field(Input::Uniform(&[("t", 0.5)]), None)?;
+    /// assert_eq!(f.get(0)?.read().value(n[0].id(), "T")?, 70.0);
+    /// // A law mapped through it, like `cos`.
+    /// let mut k = Evolution::from_scalars(vec![(20.0, 50.0), (120.0, 30.0)], OutOfRange::Clamp)?;
+    /// k.set_abscissa_types(vec!["T".into()])?;
+    /// k.set_ordinate_type("k".into())?;
+    /// let kf = k.interpolate_node_field(Input::Field(&f), None)?;
+    /// assert_eq!(kf.get(0)?.read().value(n[0].id(), "k")?, 40.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn interpolate_node_field(
         &self,
-        field: &NodeField,
+        input: Input<'_, NodeField>,
         policy: Option<OutOfRange>,
     ) -> Result<NodeField> {
-        let curves = self.scalar_curves()?;
-        field.map_subs(move |s| map_through(&curves, s, policy))
+        self.check_not_empty()?;
+        match input {
+            Input::Uniform(x) => {
+                let mut out = NodeField::default();
+                for h in &self.subs {
+                    let zone = h.read().interpolate_node_field(Input::Uniform(x), policy)?;
+                    out.add_sub(Handle::new(zone))?;
+                }
+                Ok(out)
+            }
+            Input::Field(field) => {
+                let curves = self.laws()?;
+                if let Some((c, s)) = curves.iter().find_map(|c| c.support().map(|s| (c, s))) {
+                    return Err(c.gauss_points_err(s));
+                }
+                let refs: Vec<&SubEvolution> = curves.iter().map(|c| &**c).collect();
+                field
+                    .map_subs(|z| map_through(&refs, z, policy, &|| z.support().read().to_string()))
+            }
+        }
     }
 
-    /// Map a whole [`ElementField`] through every **scalar** curve of this
-    /// evolution — see [`Evolution::interpolate_node_field`]. Several curves give
-    /// several components: material laws `E(T)`, `σ_y(T, φ)` applied at once to
-    /// the state at the Gauss points.
+    /// Interpolate into a whole [`ElementField`] — **one output zone per
+    /// support, carrying one component per curve that applies there**:
+    ///
+    /// - tables of element fields at uniform values: their interpolated
+    ///   values, one zone per curve;
+    /// - laws at uniform values: a constant zone on each support, every law
+    ///   needing one;
+    /// - laws at an element field: on each input zone, the laws whose support
+    ///   is that zone's, or that have none. A zone no law applies on is left
+    ///   out; a law whose support no input zone lies on is refused.
+    ///
+    /// Two laws giving one component on one support are refused, as is a table
+    /// of fields at a field.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::element_field::ElementField;
-    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange, SubEvolution, SubValue};
+    /// # use pyrucast::containers::evolution::{Evolution, Input, OutOfRange, SubEvolution};
     /// # use pyrucast::containers::field::SubField;
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
@@ -1612,21 +1719,21 @@ impl Evolution {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// let etat = ElementField::new(&fes, vec!["T".into(), "phi".into()])?;
-    /// etat.get(0)?.write().set_uniform("T", 260.0)?;
-    /// etat.get(0)?.write().set_uniform("phi", 0.5)?;
+    /// let state = ElementField::new(&fes, vec!["T".into(), "phi".into()])?;
+    /// state.get(0)?.write().set_uniform("T", 260.0)?;
+    /// state.get(0)?.write().set_uniform("phi", 0.5)?;
     /// // E depends on T alone, σ_y on (T, φ): two curves, two components.
-    /// let e_t = SubEvolution::new(vec![(20.0, SubValue::Scalar(210.0)), (500.0, SubValue::Scalar(170.0))],
-    ///     OutOfRange::Error)?.with_abscissa_types(vec!["T".into()])?.with_ordinate_type(Some("E".into()))?;
-    /// let sy = SubEvolution::new(
-    ///     vec![([20.0, 0.0], SubValue::Scalar(300.0)), ([20.0, 1.0], SubValue::Scalar(400.0)),
-    ///          ([500.0, 0.0], SubValue::Scalar(200.0)), ([500.0, 1.0], SubValue::Scalar(300.0))],
-    ///     OutOfRange::Error)?.with_abscissa_types(vec!["T".into(), "phi".into()])?
-    ///     .with_ordinate_type(Some("sigma_y".into()))?;
-    /// let mut lois = Evolution::default();
-    /// lois.add_sub(Handle::new(e_t))?;
-    /// lois.add_sub(Handle::new(sy))?;
-    /// let mat = lois.interpolate_element_field(&etat, None)?;
+    /// let e_t = SubEvolution::from_scalars(vec![(20.0, 210.0), (500.0, 170.0)], OutOfRange::Error)?
+    ///     .with_abscissa_types(vec!["T".into()])?.with_ordinate_type("E".into())?;
+    /// let sy = SubEvolution::from_scalars(
+    ///     vec![([20.0, 0.0], 300.0), ([20.0, 1.0], 400.0), ([500.0, 0.0], 200.0), ([500.0, 1.0], 300.0)],
+    ///     OutOfRange::Error)?
+    ///     .with_abscissa_types(vec!["T".into(), "phi".into()])?
+    ///     .with_ordinate_type("sigma_y".into())?;
+    /// let mut laws = Evolution::default();
+    /// laws.add_sub(Handle::new(e_t))?;
+    /// laws.add_sub(Handle::new(sy))?;
+    /// let mat = laws.interpolate_element_field(Input::Field(&state), None)?;
     /// let z = mat.get(0)?;
     /// assert!((z.read().value(0, 0, "E")? - 190.0).abs() < 1e-9);
     /// assert!((z.read().value(0, 0, "sigma_y")? - 300.0).abs() < 1e-9);
@@ -1634,20 +1741,215 @@ impl Evolution {
     /// ```
     pub fn interpolate_element_field(
         &self,
-        field: &ElementField,
+        input: Input<'_, ElementField>,
         policy: Option<OutOfRange>,
     ) -> Result<ElementField> {
-        let curves = self.scalar_curves()?;
-        field.map_subs(move |s| map_through(&curves, s, policy))
+        self.check_not_empty()?;
+        match input {
+            Input::Uniform(x) => {
+                if self.subs[0].read().kind() != ValueKind::Scalar {
+                    let mut out = ElementField::default();
+                    for h in &self.subs {
+                        let zone = h
+                            .read()
+                            .interpolate_element_field(Input::Uniform(x), policy)?;
+                        out.add_sub(Handle::new(zone))?;
+                    }
+                    return Ok(out);
+                }
+                check_unique(x)?;
+                // support → (names, values), in order of first appearance.
+                let mut groups: Vec<(Handle<SubFiniteElementSpace>, Vec<String>, Vec<f64>)> =
+                    Vec::new();
+                for h in &self.subs {
+                    let c = h.read();
+                    let Values::Scalar {
+                        values,
+                        ordinate_type,
+                        support,
+                    } = &c.values
+                    else {
+                        unreachable!("an Evolution holds one kind of value (check_push)")
+                    };
+                    let s = support.as_ref().ok_or_else(|| c.no_support_err())?;
+                    let xc = c.read_uniform(x)?;
+                    let v = c.scalar_at(values, &xc[..c.dims], policy.unwrap_or(c.out_of_range))?;
+                    match groups.iter_mut().find(|g| g.0.same_object(s)) {
+                        Some((place, names, vals)) => {
+                            if names.contains(ordinate_type) {
+                                return Err(two_curves_err(
+                                    ordinate_type,
+                                    &place.read().to_string(),
+                                ));
+                            }
+                            names.push(ordinate_type.clone());
+                            vals.push(v);
+                        }
+                        None => groups.push((s.clone(), vec![ordinate_type.clone()], vec![v])),
+                    }
+                }
+                let mut out = ElementField::default();
+                for (s, names, vals) in groups {
+                    out.add_sub(Handle::new(SubElementField::from_uniform_per_component(
+                        s, names, &vals,
+                    )?))?;
+                }
+                Ok(out)
+            }
+            Input::Field(field) => {
+                let curves = self.laws()?;
+                for c in &curves {
+                    if let Some(s) = c.support()
+                        && !field.iter().any(|z| z.read().support().same_object(s))
+                    {
+                        return Err(c.support_not_in_input_err(s));
+                    }
+                }
+                let mut out = ElementField::default();
+                for z in field.iter() {
+                    let zone = z.read();
+                    let zs = zone.support();
+                    let applying: Vec<&SubEvolution> = curves
+                        .iter()
+                        .map(|c| &**c)
+                        .filter(|c| c.support().is_none_or(|s| s.same_object(&zs)))
+                        .collect();
+                    if applying.is_empty() {
+                        continue;
+                    }
+                    let mapped = map_through(&applying, &*zone, policy, &|| zs.read().to_string())?;
+                    out.add_sub(Handle::new(mapped))?;
+                }
+                Ok(out)
+            }
+        }
     }
 
-    /// The aggregate's value kind (taken from the first sub-evolution).
-    /// Errors if the evolution is empty.
+    /// The laws of this evolution, read in place — what maps a field. Errors
+    /// on a field-valued evolution.
+    fn laws(&self) -> Result<Vec<ReadGuard<SubEvolution>>> {
+        self.subs
+            .iter()
+            .map(|h| {
+                let sub = h.read();
+                if sub.kind() != ValueKind::Scalar {
+                    return Err(field_at_field_err());
+                }
+                Ok(sub)
+            })
+            .collect()
+    }
+
+    fn check_not_empty(&self) -> Result<()> {
+        if self.subs.is_empty() {
+            return Err(PyrucastError::Message(
+                "Evolution: cannot interpolate an empty evolution".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Each law once per subspace of `fespace`, on that subspace — one law per
+    /// material when `fespace` is a model's. Errors on a table of fields, or a
+    /// law that already has a support.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut tri = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # tri.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let mut qua = SubMesh::new(coords.clone(), ElementType::QUA4);
+    /// # qua.add_cell(&[n[0].id(), n[1].id(), n[3].id(), n[2].id()]).unwrap();
+    /// # let mut mesh = Mesh::empty();
+    /// # mesh.add_sub(Handle::new(tri)).unwrap();
+    /// # mesh.add_sub(Handle::new(qua)).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+    /// let law = Evolution::from_scalars(vec![(20.0, 210e3), (320.0, 190e3)], OutOfRange::Clamp)?;
+    /// let on_both = law.with_support(&fes)?;
+    /// assert_eq!(on_both.len(), 2); // one curve per subspace
+    /// assert!(on_both.with_support(&fes).is_err()); // already placed
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn with_support(&self, fespace: &FiniteElementSpace) -> Result<Evolution> {
+        let mut out = Evolution::default();
+        for h in &self.subs {
+            let c = (*h.read()).clone();
+            match &c.values {
+                Values::Scalar { support: None, .. } => {}
+                Values::Scalar {
+                    support: Some(_), ..
+                } => {
+                    return Err(PyrucastError::Message(format!(
+                        "Evolution::with_support: {} already has a support",
+                        c.label()
+                    )))
+                }
+                Values::Node(_) | Values::Element(_) => {
+                    return Err(PyrucastError::Message(
+                        "Evolution::with_support: a table of fields lies on its fields' support"
+                            .into(),
+                    ))
+                }
+            }
+            for s in fespace.iter() {
+                out.add_sub(Handle::new(c.clone().with_support(Some(s.clone()))?))?;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The variable names of the **first** sub-evolution — one per variable,
+    /// empty for an empty evolution. The curves of one evolution may read
+    /// different variables (`E(T)` beside `σ_y(T, φ)`): each keeps its own,
+    /// see [`SubEvolution::abscissa_types`].
+    ///
+    /// ```
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
+    /// let mut e = Evolution::from_scalars(vec![(0.0, 1.0), (1.0, 2.0)], OutOfRange::Clamp)?;
+    /// assert_eq!(e.abscissa_types(), ["absc1"]);
+    /// e.set_abscissa_types(vec!["time".into()])?;
+    /// assert_eq!(e.abscissa_types(), ["time"]);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn abscissa_types(&self) -> Vec<String> {
+        match self.subs.first() {
+            Some(h) => h.read().abscissa_types().to_vec(),
+            None => Vec::new(),
+        }
+    }
+
+    /// What the first law gives; `None` for a table of fields or an empty
+    /// evolution.
+    ///
+    /// ```
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
+    /// let mut e = Evolution::from_scalars(vec![(20.0, 210e3), (300.0, 180e3)], OutOfRange::Clamp)?;
+    /// assert_eq!(e.ordinate_type(), Some("value".into()));
+    /// e.set_ordinate_type("young".into())?;
+    /// assert_eq!(e.ordinate_type(), Some("young".into()));
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn ordinate_type(&self) -> Option<String> {
+        self.subs
+            .first()
+            .and_then(|h| h.read().ordinate_type().map(str::to_string))
+    }
+
+    /// Name the variables of **every** sub-evolution — one name per variable.
+    /// Errors if a curve has another number of variables.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
     /// # use pyrucast::containers::field::SubField;
     /// # use pyrucast::containers::node_field::NodeField;
     /// # use pyrucast::coords::Coords;
@@ -1657,13 +1959,98 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// # use pyrucast::containers::evolution::ValueKind;
-    /// let e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
-    /// assert_eq!(e.kind()?, ValueKind::Node);
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// // The name is set on **all** the zones at once.
+    /// let mut e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
+    /// e.set_abscissa_types(vec!["t".into()])?;
+    /// assert_eq!(e.abscissa_types(), ["t"]);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn set_abscissa_types(&mut self, types: Vec<String>) -> Result<()> {
+        for h in &self.subs {
+            h.write().set_abscissa_types(types.clone())?;
+        }
+        Ok(())
+    }
+
+    /// Name what **every** law gives. Errors on a field-valued evolution.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::Node;
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
+    /// # use pyrucast::containers::node_field::NodeField;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::ops::mesh;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// let mut e = Evolution::from_scalars(vec![(0.0, 1.0), (1.0, 2.0)], OutOfRange::Clamp)?;
+    /// e.set_ordinate_type("young".into())?;
+    /// // On an evolution of fields, the components name the values.
+    /// let mut fields = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
+    /// assert!(fields.set_ordinate_type("young".into()).is_err());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn set_ordinate_type(&mut self, t: String) -> Result<()> {
+        for h in &self.subs {
+            h.write().set_ordinate_type(t.clone())?;
+        }
+        Ok(())
+    }
+
+    /// A new evolution where every curve reading `from` reads `to`; the other
+    /// curves are shared as they are, and `self` keeps its names. Errors if no
+    /// curve reads `from`, or one that does already reads `to`.
+    ///
+    /// ```
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
+    /// let e = Evolution::from_scalars(vec![(0.0, 1.0), (1.0, 2.0)], OutOfRange::Clamp)?;
+    /// let in_time = e.rename_abscissa("absc1", "t")?;
+    /// assert_eq!((e.abscissa_types(), in_time.abscissa_types()), (vec!["absc1".to_string()], vec!["t".to_string()]));
+    /// assert!(e.rename_abscissa("T", "t").is_err());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn rename_abscissa(&self, from: &str, to: &str) -> Result<Evolution> {
+        let mut out = Evolution::default();
+        let mut renamed = false;
+        for h in &self.subs {
+            let new = {
+                let c = h.read();
+                if c.abscissa_type.iter().any(|n| n == from) {
+                    Some(c.rename_abscissa(from, to)?)
+                } else {
+                    None
+                }
+            };
+            match new {
+                Some(c) => {
+                    renamed = true;
+                    out.add_sub(Handle::new(c))?;
+                }
+                None => out.add_sub(h.clone())?,
+            }
+        }
+        if !renamed {
+            return Err(PyrucastError::Message(format!(
+                "rename_abscissa: no curve reads '{from}'"
+            )));
+        }
+        Ok(out)
+    }
+
+    /// The aggregate's value kind (taken from the first sub-evolution).
+    /// Errors if the evolution is empty.
+    ///
+    /// ```
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange, ValueKind};
+    /// let e = Evolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
+    /// assert_eq!(e.kind()?, ValueKind::Scalar);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn kind(&self) -> Result<ValueKind> {
@@ -1680,8 +2067,7 @@ impl Evolution {
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
     /// # use pyrucast::containers::node_field::NodeField;
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
@@ -1690,11 +2076,9 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// let e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// let e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// // A grid common to every zone — what a frame slider requires.
     /// assert_eq!(e.shared_abscissas()?, vec![0.0, 1.0]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1724,23 +2108,8 @@ impl Evolution {
     /// Number of tabulated frames (length of the shared abscissa grid).
     ///
     /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// let e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
+    /// let e = Evolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
     /// assert_eq!(e.frame_count()?, 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1749,12 +2118,13 @@ impl Evolution {
     }
 
     /// Regroup the `k`-th tabulated node sub-field of every zone into a
-    /// [`NodeField`]. Errors if the values are not node fields.
+    /// [`NodeField`] — the tabulated fields themselves, shared, not copies.
+    /// Errors if the values are not node fields, or `k` is out of range.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
     /// # use pyrucast::containers::field::SubField;
     /// # use pyrucast::containers::node_field::NodeField;
     /// # use pyrucast::coords::Coords;
@@ -1764,35 +2134,44 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
-    /// let e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
-    /// // L'image tabulée k, recomposée en champ multi-zones.
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # cold.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # hot.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// let e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
+    /// // The tabulated frame k, regrouped into a multi-zone field.
     /// let f = e.node_frame(1)?;
     /// assert_eq!(f.get(0)?.read().value(n[0].id(), "T")?, 120.0);
+    /// assert!(f.get(0)?.same_object(&hot.get(0)?)); // the field itself
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn node_frame(&self, k: usize) -> Result<NodeField> {
         let mut field = NodeField::default();
         for h in &self.subs {
-            match h.read().value_at(k)? {
-                SubValue::Node(sf) => field.add_sub(Handle::new(sf))?,
-                _ => return Err(not_node_err()),
-            }
+            let zone = match h.read().values() {
+                Values::Node(fields) => fields
+                    .get(k)
+                    .cloned()
+                    .ok_or_else(|| frame_err(k, fields.len()))?,
+                _ => {
+                    return Err(PyrucastError::Message(
+                        "Evolution: expected node-field values".into(),
+                    ))
+                }
+            };
+            field.add_sub(zone)?;
         }
         Ok(field)
     }
 
     /// Regroup the `k`-th tabulated element sub-field of every zone into an
-    /// [`ElementField`]. Errors if the values are not element fields.
+    /// [`ElementField`] — see [`Evolution::node_frame`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::element_field::{ElementField, SubElementField};
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
+    /// # use pyrucast::containers::element_field::ElementField;
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
     /// # use pyrucast::containers::field::SubField;
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
@@ -1804,14 +2183,13 @@ impl Evolution {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let faire = |v: f64| {
+    /// # let make = |v: f64| {
     /// #     let f = ElementField::new(&fes, vec!["T".into()]).unwrap();
     /// #     f.get(0).unwrap().write().set_uniform("T", v).unwrap();
     /// #     f
     /// # };
-    /// # let (froid, chaud) = (faire(20.0), faire(120.0));
-    /// let e = Evolution::from_element_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// # let (cold, hot) = (make(20.0), make(120.0));
+    /// let e = Evolution::from_element_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// let f = e.element_frame(1)?;
     /// assert_eq!(f.get(0)?.read().value(0, 0, "T")?, 120.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1819,10 +2197,18 @@ impl Evolution {
     pub fn element_frame(&self, k: usize) -> Result<ElementField> {
         let mut field = ElementField::default();
         for h in &self.subs {
-            match h.read().value_at(k)? {
-                SubValue::Element(sf) => field.add_sub(Handle::new(sf))?,
-                _ => return Err(not_element_err()),
-            }
+            let zone = match h.read().values() {
+                Values::Element(fields) => fields
+                    .get(k)
+                    .cloned()
+                    .ok_or_else(|| frame_err(k, fields.len()))?,
+                _ => {
+                    return Err(PyrucastError::Message(
+                        "Evolution: expected element-field values".into(),
+                    ))
+                }
+            };
+            field.add_sub(zone)?;
         }
         Ok(field)
     }
@@ -1831,22 +2217,7 @@ impl Evolution {
     /// scalar X-Y plot. Errors if the values are not scalars.
     ///
     /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
     /// let e = Evolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
     /// // One labelled series per zone, ready for an X-Y plot.
     /// let series = e.scalar_series_set()?;
@@ -1878,7 +2249,9 @@ impl Evolution {
     /// surface for field evolutions (node frames default to a point cloud;
     /// element frames reconstruct their FE support when no mesh is given).
     /// `title` names the figure: above a curve, below a field frame or as the
-    /// window title, as for [`crate::containers::mesh::Mesh::plot`].
+    /// window title, as for [`crate::containers::mesh::Mesh::plot`]. The axes
+    /// are labelled with the variable's and the ordinate's names unless the
+    /// caller gives others.
     #[cfg(feature = "viz")]
     #[allow(clippy::too_many_arguments)]
     pub fn plot(
@@ -1894,21 +2267,15 @@ impl Evolution {
         y_label: Option<&str>,
         title: Option<&str>,
     ) -> Result<()> {
-        // Axis / slider labels fall back to the abscissa & ordinate **types**
-        // (then to generic defaults) when the caller passes none.
         let abscissa_label = match x_label {
             Some(s) => s.to_string(),
-            None => self
-                .abscissa_types()
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "variable".into()),
+            None => self.abscissa_types().join(", "),
         };
         match self.kind()? {
             ValueKind::Scalar => {
                 let y = match y_label {
                     Some(s) => s.to_string(),
-                    None => self.ordinate_type().unwrap_or_else(|| "value".into()),
+                    None => self.ordinate_type().unwrap_or_default(),
                 };
                 crate::viz::render_curve(
                     self.scalar_series_set()?,
@@ -1968,28 +2335,12 @@ impl Evolution {
         }
     }
 
-    /// Build a single-curve scalar `Evolution` from `(abscissa, scalar)`
-    /// samples — the classic X→Y curve (one sub-evolution), or a table when the
-    /// abscissas are tuples (see [`SubEvolution::new`]). The curve takes
-    /// `out_of_range` as its policy.
+    /// Build a single-curve scalar `Evolution` from `(abscissa, number)`
+    /// samples — see [`SubEvolution::from_scalars`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
     /// let e = Evolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Clamp)?;
     /// assert_eq!(e.len(), 1); // a single curve
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1998,27 +2349,24 @@ impl Evolution {
         samples: Vec<(A, f64)>,
         out_of_range: OutOfRange,
     ) -> Result<Self> {
-        let pairs = samples
-            .into_iter()
-            .map(|(x, v)| (x, SubValue::Scalar(v)))
-            .collect();
-        let sub = SubEvolution::new(pairs, out_of_range)?;
         Ok(Evolution {
-            subs: vec![Handle::new(sub)],
+            subs: vec![Handle::new(SubEvolution::from_scalars(
+                samples,
+                out_of_range,
+            )?)],
         })
     }
 
     /// Build an `Evolution` from whole node fields tabulated at each abscissa
     /// (time-major). The fields are **transposed** into one curve per zone:
     /// zones are identified by their support (matched across steps), so every
-    /// step must carry the same set of supports as the first. Every curve
-    /// takes `out_of_range` as its policy.
+    /// step must carry the same set of supports as the first. The zones are
+    /// **shared**, not copied. Every curve takes `out_of_range` as its policy.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
-    /// # use pyrucast::containers::field::SubField;
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
     /// # use pyrucast::containers::node_field::NodeField;
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
@@ -2027,14 +2375,12 @@ impl Evolution {
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-    /// # let mut froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # froid.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
-    /// # let mut chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # chaud.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
+    /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
     /// // The fields are given **by date**; the evolution transposes them into
     /// // one curve per zone, the zones being matched by their support.
-    /// let e = Evolution::from_node_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
-    /// assert_eq!(e.len(), froid.len());
+    /// let e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
+    /// assert_eq!(e.len(), cold.len());
     /// assert_eq!(e.frame_count()?, 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -2042,31 +2388,9 @@ impl Evolution {
         samples: &[(A, &NodeField)],
         out_of_range: OutOfRange,
     ) -> Result<Self> {
-        if samples.is_empty() {
-            return Err(PyrucastError::Message(
-                "Evolution::from_node_fields: no sample".into(),
-            ));
-        }
-        let first = samples[0].1;
-        if first.is_empty() {
-            return Err(PyrucastError::Message(
-                "Evolution::from_node_fields: the first field has no zone".into(),
-            ));
-        }
-        let mut evolution = Evolution {
-            subs: Vec::with_capacity(first.len()),
-        };
-        for z in 0..first.len() {
-            let support = first.get(z)?.read().support();
-            let mut curve = Vec::with_capacity(samples.len());
-            for (x, field) in samples {
-                curve.push((x.clone(), SubValue::Node(node_sub_on(field, &support)?)));
-            }
-            evolution
-                .subs
-                .push(Handle::new(SubEvolution::new(curve, out_of_range)?));
-        }
-        Ok(evolution)
+        transposed(samples, "from_node_fields", |curve| {
+            SubEvolution::from_node_fields(curve, out_of_range)
+        })
     }
 
     /// Build an `Evolution` from whole element fields tabulated at each
@@ -2076,8 +2400,8 @@ impl Evolution {
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::element_field::{ElementField, SubElementField};
-    /// # use pyrucast::containers::evolution::{Evolution, Interpolated, OutOfRange};
+    /// # use pyrucast::containers::element_field::ElementField;
+    /// # use pyrucast::containers::evolution::{Evolution, OutOfRange};
     /// # use pyrucast::containers::field::SubField;
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
@@ -2089,16 +2413,15 @@ impl Evolution {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let faire = |v: f64| {
+    /// # let make = |v: f64| {
     /// #     let f = ElementField::new(&fes, vec!["T".into()]).unwrap();
     /// #     f.get(0).unwrap().write().set_uniform("T", v).unwrap();
     /// #     f
     /// # };
-    /// # let (froid, chaud) = (faire(20.0), faire(120.0));
+    /// # let (cold, hot) = (make(20.0), make(120.0));
     /// // Element fields transpose like nodal fields: one curve per FE
     /// // subspace, matched by its support.
-    /// let e = Evolution::from_element_fields(&[(0.0, &froid), (1.0, &chaud)], OutOfRange::Clamp)?;
+    /// let e = Evolution::from_element_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// assert_eq!(e.frame_count()?, 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -2106,47 +2429,14 @@ impl Evolution {
         samples: &[(A, &ElementField)],
         out_of_range: OutOfRange,
     ) -> Result<Self> {
-        if samples.is_empty() {
-            return Err(PyrucastError::Message(
-                "Evolution::from_element_fields: no sample".into(),
-            ));
-        }
-        let first = samples[0].1;
-        if first.is_empty() {
-            return Err(PyrucastError::Message(
-                "Evolution::from_element_fields: the first field has no zone".into(),
-            ));
-        }
-        let mut evolution = Evolution {
-            subs: Vec::with_capacity(first.len()),
-        };
-        for z in 0..first.len() {
-            let support = first.get(z)?.read().support();
-            let mut curve = Vec::with_capacity(samples.len());
-            for (x, field) in samples {
-                curve.push((
-                    x.clone(),
-                    SubValue::Element(element_sub_on(field, &support)?),
-                ));
-            }
-            evolution
-                .subs
-                .push(Handle::new(SubEvolution::new(curve, out_of_range)?));
-        }
-        Ok(evolution)
+        transposed(samples, "from_element_fields", |curve| {
+            SubEvolution::from_element_fields(curve, out_of_range)
+        })
     }
 }
 
-fn mixed_kind_err() -> PyrucastError {
-    PyrucastError::Message("Evolution: inconsistent value kinds across sub-evolutions".into())
-}
-
-fn not_node_err() -> PyrucastError {
-    PyrucastError::Message("Evolution: expected node-field values".into())
-}
-
-fn not_element_err() -> PyrucastError {
-    PyrucastError::Message("Evolution: expected element-field values".into())
+fn frame_err(k: usize, len: usize) -> PyrucastError {
+    PyrucastError::Message(format!("Evolution: frame {k} out of range (len={len})"))
 }
 
 /// Reconstruct the surface [`crate::containers::mesh::Mesh`] backing an
@@ -2154,7 +2444,6 @@ fn not_element_err() -> PyrucastError {
 /// evolution can be plotted without the user re-supplying the geometry.
 #[cfg(feature = "viz")]
 fn element_support_mesh(field: &ElementField) -> Result<crate::containers::mesh::Mesh> {
-    use crate::containers::field::SubField;
     let mut mesh = crate::containers::mesh::Mesh::empty();
     for h in field.iter() {
         let sub = h.read();
@@ -2164,37 +2453,50 @@ fn element_support_mesh(field: &ElementField) -> Result<crate::containers::mesh:
     Ok(mesh)
 }
 
-/// Clone of the `field`'s sub-field on the given POI1 `support` (matched by
-/// handle identity). Errors if no zone carries that support.
-fn node_sub_on(field: &NodeField, support: &Handle<SubMesh>) -> Result<SubNodeField> {
-    for h in field.iter() {
-        let s = h.read();
-        if s.support().same_object(support) {
-            return Ok((*s).clone());
-        }
+/// Whole fields tabulated at each abscissa (time-major), transposed into one
+/// curve per zone of the first: the zones are matched across steps by their
+/// support, and shared. Every step must carry the supports of the first.
+fn transposed<A, F>(
+    samples: &[(A, &F)],
+    what: &str,
+    curve: impl Fn(Vec<(A, Handle<F::Sub>)>) -> Result<SubEvolution>,
+) -> Result<Evolution>
+where
+    A: Abscissa + Clone,
+    F: Aggregate,
+    F::Sub: SubField,
+{
+    let Some(&(_, first)) = samples.first() else {
+        return Err(PyrucastError::Message(format!(
+            "Evolution::{what}: no sample"
+        )));
+    };
+    if first.is_empty() {
+        return Err(PyrucastError::Message(format!(
+            "Evolution::{what}: the first field has no zone"
+        )));
     }
-    Err(PyrucastError::Message(
-        "Evolution::from_node_fields: a step is missing a zone present in the first step".into(),
-    ))
-}
-
-/// Clone of the `field`'s sub-field on the given FE-subspace `support`.
-fn element_sub_on(
-    field: &ElementField,
-    support: &Handle<SubFiniteElementSpace>,
-) -> Result<SubElementField> {
-    for h in field.iter() {
-        let s = h.read();
-        if s.support().same_object(support) {
-            return Ok((*s).clone());
+    let mut evolution = Evolution {
+        subs: Vec::with_capacity(first.len()),
+    };
+    for zone in first.iter() {
+        let support = zone.read().support();
+        let mut tabulated = Vec::with_capacity(samples.len());
+        for (x, field) in samples {
+            let on = field
+                .iter()
+                .find(|h| h.read().support().same_object(&support))
+                .ok_or_else(|| {
+                    PyrucastError::Message(format!(
+                        "Evolution::{what}: a step is missing a zone present in the first step"
+                    ))
+                })?;
+            tabulated.push((x.clone(), on.clone()));
         }
+        evolution.subs.push(Handle::new(curve(tabulated)?));
     }
-    Err(PyrucastError::Message(
-        "Evolution::from_element_fields: a step is missing a zone present in the first step".into(),
-    ))
+    Ok(evolution)
 }
-
-// ─── Unit tests ─────────────────────────────────────────────────────────────
 
 // ─── Archive ────────────────────────────────────────────────────────────────
 
@@ -2210,19 +2512,17 @@ impl crate::archive::Archivable for Evolution {
 mod tests {
     use super::*;
     use crate::atoms::{ElementType, Node};
-    use crate::containers::mesh::SubMesh;
+    use crate::containers::mesh::{Mesh, SubMesh};
     use crate::coords::Coords;
     use crate::handle::Handle;
 
     fn scalar_curve(samples: &[(f64, f64)], oor: OutOfRange) -> SubEvolution {
-        SubEvolution::new(
-            samples
-                .iter()
-                .map(|&(x, v)| (x, SubValue::Scalar(v)))
-                .collect(),
-            oor,
-        )
-        .unwrap()
+        SubEvolution::from_scalars(samples.to_vec(), oor).unwrap()
+    }
+
+    /// The single default variable at `v`.
+    fn at(v: f64) -> [(&'static str, f64); 1] {
+        [("absc1", v)]
     }
 
     /// A POI1 support over `n` nodes on a fresh 1-D Coords.
@@ -2244,20 +2544,83 @@ mod tests {
         f
     }
 
-    fn as_scalar(v: SubValue) -> f64 {
-        match v {
-            SubValue::Scalar(s) => s,
-            _ => panic!("expected a scalar"),
+    /// An FE space of `n` subspaces, one TRI3 cell each.
+    fn subspaces(n: usize) -> FiniteElementSpace {
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let mut mesh = Mesh::empty();
+        for _ in 0..n {
+            let p: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+                .iter()
+                .map(|x| Node::create_in(coords.clone(), x).unwrap())
+                .collect();
+            let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+            sm.add_cell(&[p[0].id(), p[1].id(), p[2].id()]).unwrap();
+            mesh.add_sub(Handle::new(sm)).unwrap();
         }
+        FiniteElementSpace::lagrange1(&mesh).unwrap()
+    }
+
+    /// A law of `T`, from 20 to 320.
+    fn law(
+        name: &str,
+        (a, b): (f64, f64),
+        support: Option<Handle<SubFiniteElementSpace>>,
+    ) -> Handle<SubEvolution> {
+        Handle::new(
+            SubEvolution::from_scalars(vec![(20.0, a), (320.0, b)], OutOfRange::Clamp)
+                .unwrap()
+                .with_abscissa_types(vec!["T".into()])
+                .unwrap()
+                .with_ordinate_type(name.into())
+                .unwrap()
+                .with_support(support)
+                .unwrap(),
+        )
+    }
+
+    /// The worked example: steel on `S_a`, copper on `S_c`, `E` and `ν` of `T`.
+    fn two_materials(fes: &FiniteElementSpace) -> Evolution {
+        let (sa, sc) = (fes.get(0).unwrap(), fes.get(1).unwrap());
+        let mut laws = Evolution::default();
+        laws.add_sub(law("E", (210e3, 190e3), Some(sa.clone())))
+            .unwrap();
+        laws.add_sub(law("nu", (0.30, 0.31), Some(sa))).unwrap();
+        laws.add_sub(law("E", (120e3, 100e3), Some(sc.clone())))
+            .unwrap();
+        laws.add_sub(law("nu", (0.34, 0.36), Some(sc))).unwrap();
+        laws
+    }
+
+    /// `T` at every Gauss point of every subspace of `fes`.
+    fn temperature(fes: &FiniteElementSpace, t: f64) -> ElementField {
+        let f = ElementField::new(fes, vec!["T".into()]).unwrap();
+        for z in f.iter() {
+            z.write().set_uniform("T", t).unwrap();
+        }
+        f
+    }
+
+    /// The zone of `field` on `s`, and its `(E, ν)` at the first Gauss point.
+    fn e_nu_on(field: &ElementField, s: &Handle<SubFiniteElementSpace>) -> (f64, f64) {
+        let z = field
+            .iter()
+            .find(|z| z.read().support().same_object(s))
+            .expect("a zone on that subspace");
+        let z = z.read();
+        (z.value(0, 0, "E").unwrap(), z.value(0, 0, "nu").unwrap())
+    }
+
+    fn close(a: (f64, f64), b: (f64, f64)) -> bool {
+        (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-12
     }
 
     #[test]
     fn scalar_interpolation_midpoint_and_exact() {
         let se = scalar_curve(&[(0.0, 10.0), (1.0, 20.0)], OutOfRange::Error);
-        assert_eq!(as_scalar(se.interpolate(0.5, None).unwrap()), 15.0);
-        assert_eq!(as_scalar(se.interpolate(0.0, None).unwrap()), 10.0);
-        assert_eq!(as_scalar(se.interpolate(1.0, None).unwrap()), 20.0);
-        assert_eq!(as_scalar(se.interpolate(0.25, None).unwrap()), 12.5);
+        assert_eq!(se.interpolate_scalar(&at(0.5), None).unwrap(), 15.0);
+        assert_eq!(se.interpolate_scalar(&at(0.0), None).unwrap(), 10.0);
+        assert_eq!(se.interpolate_scalar(&at(1.0), None).unwrap(), 20.0);
+        assert_eq!(se.interpolate_scalar(&at(0.25), None).unwrap(), 12.5);
     }
 
     #[test]
@@ -2265,95 +2628,83 @@ mod tests {
         // Unsorted input is sorted on construction.
         let se = scalar_curve(&[(2.0, 30.0), (0.0, 10.0), (1.0, 20.0)], OutOfRange::Error);
         assert_eq!(se.abscissas(), &[0.0, 1.0, 2.0]);
-        assert_eq!(as_scalar(se.interpolate(1.5, None).unwrap()), 25.0);
+        assert_eq!(se.interpolate_scalar(&at(1.5), None).unwrap(), 25.0);
         // Duplicate abscissa is rejected.
-        assert!(SubEvolution::new(
-            vec![(0.0, SubValue::Scalar(1.0)), (0.0, SubValue::Scalar(2.0))],
-            OutOfRange::Error
-        )
-        .is_err());
+        assert!(
+            SubEvolution::from_scalars(vec![(0.0, 1.0), (0.0, 2.0)], OutOfRange::Error).is_err()
+        );
     }
 
     #[test]
     fn out_of_range_policies() {
         let se = scalar_curve(&[(0.0, 10.0), (1.0, 20.0)], OutOfRange::Error);
+        let v = |x: f64, p: Option<OutOfRange>| se.interpolate_scalar(&at(x), p);
         // Default Error policy.
-        assert!(se.interpolate(2.0, None).is_err());
-        assert!(se.interpolate(-1.0, None).is_err());
+        assert!(v(2.0, None).is_err());
+        assert!(v(-1.0, None).is_err());
         // Clamp → endpoints.
-        assert_eq!(
-            as_scalar(se.interpolate(2.0, Some(OutOfRange::Clamp)).unwrap()),
-            20.0
-        );
-        assert_eq!(
-            as_scalar(se.interpolate(-1.0, Some(OutOfRange::Clamp)).unwrap()),
-            10.0
-        );
+        assert_eq!(v(2.0, Some(OutOfRange::Clamp)).unwrap(), 20.0);
+        assert_eq!(v(-1.0, Some(OutOfRange::Clamp)).unwrap(), 10.0);
         // Extrapolate → linear extension (slope 10/unit).
-        assert_eq!(
-            as_scalar(se.interpolate(2.0, Some(OutOfRange::Extrapolate)).unwrap()),
-            30.0
-        );
-        assert_eq!(
-            as_scalar(se.interpolate(-1.0, Some(OutOfRange::Extrapolate)).unwrap()),
-            0.0
-        );
+        assert_eq!(v(2.0, Some(OutOfRange::Extrapolate)).unwrap(), 30.0);
+        assert_eq!(v(-1.0, Some(OutOfRange::Extrapolate)).unwrap(), 0.0);
     }
 
     #[test]
     fn stored_policy_used_and_overridable() {
         let se = scalar_curve(&[(0.0, 10.0), (1.0, 20.0)], OutOfRange::Clamp);
         // Stored Clamp used when no override.
-        assert_eq!(as_scalar(se.interpolate(2.0, None).unwrap()), 20.0);
+        assert_eq!(se.interpolate_scalar(&at(2.0), None).unwrap(), 20.0);
         // Call-time Error overrides the stored Clamp.
-        assert!(se.interpolate(2.0, Some(OutOfRange::Error)).is_err());
+        assert!(se
+            .interpolate_scalar(&at(2.0), Some(OutOfRange::Error))
+            .is_err());
     }
 
     #[test]
     fn node_field_interpolation_blends_per_node() {
         let sm = poi1(2);
-        let a = node_field(&sm, &[0.0, 10.0]);
-        let b = node_field(&sm, &[2.0, 20.0]);
-        let se = SubEvolution::new(
-            vec![(0.0, SubValue::Node(a)), (1.0, SubValue::Node(b))],
-            OutOfRange::Error,
-        )
-        .unwrap();
-        match se.interpolate(0.5, None).unwrap() {
-            SubValue::Node(f) => {
-                assert_eq!(f.get(0, 0).unwrap(), 1.0); // (0 + 2)/2
-                assert_eq!(f.get(1, 0).unwrap(), 15.0); // (10 + 20)/2
-            }
-            _ => panic!("expected a node value"),
-        }
+        let a = Handle::new(node_field(&sm, &[0.0, 10.0]));
+        let b = Handle::new(node_field(&sm, &[2.0, 20.0]));
+        let se =
+            SubEvolution::from_node_fields(vec![(0.0, a), (1.0, b)], OutOfRange::Error).unwrap();
+        let f = se
+            .interpolate_node_field(Input::Uniform(&at(0.5)), None)
+            .unwrap();
+        assert_eq!(f.get(0, 0).unwrap(), 1.0); // (0 + 2)/2
+        assert_eq!(f.get(1, 0).unwrap(), 15.0); // (10 + 20)/2
     }
 
     #[test]
     fn node_values_on_different_supports_rejected() {
-        let a = node_field(&poi1(2), &[0.0, 0.0]);
-        let b = node_field(&poi1(2), &[1.0, 1.0]); // different support
-        assert!(SubEvolution::new(
-            vec![(0.0, SubValue::Node(a)), (1.0, SubValue::Node(b))],
+        let a = Handle::new(node_field(&poi1(2), &[0.0, 0.0]));
+        let b = Handle::new(node_field(&poi1(2), &[1.0, 1.0])); // different support
+        assert!(SubEvolution::from_node_fields(
+            vec![(0.0, a.clone()), (1.0, b)],
             OutOfRange::Error
         )
         .is_err());
+        // Same support, other components: refused as well, by name.
+        let sm = a.read().support();
+        let other = Handle::new(SubNodeField::from_poi1(&sm, vec!["phi".into()]).unwrap());
+        assert!(
+            SubEvolution::from_node_fields(vec![(0.0, a), (1.0, other)], OutOfRange::Error)
+                .is_err()
+        );
     }
 
     #[test]
     fn aggregate_scalar_interpolation_returns_list() {
         let e = Evolution::from_scalars(vec![(0.0, 10.0), (1.0, 20.0)], OutOfRange::Error).unwrap();
-        match e.interpolate(0.5, None).unwrap() {
-            Interpolated::Scalars(v) => assert_eq!(v, vec![15.0]),
-            _ => panic!("expected scalars"),
-        }
+        assert_eq!(e.interpolate_scalars(&at(0.5), None).unwrap(), vec![15.0]);
     }
 
     #[test]
     fn aggregate_rejects_mixed_kinds() {
         let scalar = Handle::new(scalar_curve(&[(0.0, 1.0)], OutOfRange::Error));
         let node = Handle::new(
-            SubEvolution::new(
-                vec![(0.0, SubValue::Node(node_field(&poi1(1), &[1.0])))],
+            SubEvolution::from_node_fields(
+                vec![(0.0, Handle::new(node_field(&poi1(1), &[1.0])))],
                 OutOfRange::Error,
             )
             .unwrap(),
@@ -2369,10 +2720,10 @@ mod tests {
         let e1 = Evolution::from_scalars(vec![(0.0, 3.0), (1.0, 4.0)], OutOfRange::Error).unwrap();
         let u = e0.union(&e1).unwrap();
         assert_eq!(u.len(), 2);
-        match u.interpolate(0.5, None).unwrap() {
-            Interpolated::Scalars(v) => assert_eq!(v, vec![1.5, 3.5]),
-            _ => panic!("expected scalars"),
-        }
+        assert_eq!(
+            u.interpolate_scalars(&at(0.5), None).unwrap(),
+            vec![1.5, 3.5]
+        );
     }
 
     #[test]
@@ -2394,10 +2745,8 @@ mod tests {
     #[test]
     fn shared_abscissas_validates_grid() {
         let sm = poi1(2);
-        let a = node_field(&sm, &[0.0, 0.0]);
-        let b = node_field(&sm, &[10.0, 20.0]);
-        let f0 = NodeField::from_sub(a);
-        let f1 = NodeField::from_sub(b);
+        let f0 = NodeField::from_sub(node_field(&sm, &[0.0, 0.0]));
+        let f1 = NodeField::from_sub(node_field(&sm, &[10.0, 20.0]));
         let e = Evolution::from_node_fields(&[(0.0, &f0), (2.0, &f1)], OutOfRange::Error).unwrap();
         assert_eq!(e.shared_abscissas().unwrap(), vec![0.0, 2.0]);
         assert_eq!(e.frame_count().unwrap(), 2);
@@ -2415,48 +2764,46 @@ mod tests {
         let f1 = NodeField::from_sub(node_field(&sm, &[10.0, 20.0]));
         let e = Evolution::from_node_fields(&[(0.0, &f0), (1.0, &f1)], OutOfRange::Error).unwrap();
         assert_eq!(e.len(), 1);
-        match e.interpolate(0.5, None).unwrap() {
-            Interpolated::Node(field) => {
-                let sub = field.get(0).unwrap().read();
-                assert_eq!(sub.get(0, 0).unwrap(), 5.0);
-                assert_eq!(sub.get(1, 0).unwrap(), 10.0);
-            }
-            _ => panic!("expected a node field"),
-        }
+        let field = e
+            .interpolate_node_field(Input::Uniform(&at(0.5)), None)
+            .unwrap();
+        let sub = field.get(0).unwrap().read();
+        assert_eq!(sub.get(0, 0).unwrap(), 5.0);
+        assert_eq!(sub.get(1, 0).unwrap(), 10.0);
     }
 
-    // ─── Types & field-through-curve interpolation ───────────────────────────
+    // ─── Names & field-through-curve interpolation ───────────────────────────
 
-    /// A scalar curve `T → E` (double the abscissa), typed on both axes.
+    /// A scalar curve `T → E` (double the abscissa), named on both axes.
     fn typed_curve() -> SubEvolution {
         scalar_curve(&[(0.0, 0.0), (10.0, 20.0)], OutOfRange::Error)
             .with_abscissa_types(vec!["T".into()])
             .unwrap()
-            .with_ordinate_type(Some("E".into()))
+            .with_ordinate_type("E".into())
             .unwrap()
     }
 
     #[test]
     fn ordinate_type_rejected_on_field_curve() {
-        // A node-valued curve has no ordinate to type.
-        let mut se = SubEvolution::new(
-            vec![(0.0, SubValue::Node(node_field(&poi1(1), &[1.0])))],
+        // A node-valued curve has no ordinate: its components name its values.
+        let mut se = SubEvolution::from_node_fields(
+            vec![(0.0, Handle::new(node_field(&poi1(1), &[1.0])))],
             OutOfRange::Error,
         )
         .unwrap();
-        assert!(se.set_ordinate_type(Some("E".into())).is_err());
-        // Clearing it (None) is always fine.
-        assert!(se.set_ordinate_type(None).is_ok());
+        assert_eq!(se.ordinate_type(), None);
+        assert!(se.set_ordinate_type("E".into()).is_err());
     }
 
     #[test]
     fn interpolate_field_maps_component_pointwise() {
         let se = typed_curve();
-        // Input field carries the abscissa-typed component "T".
-        let sm = poi1(3);
-        let input = node_field(&sm, &[0.0, 5.0, 10.0]);
-        let out = se.interpolate_field(&input, None).unwrap();
-        // Output is single-component, named after the ordinate type.
+        // Input field carries the component "T" the curve reads.
+        let input = node_field(&poi1(3), &[0.0, 5.0, 10.0]);
+        let out = se
+            .interpolate_node_field(Input::Field(&input), None)
+            .unwrap();
+        // Output is single-component, named after the ordinate.
         assert_eq!(out.components(), &["E".to_string()]);
         assert_eq!(out.get(0, 0).unwrap(), 0.0); // 2·0
         assert_eq!(out.get(1, 0).unwrap(), 10.0); // 2·5
@@ -2465,62 +2812,65 @@ mod tests {
 
     #[test]
     fn interpolate_field_checks_type_correspondence() {
-        // Abscissa type "P" has no counterpart in a field whose component is "T".
+        // The curve reads "P"; the field carries "T" only.
         let se = scalar_curve(&[(0.0, 0.0), (1.0, 1.0)], OutOfRange::Error)
             .with_abscissa_types(vec!["P".into()])
             .unwrap();
         let input = node_field(&poi1(1), &[0.5]);
-        assert!(se.interpolate_field(&input, None).is_err());
+        let err = se
+            .interpolate_node_field(Input::Field(&input), None)
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("reads 'P'; the input gives 'T'"),
+            "{err}"
+        );
     }
 
     #[test]
-    fn interpolate_field_requires_abscissa_type() {
-        // No abscissa type set → cannot pick a field component.
+    fn an_unnamed_curve_reads_its_default_name() {
+        // Not named: the curve reads `absc1`, which a field of `T` lacks…
         let se = scalar_curve(&[(0.0, 0.0), (1.0, 1.0)], OutOfRange::Error);
         let input = node_field(&poi1(1), &[0.5]);
-        assert!(se.interpolate_field(&input, None).is_err());
+        assert!(se
+            .interpolate_node_field(Input::Field(&input), None)
+            .is_err());
+        // …and that a field naming it gives.
+        let named = input.rename_component("T", "absc1").unwrap();
+        let out = se
+            .interpolate_node_field(Input::Field(&named), None)
+            .unwrap();
+        assert_eq!(out.get(0, 0).unwrap(), 0.5);
     }
 
     #[test]
     fn interpolate_field_out_of_range_honours_policy() {
         let se = typed_curve(); // range [0, 10], Error
         let input = node_field(&poi1(1), &[15.0]); // beyond the range
-        assert!(se.interpolate_field(&input, None).is_err());
+        assert!(se
+            .interpolate_node_field(Input::Field(&input), None)
+            .is_err());
         // Clamp → the endpoint value (20).
-        assert_eq!(
-            se.interpolate_field(&input, Some(OutOfRange::Clamp))
-                .unwrap()
-                .get(0, 0)
-                .unwrap(),
-            20.0
-        );
+        let out = se
+            .interpolate_node_field(Input::Field(&input), Some(OutOfRange::Clamp))
+            .unwrap();
+        assert_eq!(out.get(0, 0).unwrap(), 20.0);
     }
 
     #[test]
     fn aggregate_interpolate_node_field_end_to_end() {
-        // A single-curve typed scalar Evolution used as a transfer function.
+        // A single-curve named scalar Evolution used as a transfer function.
         let mut e =
             Evolution::from_scalars(vec![(0.0, 0.0), (10.0, 20.0)], OutOfRange::Error).unwrap();
         e.set_abscissa_types(vec!["T".into()]).unwrap();
-        e.set_ordinate_type(Some("E".into())).unwrap();
-        let sm = poi1(2);
-        let input = NodeField::from_sub(node_field(&sm, &[0.0, 10.0]));
-        let out = e.interpolate_node_field(&input, None).unwrap();
+        e.set_ordinate_type("E".into()).unwrap();
+        let input = NodeField::from_sub(node_field(&poi1(2), &[0.0, 10.0]));
+        let out = e
+            .interpolate_node_field(Input::Field(&input), None)
+            .unwrap();
         let sub = out.get(0).unwrap().read();
         assert_eq!(sub.components(), &["E".to_string()]);
         assert_eq!(sub.get(0, 0).unwrap(), 0.0);
         assert_eq!(sub.get(1, 0).unwrap(), 20.0);
-    }
-
-    #[test]
-    fn two_curves_writing_one_component_are_refused() {
-        // Two curves, no ordinate type: both would write `value`.
-        let e0 = Evolution::from_scalars(vec![(0.0, 0.0), (1.0, 1.0)], OutOfRange::Error).unwrap();
-        let e1 = Evolution::from_scalars(vec![(0.0, 0.0), (1.0, 1.0)], OutOfRange::Error).unwrap();
-        let mut two = e0.union(&e1).unwrap();
-        two.set_abscissa_types(vec!["T".into()]).unwrap();
-        let input = NodeField::from_sub(node_field(&poi1(1), &[0.5]));
-        assert!(two.interpolate_node_field(&input, None).is_err());
     }
 
     /// Several curves map a field into several components, each curve reading
@@ -2530,21 +2880,21 @@ mod tests {
         let e = scalar_curve(&[(0.0, 1.0), (10.0, 3.0)], OutOfRange::Error)
             .with_abscissa_types(vec!["T".into()])
             .unwrap()
-            .with_ordinate_type(Some("E".into()))
+            .with_ordinate_type("E".into())
             .unwrap();
-        let table = SubEvolution::new(
+        let table = SubEvolution::from_scalars(
             vec![
-                ([0.0, 0.0], SubValue::Scalar(0.0)),
-                ([0.0, 1.0], SubValue::Scalar(1.0)),
-                ([10.0, 0.0], SubValue::Scalar(10.0)),
-                ([10.0, 1.0], SubValue::Scalar(11.0)),
+                ([0.0, 0.0], 0.0),
+                ([0.0, 1.0], 1.0),
+                ([10.0, 0.0], 10.0),
+                ([10.0, 1.0], 11.0),
             ],
             OutOfRange::Error,
         )
         .unwrap()
         .with_abscissa_types(vec!["T".into(), "phi".into()])
         .unwrap()
-        .with_ordinate_type(Some("s".into()))
+        .with_ordinate_type("s".into())
         .unwrap();
         let mut laws = Evolution::default();
         laws.add_sub(Handle::new(e)).unwrap();
@@ -2556,7 +2906,7 @@ mod tests {
         input.set(1, 0, 1.0).unwrap();
         input.set(1, 1, 10.0).unwrap();
         let out = laws
-            .interpolate_node_field(&NodeField::from_sub(input), None)
+            .interpolate_node_field(Input::Field(&NodeField::from_sub(input)), None)
             .unwrap();
         let z = out.get(0).unwrap().read();
         assert_eq!(z.components(), &["E".to_string(), "s".to_string()]);
@@ -2571,11 +2921,11 @@ mod tests {
     #[test]
     fn a_table_reproduces_a_bilinear_function() {
         let f = |x: f64, y: f64| 1.0 + 2.0 * x + 3.0 * y + 4.0 * x * y;
-        let grid: Vec<([f64; 2], SubValue)> = [0.0, 1.0, 3.0]
+        let grid: Vec<([f64; 2], f64)> = [0.0, 1.0, 3.0]
             .iter()
-            .flat_map(|&x| [0.0, 2.0].map(move |y| ([x, y], SubValue::Scalar(f(x, y)))))
+            .flat_map(|&x| [0.0, 2.0].map(move |y| ([x, y], f(x, y))))
             .collect();
-        let irregular: Vec<([f64; 2], SubValue)> = [
+        let irregular: Vec<([f64; 2], f64)> = [
             [0.0, 0.0],
             [0.0, 0.7],
             [0.0, 2.0],
@@ -2588,12 +2938,14 @@ mod tests {
         ]
         .iter()
         .rev() // given out of order: sorting is the constructor's business
-        .map(|&[x, y]| ([x, y], SubValue::Scalar(f(x, y))))
+        .map(|&[x, y]| ([x, y], f(x, y)))
         .collect();
         for samples in [grid, irregular] {
-            let t = SubEvolution::new(samples, OutOfRange::Error).unwrap();
+            let t = SubEvolution::from_scalars(samples, OutOfRange::Error).unwrap();
             for (x, y) in [(0.3, 0.4), (1.0, 1.9), (2.2, 0.05), (3.0, 2.0), (0.0, 0.0)] {
-                let got = t.eval_scalar_at(&[x, y], None).unwrap();
+                let got = t
+                    .interpolate_scalar(&[("absc1", x), ("absc2", y)], None)
+                    .unwrap();
                 assert!((got - f(x, y)).abs() < 1e-12, "f({x}, {y}): {got}");
             }
         }
@@ -2603,55 +2955,42 @@ mod tests {
     /// single value in a group is constant along it there.
     #[test]
     fn a_table_honours_ranges_and_single_values() {
-        let t = SubEvolution::new(
+        let t = SubEvolution::from_scalars(
             vec![
-                ([0.0, 0.0], SubValue::Scalar(1.0)),
-                ([0.0, 1.0], SubValue::Scalar(2.0)),
-                ([1.0, 0.5], SubValue::Scalar(7.0)), // one value of the second variable
+                ([0.0, 0.0], 1.0),
+                ([0.0, 1.0], 2.0),
+                ([1.0, 0.5], 7.0), // one value of the second variable
             ],
             OutOfRange::Error,
         )
         .unwrap();
+        let v = |x: f64, y: f64, p: Option<OutOfRange>| {
+            t.interpolate_scalar(&[("absc1", x), ("absc2", y)], p)
+        };
         // At the first variable's 1, the second does not vary.
-        assert_eq!(t.eval_scalar_at(&[1.0, 0.9], None).unwrap(), 7.0);
+        assert_eq!(v(1.0, 0.9, None).unwrap(), 7.0);
         // Halfway: (1.5 + 7) / 2 at y = 0.5.
-        assert!((t.eval_scalar_at(&[0.5, 0.5], None).unwrap() - 4.25).abs() < 1e-12);
+        assert!((v(0.5, 0.5, None).unwrap() - 4.25).abs() < 1e-12);
         // Out of the second variable's range in the first group: an error…
-        assert!(t.eval_scalar_at(&[0.0, 1.5], None).is_err());
+        assert!(v(0.0, 1.5, None).is_err());
         // …or the clamped value, if asked for.
-        assert_eq!(
-            t.eval_scalar_at(&[0.0, 1.5], Some(OutOfRange::Clamp))
-                .unwrap(),
-            2.0
-        );
+        assert_eq!(v(0.0, 1.5, Some(OutOfRange::Clamp)).unwrap(), 2.0);
         // Extrapolated along the two nearest values of the first variable.
-        assert!(
-            (t.eval_scalar_at(&[2.0, 0.5], Some(OutOfRange::Extrapolate))
-                .unwrap()
-                - 12.5)
-                .abs()
-                < 1e-12
-        );
-        // The wrong number of variables is refused.
-        assert!(t.eval_scalar_at(&[0.5], None).is_err());
+        assert!((v(2.0, 0.5, Some(OutOfRange::Extrapolate)).unwrap() - 12.5).abs() < 1e-12);
+        // A variable the input lacks is refused.
+        assert!(t.interpolate_scalar(&at(0.5), None).is_err());
     }
 
     /// Tuples of mixed lengths, and repeated tuples, are refused at build time.
     #[test]
     fn a_table_validates_its_abscissas() {
-        assert!(SubEvolution::new(
-            vec![
-                (vec![0.0, 0.0], SubValue::Scalar(1.0)),
-                (vec![1.0], SubValue::Scalar(2.0)),
-            ],
+        assert!(SubEvolution::from_scalars(
+            vec![(vec![0.0, 0.0], 1.0), (vec![1.0], 2.0)],
             OutOfRange::Error,
         )
         .is_err());
-        assert!(SubEvolution::new(
-            vec![
-                ([0.0, 1.0], SubValue::Scalar(1.0)),
-                ([0.0, 1.0], SubValue::Scalar(2.0)),
-            ],
+        assert!(SubEvolution::from_scalars(
+            vec![([0.0, 1.0], 1.0), ([0.0, 1.0], 2.0)],
             OutOfRange::Error,
         )
         .is_err());
@@ -2662,8 +3001,259 @@ mod tests {
         let mut e =
             Evolution::from_scalars(vec![(0.0, 0.0), (1.0, 1.0)], OutOfRange::Error).unwrap();
         e.set_abscissa_types(vec!["time".into()]).unwrap();
-        e.set_ordinate_type(Some("force".into())).unwrap();
+        e.set_ordinate_type("force".into()).unwrap();
         assert_eq!(e.abscissa_types(), ["time"]);
         assert_eq!(e.ordinate_type().as_deref(), Some("force"));
+    }
+
+    // ─── Laws on their supports ──────────────────────────────────────────────
+
+    #[test]
+    fn each_law_applies_on_its_support() {
+        // S_a steel, S_c copper, S_t a third zone no law applies on.
+        let fes = subspaces(3);
+        let (sa, sc, st) = (
+            fes.get(0).unwrap(),
+            fes.get(1).unwrap(),
+            fes.get(2).unwrap(),
+        );
+        let out = two_materials(&fes)
+            .interpolate_element_field(Input::Field(&temperature(&fes, 170.0)), None)
+            .unwrap();
+        assert_eq!(out.len(), 2);
+        assert!(close(e_nu_on(&out, &sa), (200e3, 0.305)));
+        assert!(close(e_nu_on(&out, &sc), (110e3, 0.35)));
+        assert!(!out.iter().any(|z| z.read().support().same_object(&st)));
+    }
+
+    #[test]
+    fn a_uniform_input_places_supported_laws_as_constant_zones() {
+        let fes = subspaces(2);
+        let laws = two_materials(&fes);
+        let out = laws
+            .interpolate_element_field(Input::Uniform(&[("T", 170.0)]), None)
+            .unwrap();
+        assert_eq!(out.len(), 2);
+        assert!(close(e_nu_on(&out, &fes.get(0).unwrap()), (200e3, 0.305)));
+        assert!(close(e_nu_on(&out, &fes.get(1).unwrap()), (110e3, 0.35)));
+        // The scalar output ignores the supports: one number per curve.
+        let v = laws.interpolate_scalars(&[("T", 170.0)], None).unwrap();
+        let want = [200e3, 0.305, 110e3, 0.35];
+        assert!(v
+            .iter()
+            .zip(want)
+            .all(|(a, b)| (a - b).abs() < 1e-6 * b.max(1.0)));
+    }
+
+    #[test]
+    fn two_laws_of_one_component_on_one_support_are_refused() {
+        let fes = subspaces(2);
+        let mut laws = two_materials(&fes);
+        laws.add_sub(law("E", (1.0, 2.0), Some(fes.get(0).unwrap())))
+            .unwrap();
+        let field = temperature(&fes, 170.0);
+        for input in [Input::Uniform(&[("T", 170.0)]), Input::Field(&field)] {
+            let err = laws.interpolate_element_field(input, None).unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains("two curves give the component 'E'"),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_law_without_support_is_placed_by_its_input() {
+        let fes = subspaces(2);
+        let mut laws = Evolution::default();
+        laws.add_sub(law("E", (210e3, 190e3), None)).unwrap();
+        // At a field: on every input zone.
+        let out = laws
+            .interpolate_element_field(Input::Field(&temperature(&fes, 20.0)), None)
+            .unwrap();
+        assert_eq!(out.len(), 2);
+        assert!(out
+            .iter()
+            .all(|z| z.read().value(0, 0, "E").unwrap() == 210e3));
+        // At uniform values: nothing places it.
+        let err = laws
+            .interpolate_element_field(Input::Uniform(&[("T", 20.0)]), None)
+            .unwrap_err();
+        assert!(err.to_string().contains("has no support"), "{err}");
+    }
+
+    #[test]
+    fn a_support_names_gauss_points_only() {
+        let fes = subspaces(1);
+        // A table of fields has no support to set.
+        let mut fields = SubEvolution::from_node_fields(
+            vec![(0.0, Handle::new(node_field(&poi1(1), &[1.0])))],
+            OutOfRange::Error,
+        )
+        .unwrap();
+        assert!(fields.set_support(Some(fes.get(0).unwrap())).is_err());
+        // A law with a support gives no node field.
+        let mut laws = Evolution::default();
+        laws.add_sub(law("T", (0.0, 1.0), Some(fes.get(0).unwrap())))
+            .unwrap();
+        let input = NodeField::from_sub(node_field(&poi1(1), &[20.0]));
+        let err = laws
+            .interpolate_node_field(Input::Field(&input), None)
+            .unwrap_err();
+        assert!(err.to_string().contains("Gauss points"), "{err}");
+    }
+
+    #[test]
+    fn a_law_whose_support_the_input_lacks_is_refused() {
+        let fes = subspaces(2);
+        let mut laws = Evolution::default();
+        laws.add_sub(law("E", (1.0, 2.0), Some(fes.get(1).unwrap())))
+            .unwrap();
+        // The input lies on the first subspace only.
+        let only_first = ElementField::from_sub(
+            SubElementField::new(fes.get(0).unwrap(), vec!["T".into()]).unwrap(),
+        );
+        let err = laws
+            .interpolate_element_field(Input::Field(&only_first), None)
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("on which the input has no zone"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_curve_reads_its_variables_by_name() {
+        // k = 1000·T + t, tabulated on [0, 1000]², its variables in either order.
+        let corners = [(0.0, 0.0), (0.0, 1000.0), (1000.0, 0.0), (1000.0, 1000.0)];
+        let k1 = SubEvolution::from_scalars(
+            corners
+                .iter()
+                .map(|&(a, b)| ([a, b], 1000.0 * a + b))
+                .collect(),
+            OutOfRange::Error,
+        )
+        .unwrap()
+        .with_abscissa_types(vec!["T".into(), "t".into()])
+        .unwrap()
+        .with_ordinate_type("k1".into())
+        .unwrap();
+        let k2 = SubEvolution::from_scalars(
+            corners
+                .iter()
+                .map(|&(a, b)| ([a, b], 1000.0 * b + a))
+                .collect(),
+            OutOfRange::Error,
+        )
+        .unwrap()
+        .with_abscissa_types(vec!["t".into(), "T".into()])
+        .unwrap()
+        .with_ordinate_type("k2".into())
+        .unwrap();
+        let mut laws = Evolution::default();
+        laws.add_sub(Handle::new(k1)).unwrap();
+        laws.add_sub(Handle::new(k2)).unwrap();
+        for x in [[("T", 170.0), ("t", 2.0)], [("t", 2.0), ("T", 170.0)]] {
+            let v = laws.interpolate_scalars(&x, None).unwrap();
+            assert!(v.iter().all(|k| (k - 170_002.0).abs() < 1e-6), "{v:?}");
+        }
+        // At a field, by the components' names, whatever their order.
+        let mut input = SubNodeField::from_poi1(&poi1(1), vec!["t".into(), "T".into()]).unwrap();
+        input.set(0, 0, 2.0).unwrap();
+        input.set(0, 1, 170.0).unwrap();
+        let out = laws
+            .interpolate_node_field(Input::Field(&NodeField::from_sub(input)), None)
+            .unwrap();
+        let z = out.get(0).unwrap().read();
+        assert!((z.get(0, 0).unwrap() - 170_002.0).abs() < 1e-6);
+        assert!((z.get(0, 1).unwrap() - 170_002.0).abs() < 1e-6);
+        // A variable the input lacks, and a name given twice, are refused.
+        let err = laws.interpolate_scalars(&[("T", 170.0)], None).unwrap_err();
+        assert!(
+            err.to_string().contains("reads 't'; the input gives 'T'"),
+            "{err}"
+        );
+        assert!(laws
+            .interpolate_scalars(&[("T", 1.0), ("t", 2.0), ("T", 3.0)], None)
+            .is_err());
+    }
+
+    #[test]
+    fn a_table_is_always_named() {
+        let t =
+            SubEvolution::from_scalars(vec![([0.0, 0.0, 0.0], 1.0)], OutOfRange::Error).unwrap();
+        assert_eq!(t.abscissa_types(), ["absc1", "absc2", "absc3"]);
+        assert_eq!(t.ordinate_type(), Some(DEFAULT_ORDINATE));
+        let mut c = scalar_curve(&[(0.0, 1.0)], OutOfRange::Error);
+        assert!(c.set_abscissa_types(Vec::new()).is_err());
+        assert!(c.set_abscissa_types(vec!["a".into(), "b".into()]).is_err());
+        let fields = SubEvolution::from_node_fields(
+            vec![(0.0, Handle::new(node_field(&poi1(1), &[1.0])))],
+            OutOfRange::Error,
+        )
+        .unwrap();
+        assert_eq!(
+            (fields.abscissa_types(), fields.ordinate_type()),
+            (&["absc1".to_string()][..], None)
+        );
+    }
+
+    #[test]
+    fn renaming_a_variable_leaves_the_original() {
+        let c = scalar_curve(&[(0.0, 1.0)], OutOfRange::Error)
+            .with_abscissa_types(vec!["T".into()])
+            .unwrap();
+        let mut e = Evolution::default();
+        e.add_sub(Handle::new(c)).unwrap();
+        e.add_sub(Handle::new(scalar_curve(&[(0.0, 2.0)], OutOfRange::Error)))
+            .unwrap();
+        let r = e.rename_abscissa("T", "theta").unwrap();
+        assert_eq!(r.get(0).unwrap().read().abscissa_types(), ["theta"]);
+        assert_eq!(e.get(0).unwrap().read().abscissa_types(), ["T"]);
+        // The curve that does not read `T` is shared as it is.
+        assert!(r.get(1).unwrap().same_object(&e.get(1).unwrap()));
+        // No curve reads it, or the curve already reads the new name: refused.
+        assert!(e.rename_abscissa("phi", "x").is_err());
+        let two = SubEvolution::from_scalars(vec![([0.0, 0.0], 1.0)], OutOfRange::Error)
+            .unwrap()
+            .with_abscissa_types(vec!["T".into(), "t".into()])
+            .unwrap();
+        assert!(two.rename_abscissa("T", "t").is_err());
+    }
+
+    #[test]
+    fn field_values_are_shared_not_copied() {
+        let sm = poi1(2);
+        let f0 = NodeField::from_sub(node_field(&sm, &[0.0, 0.0]));
+        let f1 = NodeField::from_sub(node_field(&sm, &[10.0, 20.0]));
+        let e = Evolution::from_node_fields(&[(0.0, &f0), (1.0, &f1)], OutOfRange::Error).unwrap();
+        let source = f1.get(0).unwrap();
+        let Values::Node(fields) = e.get(0).unwrap().read().values().clone() else {
+            panic!("node values");
+        };
+        assert!(fields[1].same_object(&source));
+        assert!(e
+            .node_frame(1)
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .same_object(&source));
+        // Changed afterwards, the source changes the evolution.
+        source.write().set(0, 0, 30.0).unwrap();
+        let mid = e
+            .interpolate_node_field(Input::Uniform(&at(0.5)), None)
+            .unwrap();
+        assert_eq!(mid.get(0).unwrap().read().get(0, 0).unwrap(), 15.0);
+    }
+
+    #[test]
+    fn one_field_tabulated_twice_blends() {
+        let f = Handle::new(node_field(&poi1(2), &[3.0, 4.0]));
+        let e = SubEvolution::from_node_fields(vec![(0.0, f.clone()), (1.0, f)], OutOfRange::Error)
+            .unwrap();
+        let mid = e
+            .interpolate_node_field(Input::Uniform(&at(0.5)), None)
+            .unwrap();
+        assert_eq!((mid.get(0, 0).unwrap(), mid.get(1, 0).unwrap()), (3.0, 4.0));
     }
 }

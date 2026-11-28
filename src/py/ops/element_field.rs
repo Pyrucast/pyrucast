@@ -731,7 +731,9 @@ pub fn shell_deformation(
 /// Build a uniform material field for one sub-model.
 ///
 /// A fresh zone on the FE subspace of the sub-model, filled with the given
-/// values.
+/// values the physics reads; the others are ignored. A component the physics
+/// requires may be left out — a material law may give it: the operator that
+/// reads it names it if it is still missing.
 ///
 /// # Parameters
 ///
@@ -745,8 +747,8 @@ pub fn shell_deformation(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if a component the physics requires is missing, or for a
-/// physics that needs no material (a constraint).
+/// `RuntimeError` for a physics that needs no material (a constraint), or that
+/// reads none of the given components.
 #[py_op(method_on = PySubModel, name = "material_field")]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -767,7 +769,10 @@ pub fn sub_material_field(
 /// Build a uniform material field for every sub-model of `model` that needs one.
 ///
 /// The same pairs are applied to every sub-model that consumes material; the
-/// others (constraints) are skipped. The field is then given as it is to
+/// others (constraints), and those that read none of the pairs, are skipped. A
+/// pair no physics reads is ignored, and a component a physics requires may be
+/// left out — a material law may give it: the operator that reads it names it if
+/// it is still missing. The field is then given as it is to
 /// `pyrucast.matrix.stiffness` and `pyrucast.element_field.integrate_behavior`,
 /// which pick for each sub-model the zone on its FE subspace. Once built, it is
 /// an ordinary `ElementField`, which can vary in space or be scaled.
@@ -780,11 +785,7 @@ pub fn sub_material_field(
 ///
 /// # Returns
 ///
-/// An `ElementField` with one zone per sub-model that consumes material.
-///
-/// # Raises
-///
-/// `RuntimeError` if a component a physics requires is missing.
+/// An `ElementField` with one zone per sub-model that reads some of the pairs.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -810,16 +811,15 @@ pub fn material_field(
 /// - `model`: the sub-models whose material to build.
 /// - `components_and_values_per_sub_model`: one list of `(component, value)`
 ///   pairs per sub-model of `model`, in order; an empty list skips that
-///   sub-model (a constraint).
+///   sub-model (a constraint), as does a list it reads none of.
 ///
 /// # Returns
 ///
-/// An `ElementField` with one zone per non-empty list.
+/// An `ElementField` with one zone per list its sub-model reads some of.
 ///
 /// # Raises
 ///
-/// `RuntimeError` if the number of lists is not the number of sub-models, or if
-/// a component a physics requires is missing.
+/// `RuntimeError` if the number of lists is not the number of sub-models.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

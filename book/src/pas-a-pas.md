@@ -39,20 +39,52 @@ déplacements, `behaviour` contient la contrainte qu'écrit la loi (`S_*` ou
 
 ### Les entrées
 
-| clé | rôle | Cast3M |
-|---|---|---|
-| `model` | modèle complet : physiques, contraintes, charges portées | `MODELE` |
-| `times` | instants calculés | `TEMPS_CALCULES` |
-| `save_times` | instants enregistrés (défaut : `times`) | `TEMPS_SAUVES` |
-| `materials` | champ matériau, ou `Evolution` de champs dans le temps | `CARACTERISTIQUES` |
-| `material_laws` | lois scalaires de l'état, `E(T)`, `σ_y(T, φ)`… ([Évolution](evolution.md)) | `VARI` |
-| `loads` | charges nodales et valeurs imposées, champ ou `Evolution` | `CHARGEMENT` |
-| `temperature` | température imposée, sans modèle thermique | `CHARGEMENT 'T'` |
-| `initial` | `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration` ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`), température uniforme `t_ref` | indice 0 des tables |
-| `t_ref` | température sans dilatation | `TEMPERATURE_REFERENCE` |
-| `hooks` | procédures utilisateur, par nom (`HOOKS`) | `REEV_MEC`, `PERSO1`, `AUTOPILO`… |
+| clé | rôle |
+|---|---|
+| `model` | modèle complet : physiques, contraintes, charges portées |
+| `times` | instants calculés |
+| `save_times` | instants enregistrés (défaut : `times`) |
+| `materials` | champ matériau, ou `Evolution` de champs dans le temps |
+| `material_laws` | lois scalaires de l'état, `E(T)`, `σ_y(T, φ)`, `E(t)`…, chacune sur son support ([Évolution](evolution.md#où-sapplique-une-loi)) |
+| `loads` | charges nodales et valeurs imposées, champ ou `Evolution` |
+| `variables` | variables imposées aux points de Gauss, champ par éléments ou `Evolution` de tels champs : sa composante `T` est la température imposée, sans modèle thermique ; les autres (`phi`…) sont lues par les lois |
+| `initial` | `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration` ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`) et, avec un modèle thermique, une température uniforme `t_ref` |
+| `t_ref` | température sans dilatation |
+| `hooks` | procédures utilisateur, par nom (`HOOKS`) |
 
-Les réglages et leurs valeurs par défaut sont ceux de `PAS_DEFA` :
+Une `Evolution` donnée à `materials`, `loads` ou `variables` est lue au
+temps courant sous le nom `t` : elle se construit avec `abscissa_type="t"`
+(voir [Des variables nommées](evolution.md#des-variables-nommées)). Le résultat
+`temperature` d'un pas est la température qu'un modèle thermique a calculée,
+aux nœuds ; sans modèle thermique, il vaut `None`, une température imposée
+passant par `variables`. Donner un `T` dans `variables` à côté d'un modèle
+thermique est refusé : le modèle le calcule.
+
+### Lois par matériau
+
+Une loi de `material_laws` lit ses variables par leur nom dans un champ aux
+points de Gauss qui porte le temps `t`, la température — calculée par le
+modèle thermique et portée aux points de Gauss, ou imposée par `variables` —
+et les autres composantes de `variables`. Posée sur le sous-espace d'un modèle
+(`support=modèle.fespace()`), elle ne s'applique qu'à lui : l'acier et le
+cuivre ont chacun leurs lois. Une loi sans support s'applique partout.
+
+**Sur son support, la loi remplace la constante.** La partie constante des
+matériaux se construit une fois, au début du calcul : chaque zone y perd les
+composantes qu'une loi donne sur son sous-espace, et le reste est fusionné en
+une zone par sous-espace. Une `Evolution` de matériaux perd ces composantes
+courbe par courbe, chacune gardant sa politique hors plage, et le champ qu'elle
+donne à un instant est fusionné à cet instant. À chaque itération, les zones des
+lois rejoignent la partie constante.
+On peut donc laisser dans les constantes la valeur d'une composante que donne
+une loi, ou l'omettre. Un `cp` donné par une loi rend la thermique transitoire
+comme un `cp` constant.
+
+Une limite : une loi s'évalue aux points de Gauss des modèles qui portent un
+comportement (`modèle.fespace()`). Un modèle qui lit un matériau sans porter de
+comportement, comme la charge `flux` et sa densité, n'en reçoit pas.
+
+Les réglages et leurs valeurs par défaut :
 `precision` et `strain_precision` (1e-4), `max_iterations` (49, 250 en
 convergence forcée ou piloté), `delta_iterations` (10), `max_substeps` (100),
 `forced_convergence` (vrai), `relaxation` (1), `acceleration` (vrai),

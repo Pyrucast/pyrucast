@@ -2,9 +2,12 @@
 //! [`crate::containers::evolution::Evolution`].
 
 use crate::containers::element_field::ElementField;
-use crate::containers::evolution::{Evolution, Interpolated, OutOfRange, SubEvolution, SubValue};
+use crate::containers::evolution::{
+    default_abscissa_types, Evolution, Input, OutOfRange, SubEvolution,
+};
 use crate::containers::node_field::NodeField;
 use crate::py::element_field::{PyElementField, PySubElementField};
+use crate::py::finite_element_space::{PyFiniteElementSpace, PySubFiniteElementSpace};
 // Used by the viz-gated `plot` methods and — even without `viz` — by the
 // `gen_stub_pymethods` macro, which reads those methods' signatures to emit
 // the `.pyi` stub. Hence the import must also be present under `stub-gen`.
@@ -14,26 +17,9 @@ use crate::py::mesh::PyMesh;
 use crate::py::node_field::{PyNodeField, PySubNodeField};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyFloat, PyList, PyTuple};
+use pyo3::types::{PyList, PyTuple};
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-/// Extract one tabulated value (`float` / `SubNodeField` / `SubElementField`)
-/// from a Python object.
-fn extract_sub_value(value: &Bound<'_, PyAny>) -> PyResult<SubValue> {
-    if let Ok(f) = value.extract::<f64>() {
-        return Ok(SubValue::Scalar(f));
-    }
-    if let Ok(s) = value.extract::<PyRef<PySubNodeField>>() {
-        return Ok(SubValue::Node((*s.handle.read()).clone()));
-    }
-    if let Ok(s) = value.extract::<PyRef<PySubElementField>>() {
-        return Ok(SubValue::Element((*s.handle.read()).clone()));
-    }
-    Err(PyTypeError::new_err(
-        "evolution value must be a float, a SubNodeField or a SubElementField",
-    ))
-}
 
 /// One abscissa: a float for a curve, a tuple (or list) of floats for a table.
 fn extract_abscissa(x: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
@@ -45,22 +31,18 @@ fn extract_abscissa(x: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
     })
 }
 
-/// The abscissa types: a name for a curve, a sequence of names for a table,
-/// `None` for none.
-fn extract_abscissa_types(types: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<String>> {
-    match types {
-        None => Ok(Vec::new()),
-        Some(t) => match t.extract::<String>() {
-            Ok(name) => Ok(vec![name]),
-            Err(_) => t.extract::<Vec<String>>().map_err(|_| {
-                PyTypeError::new_err("abscissa_type is a name, or a sequence of names for a table")
-            }),
-        },
+/// The variable names: a name for a curve, a sequence of names for a table.
+fn extract_abscissa_types(types: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    match types.extract::<String>() {
+        Ok(name) => Ok(vec![name]),
+        Err(_) => types.extract::<Vec<String>>().map_err(|_| {
+            PyTypeError::new_err("abscissa_type is a name, or a sequence of names for a table")
+        }),
     }
 }
 
-/// The abscissa types handed back: `None`, a name for a curve, a tuple of
-/// names for a table.
+/// The variable names handed back: a name for a curve, a tuple of names for a
+/// table; `None` only for an empty evolution.
 fn abscissa_types_to_py(py: Python<'_>, types: &[String]) -> PyResult<Py<PyAny>> {
     Ok(match types {
         [] => py.None(),
@@ -69,31 +51,40 @@ fn abscissa_types_to_py(py: Python<'_>, types: &[String]) -> PyResult<Py<PyAny>>
     })
 }
 
-/// Wrap an interpolated [`SubValue`] as the matching Python object.
-fn sub_value_to_py(py: Python<'_>, value: SubValue) -> PyResult<Py<PyAny>> {
-    match value {
-        SubValue::Scalar(s) => Ok(PyFloat::new(py, s).into_any().unbind()),
-        SubValue::Node(f) => Ok(Py::new(
-            py,
-            PySubNodeField {
-                handle: Handle::new(f),
-            },
-        )?
-        .into_any()),
-        SubValue::Element(f) => Ok(Py::new(
-            py,
-            PySubElementField {
-                handle: Handle::new(f),
-            },
-        )?
-        .into_any()),
+/// The uniform values `x` stands for, when it is not a field: a list of
+/// `(name, value)` pairs as given; a float, the default variable `absc1`; a
+/// tuple of floats, `absc1`, `absc2`, … in order. `None` when `x` is none of
+/// these.
+fn extract_uniform(x: &Bound<'_, PyAny>) -> Option<Vec<(String, f64)>> {
+    if let Ok(named) = x.extract::<Vec<(String, f64)>>() {
+        return Some(named);
     }
+    let numbers = match x.extract::<f64>() {
+        Ok(v) => vec![v],
+        Err(_) => x.extract::<Vec<f64>>().ok()?,
+    };
+    Some(
+        default_abscissa_types(numbers.len())
+            .into_iter()
+            .zip(numbers)
+            .collect(),
+    )
 }
+
+/// Borrow owned `(name, value)` pairs as the [`Input::Uniform`] slice.
+fn as_named(values: &[(String, f64)]) -> Vec<(&str, f64)> {
+    values.iter().map(|(n, v)| (n.as_str(), *v)).collect()
+}
+
+const UNIFORM_FORMS: &str =
+    "a list of (name, value) pairs, a float (the variable absc1) or a tuple of floats \
+     (absc1, absc2, …)";
 
 // ─── SubEvolution (view + builder) ──────────────────────────────────────────
 
-/// One tabulated curve: a sorted list of abscissas with the matching values
-/// (a float, a `SubNodeField` or a `SubElementField`), interpolated linearly.
+/// One tabulated curve or table: a sorted list of abscissas with the matching
+/// values — all floats (a law), all `SubNodeField`s or all `SubElementField`s
+/// — interpolated linearly.
 ///
 /// Build with `SubEvolution(samples, out_of_range="error")` where `samples`
 /// is a list of `(abscissa, value)` pairs; compose several curves into an
@@ -108,53 +99,125 @@ pub struct PySubEvolution {
 #[pymethods]
 impl PySubEvolution {
     /// `SubEvolution(samples, out_of_range="error", abscissa_type=None,
-    /// ordinate_type=None)` — one curve, or one table. `samples` is a list of
-    /// `(abscissa, value)`; the abscissa is a float for a curve, a tuple of
-    /// floats for a table of several variables (`((T, phi), value)`), read
-    /// hierarchically — grouped by the first variable, then the second… — so
-    /// the groups need not share their abscissas. The values must all be of
-    /// the same kind (and, for fields, on the same support). `out_of_range`
-    /// defaults to `"error"`. `abscissa_type` names the physical type of each
-    /// variable — a name, or a tuple of names for a table — used to label plots
-    /// and to select the field components a field is read from when it is
-    /// interpolated; `ordinate_type` names the value's type (scalar curves
-    /// only).
+    /// ordinate_type=None, support=None)` — one curve, or one table.
+    ///
+    /// - `samples`: a list of `(abscissa, value)`. The abscissa is a float for
+    ///   a curve, a tuple of floats for a table of several variables
+    ///   (`((T, phi), value)`), read hierarchically — grouped by the first
+    ///   variable, then the second… — so the groups need not share their
+    ///   abscissas. The values are all floats, all `SubNodeField`s or all
+    ///   `SubElementField`s on one support; fields are **shared**, not copied:
+    ///   a field changed afterwards changes the table (`field * 1.0` freezes a
+    ///   value).
+    /// - `out_of_range`: `"error"` (default), `"clamp"` or `"extrapolate"`.
+    /// - `abscissa_type`: the name of each variable — a name, or a tuple of
+    ///   names for a table. It is what the curve reads from its input. `None`
+    ///   names them `absc1`, `absc2`, … from the number of variables.
+    /// - `ordinate_type`: what a law gives — the component it produces. `None`
+    ///   names it `"value"` on a table of floats; a table of fields has none,
+    ///   its components naming its values.
+    /// - `support`: the `SubFiniteElementSpace` at whose Gauss points a law
+    ///   applies; `None`, wherever it is handed a zone. Floats only.
     #[new]
-    #[pyo3(signature = (samples, out_of_range=None, abscissa_type=None, ordinate_type=None))]
+    #[pyo3(signature = (samples, out_of_range=None, abscissa_type=None, ordinate_type=None, support=None))]
     fn py_new(
         py: Python<'_>,
         samples: Vec<(Py<PyAny>, Py<PyAny>)>,
         out_of_range: Option<OutOfRange>,
         abscissa_type: Option<Py<PyAny>>,
         ordinate_type: Option<String>,
+        support: Option<PyRef<'_, PySubFiniteElementSpace>>,
     ) -> PyResult<Self> {
         let oor = out_of_range.unwrap_or(OutOfRange::Error);
-        let mut pairs = Vec::with_capacity(samples.len());
-        for (x, v) in samples {
-            pairs.push((
-                extract_abscissa(x.bind(py))?,
-                extract_sub_value(v.bind(py))?,
-            ));
+        let abscissas: Vec<Vec<f64>> = samples
+            .iter()
+            .map(|(x, _)| extract_abscissa(x.bind(py)))
+            .collect::<PyResult<_>>()?;
+        let first = samples.first().map(|(_, v)| v.bind(py));
+        let mut sub = match first {
+            Some(v) if v.extract::<PyRef<PySubNodeField>>().is_ok() => {
+                let mut pairs = Vec::with_capacity(samples.len());
+                for (x, (_, v)) in abscissas.into_iter().zip(&samples) {
+                    let f = v.bind(py).extract::<PyRef<PySubNodeField>>().map_err(|_| {
+                        PyTypeError::new_err(
+                            "SubEvolution: every value is a SubNodeField like the first",
+                        )
+                    })?;
+                    pairs.push((x, f.handle.clone()));
+                }
+                SubEvolution::from_node_fields(pairs, oor)?
+            }
+            Some(v) if v.extract::<PyRef<PySubElementField>>().is_ok() => {
+                let mut pairs = Vec::with_capacity(samples.len());
+                for (x, (_, v)) in abscissas.into_iter().zip(&samples) {
+                    let f = v
+                        .bind(py)
+                        .extract::<PyRef<PySubElementField>>()
+                        .map_err(|_| {
+                            PyTypeError::new_err(
+                                "SubEvolution: every value is a SubElementField like the first",
+                            )
+                        })?;
+                    pairs.push((x, f.handle.clone()));
+                }
+                SubEvolution::from_element_fields(pairs, oor)?
+            }
+            _ => {
+                let mut pairs = Vec::with_capacity(samples.len());
+                for (x, (_, v)) in abscissas.into_iter().zip(&samples) {
+                    let f = v.bind(py).extract::<f64>().map_err(|_| {
+                        PyTypeError::new_err(
+                            "evolution value must be a float, a SubNodeField or a SubElementField",
+                        )
+                    })?;
+                    pairs.push((x, f));
+                }
+                SubEvolution::from_scalars(pairs, oor)?
+            }
+        };
+        // `None` keeps the names the table computed.
+        if let Some(t) = abscissa_type {
+            sub.set_abscissa_types(extract_abscissa_types(t.bind(py))?)?;
         }
-        let mut sub = SubEvolution::new(pairs, oor)?;
-        sub.set_abscissa_types(extract_abscissa_types(
-            abscissa_type.as_ref().map(|t| t.bind(py)),
-        )?)?;
-        sub.set_ordinate_type(ordinate_type)?;
+        if let Some(t) = ordinate_type {
+            sub.set_ordinate_type(t)?;
+        }
+        if let Some(s) = support {
+            sub.set_support(Some(s.handle.clone()))?;
+        }
         Ok(Self {
             handle: Handle::new(sub),
         })
     }
 
-    /// The abscissa's physical type: a name for a curve, a tuple of names for
-    /// a table, or `None`.
+    /// The name of each variable: a name for a curve, a tuple of names for a
+    /// table. Never `None`: unnamed, they are `absc1`, `absc2`, …
     fn abscissa_type(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         abscissa_types_to_py(py, self.handle.read().abscissa_types())
     }
 
-    /// The ordinate's physical type (scalar curves), or `None`.
+    /// What a law gives (`"value"` unless named); `None` on a table of fields.
     fn ordinate_type(&self) -> Option<String> {
         self.handle.read().ordinate_type().map(str::to_string)
+    }
+
+    /// The `SubFiniteElementSpace` at whose Gauss points a law applies, or
+    /// `None` — a law that applies wherever it is handed a zone, or a table of
+    /// fields.
+    fn support(&self) -> Option<PySubFiniteElementSpace> {
+        self.handle
+            .read()
+            .support()
+            .map(|s| PySubFiniteElementSpace { handle: s.clone() })
+    }
+
+    /// A copy of this curve whose variable `old` is named `new`; this one
+    /// keeps its names, and a table of fields shares its fields with it.
+    /// Raises if the curve reads no `old`, or already reads a `new`.
+    fn rename_abscissa(&self, old: &str, new: &str) -> PyResult<Self> {
+        Ok(Self {
+            handle: Handle::new(self.handle.read().rename_abscissa(old, new)?),
+        })
     }
 
     /// Number of samples.
@@ -183,59 +246,84 @@ impl PySubEvolution {
         self.handle.read().out_of_range().name().to_string()
     }
 
-    /// Interpolate at `x`.
+    /// The value of a law at `x`, a float.
     ///
-    /// - `x` a **float** (a curve) or a **tuple of floats** (a table) → a
-    ///   float / `SubNodeField` / `SubElementField`, the value at `x`;
-    /// - `x` a **`SubNodeField`** or **`SubElementField`** → a field of the
-    ///   same support whose every entry is this **scalar** curve or table
-    ///   evaluated at the input's `abscissa_type` components (applied like
-    ///   `cos` to a field). The output component is named after
-    ///   `ordinate_type`.
-    ///
+    /// `x` gives each variable its value, read by name: a list of
+    /// `(name, value)` pairs (`[("T", 170.0)]`), a float (the variable
+    /// `absc1`) or a tuple of floats (`absc1`, `absc2`, …). Names the curve
+    /// does not read are ignored; a variable it reads and `x` lacks raises.
     /// `out_of_range` (`"error"` / `"clamp"` / `"extrapolate"`) overrides the
     /// stored policy for this query.
     #[pyo3(signature = (x, out_of_range=None))]
-    fn interpolate(
+    fn interpolate_scalar(
         &self,
         py: Python<'_>,
         x: Py<PyAny>,
         out_of_range: Option<OutOfRange>,
-    ) -> PyResult<Py<PyAny>> {
-        let policy = out_of_range;
+    ) -> PyResult<f64> {
+        let values = extract_uniform(x.bind(py)).ok_or_else(|| {
+            PyTypeError::new_err(format!("interpolate_scalar expects {UNIFORM_FORMS}"))
+        })?;
+        Ok(self
+            .handle
+            .read()
+            .interpolate_scalar(&as_named(&values), out_of_range)?)
+    }
+
+    /// A `SubNodeField`: a table of node fields at uniform values `x` (as for
+    /// `interpolate_scalar`), or a law applied like `cos` to the
+    /// `SubNodeField` `x` — its variables read from the components named like
+    /// them, its output named after its ordinate, on the same support.
+    #[pyo3(signature = (x, out_of_range=None))]
+    fn interpolate_node_field(
+        &self,
+        py: Python<'_>,
+        x: Py<PyAny>,
+        out_of_range: Option<OutOfRange>,
+    ) -> PyResult<PySubNodeField> {
         let x = x.bind(py);
         let sub = self.handle.read();
-        if let Ok(v) = x.extract::<f64>() {
-            return sub_value_to_py(py, sub.interpolate(v, policy)?);
-        }
-        if let Ok(v) = x.extract::<Vec<f64>>() {
-            return sub_value_to_py(py, sub.interpolate_at(&v, policy)?);
-        }
-        if let Ok(f) = x.extract::<PyRef<PySubNodeField>>() {
-            let field = (*f.handle.read()).clone();
-            let out = sub.interpolate_field(&field, policy)?;
-            return Ok(Py::new(
-                py,
-                PySubNodeField {
-                    handle: Handle::new(out),
-                },
-            )?
-            .into_any());
-        }
-        if let Ok(f) = x.extract::<PyRef<PySubElementField>>() {
-            let field = (*f.handle.read()).clone();
-            let out = sub.interpolate_field(&field, policy)?;
-            return Ok(Py::new(
-                py,
-                PySubElementField {
-                    handle: Handle::new(out),
-                },
-            )?
-            .into_any());
-        }
-        Err(PyTypeError::new_err(
-            "interpolate expects a float, a tuple of floats, a SubNodeField or a SubElementField",
-        ))
+        let out = if let Ok(f) = x.extract::<PyRef<PySubNodeField>>() {
+            sub.interpolate_node_field(Input::Field(&*f.handle.read()), out_of_range)?
+        } else {
+            let values = extract_uniform(x).ok_or_else(|| {
+                PyTypeError::new_err(format!(
+                    "interpolate_node_field expects a SubNodeField, or {UNIFORM_FORMS}"
+                ))
+            })?;
+            sub.interpolate_node_field(Input::Uniform(&as_named(&values)), out_of_range)?
+        };
+        Ok(PySubNodeField {
+            handle: Handle::new(out),
+        })
+    }
+
+    /// A `SubElementField`: a table of element fields at uniform values `x`;
+    /// a law at uniform values, as a constant zone on its support; or a law
+    /// applied like `cos` to the `SubElementField` `x`, which must lie on the
+    /// law's support when it has one.
+    #[pyo3(signature = (x, out_of_range=None))]
+    fn interpolate_element_field(
+        &self,
+        py: Python<'_>,
+        x: Py<PyAny>,
+        out_of_range: Option<OutOfRange>,
+    ) -> PyResult<PySubElementField> {
+        let x = x.bind(py);
+        let sub = self.handle.read();
+        let out = if let Ok(f) = x.extract::<PyRef<PySubElementField>>() {
+            sub.interpolate_element_field(Input::Field(&*f.handle.read()), out_of_range)?
+        } else {
+            let values = extract_uniform(x).ok_or_else(|| {
+                PyTypeError::new_err(format!(
+                    "interpolate_element_field expects a SubElementField, or {UNIFORM_FORMS}"
+                ))
+            })?;
+            sub.interpolate_element_field(Input::Uniform(&as_named(&values)), out_of_range)?
+        };
+        Ok(PySubElementField {
+            handle: Handle::new(out),
+        })
     }
 
     /// Plot this single curve — see `Evolution.plot`. A scalar curve draws an
@@ -291,8 +379,8 @@ crate::impl_dump_pymethod!(handle PySubEvolution, handle);
 
 // ─── Evolution (aggregate) ──────────────────────────────────────────────────
 
-/// An aggregate of tabulated curves (one `SubEvolution` per zone), interpolated
-/// linearly against a variable (often time).
+/// An aggregate of tabulated curves, interpolated linearly against named
+/// variables (often time).
 ///
 /// Build high-level with `Evolution(steps, out_of_range="error")` where each
 /// step is `(abscissa, value)` and `value` is a whole `NodeField`,
@@ -316,7 +404,8 @@ impl PyEvolution {
     }
 
     /// The tabulated values as whole fields, one per shared abscissa: a
-    /// `list[NodeField]` or a `list[ElementField]`. Raises for scalars.
+    /// `list[NodeField]` or a `list[ElementField]` — the tabulated fields
+    /// themselves, shared, not copies. Raises for scalars.
     fn frames(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
         use crate::containers::evolution::ValueKind;
         let n = self.inner.frame_count()?;
@@ -349,23 +438,33 @@ impl PyEvolution {
         }
     }
 
-    /// `Evolution(steps, out_of_range="error")` — build from whole values
-    /// tabulated at each abscissa; `out_of_range` (default `"error"`) is
-    /// the policy of every curve built, the evolution keeping none of its
-    /// own. `steps` is a list of `(abscissa, value)`
-    /// where `value` is a float, a `NodeField` or an `ElementField`; the kind
-    /// is taken from the first step. Whole fields are transposed into one
-    /// curve per zone. The abscissa is a float, or a tuple of floats for a
-    /// table of several variables (`((T, phi), value)`), read hierarchically
-    /// — see `SubEvolution`; `abscissa_type` is then a tuple of names.
+    /// `Evolution(steps, out_of_range="error", abscissa_type=None,
+    /// ordinate_type=None, support=None)` — build from whole values tabulated
+    /// at each abscissa.
+    ///
+    /// - `steps`: a list of `(abscissa, value)` where `value` is a float, a
+    ///   `NodeField` or an `ElementField`; the kind is taken from the first
+    ///   step. Whole fields are transposed into one curve per zone, their zones
+    ///   **shared**, not copied. The abscissa is a float, or a tuple of floats
+    ///   for a table of several variables (`((T, phi), value)`), read
+    ///   hierarchically — see `SubEvolution`.
+    /// - `out_of_range`: the policy of every curve built (default `"error"`),
+    ///   the evolution keeping none of its own.
+    /// - `abscissa_type`, `ordinate_type`: as for `SubEvolution`, set on every
+    ///   curve; `None` names them `absc1`, … and `"value"`. An evolution read
+    ///   by `step_by_step` as a function of time names its variable `"t"`.
+    /// - `support`: a `FiniteElementSpace` — floats only. The law is placed
+    ///   once on each of its subspaces, one curve per subspace: one law per
+    ///   material when it is a model's `fespace()`.
     #[new]
-    #[pyo3(signature = (steps, out_of_range=None, abscissa_type=None, ordinate_type=None))]
+    #[pyo3(signature = (steps, out_of_range=None, abscissa_type=None, ordinate_type=None, support=None))]
     fn py_new(
         py: Python<'_>,
         steps: Vec<(Py<PyAny>, Py<PyAny>)>,
         out_of_range: Option<OutOfRange>,
         abscissa_type: Option<Py<PyAny>>,
         ordinate_type: Option<String>,
+        support: Option<PyRef<'_, PyFiniteElementSpace>>,
     ) -> PyResult<Self> {
         let oor = out_of_range.unwrap_or(OutOfRange::Error);
         if steps.is_empty() {
@@ -412,73 +511,127 @@ impl PyEvolution {
                 "Evolution step value must be a float, a NodeField or an ElementField",
             ));
         };
-        inner.set_abscissa_types(extract_abscissa_types(
-            abscissa_type.as_ref().map(|t| t.bind(py)),
-        )?)?;
-        inner.set_ordinate_type(ordinate_type)?;
+        if let Some(t) = abscissa_type {
+            inner.set_abscissa_types(extract_abscissa_types(t.bind(py))?)?;
+        }
+        if let Some(t) = ordinate_type {
+            inner.set_ordinate_type(t)?;
+        }
+        if let Some(fes) = support {
+            inner = inner.with_support(&fes.inner)?;
+        }
         Ok(Self { inner })
     }
 
-    /// The abscissa types of the first curve: a name for a curve, a tuple of
-    /// names for a table, or `None`. Each curve keeps its own — `E(T)` beside
-    /// `sigma_y(T, phi)` — see `SubEvolution.abscissa_type`.
+    /// The variable names of the first curve: a name for a curve, a tuple of
+    /// names for a table (`None` only for an empty evolution). Each curve keeps
+    /// its own — `E(T)` beside `sigma_y(T, phi)` — see
+    /// `SubEvolution.abscissa_type`.
     fn abscissa_type(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         abscissa_types_to_py(py, &self.inner.abscissa_types())
     }
 
-    /// The ordinate's physical type (scalar evolutions), or `None`.
+    /// What the first law gives; `None` for an evolution of fields.
     fn ordinate_type(&self) -> Option<String> {
         self.inner.ordinate_type()
     }
 
-    /// Interpolate at `x`.
+    /// A new evolution where every curve reading `old` reads `new`; the other
+    /// curves are shared as they are, and this one keeps its names. Raises if
+    /// no curve reads `old`, or one that does already reads `new`.
+    fn rename_abscissa(&self, old: &str, new: &str) -> PyResult<Self> {
+        Ok(Self {
+            inner: self.inner.rename_abscissa(old, new)?,
+        })
+    }
+
+    /// Every law at uniform values `x`: a `list[float]`, one per curve, in
+    /// curve order. The supports play no part.
     ///
-    /// - `x` a **float** (curves) or a **tuple of floats** (tables) → every
-    ///   curve interpolated and regrouped: a `list[float]` for scalars, a
-    ///   `NodeField` / `ElementField` for fields;
-    /// - `x` a **`NodeField`** or **`ElementField`** → that field mapped
-    ///   through every **scalar** curve, like `cos` through a field: each curve
-    ///   reads the input's components named like its `abscissa_type` and
-    ///   writes one component, named after its `ordinate_type`, on the same
-    ///   support — material laws `E(T)`, `sigma_y(T, phi)` evaluated at the
-    ///   state in one call.
-    ///
-    /// Out of range, each curve applies its own `out_of_range` policy; the
-    /// `out_of_range` argument, when given, overrides them all for this query.
+    /// `x` gives each variable its value, read by name: a list of
+    /// `(name, value)` pairs (`[("T", 170.0), ("t", 2.0)]`), a float (the
+    /// variable `absc1`) or a tuple of floats (`absc1`, `absc2`, …). Each
+    /// curve reads its own variables and ignores the others; a variable a
+    /// curve reads and `x` lacks raises. Out of range, each curve applies its
+    /// own `out_of_range` policy; the `out_of_range` argument, when given,
+    /// overrides them all for this query.
     #[pyo3(signature = (x, out_of_range=None))]
-    fn interpolate(
+    fn interpolate_scalars(
         &self,
         py: Python<'_>,
         x: Py<PyAny>,
         out_of_range: Option<OutOfRange>,
-    ) -> PyResult<Py<PyAny>> {
-        let policy = out_of_range;
+    ) -> PyResult<Vec<f64>> {
+        let values = extract_uniform(x.bind(py)).ok_or_else(|| {
+            PyTypeError::new_err(format!("interpolate_scalars expects {UNIFORM_FORMS}"))
+        })?;
+        Ok(self
+            .inner
+            .interpolate_scalars(&as_named(&values), out_of_range)?)
+    }
+
+    /// A `NodeField`: every table of node fields at uniform values `x` (as for
+    /// `interpolate_scalars`), one zone per curve; or the `NodeField` `x`
+    /// mapped through every law like `cos` — each law reading its variables
+    /// from the components named like them and writing one component, named
+    /// after its ordinate, on the input's zones. A law with a support raises:
+    /// it applies at Gauss points.
+    #[pyo3(signature = (x, out_of_range=None))]
+    fn interpolate_node_field(
+        &self,
+        py: Python<'_>,
+        x: Py<PyAny>,
+        out_of_range: Option<OutOfRange>,
+    ) -> PyResult<PyNodeField> {
         let x = x.bind(py);
-        let at = if let Ok(v) = x.extract::<f64>() {
-            Some(vec![v])
+        let out = if let Ok(f) = x.extract::<PyRef<PyNodeField>>() {
+            self.inner
+                .interpolate_node_field(Input::Field(&f.inner), out_of_range)?
         } else {
-            x.extract::<Vec<f64>>().ok()
+            let values = extract_uniform(x).ok_or_else(|| {
+                PyTypeError::new_err(format!(
+                    "interpolate_node_field expects a NodeField, or {UNIFORM_FORMS}"
+                ))
+            })?;
+            self.inner
+                .interpolate_node_field(Input::Uniform(&as_named(&values)), out_of_range)?
         };
-        if let Some(v) = at {
-            return match self.inner.interpolate_at(&v, policy)? {
-                Interpolated::Scalars(v) => Ok(PyList::new(py, v)?.into_any().unbind()),
-                Interpolated::Node(f) => Ok(Py::new(py, PyNodeField { inner: f })?.into_any()),
-                Interpolated::Element(f) => {
-                    Ok(Py::new(py, PyElementField { inner: f })?.into_any())
-                }
-            };
-        }
-        if let Ok(f) = x.extract::<PyRef<PyNodeField>>() {
-            let out = self.inner.interpolate_node_field(&f.inner, policy)?;
-            return Ok(Py::new(py, PyNodeField { inner: out })?.into_any());
-        }
-        if let Ok(f) = x.extract::<PyRef<PyElementField>>() {
-            let out = self.inner.interpolate_element_field(&f.inner, policy)?;
-            return Ok(Py::new(py, PyElementField { inner: out })?.into_any());
-        }
-        Err(PyTypeError::new_err(
-            "interpolate expects a float, a tuple of floats, a NodeField or an ElementField",
-        ))
+        Ok(PyNodeField { inner: out })
+    }
+
+    /// An `ElementField`, one zone per support carrying one component per
+    /// curve that applies there:
+    ///
+    /// - tables of element fields at uniform values `x`: their values;
+    /// - laws at uniform values `x`: a constant zone on each law's support
+    ///   (a law without one raises);
+    /// - laws at the `ElementField` `x`: on each input zone, the laws whose
+    ///   support is that zone's, or that have none. A zone no law applies on
+    ///   is left out; a law whose support no input zone lies on raises.
+    ///
+    /// Two laws giving one component on one support raise, as does a table of
+    /// fields at a field.
+    #[pyo3(signature = (x, out_of_range=None))]
+    fn interpolate_element_field(
+        &self,
+        py: Python<'_>,
+        x: Py<PyAny>,
+        out_of_range: Option<OutOfRange>,
+    ) -> PyResult<PyElementField> {
+        let x = x.bind(py);
+        let out = if let Ok(f) = x.extract::<PyRef<PyElementField>>() {
+            self.inner
+                .interpolate_element_field(Input::Field(&f.inner), out_of_range)?
+        } else {
+            let values = extract_uniform(x).ok_or_else(|| {
+                PyTypeError::new_err(format!(
+                    "interpolate_element_field expects an ElementField, or {UNIFORM_FORMS}"
+                ))
+            })?;
+            self.inner
+                .interpolate_element_field(Input::Uniform(&as_named(&values)), out_of_range)?
+        };
+        Ok(PyElementField { inner: out })
     }
 
     /// Plot the evolution. A **scalar** evolution draws an X-Y curve (one line
@@ -488,9 +641,9 @@ impl PyEvolution {
     /// `save` writes a PNG/SVG (a single `frame`, default = last for fields);
     /// omit it for the interactive window. `mesh` supplies the surface for
     /// field evolutions (node frames default to a point cloud). `x_label` /
-    /// `y_label` label the curve's axes; `title` names the figure — above a
-    /// curve, below a field frame (or as the window title), as for
-    /// `Mesh.plot`.
+    /// `y_label` label the curve's axes, by default the variable's and the
+    /// ordinate's names; `title` names the figure — above a curve, below a
+    /// field frame (or as the window title), as for `Mesh.plot`.
     /// `revolve` / `revolve_angle` sweep an axisymmetric plot into its body
     /// of revolution — see `SubMesh.plot`.
     #[cfg(feature = "viz")]

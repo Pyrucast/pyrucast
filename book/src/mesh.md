@@ -28,7 +28,10 @@ son indice. Les nœuds se donnent dans l'**ordre local** de l'élément, celui
 que décrit sa [fiche](elements/index.md), section « Élément de
 référence » ; un nombre de nœuds qui ne
 correspond pas au type est refusé, comme un nœud d'un autre `Coords`.
-Plusieurs types se composent par l'union `|`.
+Plusieurs types se composent par l'union `|`. Deux zones sont égales (`==`)
+quand elles sont le **même objet**, quel que soit leur contenu : `mesh[0]` et le
+`submesh()` d'un sous-espace posé dessus sont égaux, et une zone peut servir de
+clé de dictionnaire.
 
 ```python
 {{#include ../../tests/python/test_doc_conteneurs.py:mesh_api}}

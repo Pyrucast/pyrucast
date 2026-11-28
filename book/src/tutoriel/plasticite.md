@@ -91,7 +91,9 @@ Un chargement qui change au cours du calcul est une **évolution** : une suite
 de couples (instant, champ), interpolée linéairement entre eux. Deux couples
 suffisent ici : la force nulle à \\( t = 0 \\), la force entière à
 \\( t = 100 \\) ; la température du début à \\( t = 0 \\), celle de la fin à
-\\( t = 100 \\). `instants` liste les 21 instants où l'on veut un résultat :
+\\( t = 100 \\). La mécanique lit la température aux points de Gauss :
+`interp_to_gauss` y porte les deux champs du calcul thermique, qui sont aux
+nœuds. `instants` liste les 21 instants où l'on veut un résultat :
 0, 5, …, 100.
 
 ## Premier calcul : σy constante
@@ -101,7 +103,8 @@ suffisent ici : la force nulle à \\( t = 0 \\), la force entière à
 ```
 
 `pc.stepping.step_by_step` reçoit un dictionnaire : le modèle, les instants,
-les matériaux, les chargements, la température et sa référence. Il déroule
+les matériaux, les chargements, les variables imposées (ici la température)
+et la température de référence. Il déroule
 les pas et range dans `resultats["results"]` un état par instant : le temps,
 le déplacement, les contraintes et variables internes (`"behaviour"`), les
 réactions et le nombre d'itérations.
@@ -132,7 +135,10 @@ celle du bord.
 `dict(sigma_y_constante, material_laws=lois)` copie le dictionnaire du premier
 calcul et y ajoute une clef. `material_laws` dit au pas à pas de remplacer, à
 chaque pas et en chaque point de Gauss, `sigma_y` par la valeur de la table à
-la température du point.
+la température du point. Sans support, la loi s'applique partout, et le
+`sigma_y` des constantes est remplacé sur tout l'espace ; posée sur le
+sous-espace d'un modèle, elle ne remplacerait que le sien (voir [Lois par
+matériau](../pas-a-pas.md#lois-par-matériau)).
 
 ## Ce que les calculs donnent
 

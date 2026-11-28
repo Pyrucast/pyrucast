@@ -134,7 +134,7 @@ def main() -> None:
     x = pc.element_field.interp_to_gauss(pc.node_field.positions(volume, ["X"]), fes)
     cloche = pc.field.exp(-(((x - MU) / SIGMA) ** 2))
     alpha = (ALPHA_0 * (1.0 + 3.0 * cloche)).rename_component("X", "alpha")
-    materiaux = (
+    materiaux = pc.element_field.consolidate(
         pc.element_field.material_field(
             modele, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y)]
         )
@@ -155,8 +155,16 @@ def main() -> None:
         verticale, [("phi_f_z", -PRESSION)]
     )
     force = pc.node_field.external_forces(verticale, densite_verticale)
-    rampe_force = pc.Evolution([(0.0, force * 0.0), (T_FINAL, force)])
-    rampe_temperature = pc.Evolution([(0.0, t_debut), (T_FINAL, t_fin)])
+    rampe_force = pc.Evolution(
+        [(0.0, force * 0.0), (T_FINAL, force)], abscissa_type="t"
+    )
+    rampe_temperature = pc.Evolution(
+        [
+            (0.0, pc.element_field.interp_to_gauss(t_debut, fes)),
+            (T_FINAL, pc.element_field.interp_to_gauss(t_fin, fes)),
+        ],
+        abscissa_type="t",
+    )
 
     instants = []
     for i in range(N_PAS + 1):
@@ -173,7 +181,7 @@ def main() -> None:
         "times": instants,
         "materials": materiaux,
         "loads": rampe_force,
-        "temperature": rampe_temperature,
+        "variables": rampe_temperature,
         "t_ref": T_REF,
     }
     pc.stepping.step_by_step(sigma_y_constante)

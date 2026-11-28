@@ -228,8 +228,11 @@ champs](algorithmes/champs.md), [Construction](algorithmes/champs-materiau.md) e
 | produits de tenseurs | `tensor_dot`, `tensor_ddot` |
 
 `material_field` crée une zone par sous-modèle qui consomme du matériau, sur
-l'espace de ce sous-modèle, et ignore les autres (Dirichlet…). Il refuse une
-liste à laquelle manque une composante qu'une physique attend. Deux
+l'espace de ce sous-modèle, et ignore les autres (Dirichlet…), comme ceux qui ne
+lisent aucune des composantes données. Il garde ce que chaque physique lit et
+ignore le reste. Une composante qu'une physique attend peut manquer, parce
+qu'une [loi](evolution.md#où-sapplique-une-loi) peut la donner : c'est
+l'opérateur qui la lit qui la réclame si elle manque. Deux
 sous-modèles posés sur un même sous-espace qui lisent une même composante — une
 conduction et une élasticité qui lisent toutes deux `rho` — partagent une seule
 zone, puisqu'un sous-espace porte chaque composante dans une seule zone ; avec

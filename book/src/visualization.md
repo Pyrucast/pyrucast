@@ -202,7 +202,7 @@ En mode interactif (`viz-interactive`, `save=None`), une évolution de champs ou
 - **glisser** le curseur du slider à la souris ;
 - **touches `←` / `→`** pour reculer / avancer d'un pas tabulé.
 
-Le **bouton de composante** (clic / `Tab`) et la caméra (rotation, molette, axes via `A`) fonctionnent comme d'habitude ; un clic *sur* le slider est intercepté, ailleurs c'est une rotation. Le slider ne choisit que parmi les valeurs **tabulées** — il n'interpole pas entre elles (pour une valeur intermédiaire, voir `interpolate` sur la page [Évolution](evolution.md)).
+Le **bouton de composante** (clic / `Tab`) et la caméra (rotation, molette, axes via `A`) fonctionnent comme d'habitude ; un clic *sur* le slider est intercepté, ailleurs c'est une rotation. Le slider ne choisit que parmi les valeurs **tabulées** — il n'interpole pas entre elles (pour une valeur intermédiaire, voir `interpolate_node_field` et `interpolate_element_field` sur la page [Évolution](evolution.md)).
 
 > Toutes les sous-évolutions d'un agrégat tracé doivent partager la **même grille d'abscisses** (un index de frame global l'exige) ; sinon `plot` lève une erreur.
 

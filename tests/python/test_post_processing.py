@@ -99,7 +99,11 @@ def test_along_gives_one_curve_per_component_against_the_distance():
     asked = field.along(line, ["q"])
     assert len(asked) == 1
     assert asked[0].abscissas() == pytest.approx([0.0, 3.0, 7.0], abs=1e-12)
-    assert [asked[0].interpolate(s) for s in (0.0, 3.0, 7.0)] == [-10.0, -40.0, -80.0]
+    assert [asked[0].interpolate_scalar(s) for s in (0.0, 3.0, 7.0)] == [
+        -10.0,
+        -40.0,
+        -80.0,
+    ]
     with pytest.raises(Exception, match="POI1"):
         pc.evolution.along(field, pc.mesh.line(nodes[0], nodes[1], 2))
 

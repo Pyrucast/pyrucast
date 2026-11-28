@@ -151,7 +151,7 @@ def test_sub_model_material_components_lists_required_components():
     assert dir_sub.material_components() is None
 
 
-def test_sub_model_build_material_field_filters_extras_and_errors_on_missing():
+def test_sub_model_build_material_field_keeps_what_the_physics_reads():
     c = pyrucast.Coords(1)
     a = c.add_node([0.0])
     b = c.add_node([1.0])
@@ -170,9 +170,12 @@ def test_sub_model_build_material_field_filters_extras_and_errors_on_missing():
     with pytest.raises(RuntimeError):
         mat.value(0, 0, "bogus")
 
-    # Missing required component → error.
-    with pytest.raises(RuntimeError):
-        pyrucast.element_field.sub_material_field(hc, [("rho", 1.0)])
+    # A required component left out is the reader's to name: "k" may come
+    # from a law. Nothing the physics reads → no zone to build.
+    partial = pyrucast.element_field.sub_material_field(hc, [("rho", 1.0)])
+    assert partial.components() == ["rho"]
+    with pytest.raises(RuntimeError, match="reads none of the given components"):
+        pyrucast.element_field.sub_material_field(hc, [("bogus", 1.0)])
 
 
 def test_model_indexed_sub_model_builds_its_own_material_field():

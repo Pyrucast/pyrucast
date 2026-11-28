@@ -189,7 +189,8 @@ def main() -> None:
             (T_DEBUT_CHARGES, eteint),
             (T_PLEINES_CHARGES, plein),
             (T_FINAL, plein),
-        ]
+        ],
+        abscissa_type="t",
     )
     # ANCHOR_END: materiaux
 
@@ -201,7 +202,7 @@ def main() -> None:
     froide = pc.NodeField(modele.multiplier_mesh(), ["imposed"]) + T_INITIALE
     chaude = pc.NodeField(modele.multiplier_mesh(), ["imposed"]) + T_IMPOSEE
     chargement = pc.Evolution(
-        [(0.0, froide), (T_ALESAGE_CHAUD, chaude), (T_FINAL, chaude)]
+        [(0.0, froide), (T_ALESAGE_CHAUD, chaude), (T_FINAL, chaude)], abscissa_type="t"
     )
     # ANCHOR_END: temperature_imposee
 

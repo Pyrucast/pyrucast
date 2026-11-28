@@ -8,12 +8,15 @@ use crate::handle::Handle;
 /// Build the material [`SubElementField`] of a single material-hungry
 /// sub-model from uniform `(component, value)` pairs.
 ///
-/// Every **required** component (`material_components`) must be present, in
-/// declaration order. Every **optional** component
-/// (`optional_material_components`, e.g. `alpha` for thermal expansion) is kept
-/// only if supplied, appended after the required ones. Any other pair is
-/// dropped. Errors if `sub` needs no material (e.g. `Dirichlet`) or if a
-/// required component is missing from `components_and_values`.
+/// Every component the physics reads is kept when supplied: the **required**
+/// ones (`material_components`) in declaration order, then the **optional**
+/// ones (`optional_material_components`, e.g. `alpha` for thermal expansion).
+/// Any other pair is dropped. A missing component is not an error here: the
+/// reader that needs it says so when it reads (`element_layout`,
+/// `zone_layout`, `resolve_components`) — a law may give it instead. Errors if
+/// `sub` needs no material (e.g. `Dirichlet`), or reads none of the pairs: a
+/// zone carries at least one component, and [`material_field`] skips such a
+/// sub-model instead.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -36,75 +39,78 @@ use crate::handle::Handle;
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// let meca = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// // The **required** components must all be there; the **optional** ones —
-/// // `alpha`, the expansion — are kept only if given, and after them. The
-/// // rest is discarded.
+/// # let held = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// let solid = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+/// // What the physics reads is kept, the **required** components first and
+/// // the **optional** ones — `alpha`, the expansion — after them. The rest is
+/// // discarded.
 /// let m = element_field::sub_material_field(
-///     &meca.get(0)?.read(),
+///     &solid.get(0)?.read(),
 ///     &[("E", 210e3), ("nu", 0.3), ("alpha", 1.2e-5), ("inconnu", 1.0)])?;
 /// assert_eq!(m.components(),
 ///            &["E".to_string(), "nu".to_string(), "alpha".to_string()]);
-/// // A missing required component is an error.
-/// assert!(element_field::sub_material_field(
-///     &meca.get(0)?.read(), &[("E", 210e3)]).is_err());
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// // A missing component is left to the reader that needs it: a law may give it.
+/// let without_nu = element_field::sub_material_field(&solid.get(0)?.read(), &[("E", 210e3)])?;
+/// assert_eq!(without_nu.components(), &["E".to_string()]);
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// // A constraint has no matter to receive.
-/// let appui = model::dirichlet(&impose, &cible, "T",
+/// let support = model::dirichlet(&held, &target, "T",
 ///                              RelationSense::Equality)?;
 /// assert!(element_field::sub_material_field(
-///     &appui.get(0)?.read(), &[]).is_err());
+///     &support.get(0)?.read(), &[]).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn sub_material_field(
     sub: &SubModel,
     components_and_values: &[(&str, f64)],
 ) -> Result<SubElementField> {
+    material_zone(sub, components_and_values)?.ok_or_else(|| {
+        PyrucastError::Message(format!(
+            "material_field: this physics reads none of the given components (it reads \
+             {:?}, and optionally {:?})",
+            sub.material_components().unwrap_or_default(),
+            sub.optional_material_components()
+        ))
+    })
+}
+
+/// The zone of `sub` made of the pairs it reads — the required components in
+/// declaration order, then the optional ones; `None` when it reads none of
+/// them. Errors if `sub` needs no material.
+///
+/// A name both required and optional is a slot meaning two things — the bug
+/// itself — and fails as `duplicate component name`.
+fn material_zone(
+    sub: &SubModel,
+    components_and_values: &[(&str, f64)],
+) -> Result<Option<SubElementField>> {
     let fespace = sub.material_fespace().ok_or_else(|| {
         PyrucastError::Message("material_field: this sub-model does not need material data".into())
     })?;
     let required = sub
         .material_components()
         .expect("material_fespace().is_some() ⇒ material_components() is Some");
-    let optional = sub.optional_material_components();
-    let mut components: Vec<String> = Vec::with_capacity(required.len() + optional.len());
-    let mut values: Vec<f64> = Vec::with_capacity(required.len() + optional.len());
-    for req in &required {
-        let v = components_and_values
-            .iter()
-            .find(|(c, _)| *c == req)
-            .map(|(_, v)| *v)
-            .ok_or_else(|| {
-                PyrucastError::Message(format!(
-                    "material_field: missing required component '{}' \
-                     (this physics expects: {:?})",
-                    req, required
-                ))
-            })?;
-        components.push(req.clone());
-        values.push(v);
+    let (components, values): (Vec<String>, Vec<f64>) = required
+        .iter()
+        .map(String::as_str)
+        .chain(sub.optional_material_components().iter().copied())
+        .filter_map(|name| {
+            components_and_values
+                .iter()
+                .find(|(c, _)| *c == name)
+                .map(|&(_, v)| (name.to_string(), v))
+        })
+        .unzip();
+    if components.is_empty() {
+        return Ok(None);
     }
-    // Optional components: kept only when the caller supplies them.
-    //
-    // No guard against a name that is *also* required: there is none in the
-    // crate, and there should not be. Drucker-Prager's cone slope briefly
-    // collided with the thermal `alpha` and was renamed `friction` instead —
-    // because a slot that means two things is the bug, and silently letting one
-    // meaning win would only have hidden it. A future collision surfaces as
-    // `duplicate component name`, which is the right way to find out.
-    for opt in optional {
-        if let Some((_, v)) = components_and_values.iter().find(|(c, _)| c == opt) {
-            components.push((*opt).to_string());
-            values.push(*v);
-        }
-    }
-    SubElementField::from_uniform_per_component(fespace, components, &values)
+    SubElementField::from_uniform_per_component(fespace, components, &values).map(Some)
 }
 
 /// Build a material [`ElementField`] applying the same uniform
 /// `(component, value)` pairs to **every** material-hungry sub-model of
-/// `model`. Sub-models that need no material (`Dirichlet`, …) are skipped.
+/// `model`. Sub-models that need no material (`Dirichlet`, …), or that read
+/// none of the given components, are skipped.
 /// Two sub-models on one subspace that both read a component — `rho`, for a
 /// heat capacity and for a mass — share one zone there, since a subspace
 /// carries each component in one zone.
@@ -129,16 +135,16 @@ pub fn sub_material_field(
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let held = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// // The same values for **every** sub-model that asks for matter; those that
 /// // want none are skipped without an error.
-/// let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?.union(
-///     &model::dirichlet(&impose, &cible, "T",
+/// let heat_held = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?.union(
+///     &model::dirichlet(&held, &target, "T",
 ///                       RelationSense::Equality)?)?;
-/// assert_eq!(modele.len(), 2);
-/// let mat = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// assert_eq!(mat.len(), 1); // la conduction seule
+/// assert_eq!(heat_held.len(), 2);
+/// let mat = element_field::material_field(&heat_held, &[("k", 1.0)])?;
+/// assert_eq!(mat.len(), 1); // the conduction alone
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn material_field(
@@ -147,16 +153,15 @@ pub fn material_field(
 ) -> Result<ElementField> {
     let mut out = ElementField::empty();
     for h in model {
-        let opt_sub = {
+        let zone = {
             let sub = h.read();
-            if sub.material_fespace().is_none() {
-                None
-            } else {
-                Some(sub_material_field(&sub, components_and_values)?)
+            match sub.material_fespace() {
+                Some(_) => material_zone(&sub, components_and_values)?,
+                None => None,
             }
         };
-        if let Some(sub) = opt_sub {
-            add_material_zone(&mut out, sub)?;
+        if let Some(zone) = zone {
+            add_material_zone(&mut out, zone)?;
         }
     }
     Ok(out)
@@ -166,7 +171,8 @@ pub fn material_field(
 /// `(component, value)` list.
 ///
 /// `per_sub_model.len()` must equal `model.len()`. An empty
-/// slot (`&[]`) skips that sub-model — typical for `Dirichlet`. Two
+/// slot (`&[]`) skips that sub-model — typical for `Dirichlet` —, as does a list
+/// it reads none of. Two
 /// sub-models on one subspace that both read a component share one zone there,
 /// and must then give it the same value.
 ///
@@ -191,18 +197,18 @@ pub fn material_field(
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let held = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// // One list **per sub-model**, when two physics live together and do not
 /// // expect the same constants.
-/// let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?
+/// let both = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?
 ///     .union(&model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?)?;
 /// let mat = element_field::material_field_per_sub_model(
-///     &modele, &[&[("k", 1.0)], &[("E", 210e3), ("nu", 0.3)]])?;
+///     &both, &[&[("k", 1.0)], &[("E", 210e3), ("nu", 0.3)]])?;
 /// assert_eq!(mat.len(), 2);
 /// assert_eq!(mat.get(0)?.read().components(), &["k".to_string()]);
 /// // Exactly as many are needed as there are sub-models.
 /// assert!(element_field::material_field_per_sub_model(
-///     &modele, &[&[("k", 1.0)]]).is_err());
+///     &both, &[&[("k", 1.0)]]).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn material_field_per_sub_model(
@@ -223,8 +229,10 @@ pub fn material_field_per_sub_model(
         if spec.is_empty() {
             continue;
         }
-        let sub = sub_material_field(&h.read(), spec)?;
-        add_material_zone(&mut out, sub)?;
+        let zone = material_zone(&h.read(), spec)?;
+        if let Some(zone) = zone {
+            add_material_zone(&mut out, zone)?;
+        }
     }
     Ok(out)
 }
@@ -358,24 +366,37 @@ mod tests {
             &Mesh::from_submesh(sm),
         )
         .unwrap();
-        let cible = crate::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-        let dir = SubModel::dirichlet(&imposed, &cible, "T", Default::default()).unwrap();
+        let target = crate::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+        let dir = SubModel::dirichlet(&imposed, &target, "T", Default::default()).unwrap();
         assert!(sub_material_field(&dir, &[("k", 1.0)]).is_err());
     }
 
+    /// Nothing the physics reads: no zone to build for the sub-model alone,
+    /// and no zone in `material_field`, which skips it.
     #[test]
-    fn sub_errors_on_empty_list() {
+    fn a_sub_model_reading_none_of_the_names_gets_no_zone() {
         let (_cfg, hc) = single_hc_sub();
-        assert!(sub_material_field(&hc, &[]).is_err());
+        let err = sub_material_field(&hc, &[("E", 1.0)]).unwrap_err();
+        assert!(
+            format!("{err}").contains("reads none of the given components"),
+            "{err}"
+        );
+        let (_c, _a, _b, model) = seg2_heat_model(1.0, false);
+        assert_eq!(material_field(&model, &[("E", 1.0)]).unwrap().len(), 0);
     }
 
+    /// A required component left out is the reader's to name, when it reads.
     #[test]
-    fn sub_errors_on_missing_required_component() {
-        let (_cfg, hc) = single_hc_sub();
-        // "rho" is not what HeatConduction needs ⇒ missing "k".
-        let err = sub_material_field(&hc, &[("rho", 1.0)]).unwrap_err();
-        let msg = format!("{}", err);
-        assert!(msg.contains("'k'"), "unexpected error: {}", msg);
+    fn a_missing_required_component_is_left_to_the_reader() {
+        let (_c, _a, _b, model) = seg2_heat_model(1.0, false);
+        // `rho` is optional for conduction; `k`, required, is not given.
+        let materials = material_field(&model, &[("rho", 1.0)]).unwrap();
+        assert_eq!(
+            materials.get(0).unwrap().read().components(),
+            &["rho".to_string()]
+        );
+        let err = crate::ops::matrix::stiffness(&model, &materials).unwrap_err();
+        assert!(format!("{err}").contains('k'), "unexpected error: {err}");
     }
 
     #[test]

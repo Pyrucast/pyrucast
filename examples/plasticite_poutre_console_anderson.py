@@ -249,7 +249,7 @@ def main():
         # interpolation of the Evolution (nodal force field of the step).
         t = step / nsteps
         load_p = p_max_load * t  # nominal shear at the tip (for the display)
-        load_scaled = load_evo.interpolate(t)
+        load_scaled = load_evo.interpolate_node_field(t)
         # Norm of the step load (relative scale of the residual): xᵀx of the field.
         ext_norm = pyrucast.measure.xtx(load_scaled) ** 0.5
         tol = 1e-6 * ext_norm + 1e-12

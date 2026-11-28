@@ -64,11 +64,13 @@ def test_a_load_contributes_to_no_matrix():
 
 def test_a_missing_density_is_named():
     """Forgetting the density is refused at assembly, by name — not read as a
-    load of zero."""
+    load of zero. ``material_field`` itself leaves the flux out: it reads none
+    of the pairs."""
     _, fes = _line(1)
     model = pyrucast.model.flux(fes, pyrucast.model.heat_conduction(fes), "q")
+    materials = pyrucast.element_field.material_field(model, [("k", 1.0)])
     try:
-        pyrucast.element_field.material_field(model, [("k", 1.0)])
+        pyrucast.node_field.external_forces(model, materials)
     except (ValueError, RuntimeError) as e:
         assert "phi_q" in str(e)
     else:

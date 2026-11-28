@@ -195,9 +195,13 @@ pub fn initial_state(model: &Model, materials: &ElementField) -> Result<ElementF
 /// an explicit consolidate. Shared by [`integrate`] and [`initial_state`],
 /// which must read the same zone.
 fn law_material(h: &Handle<SubModel>, materials: &ElementField) -> Result<Handle<SubElementField>> {
-    let (mat_fespace, mat_components) = {
+    let (mat_fespace, mat_components, optional) = {
         let sub = h.read();
-        (sub.material_fespace(), sub.material_components())
+        (
+            sub.material_fespace(),
+            sub.material_components(),
+            sub.optional_material_components(),
+        )
     };
     // A physics with a behaviour declares a material FE subspace: the question
     // is settled here, once, and nothing below asks it again.
@@ -208,7 +212,7 @@ fn law_material(h: &Handle<SubModel>, materials: &ElementField) -> Result<Handle
         ))
     })?;
     match mat_components {
-        Some(required) => materials.sub_for_fespace_with(&fe, &required),
+        Some(required) => materials.sub_for_fespace_with(&fe, &required, optional),
         None => materials.sub_for_fespace(&fe),
     }
 }

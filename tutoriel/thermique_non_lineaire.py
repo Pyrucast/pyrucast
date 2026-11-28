@@ -204,7 +204,8 @@ def main() -> None:
             (T_DEBUT_CHARGES, eteint),
             (T_PLEINES_CHARGES, plein),
             (T_FINAL, plein),
-        ]
+        ],
+        abscissa_type="t",
     )
     # ANCHOR_END: materiaux
 
@@ -218,7 +219,7 @@ def main() -> None:
         T_IMPOSEE + ZERO_ABSOLU
     )
     chargement = pc.Evolution(
-        [(0.0, froide), (T_ALESAGE_CHAUD, chaude), (T_FINAL, chaude)]
+        [(0.0, froide), (T_ALESAGE_CHAUD, chaude), (T_FINAL, chaude)], abscissa_type="t"
     )
     # ANCHOR_END: temperature_imposee
 
@@ -321,7 +322,7 @@ def main() -> None:
     champs = []
     for resultat in avec["results"]:
         champs.append((resultat["time"], resultat["temperature"] - ZERO_ABSOLU))
-    evolution = pc.Evolution(champs)
+    evolution = pc.Evolution(champs, abscissa_type="t")
     evolution.plot(
         mesh=volume,
         view=VUE,
@@ -352,7 +353,7 @@ def main() -> None:
     volume_relu = relu["volume"]
     evolution_relue = relu["température (°C)"]
     b_relu = volume_relu.nearest_node(POINT_B)
-    t_b = evolution_relue.interpolate(10000.0).value(b_relu, "T")
+    t_b = evolution_relue.interpolate_node_field([("t", 10000.0)]).value(b_relu, "T")
     # ANCHOR_END: sauvegarde
 
     print(f"face rayonnante : {face_rayonnante.cell_count} QUA8")

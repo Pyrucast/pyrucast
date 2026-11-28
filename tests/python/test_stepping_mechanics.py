@@ -123,26 +123,25 @@ def _clamped_bar(law="elasticity"):
     return mesh, model
 
 
-def _uniform(mesh, component, value):
-    field = pc.NodeField(mesh, [component])
-    for zone in field:
-        zone.add_to_component(component, value)
-    return field
+def _temperature(model, value):
+    """A uniform prescribed temperature at the Gauss points of `model`."""
+    return pc.ElementField(model.fespace(), [("T", value)])
 
 
 def test_a_clamped_bar_carries_the_thermal_stress_of_a_prescribed_temperature():
-    mesh, model = _clamped_bar()
+    _mesh, model = _clamped_bar()
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("alpha", ALPHA)]
     )
     heating = pc.Evolution(
-        [(0.0, _uniform(mesh, "T", T_REF)), (1.0, _uniform(mesh, "T", 220.0))]
+        [(0.0, _temperature(model, T_REF)), (1.0, _temperature(model, 220.0))],
+        abscissa_type="t",
     )
     data = {
         "model": model,
         "times": [0.0, 0.5, 1.0],
         "materials": materials,
-        "temperature": heating,
+        "variables": heating,
         "t_ref": T_REF,
     }
     pc.stepping.step_by_step(data)
@@ -163,7 +162,7 @@ def test_moduli_depending_on_temperature_keep_the_stress_secant(law):
     at every step — for an elastic law and for a plastic one below its yield
     stress, each computing its stress from its elastic strain with the moduli
     of the end of the step."""
-    mesh, model = _clamped_bar(law)
+    _mesh, model = _clamped_bar(law)
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("alpha", ALPHA), ("sigma_y", 1e6)]
     )
@@ -174,14 +173,15 @@ def test_moduli_depending_on_temperature_keep_the_stress_secant(law):
         out_of_range="extrapolate",
     )
     heating = pc.Evolution(
-        [(0.0, _uniform(mesh, "T", T_REF)), (3.0, _uniform(mesh, "T", 320.0))]
+        [(0.0, _temperature(model, T_REF)), (3.0, _temperature(model, 320.0))],
+        abscissa_type="t",
     )
     data = {
         "model": model,
         "times": [0.0, 1.0, 2.0, 3.0],
         "materials": materials,
         "material_laws": young,
-        "temperature": heating,
+        "variables": heating,
         "t_ref": T_REF,
     }
     pc.stepping.step_by_step(data)
@@ -207,28 +207,36 @@ def test_heating_then_pulling_equals_pulling_then_heating():
     )
     finals = []
     for heat_first in (True, False):
-        mesh, _fes, node, solid, model = _supported_strip()
+        _mesh, _fes, node, solid, model = _supported_strip()
         right = [node(NX, j) for j in range(NY + 1)]
         pull, support = _fix(solid, right, "u_x")
         model = model | pull
         materials = pc.element_field.material_field(
             model, [("E", E), ("nu", NU), ("alpha", ALPHA)]
         )
-        cold, hot = _uniform(mesh, "T", T_REF), _uniform(mesh, "T", 220.0)
+        cold, hot = _temperature(model, T_REF), _temperature(model, 220.0)
         rest = _on(support, "imposed", 0.0)
         pulled = _on(support, "imposed", 3e-3 * L)
         if heat_first:
-            temperature = pc.Evolution([(0.0, cold), (1.0, hot), (2.0, hot)])
-            loads = pc.Evolution([(0.0, rest), (1.0, rest), (2.0, pulled)])
+            temperature = pc.Evolution(
+                [(0.0, cold), (1.0, hot), (2.0, hot)], abscissa_type="t"
+            )
+            loads = pc.Evolution(
+                [(0.0, rest), (1.0, rest), (2.0, pulled)], abscissa_type="t"
+            )
         else:
-            temperature = pc.Evolution([(0.0, cold), (1.0, cold), (2.0, hot)])
-            loads = pc.Evolution([(0.0, rest), (1.0, pulled), (2.0, pulled)])
+            temperature = pc.Evolution(
+                [(0.0, cold), (1.0, cold), (2.0, hot)], abscissa_type="t"
+            )
+            loads = pc.Evolution(
+                [(0.0, rest), (1.0, pulled), (2.0, pulled)], abscissa_type="t"
+            )
         data = {
             "model": model,
             "times": [0.0, 0.5, 1.0, 1.5, 2.0],
             "materials": materials,
             "material_laws": young,
-            "temperature": temperature,
+            "variables": temperature,
             "loads": loads,
             "t_ref": T_REF,
         }
@@ -254,7 +262,8 @@ def test_an_elastoplastic_bar_pulled_by_its_end_yields_at_sigma_y():
         [
             (0.0, _on(pull_support, "imposed", 0.0)),
             (1.0, _on(pull_support, "imposed", 4e-3 * L)),
-        ]
+        ],
+        abscissa_type="t",
     )
     data = {
         "model": model,
@@ -323,3 +332,204 @@ def _quadratic(matrix, field):
     product = matrix * field
     renamed = product.rename_component("f_x", "u_x").rename_component("f_y", "u_y")
     return pc.measure.xty(pc.node_field.restrict_like(renamed, field), field)
+
+
+# ─── Material laws per material, and prescribed variables ───────────────────
+
+
+def _two_layers():
+    """A strip in two layers of QUA4 — steel below, copper above — held in x at
+    both ends and in y at the bottom: (model, steel, copper)."""
+    c = pc.Coords(2)
+    grid = [
+        c.add_node([i * L / NX, j * H / 2]) for j in range(3) for i in range(NX + 1)
+    ]
+
+    def node(i, j):
+        return grid[j * (NX + 1) + i]
+
+    def layer(j):
+        mesh = pc.Mesh(c, "QUA4")
+        for i in range(NX):
+            mesh.unit().add_cell(
+                [node(i, j), node(i + 1, j), node(i + 1, j + 1), node(i, j + 1)]
+            )
+        return pc.model.elasticity(pc.FiniteElementSpace(mesh), "plane_stress")
+
+    steel, copper = layer(0), layer(1)
+    both = steel | copper
+    ends = [node(0, j) for j in range(3)] + [node(NX, j) for j in range(3)]
+    bottom = [node(i, 0) for i in range(NX + 1)]
+    model = both | _fix(both, ends, "u_x")[0] | _fix(both, bottom, "u_y")[0]
+    return model, steel, copper
+
+
+def test_each_material_reads_its_own_laws():
+    # Steel and copper, each with its E(T) and ν(T) on its own subspace; the
+    # copper's constants also carry E and ν, which its laws take over there.
+    # Clamped in x and heated, each layer carries σ_xx = −E_i(T) α_i ΔT.
+    model, steel, copper = _two_layers()
+
+    def law(name, points, solid):
+        return pc.Evolution(
+            points,
+            abscissa_type="T",
+            ordinate_type=name,
+            out_of_range="clamp",
+            support=solid.fespace(),
+        )
+
+    laws = (
+        law("E", [(20.0, 210e3), (320.0, 190e3)], steel)
+        | law("nu", [(20.0, 0.30), (320.0, 0.31)], steel)
+        | law("E", [(20.0, 120e3), (320.0, 100e3)], copper)
+        | law("nu", [(20.0, 0.34), (320.0, 0.36)], copper)
+    )
+    materials = pc.element_field.material_field(
+        steel, [("alpha", 1.2e-5)]
+    ) | pc.element_field.material_field(
+        copper, [("E", 1.0), ("nu", 0.3), ("alpha", 1.7e-5)]
+    )
+    heated = pc.Evolution(
+        [(0.0, _temperature(model, T_REF)), (1.0, _temperature(model, 320.0))],
+        abscissa_type="t",
+    )
+    data = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": materials,
+        "material_laws": laws,
+        "variables": heated,
+        "t_ref": T_REF,
+    }
+    pc.stepping.step_by_step(data)
+    last = data["results"][-1]
+    assert last["temperature"] is None  # prescribed, not computed
+    stress = last["behaviour"]
+    for solid, e_hot, alpha in ((steel, 190e3, 1.2e-5), (copper, 100e3, 1.7e-5)):
+        (zone,) = [z for z in stress if z.support() == solid.fespace()[0]]
+        exact = -e_hot * alpha * (320.0 - T_REF)
+        for cell in range(NX):
+            assert zone.value(cell, 0, "sigma_xx") == pytest.approx(exact, rel=1e-12)
+            assert abs(zone.value(cell, 0, "sigma_yy")) < 1e-9 * abs(exact)
+
+
+def _pulled_strip(materials_of, extra_of):
+    """The supported strip pulled at its right end to 1e-3·L over t ∈ [0, 2]:
+    the results of `step_by_step`. ``materials_of(model)`` gives the materials,
+    ``extra_of(model)`` the other entries."""
+    _mesh, _fes, node, solid, model = _supported_strip()
+    pull, support = _fix(solid, [node(NX, j) for j in range(NY + 1)], "u_x")
+    model = model | pull
+    data = {
+        "model": model,
+        "times": [0.0, 1.0, 2.0],
+        "materials": materials_of(model),
+        "loads": pc.Evolution(
+            [
+                (0.0, _on(support, "imposed", 0.0)),
+                (2.0, _on(support, "imposed", 1e-3 * L)),
+            ],
+            abscissa_type="t",
+        ),
+        "t_ref": T_REF,
+        **extra_of(model),
+    }
+    pc.stepping.step_by_step(data)
+    return data["results"]
+
+
+def test_a_law_of_time_matches_an_evolution_of_materials():
+    # E falling from E to E/2 over t ∈ [0, 2], given once as a law E(t), once
+    # as an Evolution of material fields: the same results, step by step.
+    def constants(model, young):
+        return pc.element_field.material_field(model, [("E", young), ("nu", NU)])
+
+    by_law = _pulled_strip(
+        lambda model: pc.element_field.material_field(model, [("nu", NU)]),
+        lambda model: {
+            "material_laws": pc.Evolution(
+                [(0.0, E), (2.0, 0.5 * E)], abscissa_type="t", ordinate_type="E"
+            )
+        },
+    )
+    by_fields = _pulled_strip(
+        lambda model: pc.Evolution(
+            [(0.0, constants(model, E)), (2.0, constants(model, 0.5 * E))],
+            abscissa_type="t",
+        ),
+        lambda model: {},
+    )
+
+    # Two runs, two meshes: their fields are compared value by value.
+    def values(field):
+        return [v for zone in field for v in memoryview(zone).cast("B").cast("d")]
+
+    for a, b in zip(by_law, by_fields, strict=True):
+        for name in ("displacement", "behaviour"):
+            assert values(a[name]) == pytest.approx(
+                values(b[name]), rel=1e-12, abs=1e-15
+            )
+
+
+def test_each_curve_of_an_evolution_of_materials_keeps_its_policy():
+    # nu and E tabulated over t ∈ [0, 1], nu raising out of range, E held
+    # beyond it; a law gives nu. The curve of nu goes, the curve of E keeps
+    # its own policy: at t = 2, E = E/2 and σ_xx = E/2 · 1e-3.
+    def curve(model, name, first, last, out_of_range):
+        return pc.Evolution(
+            [
+                (0.0, pc.element_field.material_field(model, [(name, first)])),
+                (1.0, pc.element_field.material_field(model, [(name, last)])),
+            ],
+            out_of_range=out_of_range,
+            abscissa_type="t",
+        )
+
+    results = _pulled_strip(
+        lambda model: (
+            curve(model, "nu", NU, NU, "error") | curve(model, "E", E, 0.5 * E, "clamp")
+        ),
+        lambda model: {
+            "material_laws": pc.Evolution(
+                [(0.0, NU), (2.0, NU)], abscissa_type="t", ordinate_type="nu"
+            )
+        },
+    )
+    stress = results[-1]["behaviour"]
+    for extreme in (stress.max("sigma_xx"), stress.min("sigma_xx")):
+        assert extreme == pytest.approx(0.5 * E * 1e-3, rel=1e-9)
+
+
+def test_a_law_reads_a_provided_variable():
+    # E(phi), phi a prescribed variable at the Gauss points, no temperature at
+    # all: the pulled strip carries σ_xx = E(0.5)·ε = 0.75 E · 1e-3.
+    results = _pulled_strip(
+        lambda model: pc.element_field.material_field(model, [("nu", NU)]),
+        lambda model: {
+            "material_laws": pc.Evolution(
+                [(0.0, E), (1.0, 0.5 * E)], abscissa_type="phi", ordinate_type="E"
+            ),
+            "variables": pc.ElementField(model.fespace(), [("phi", 0.5)]),
+        },
+    )
+    stress = results[-1]["behaviour"]
+    for extreme in (stress.max("sigma_xx"), stress.min("sigma_xx")):
+        assert extreme == pytest.approx(0.75 * E * 1e-3, rel=1e-9)
+
+
+def test_variables_cannot_carry_T_beside_a_thermal_model():
+    _mesh, fes, node = _strip()
+    thermal = pc.model.heat_conduction(fes)
+    solid = pc.model.elasticity(fes, "plane_stress")
+    model = thermal | solid | _fix(solid, [node(0, 0)], "u_x")[0]
+    data = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": pc.element_field.material_field(
+            model, [("k", 1.0), ("E", E), ("nu", NU)]
+        ),
+        "variables": pc.ElementField(fes, [("T", 100.0)]),
+    }
+    with pytest.raises(ValueError, match="`variables` carries T"):
+        pc.stepping.step_by_step(data)

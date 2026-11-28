@@ -446,3 +446,4 @@ class PySubMesh:
     "#
 );
 crate::impl_dump_pymethod!(handle PySubMesh, handle);
+crate::impl_identity_pymethods!(PySubMesh);

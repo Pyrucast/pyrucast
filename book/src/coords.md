@@ -104,6 +104,10 @@ l'ordre des identifiants.
 
 ## Inspecter un `Coords`
 
+Deux `Coords` sont égaux (`==`) quand ils sont le **même objet** : le
+`coords()` de deux maillages posés sur le même magasin de nœuds, par exemple.
+Un `Coords` peut ainsi servir de clé de dictionnaire.
+
 `dim`, `is_axisymmetric`, `names()` et `active` décrivent le `Coords` ;
 `print(c)` le résume en une ligne, `repr(c)` en donne la structure et
 `c.dump()` la table complète des nœuds, coordonnées et références — les

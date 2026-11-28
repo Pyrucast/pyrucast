@@ -75,11 +75,12 @@ def initial_state(data, problem, options):
     ``data["initial"]`` may give ``displacement``, ``behaviour`` (stresses and
     internal variables), ``temperature``, ``velocity`` and ``acceleration``;
     what it does not give starts at rest: zero displacement and motion, the
-    laws' rest state (``element_field.initial_state``), and a uniform
-    temperature equal to ``t_ref`` (the stress-free temperature). With a
-    prescribed temperature the initial one is the prescription at the first
-    instant. The heat laws start from their rest state too: every step then
-    hands each law the state it starts from.
+    laws' rest state (``element_field.initial_state``), and, with a thermal
+    model, a uniform temperature equal to ``t_ref`` (the stress-free
+    temperature). Without one there is no computed temperature: a prescribed
+    one is read from ``variables`` at each instant. The heat laws start from
+    their rest state too: every step then hands each law the state it starts
+    from.
     """
     initial = data.get("initial", {})
     t0 = options.times[0]
@@ -92,7 +93,7 @@ def initial_state(data, problem, options):
                 [("T", options.t_ref)],
             )
     else:
-        temperature = problem.prescribed_temperature_at(t0)
+        temperature = None
 
     state = State(time=t0, materials=materials_at(problem, temperature, t0))
     state.temperature = temperature

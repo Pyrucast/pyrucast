@@ -33,14 +33,13 @@ def _one_step(data, problem, state, instant, options):
             heat = _HEAT[options.heat_scheme](data, problem, state, instant, options)
             temperature = heat.temperature
             hook("after_heat")(data, state, heat)
-        elif problem.prescribed_temperature_at(instant) is not None:
-            temperature = problem.prescribed_temperature_at(instant)
         if problem.mechanics is not None:
             mechanics = mechanical_step(
                 data, problem, state, instant, temperature, options
             )
             hook("after_mechanics")(data, state, mechanics)
-        if options.coupling_passes == 1:
+        # Without a thermal model there is no temperature to agree on.
+        if options.coupling_passes == 1 or problem.heat is None:
             break
         if previous is not None:
             # Two passes agreeing on the temperature, relative to its size.
@@ -64,7 +63,7 @@ def _commit(problem, state, instant, heat, mechanics, temperature):
     if mechanics is not None and mechanics.fraction < 1.0:
         instant = state.time + mechanics.fraction * (instant - state.time)
     dt = instant - state.time
-    if heat is not None or problem.prescribed_temperature_at(instant) is not None:
+    if heat is not None:
         state.temperature_before = state.temperature
         state.temperature = temperature
     if heat is not None:
@@ -103,13 +102,15 @@ def step_by_step(data):
     """Run a step-by-step computation and fill ``data["results"]``.
 
     ``data`` is the input table: ``model`` and ``times`` are required,
-    ``materials`` too; ``loads``, ``temperature`` (prescribed, without a
-    thermal model), ``material_laws``, ``initial`` and every setting of
-    ``resolve_options`` are optional. At each instant the heat problem is
-    solved, then the mechanics with the temperature reached; the results are
-    recorded at ``save_times``. With ``adaptive_step`` the instants between
-    two targets are chosen from the iteration counts and a failed step is
-    replayed shorter. Returns ``data``.
+    ``materials`` too; ``loads``, ``variables`` (prescribed state variables at
+    the Gauss points — an element field or an ``Evolution`` of them, read at
+    the time ``t``; its ``T`` a prescribed temperature, without a thermal
+    model), ``material_laws`` (each on its support), ``initial`` and every
+    setting of ``resolve_options`` are optional. At each instant the heat
+    problem is solved, then the mechanics with the temperature reached; the
+    results are recorded at ``save_times``. With ``adaptive_step`` the
+    instants between two targets are chosen from the iteration counts and a
+    failed step is replayed shorter. Returns ``data``.
     """
     options = resolve_options(data)
     problem = describe_problem(data, options)

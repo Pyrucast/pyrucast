@@ -58,9 +58,7 @@ use pyrucast::atoms::Band;
 use pyrucast::atoms::ElementType;
 use pyrucast::atoms::Node;
 use pyrucast::containers::element_field::ElementField;
-use pyrucast::containers::evolution::{
-    Evolution, Interpolated, OutOfRange, SubEvolution, SubValue,
-};
+use pyrucast::containers::evolution::{Evolution, Input, OutOfRange, SubEvolution};
 use pyrucast::containers::field::{Field, SubField};
 use pyrucast::containers::finite_element_space::FiniteElementSpace;
 use pyrucast::containers::node_field::NodeField;
@@ -188,14 +186,14 @@ fn main() -> Result<()> {
     //    t=0, complete (`p_max · unit_load`) at t=1 — on the SAME support (both
     //    derived from the same sub-field, a condition of the interpolation). The
     //    load of each step is read by linear interpolation,
-    //    `load_evo.interpolate(t)`. A non-linear history would only add
+    //    `load_evo.interpolate_node_field`. A non-linear history would only add
     //    keyframes. ─────────────────────────────────────────────────────────────
     let zero_frame = load_unit.map_all(|_| 0.0);
     let full_frame = load_unit.map_all(|v| v * p_max);
-    let load_curve = SubEvolution::new(
+    let load_curve = SubEvolution::from_node_fields(
         vec![
-            (0.0, SubValue::Node(zero_frame)),
-            (1.0, SubValue::Node(full_frame)),
+            (0.0, Handle::new(zero_frame)),
+            (1.0, Handle::new(full_frame)),
         ],
         OutOfRange::Clamp,
     )?;
@@ -228,9 +226,7 @@ fn main() -> Result<()> {
         // interpolation of the Evolution (nodal force field of the step).
         let t = step as f64 / nsteps as f64;
         let load_p = p_max * t; // nominal shear at the tip (for the display)
-        let Interpolated::Node(load_scaled) = load_evo.interpolate(t, None)? else {
-            unreachable!("evolution with nodal values")
-        };
+        let load_scaled = load_evo.interpolate_node_field(Input::Uniform(&[("absc1", t)]), None)?;
         // Norm of the step load (relative scale of the residual): xᵀx of the field.
         let ext_norm = load_scaled.norm(2, None);
         let tol = 1e-6 * ext_norm + 1e-12;

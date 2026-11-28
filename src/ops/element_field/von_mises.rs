@@ -149,7 +149,7 @@ pub fn von_mises(
 
         let reads = carried(space_dim);
         let names: Vec<String> = reads.iter().map(|&(_, name)| name.to_string()).collect();
-        let input = stress.sub_for_fespace_with(&fespace, &names)?;
+        let input = stress.sub_for_fespace_with(&fespace, &names, &[])?;
         // Where each carried component sits in the input row, resolved once.
         let refs: Vec<&str> = reads.iter().map(|&(_, name)| name).collect();
         let at = input

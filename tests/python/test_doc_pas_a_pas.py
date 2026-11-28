@@ -84,6 +84,7 @@ data = {
     "loads": pc.Evolution(
         [(0.0, _temperature_imposee(20.0)), (100.0, _temperature_imposee(220.0))],
         out_of_range="clamp",
+        abscissa_type="t",
     ),
     "initial": {"temperature": pc.NodeField(maillage, ["T"]) + 20.0},
     "t_ref": 20.0,  # the stress-free temperature

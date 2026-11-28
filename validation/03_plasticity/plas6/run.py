@@ -71,7 +71,7 @@ def main(out: str | None = None) -> dict[str, float]:
         "model": model,
         "times": TIMES,
         "materials": materials,
-        "loads": pc.Evolution([(0.0, unit * 0.0), (1.0, unit)]),
+        "loads": pc.Evolution([(0.0, unit * 0.0), (1.0, unit)], abscissa_type="t"),
     }
     pc.stepping.step_by_step(data)
 
