@@ -117,13 +117,13 @@ assert (
 assert dernier["behaviour"].abs().max("sigma_xx") < 1e3
 
 # ANCHOR: procedures
-# The same computation, one procedure at a time: what step_by_step does.
-options = pc.stepping.resolve_options(data)  # PAS_DEFA
-probleme = pc.stepping.describe_problem(data, options)  # PAS_MODL
-etat = pc.stepping.initial_state(data, probleme, options)  # PAS_INIT
-instant, _ = pc.stepping.adjust_time_step(etat, 100.0, None)  # PAS_AJUSTE
-chaleur = pc.stepping.heat_step(data, probleme, etat, instant, options)  # TRANSNON
-meca = pc.stepping.mechanical_step(  # UNPAS
+# The same computation, one function at a time: what step_by_step does.
+options = pc.stepping.resolve_options(data)
+probleme = pc.stepping.describe_problem(data, options)
+etat = pc.stepping.initial_state(data, probleme, options)
+instant, _ = pc.stepping.adjust_time_step(etat, 100.0, None)
+chaleur = pc.stepping.heat_step(data, probleme, etat, instant, options)
+meca = pc.stepping.mechanical_step(
     data, probleme, etat, instant, chaleur.temperature, options
 )
 materiaux_fin = pc.stepping.materials_at(probleme, chaleur.temperature, instant)
@@ -136,5 +136,5 @@ assert abs(
 ) <= 1e-9 * abs(data["results"][1]["displacement"].value(noeud(4, 2), "u_x"))
 assert materiaux_fin.min("E") < 200e9  # softened by the heat
 resultats = {"results": []}
-pc.stepping.store_step(resultats, probleme, etat, options, initial=True)  # PAS_RESU
+pc.stepping.store_step(resultats, probleme, etat, options, initial=True)
 assert resultats["results"][0]["time"] == 0.0
