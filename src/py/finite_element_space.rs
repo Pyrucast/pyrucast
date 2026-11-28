@@ -297,3 +297,4 @@ class PySubFiniteElementSpace:
     "#
 );
 crate::impl_dump_pymethod!(handle PySubFiniteElementSpace, handle);
+crate::impl_identity_pymethods!(PySubFiniteElementSpace, handle);

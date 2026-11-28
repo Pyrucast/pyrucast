@@ -146,6 +146,7 @@ impl PyCoords {
 }
 
 crate::impl_dump_pymethod!(handle PyCoords, handle);
+crate::impl_identity_pymethods!(PyCoords, handle);
 
 /// The context `Coords.in_config(config)` returns: entering makes `config`
 /// active, leaving makes the configuration found on entry active again.

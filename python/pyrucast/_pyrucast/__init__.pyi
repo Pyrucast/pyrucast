@@ -375,6 +375,14 @@ class Coords:
         Print the full content (third display level) to stdout: values /
         topology, beyond `repr`'s bounded structure. Returns nothing.
         """
+    def __eq__(self, other: Coords) -> builtins.bool:
+        r"""
+        `a == b`: the same object, not merely the same content.
+        """
+    def __hash__(self) -> builtins.int:
+        r"""
+        The hash of the object's identity, consistent with `==`.
+        """
 
 @typing.final
 class Element:
@@ -5447,6 +5455,14 @@ class SubFiniteElementSpace:
         Print the full content (third display level) to stdout: values /
         topology, beyond `repr`'s bounded structure. Returns nothing.
         """
+    def __eq__(self, other: SubFiniteElementSpace) -> builtins.bool:
+        r"""
+        `a == b`: the same object, not merely the same content.
+        """
+    def __hash__(self) -> builtins.int:
+        r"""
+        The hash of the object's identity, consistent with `==`.
+        """
 
 @typing.final
 class SubMatrix:
@@ -5707,6 +5723,14 @@ class SubMesh:
         r"""
         Print the full content (third display level) to stdout: values /
         topology, beyond `repr`'s bounded structure. Returns nothing.
+        """
+    def __eq__(self, other: SubMesh) -> builtins.bool:
+        r"""
+        `a == b`: the same object, not merely the same content.
+        """
+    def __hash__(self) -> builtins.int:
+        r"""
+        The hash of the object's identity, consistent with `==`.
         """
 
 @typing.final

@@ -82,6 +82,12 @@ mesure \\( |J| \\) et les dérivées \\( \partial N_i/\partial x_a \\). Un point
 s'y désigne par le rang de la maille dans la zone et le rang du point de Gauss
 dans la maille.
 
+Deux sous-espaces sont égaux (`==`) quand ils sont le **même objet** : `fes[0]
+== fes[0]` est vrai, alors qu'un espace construit une seconde fois sur le même
+maillage donne des sous-espaces différents, de même contenu. Un sous-espace
+peut donc servir de clé de dictionnaire, par exemple pour ranger des lois
+par [support](evolution.md#où-sapplique-une-loi).
+
 ```python
 {{#include ../../tests/python/test_doc_conteneurs.py:fes_lire}}
 ```
