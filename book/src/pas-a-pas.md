@@ -39,18 +39,18 @@ déplacements, `behaviour` contient la contrainte qu'écrit la loi (`S_*` ou
 
 ### Les entrées
 
-| clé | rôle | Cast3M |
-|---|---|---|
-| `model` | modèle complet : physiques, contraintes, charges portées | `MODELE` |
-| `times` | instants calculés | `TEMPS_CALCULES` |
-| `save_times` | instants enregistrés (défaut : `times`) | `TEMPS_SAUVES` |
-| `materials` | champ matériau, ou `Evolution` de champs dans le temps | `CARACTERISTIQUES` |
-| `material_laws` | lois scalaires de l'état, `E(T)`, `σ_y(T, φ)`, `E(t)`…, chacune sur son support ([Évolution](evolution.md#où-sapplique-une-loi)) | `VARI` |
-| `loads` | charges nodales et valeurs imposées, champ ou `Evolution` | `CHARGEMENT` |
-| `variables` | variables imposées aux points de Gauss, champ par éléments ou `Evolution` de tels champs : sa composante `T` est la température imposée, sans modèle thermique ; les autres (`phi`…) sont lues par les lois | `CHARGEMENT 'T'` |
-| `initial` | `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration` ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`), température uniforme `t_ref` | indice 0 des tables |
-| `t_ref` | température sans dilatation | `TEMPERATURE_REFERENCE` |
-| `hooks` | procédures utilisateur, par nom (`HOOKS`) | `REEV_MEC`, `PERSO1`, `AUTOPILO`… |
+| clé | rôle |
+|---|---|
+| `model` | modèle complet : physiques, contraintes, charges portées |
+| `times` | instants calculés |
+| `save_times` | instants enregistrés (défaut : `times`) |
+| `materials` | champ matériau, ou `Evolution` de champs dans le temps |
+| `material_laws` | lois scalaires de l'état, `E(T)`, `σ_y(T, φ)`, `E(t)`…, chacune sur son support ([Évolution](evolution.md#où-sapplique-une-loi)) |
+| `loads` | charges nodales et valeurs imposées, champ ou `Evolution` |
+| `variables` | variables imposées aux points de Gauss, champ par éléments ou `Evolution` de tels champs : sa composante `T` est la température imposée, sans modèle thermique ; les autres (`phi`…) sont lues par les lois |
+| `initial` | `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration` ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`) et, avec un modèle thermique, une température uniforme `t_ref` |
+| `t_ref` | température sans dilatation |
+| `hooks` | procédures utilisateur, par nom (`HOOKS`) |
 
 Une `Evolution` donnée à `materials`, `loads` ou `variables` est lue au
 temps courant sous le nom `t` : elle se construit avec `abscissa_type="t"`
@@ -84,7 +84,7 @@ Une limite : une loi s'évalue aux points de Gauss des modèles qui portent un
 comportement (`modèle.fespace()`). Un modèle qui lit un matériau sans porter de
 comportement, comme la charge `flux` et sa densité, n'en reçoit pas.
 
-Les réglages et leurs valeurs par défaut sont ceux de `PAS_DEFA` :
+Les réglages et leurs valeurs par défaut :
 `precision` et `strain_precision` (1e-4), `max_iterations` (49, 250 en
 convergence forcée ou piloté), `delta_iterations` (10), `max_substeps` (100),
 `forced_convergence` (vrai), `relaxation` (1), `acceleration` (vrai),
