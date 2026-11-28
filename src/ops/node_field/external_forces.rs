@@ -97,7 +97,12 @@ pub fn external_forces(model: &Model, materials: &ElementField) -> Result<NodeFi
                         })?;
                         let mat = materials.sub_for_fespace_with(
                             &domain.material_fespace(),
-                            &domain.material_components(),
+                            &domain
+                                .material_components()
+                                .iter()
+                                .map(String::as_str)
+                                .collect::<Vec<_>>(),
+                            domain.optional_material_components(),
                         )?;
                         let guard = mat.read();
                         // Resolved once for the zone, before the parallel region.

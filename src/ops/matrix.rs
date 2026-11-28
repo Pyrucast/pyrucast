@@ -249,7 +249,11 @@ pub fn assemble_kind(
                     // mechanical `E`/`nu` on one mesh) resolves each physics'
                     // own zone without an explicit consolidate.
                     let m = match sub.material_components() {
-                        Some(required) => materials.sub_for_fespace_with(&fespace, &required)?,
+                        Some(required) => materials.sub_for_fespace_with(
+                            &fespace,
+                            &required.iter().map(String::as_str).collect::<Vec<_>>(),
+                            sub.optional_material_components(),
+                        )?,
                         None => materials.sub_for_fespace(&fespace)?,
                     };
                     Some(m)

@@ -126,7 +126,12 @@ pub fn internal_forces(
                         })?;
                         let material = materials.sub_for_fespace_with(
                             &domain.material_fespace(),
-                            &domain.material_components(),
+                            &domain
+                                .material_components()
+                                .iter()
+                                .map(String::as_str)
+                                .collect::<Vec<_>>(),
+                            domain.optional_material_components(),
                         )?;
                         // What the term applies `Bᵀ` to: the law's output when
                         // there is a law, the primal itself at the Gauss points

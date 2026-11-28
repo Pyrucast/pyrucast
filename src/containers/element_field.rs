@@ -948,7 +948,8 @@ impl ElementField {
     }
 
     /// The **unique** [`SubElementField`] on `subfespace` that carries **every**
-    /// component in `required`.
+    /// component in `required` — and, with it, whatever of `optional` the
+    /// support carries.
     ///
     /// Like [`sub_for_fespace`](Self::sub_for_fespace) but discriminates zones by
     /// their component set, not by support alone. A support may then legitimately
@@ -956,38 +957,67 @@ impl ElementField {
     /// zones a union leaves side by side (`k` for conduction, `E`/`nu` for
     /// elasticity on one shared mesh) — and each caller resolves *its own* zone by
     /// naming the components it needs, without an explicit
-    /// [`consolidate`](crate::ops::element_field::consolidate). It stays
-    /// safe: it never silently returns the first of several — it errors if **no**
-    /// zone carries the full set, or if **more than one** does (a genuine
-    /// ambiguity the caller must resolve). `required` must be non-empty (an empty
-    /// set matches every zone and is a caller error).
+    /// [`consolidate`](crate::ops::element_field::consolidate).
+    ///
+    /// `optional` names what the caller reads when it is there (a density, a
+    /// radiation constant): such a component in **another** zone of the support
+    /// would never be read, so it is refused rather than ignored. Checking the
+    /// optional components alone suffices — a field never carries one component
+    /// in two zones of a support.
+    ///
+    /// It never silently returns the first of several. Errors:
+    /// - no zone carries the full set — with a hint to fuse the zones when the
+    ///   required components are spread over several of them;
+    /// - more than one zone does (a genuine ambiguity the caller must resolve);
+    /// - an optional component lies in a zone apart.
+    ///
+    /// `required` must be non-empty (an empty set matches every zone and is a
+    /// caller error).
     pub(crate) fn sub_for_fespace_with(
         &self,
         subfespace: &Handle<SubFiniteElementSpace>,
-        required: &[String],
+        required: &[&str],
+        optional: &[&str],
     ) -> Result<Handle<SubElementField>> {
-        let mut matching: Vec<Handle<SubElementField>> = Vec::new();
-        for h in self.subs_for_fespace(subfespace) {
-            let carries_all = {
-                let comps = h.read().components().to_vec();
-                required.iter().all(|r| comps.contains(r))
-            };
-            if carries_all {
-                matching.push(h);
+        let zones = self.subs_for_fespace(subfespace);
+        let carries = |h: &Handle<SubElementField>, name: &str| {
+            h.read().components().iter().any(|c| c == name)
+        };
+        let mut matching: Vec<&Handle<SubElementField>> = zones
+            .iter()
+            .filter(|h| required.iter().all(|r| carries(h, r)))
+            .collect();
+        let found = match matching.len() {
+            1 => matching.pop().expect("length checked to be 1").clone(),
+            0 if required.iter().all(|r| zones.iter().any(|h| carries(h, r))) => {
+                return Err(PyrucastError::Message(format!(
+                    "the components {required:?} are spread over several zones on the FE \
+                     space {subfespace} — fuse them with element_field::consolidate"
+                )))
+            }
+            0 => {
+                return Err(PyrucastError::Message(format!(
+                    "no SubElementField on the FE space {subfespace} carries \
+                     all of {required:?} — supply it via material_field"
+                )))
+            }
+            n => {
+                return Err(PyrucastError::Message(format!(
+                    "{n} SubElementFields on the FE space {subfespace} each \
+                     carry all of {required:?}; the zone is ambiguous — fuse them with \
+                     element_field::consolidate or narrow the components"
+                )))
+            }
+        };
+        for h in zones.iter().filter(|h| !h.same_object(&found)) {
+            if let Some(name) = optional.iter().find(|o| carries(h, o)) {
+                return Err(PyrucastError::Message(format!(
+                    "'{name}' is on the FE space {subfespace} in a zone apart from \
+                     {required:?} — fuse them with element_field::consolidate"
+                )));
             }
         }
-        match matching.len() {
-            1 => Ok(matching.pop().expect("length checked to be 1")),
-            0 => Err(PyrucastError::Message(format!(
-                "no SubElementField on the FE space {subfespace} carries \
-                 all of {required:?} — supply it via material_field"
-            ))),
-            n => Err(PyrucastError::Message(format!(
-                "{n} SubElementFields on the FE space {subfespace} each \
-                 carry all of {required:?}; the zone is ambiguous — fuse them with \
-                 element_field::consolidate or narrow the components"
-            ))),
-        }
+        Ok(found)
     }
 
     /// The zone on `subfespace` handed to a consumer that reads `names`.
@@ -1712,5 +1742,70 @@ mod tests {
             assert!(back.get(i).unwrap().same_object(&zone.read().support()));
         }
         assert!(back.get(2).unwrap().same_object(&fes.get(0).unwrap()));
+    }
+
+    /// Two zones on one support, `E`/`nu` and `rho` apart.
+    fn required_beside_optional() -> (Handle<SubFiniteElementSpace>, ElementField) {
+        let fes = make_tri3_subfespace();
+        let mut field = ElementField::from_sub(
+            SubElementField::from_uniform_per_component(
+                fes.clone(),
+                vec!["E".into(), "nu".into()],
+                &[1.0, 0.3],
+            )
+            .unwrap(),
+        );
+        field
+            .add_sub(Handle::new(
+                SubElementField::from_uniform_per_component(
+                    fes.clone(),
+                    vec!["rho".into()],
+                    &[2.0],
+                )
+                .unwrap(),
+            ))
+            .unwrap();
+        (fes, field)
+    }
+
+    /// An optional component in a zone apart would never be read: refused,
+    /// with the way out; fused, it is read with the required ones.
+    #[test]
+    fn an_optional_component_in_a_zone_apart_is_refused() {
+        let (fes, field) = required_beside_optional();
+        let err = field
+            .sub_for_fespace_with(&fes, &["E", "nu"], &["rho"])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("'rho' is on the FE space"), "{err}");
+        assert!(err.contains("element_field::consolidate"), "{err}");
+        // A caller that reads no optional component is handed its zone.
+        assert!(field.sub_for_fespace_with(&fes, &["E", "nu"], &[]).is_ok());
+        let fused = crate::ops::element_field::consolidate(&field).unwrap();
+        let zone = fused
+            .sub_for_fespace_with(&fes, &["E", "nu"], &["rho"])
+            .unwrap();
+        assert_eq!(zone.read().value(0, 0, "rho").unwrap(), 2.0);
+    }
+
+    /// Required components spread over several zones: the message says to fuse
+    /// them, not to supply what is there.
+    #[test]
+    fn required_components_spread_over_zones_say_consolidate() {
+        let (fes, field) = required_beside_optional();
+        let err = field
+            .sub_for_fespace_with(&fes, &["E", "rho"], &[])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("spread over several zones"), "{err}");
+        assert!(err.contains("element_field::consolidate"), "{err}");
+        let missing = field
+            .sub_for_fespace_with(&fes, &["E", "k"], &[])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            missing.contains("supply it via material_field"),
+            "{missing}"
+        );
     }
 }

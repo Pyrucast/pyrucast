@@ -172,7 +172,7 @@ fn dilation_zone(
     // several component-disjoint material zones (e.g. thermal `k` + mechanical
     // `E`/`nu`/`alpha`) resolves the expansion zone without an explicit
     // consolidate.
-    let mat_sub = material.sub_for_fespace_with(subfespace, &[ALPHA.to_string()])?;
+    let mat_sub = material.sub_for_fespace_with(subfespace, &[ALPHA], &[])?;
     let space_dim = subfespace.read().space_dim();
 
     // Where the two values sit, resolved **once** for the zone — which is

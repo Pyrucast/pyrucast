@@ -194,8 +194,16 @@ fn apply(
             .iter()
             .map(|c| c.to_string())
             .collect();
-        let input = field.sub_for_fespace_with(&fespace, &reads)?;
-        let material = materials.sub_for_fespace_with(&fespace, &contract)?;
+        let input = field.sub_for_fespace_with(
+            &fespace,
+            &reads.iter().map(String::as_str).collect::<Vec<_>>(),
+            &[],
+        )?;
+        let material = materials.sub_for_fespace_with(
+            &fespace,
+            &contract.iter().map(String::as_str).collect::<Vec<_>>(),
+            &[],
+        )?;
 
         // Where each value sits, resolved once for the zone.
         let read_refs: Vec<&str> = reads.iter().map(String::as_str).collect();

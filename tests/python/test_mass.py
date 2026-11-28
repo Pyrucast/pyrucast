@@ -94,3 +94,24 @@ def test_model_mass_matrix_method():
     tol = 1e-12
     for j, coef in enumerate([4.0, 2.0, 1.0, 2.0]):
         assert abs(m.get(n[0], "f_x", n[j], "u_x") - rho * coef / 36.0) < tol
+
+
+def test_a_density_in_a_zone_apart_is_refused():
+    # `rho` is optional for elasticity: beside the zone of `E` and `nu` on the
+    # same support it would never be read, so the mass refuses it and says how
+    # to fuse them; fused, it is read.
+    fes, _ = _unit_quad()
+    model = pyrucast.model.elasticity(fes, "plane_stress")
+    space = model.fespace()
+    apart = pyrucast.ElementField(
+        space, [("E", 1.0), ("nu", 0.3)]
+    ) | pyrucast.ElementField(space, [("rho", 2.0)])
+    try:
+        pyrucast.matrix.mass(model, apart)
+        raise AssertionError("a density in a zone apart is refused")
+    except RuntimeError as error:
+        assert "'rho' is on the FE space" in str(error)
+        assert "element_field::consolidate" in str(error)
+    fused = pyrucast.element_field.consolidate(apart)
+    total = sum(e[-1] for e in pyrucast.matrix.mass(model, fused).entries())
+    assert abs(total - 2.0 * 2 * 1.0) < 1e-12  # n·ρ·V, two directions

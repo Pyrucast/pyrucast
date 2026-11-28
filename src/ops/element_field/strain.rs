@@ -117,8 +117,13 @@ pub fn strain(
             StrainOperator::Gradient => gradient_zone(&fespace, &view, &unknowns)?,
             StrainOperator::Value => interp_to_gauss_zone(&fespace, &view, &unknowns)?,
             StrainOperator::Beam => {
-                let material = materials
-                    .sub_for_fespace_with(&law.material_fespace(), &law.material_components())?;
+                // The beam reads its contract by name: no optional component.
+                let contract = law.material_components();
+                let material = materials.sub_for_fespace_with(
+                    &law.material_fespace(),
+                    &contract.iter().map(String::as_str).collect::<Vec<_>>(),
+                    &[],
+                )?;
                 beam_deformation_zone(&fespace, &view, &unknowns, &material)?
             }
             StrainOperator::Shell(formulation) => {
