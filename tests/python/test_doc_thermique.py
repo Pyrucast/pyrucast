@@ -56,7 +56,7 @@ print(gradient[0].value(0, 0, "grad_T_x"))  # -5.0
 repos = pyrucast.element_field.initial_state(
     modele, materiaux
 )  # l'état de départ de la loi
-flux = pyrucast.element_field.integrate_behavior(modele, gradient, materiaux, repos)
+flux = pyrucast.element_field.integrate_behavior(modele, gradient, repos, materiaux)
 print(flux[0].value(0, 0, "flux_x"))  # -10.0 = k·∂T/∂x
 
 f_int = pyrucast.node_field.internal_forces(modele, flux, T, materiaux)
@@ -119,7 +119,7 @@ T = pyrucast.NodeField(carre, ["T"])
 T.unit().set_uniform("T", 1000.0)  # en kelvins
 entree = pyrucast.element_field.strain(modele, T, materiaux)  # ∇T dedans, T au bord
 repos = pyrucast.element_field.initial_state(modele, materiaux)
-sortie = pyrucast.element_field.integrate_behavior(modele, entree, materiaux, repos)
+sortie = pyrucast.element_field.integrate_behavior(modele, entree, repos, materiaux)
 print(sortie[1].value(0, 0, "flux"))  # 44995.55… = σε(T⁴ − T∞⁴)
 
 K = pyrucast.matrix.stiffness(modele, materiaux)  # film linéarisé en T∞

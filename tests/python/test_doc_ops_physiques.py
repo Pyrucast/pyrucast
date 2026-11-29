@@ -146,7 +146,7 @@ state = pyrucast.element_field.initial_state(
 for step in range(1, nsteps + 1):
     # the step's load → Newton loop on u
     eps = pyrucast.element_field.deformation(u, fes)  # ε(B)
-    out = pyrucast.element_field.integrate_behavior(model, eps, materials, prev=state)
+    out = pyrucast.element_field.integrate_behavior(model, eps, state, materials)
     # internal forces, residual, correction of u
     state = out  # commit: prev ← VAR1 for the next step
 # ANCHOR_END: element_field-integrate_behavior
@@ -170,7 +170,7 @@ eps = pyrucast.element_field.beam_deformation(solution, fes, materials)  # (κ, 
 repos = pyrucast.element_field.initial_state(
     model, materials
 )  # the starting state of the law
-forces = pyrucast.element_field.integrate_behavior(model, eps, materials, repos)
+forces = pyrucast.element_field.integrate_behavior(model, eps, repos, materials)
 # forces carries the moment M = E·I·κ and the shear force V = G·A_s·γ.
 # ANCHOR_END: element_field-beam_deformation
 assert len(forces) == 1
@@ -196,7 +196,7 @@ eps = pyrucast.element_field.shell_deformation(solution, fes, "thick")
 repos = pyrucast.element_field.initial_state(
     model, materials
 )  # the starting state of the law
-forces = pyrucast.element_field.integrate_behavior(model, eps, materials, repos)
+forces = pyrucast.element_field.integrate_behavior(model, eps, repos, materials)
 # forces carries the membrane resultants N, the bending ones M, the
 # drilling moment M_drill, and — in `thick` — the shear force Q.
 # ANCHOR_END: element_field-shell_deformation
@@ -216,7 +216,7 @@ eps = pyrucast.element_field.deformation(solution, fes)  # ε = B·u
 repos = pyrucast.element_field.initial_state(
     model, materials
 )  # the starting state of the law
-sig = pyrucast.element_field.integrate_behavior(model, eps, materials, repos)  # σ
+sig = pyrucast.element_field.integrate_behavior(model, eps, repos, materials)  # σ
 f_int = pyrucast.node_field.internal_forces(model, sig, solution, materials)
 # The other side of the balance. Elasticity alone has no given term: the field
 # comes back empty, and everything external comes from the hand-built loading.

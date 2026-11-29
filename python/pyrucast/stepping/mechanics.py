@@ -129,8 +129,8 @@ def integrate_increment(problem, solution, step, behaviour_start):
     behaviour = element_field.integrate_behavior(
         problem.mechanics_domain,
         strain,
-        step.materials,
         behaviour_start,
+        step.materials,
         dt=step.t_end - step.t_start,
     )
     return strain, behaviour

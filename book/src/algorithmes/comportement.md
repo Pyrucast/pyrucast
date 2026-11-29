@@ -23,7 +23,7 @@ part de `f_0`. C'est pourquoi le matériau est un argument. Les sous-modèles de
 contrainte, qui n'ont pas de loi, sont ignorés. La méthode
 `modele.initial_state(materiaux)` fait de même.
 
-## `integrate_behavior(model, deformation, materials, prev, dt=None)` → `ElementField`
+## `integrate_behavior(model, deformation, prev, materials, dt=None)` → `ElementField`
 
 {{#pyalgo element_field.integrate_behavior}}
 

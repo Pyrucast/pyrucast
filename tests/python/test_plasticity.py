@@ -54,7 +54,7 @@ def test_plasticity_caps_at_yield_plane_stress():
     u = _uniform_strain(c, nodes, 1e-2)
     strain = pyrucast.element_field.deformation(u, fes)
     state = pyrucast.element_field.integrate_behavior(
-        model, strain, materials, pyrucast.element_field.initial_state(model, materials)
+        model, strain, pyrucast.element_field.initial_state(model, materials), materials
     )
     sub = state[0]
     # Output carries stress + plastic-strain state + cumulated p.
@@ -83,7 +83,7 @@ def test_plasticity_elastic_below_yield():
     u = _uniform_strain(c, nodes, 1e-4)
     strain = pyrucast.element_field.deformation(u, fes)
     state = pyrucast.element_field.integrate_behavior(
-        model, strain, materials, pyrucast.element_field.initial_state(model, materials)
+        model, strain, pyrucast.element_field.initial_state(model, materials), materials
     )
     sub = state[0]
     for g in range(sub.gauss_count):

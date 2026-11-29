@@ -70,7 +70,7 @@ def _thermal_load(model, materials, eps_th, fes):
     forms `Σ f_int` from a solution.
     """
     sig_th = pyrucast.element_field.integrate_behavior(
-        model, eps_th, materials, pyrucast.element_field.initial_state(model, materials)
+        model, eps_th, pyrucast.element_field.initial_state(model, materials), materials
     )
     # The tensor's divergence, renamed into dual rows: the operator is
     # geometric, this is where we say these are forces.
@@ -122,8 +122,8 @@ def test_fully_constrained_bar_thermal_stress():
     sigma = pyrucast.element_field.integrate_behavior(
         model,
         pyrucast.element_field.deformation(u, fes) - eps_th,
-        materials,
         pyrucast.element_field.initial_state(model, materials),
+        materials,
     )
     expected = -E * ALPHA * DT
     for zone in range(len(sigma)):
@@ -168,8 +168,8 @@ def test_free_bar_expands_without_stress():
     sigma = pyrucast.element_field.integrate_behavior(
         model,
         pyrucast.element_field.deformation(u, fes) - eps_th,
-        materials,
         pyrucast.element_field.initial_state(model, materials),
+        materials,
     )
     for zone in range(len(sigma)):
         sub = sigma[zone]

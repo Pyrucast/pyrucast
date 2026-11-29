@@ -91,7 +91,7 @@ def _solve_thermal(model, materials, fes, c, grid):
         model, _uniform_temperature(c, grid, fes, T_REF + DT), materials, T_REF
     )
     sig_th = pyrucast.element_field.integrate_behavior(
-        model, eps_th, materials, pyrucast.element_field.initial_state(model, materials)
+        model, eps_th, pyrucast.element_field.initial_state(model, materials), materials
     )
     # A **load**, not a residual: the divergence of the prescribed tensor, hence
     # the geometric operator. They are then renamed into dual rows — that is
@@ -106,8 +106,8 @@ def _solve_thermal(model, materials, fes, c, grid):
     sigma = pyrucast.element_field.integrate_behavior(
         model,
         pyrucast.element_field.deformation(u, fes) - eps_th,
-        materials,
         pyrucast.element_field.initial_state(model, materials),
+        materials,
     )
     return u, sigma
 

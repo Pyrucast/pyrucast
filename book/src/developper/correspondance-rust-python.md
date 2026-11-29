@@ -265,7 +265,7 @@ par la sortie.
 | `material_field(model: &Model, components_and_values: &[(&str, f64)]) -> ElementField` | `material_field(model, components_and_values) -> ElementField` |
 | `material_field_per_sub_model(model: &Model, per_sub_model: &[&[(&str, f64)]]) -> ElementField` | `material_field_per_sub_model(model, components_and_values_per_sub_model) -> ElementField` |
 | `behavior::initial_state(model: &Model, materials: &ElementField) -> ElementField` | `initial_state(model, materials) -> ElementField` (l'état de repos, `prev` du premier pas) |
-| `behavior::integrate(model: &Model, deformation: &ElementField, prev: &ElementField, materials: &ElementField, dt: Option<f64>) -> ElementField` | `integrate_behavior(model, deformation, materials, prev, dt=None) -> ElementField` (l'intégration de la loi de comportement sur un pas ; aussi `model.integrate_behavior(deformation, materials, prev, dt=None)`) |
+| `behavior::integrate(model: &Model, deformation: &ElementField, prev: &ElementField, materials: &ElementField, dt: Option<f64>) -> ElementField` | `integrate_behavior(model, deformation, prev, materials, dt=None) -> ElementField` (l'intégration de la loi de comportement sur un pas ; aussi `model.integrate_behavior(deformation, prev, materials, dt=None)`) |
 
 ### `ops::finite_element_space` — opérateurs produisant un espace éléments finis
 

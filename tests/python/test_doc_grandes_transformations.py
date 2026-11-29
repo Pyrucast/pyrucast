@@ -49,7 +49,7 @@ u = _mouvement(maillage, noeuds, [[c60, -s60], [s60, c60]])
 # A rigid rotation of 60°: the strain, the stress and the forces are zero.
 E = solide.strain(u, materiaux)  # E_xx, E_xy, E_yy, E_zz
 repos = solide.initial_state(materiaux)  # l'état de départ de la loi
-S = solide.integrate_behavior(E, materiaux, repos)  # S_xx, S_yy, S_zz, S_xy
+S = solide.integrate_behavior(E, repos, materiaux)  # S_xx, S_yy, S_zz, S_xy
 F = pc.element_field.deformation(u, fes, "gradient")
 P = pc.element_field.stress_measure(S, F, "pk1")  # P = F S
 f_int = solide.internal_forces(P, u, materiaux)  # ∫ P·∇₀N dV₀
@@ -73,12 +73,12 @@ tourne = _mouvement(maillage, noeuds, [[1.2 * c60, -s60], [1.2 * s60, c60]])
 u = etire
 
 # ANCHOR: element_field-stress_measure
-S = solide.integrate_behavior(solide.strain(u, materiaux), materiaux, repos)
+S = solide.integrate_behavior(solide.strain(u, materiaux), repos, materiaux)
 F = pc.element_field.deformation(u, fes, "gradient")
 sigma = pc.element_field.stress_measure(S, F, "cauchy")  # J⁻¹ F S Fᵀ
 # ANCHOR_END: element_field-stress_measure
 sxx = sigma[0].value(0, 0, "sigma_xx")
-S_t = solide.integrate_behavior(solide.strain(tourne, materiaux), materiaux, repos)
+S_t = solide.integrate_behavior(solide.strain(tourne, materiaux), repos, materiaux)
 F_t = pc.element_field.deformation(tourne, fes, "gradient")
 sigma_t = pc.element_field.stress_measure(S_t, F_t, "cauchy")[0]
 # σ' = R σ Rᵀ with σ = diag(σ_xx, σ_yy): its trace is unchanged, and
@@ -112,7 +112,7 @@ assert noeuds[2].position() == [2.0, 0.0]
 # S_xx = T_xx / 1.2², and the nominal stress is P_xx = T_xx / 1.2.
 hencky = pc.model.elasticity(fes, "plane_strain", strain_measure="hencky")
 T = hencky.integrate_behavior(
-    hencky.strain(etire, materiaux), materiaux, hencky.initial_state(materiaux)
+    hencky.strain(etire, materiaux), hencky.initial_state(materiaux), materiaux
 )
 assert [z.components() for z in T] == [["T_xx", "T_yy", "T_zz", "T_xy"]]
 F = pc.element_field.deformation(etire, fes, "gradient")
@@ -171,7 +171,7 @@ deplacement[0].set_value(b, "u_y", 1.5 * s60)
 cable = pc.model.truss(fes_barre, strain_measure="green_lagrange")
 section = pc.element_field.material_field(cable, [("E", 100.0), ("A", 2.0)])
 repos = cable.initial_state(section)  # l'état de départ de la loi
-S_n = cable.integrate_behavior(cable.strain(deplacement, section), section, repos)
+S_n = cable.integrate_behavior(cable.strain(deplacement, section), repos, section)
 F = pc.element_field.deformation(deplacement, fes_barre, "gradient")
 P = pc.element_field.stress_measure(S_n, F, "pk1")  # S_n F t₀, along the chord
 n = pc.element_field.stress_measure(S_n, F, "cauchy")  # λ S_n, the true force

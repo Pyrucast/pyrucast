@@ -99,7 +99,7 @@ def _laws(problem, temperature, materials, dt, prev):
     with _on_current(problem):
         strain = element_field.strain(problem.heat_domain, temperature, materials)
         return element_field.integrate_behavior(
-            problem.heat_domain, strain, materials, prev, dt=dt
+            problem.heat_domain, strain, prev, materials, dt=dt
         )
 
 

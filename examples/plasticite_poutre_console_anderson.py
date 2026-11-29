@@ -261,7 +261,7 @@ def main():
         def residual_at(u, state=state, load_scaled=load_scaled):
             strain = pyrucast.element_field.deformation(u, fes)
             out = pyrucast.element_field.integrate_behavior(
-                model, strain, materials, state
+                model, strain, state, materials
             )
             f_int = pyrucast.node_field.internal_forces(model, out, u, materials)
             f_ext = pyrucast.node_field.restrict_like(load_scaled, f_int)

@@ -65,7 +65,7 @@ def main(out: str | None = None) -> dict[str, float]:
 
     strain = pc.element_field.strain(model, u, materials)
     forces = pc.element_field.integrate_behavior(
-        model, strain, materials, pc.element_field.initial_state(model, materials)
+        model, strain, pc.element_field.initial_state(model, materials), materials
     )
     at_a = pc.node_field.to_nodes(forces)
 

@@ -158,7 +158,7 @@ def main():
             # ε(u) → behaviour input (ε | VAR0) → σ, VAR1 (COMP).
             strain = pyrucast.element_field.deformation(u, fes)
             out = pyrucast.element_field.integrate_behavior(
-                model, strain, materials, state
+                model, strain, state, materials
             )
             # Internal forces F_int = ∫ Bᵀ σ dΩ (BSIG).
             f_int = pyrucast.node_field.internal_forces(model, out, u, materials)

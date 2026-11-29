@@ -845,7 +845,7 @@ pub fn material_field_per_sub_model(
 /// linear law the result is consistent with the assembled stiffness
 /// (`∫ Bᵀ·flux = K·u`); a non-linear law gives its exact response. Constraint
 /// sub-models, which have no law, are skipped; the zones of `deformation`,
-/// `materials` and `prev` are paired by FE subspace.
+/// `prev` and `materials` are paired by FE subspace.
 ///
 /// # Parameters
 ///
@@ -853,10 +853,10 @@ pub fn material_field_per_sub_model(
 /// - `deformation`: the input of the laws at the end of the step, `ε(B)` —
 ///   from `pyrucast.element_field.strain`, or a producer such as
 ///   `pyrucast.element_field.deformation` or `pyrucast.element_field.gradient`.
-/// - `materials`: the material field, zone by zone.
 /// - `prev`: the state at A, the output of the previous step (stress, internal
 ///   variables, strain at A); on a first step,
 ///   `pyrucast.element_field.initial_state(model, materials)`.
+/// - `materials`: the material field, zone by zone.
 /// - `dt`: the time increment; `None` when no law depends on the rate.
 ///
 /// # Returns
@@ -871,12 +871,12 @@ pub fn material_field_per_sub_model(
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
-#[pyo3(signature = (model, deformation, materials, prev, dt=None))]
+#[pyo3(signature = (model, deformation, prev, materials, dt=None))]
 pub fn integrate_behavior(
     model: PyRef<PyModel>,
     deformation: PyRef<PyElementField>,
-    materials: PyRef<PyElementField>,
     prev: PyRef<PyElementField>,
+    materials: PyRef<PyElementField>,
     dt: Option<f64>,
 ) -> PyResult<PyElementField> {
     let ef = crate::ops::element_field::behavior::integrate(

@@ -311,7 +311,7 @@ def main() -> None:
     gradient = pc.element_field.strain(conduction, dernier, conductivite)
     repos = pc.element_field.initial_state(conduction, conductivite)
     flux = -pc.element_field.integrate_behavior(
-        conduction, gradient, conductivite, repos
+        conduction, gradient, repos, conductivite
     )
 
     # FR — Deux composantes dans le plan de la pièce : selon X, puis selon Z.

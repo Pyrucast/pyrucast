@@ -69,8 +69,8 @@ def test_section_forces_cantilever():
     forces = pyrucast.element_field.integrate_behavior(
         model,
         deformation,
-        materials,
         pyrucast.element_field.initial_state(model, materials),
+        materials,
     )
     sub = forces[0]
     for cell in range(sub.cell_count):

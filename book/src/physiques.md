@@ -70,7 +70,7 @@ Chaque physique nomme ses variables :
 - l'**entrée du comportement** est ce que `strain(modele, solution, materiaux)`
   calcule depuis la solution : un gradient, une déformation, des courbures ;
 - la **sortie du comportement** est ce que rend
-  `integrate_behavior(modele, entrée, materiaux, prev, dt)` : le flux, la
+  `integrate_behavior(modele, entrée, prev, materiaux, dt)` : le flux, la
   contrainte ou les efforts, puis l'**état** que la loi relira au pas suivant
   (`prev`) ;
 - les **forces internes** (`pyrucast.node_field.internal_forces`) sont ce

@@ -50,7 +50,7 @@ def test_integrate_behavior_returns_weak_form_flux():
     model, fes, materials, t = _heat_setup(k=k)
     grad = pyrucast.element_field.gradient(t, fes)
     state = pyrucast.element_field.integrate_behavior(
-        model, grad, materials, pyrucast.element_field.initial_state(model, materials)
+        model, grad, pyrucast.element_field.initial_state(model, materials), materials
     )
     assert len(state) == 1
     sub = state[0]
@@ -82,7 +82,7 @@ def test_integrate_behavior_missing_material_errors():
     # Material field on the right subspace but lacking the "k" component.
     bad = pyrucast.ElementField(fes, ["unused"])
     for call in (
-        lambda: pyrucast.element_field.integrate_behavior(model, grad, bad, rest),
+        lambda: pyrucast.element_field.integrate_behavior(model, grad, rest, bad),
         lambda: pyrucast.element_field.initial_state(model, bad),
     ):
         try:

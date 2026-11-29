@@ -361,7 +361,7 @@ solution = _champ_nodal(
 # a temperature gradient for conduction.
 eps = couple.strain(solution, materiaux)
 repos = couple.initial_state(materiaux)  # the starting state of both laws
-etat = couple.integrate_behavior(eps, materiaux, repos)  # the laws
+etat = couple.integrate_behavior(eps, repos, materiaux)  # the laws
 f_int = couple.internal_forces(etat, solution, materiaux)  # Bᵀ: back to the nodes
 # ANCHOR_END: element_field-strain
 assert [z.components() for z in eps] == [

@@ -3598,7 +3598,7 @@ class Model:
         
         `RuntimeError` if the number of lists is not the number of sub-models.
         """
-    def integrate_behavior(self, deformation: ElementField, materials: ElementField, prev: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
+    def integrate_behavior(self, deformation: ElementField, prev: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
         r"""
         Integrate the constitutive laws of `model` over a step from A to B.
         
@@ -3607,7 +3607,7 @@ class Model:
         linear law the result is consistent with the assembled stiffness
         (`∫ Bᵀ·flux = K·u`); a non-linear law gives its exact response. Constraint
         sub-models, which have no law, are skipped; the zones of `deformation`,
-        `materials` and `prev` are paired by FE subspace.
+        `prev` and `materials` are paired by FE subspace.
         
         # Parameters
         
@@ -3615,10 +3615,10 @@ class Model:
         - `deformation`: the input of the laws at the end of the step, `ε(B)` —
           from `pyrucast.element_field.strain`, or a producer such as
           `pyrucast.element_field.deformation` or `pyrucast.element_field.gradient`.
-        - `materials`: the material field, zone by zone.
         - `prev`: the state at A, the output of the previous step (stress, internal
           variables, strain at A); on a first step,
           `pyrucast.element_field.initial_state(model, materials)`.
+        - `materials`: the material field, zone by zone.
         - `dt`: the time increment; `None` when no law depends on the rate.
         
         # Returns
@@ -8136,7 +8136,7 @@ def integral(field: typing.Any, component: builtins.str, fespace: typing.Optiona
     the number of threads.
     """
 
-def integrate_behavior(model: Model, deformation: ElementField, materials: ElementField, prev: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
+def integrate_behavior(model: Model, deformation: ElementField, prev: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
     r"""
     Integrate the constitutive laws of `model` over a step from A to B.
     
@@ -8145,7 +8145,7 @@ def integrate_behavior(model: Model, deformation: ElementField, materials: Eleme
     linear law the result is consistent with the assembled stiffness
     (`∫ Bᵀ·flux = K·u`); a non-linear law gives its exact response. Constraint
     sub-models, which have no law, are skipped; the zones of `deformation`,
-    `materials` and `prev` are paired by FE subspace.
+    `prev` and `materials` are paired by FE subspace.
     
     # Parameters
     
@@ -8153,10 +8153,10 @@ def integrate_behavior(model: Model, deformation: ElementField, materials: Eleme
     - `deformation`: the input of the laws at the end of the step, `ε(B)` —
       from `pyrucast.element_field.strain`, or a producer such as
       `pyrucast.element_field.deformation` or `pyrucast.element_field.gradient`.
-    - `materials`: the material field, zone by zone.
     - `prev`: the state at A, the output of the previous step (stress, internal
       variables, strain at A); on a first step,
       `pyrucast.element_field.initial_state(model, materials)`.
+    - `materials`: the material field, zone by zone.
     - `dt`: the time increment; `None` when no law depends on the rate.
     
     # Returns

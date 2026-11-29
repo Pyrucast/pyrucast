@@ -690,7 +690,7 @@ def main(out: str | None = None) -> dict[str, float]:
 
     strain = pc.element_field.strain(model, u, materials)
     forces = pc.element_field.integrate_behavior(
-        model, strain, materials, pc.element_field.initial_state(model, materials)
+        model, strain, pc.element_field.initial_state(model, materials), materials
     )
     at_a = pc.node_field.to_nodes(forces)
 
@@ -1278,7 +1278,7 @@ def main(out: str | None = None) -> dict[str, float]:
     )
     strain = pc.element_field.strain(beam, u, materials)
     forces = pc.element_field.integrate_behavior(
-        beam, strain, materials, pc.element_field.initial_state(beam, materials)
+        beam, strain, pc.element_field.initial_state(beam, materials), materials
     )
     at_d = pc.node_field.project(forces, line, pc.mesh.poi1_from_nodes([d]))
 

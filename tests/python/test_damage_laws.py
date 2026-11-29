@@ -50,8 +50,8 @@ def test_damage_tc_keeps_two_independent_histories():
     state = pyrucast.element_field.integrate_behavior(
         model,
         _strain(c, nodes, fes, [1.5e-3, 0.0, 0.0]),
-        materials,
         pyrucast.element_field.initial_state(model, materials),
+        materials,
     )
     comps = state[0].components()
     for name in ("d_plus", "d_minus", "r_plus", "r_minus"):
@@ -89,8 +89,8 @@ def test_sic_sic_damages_by_direction():
     state = pyrucast.element_field.integrate_behavior(
         model,
         _strain(c, nodes, fes, [2e-3, 0.0, 0.0]),
-        materials,
         pyrucast.element_field.initial_state(model, materials),
+        materials,
     )
     assert state[0].value(0, 0, "d_1") > 0.05
     assert state[0].value(0, 0, "d_2") < 1e-12
@@ -144,15 +144,13 @@ def test_gurson_exposes_and_grows_its_porosity():
     # Triaxial tension: voids open where the pressure pulls them apart.
     strain = _strain(c, nodes, fes, [5e-3, 5e-3, 5e-3])
     state = pyrucast.element_field.integrate_behavior(
-        model, strain, materials, pyrucast.element_field.initial_state(model, materials)
+        model, strain, pyrucast.element_field.initial_state(model, materials), materials
     )
     assert "porosity" in state[0].components()
     first = state[0].value(0, 0, "porosity")
     assert first > 0.001, "the porosity must start from f_0 and grow"
 
-    state = pyrucast.element_field.integrate_behavior(
-        model, strain, materials, prev=state
-    )
+    state = pyrucast.element_field.integrate_behavior(model, strain, state, materials)
     assert state[0].value(0, 0, "porosity") >= first, "the porosity must not shrink"
 
 
