@@ -13,7 +13,7 @@
 //!   must hold all along the cell).
 //!
 //! Both return a [`Mesh`] with **one submesh per processed zone**
-//! ([[feedback-viz-per-element]] — zones stay separate, nothing merged).
+//! (zones stay separate, nothing merged).
 //! The structure is therefore parallel to the input field, minus the
 //! zones skipped by the component filter.
 //!
@@ -34,15 +34,41 @@
 //! [`Band`] (`p > 0.02`, upper side left open) and handing it to
 //! [`select_cells`]:
 //!
-//! ```ignore
-//! use pyrucast::ops::field::band::Band;
-//! use pyrucast::ops::field::select::select_cells;
+//! ```
+//! # use pyrucast::aggregate::Aggregate;
+//! # use pyrucast::atoms::{ElementType, Node};
+//! # use pyrucast::containers::element_field::ElementField;
+//! # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+//! # use pyrucast::containers::mesh::{Mesh, SubMesh};
+//! # use pyrucast::coords::Coords;
+//! # use pyrucast::handle::Handle;
+//! # let coords = Handle::new(Coords::new(2).unwrap());
+//! # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+//! #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+//! # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+//! # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
+//! # sm.add_cell(&[n[0].id(), n[2].id(), n[3].id()])?;
+//! # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
+//! # let state = ElementField::new(&fes, vec!["p".into(), "sigma".into()])?;
+//! # {
+//! #     let mut z = state.get(0)?.write();
+//! #     z.set_cell_uniform(0, "p", 0.03)?;
+//! #     z.set_cell_uniform(1, "p", 0.01)?;
+//! # }
+//! use pyrucast::atoms::Band;
+//! use pyrucast::ops::mesh::select::select_cells;
 //!
+//! // `state`: two cells, `p = 0.03` on the first, `p = 0.01` on the second,
+//! // `sigma = 0` on both.
 //! // `p > 0.02`, no upper bound: `gt = Some(0.02)`, everything else `None`.
 //! let band = Band::new(None, Some(0.02), None, None)?;
 //!
 //! // Test only the `p` component; zones lacking it are skipped.
 //! let plastified = select_cells(&state, &band, Some(vec!["p".into()]))?;
+//! assert_eq!(plastified.cell_count(), 1);
+//! // Without a filter `sigma` is tested too, and no cell passes.
+//! assert_eq!(select_cells(&state, &band, None)?.cell_count(), 0);
+//! # Ok::<(), pyrucast::PyrucastError>(())
 //! ```
 //!
 //! Use `ge`/`le` for inclusive bounds and give both sides for a closed

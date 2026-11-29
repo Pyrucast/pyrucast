@@ -5,7 +5,7 @@
 
 . "$PSScriptRoot\_common.ps1"
 
-# Trois pas, un role chacun, et le choix du jeu de features n'est pas neutre.
+# Un role par pas, et le choix du jeu de features n'est pas neutre.
 #
 # `cargo test` execute deja les doctests : les relancer par un `--doc` explicite
 # etait une pure repetition.
@@ -17,6 +17,16 @@
 # La couche interactive est donc compilee sans etre testee : elle ne porte aucun
 # test (960 lignes de fenetre winit, que rien ne peut exercer sans ecran), et un
 # `build` suffit a garantir qu'elle compile encore.
+#
+# Les doctests de la surface Python - `impl_aggregate_pymethods!`, les macros de
+# `src/py/field_macros.rs` - ne se compilent que sous `python-api` : sans un pas
+# a eux, ils ne tourneraient nulle part. Ce pas relance les doctests sous
+# `viz,python-api`, tous et pas ceux-la seuls : l'edition 2024 compile les
+# doctests fusionnes d'un bloc, avant d'appliquer le filtre - mesure, 16,8 s avec
+# un filtre qui n'en retenait que six. Filtrer ne gagnerait rien et oublierait le
+# prochain doctest `python-api` ecrit ailleurs. Cout mesure : 37 s apres un
+# `touch src/lib.rs` (15,7 s de compilation, 18,9 s de doctests), ~98 s a froid.
+# Il lie libpython, comme tout binaire pyo3 sans `extension-module`.
 #
 # Le `clippy` par defaut, enfin : la bibliotheque se veut du Rust pur sans
 # feature, et sans lui plus rien ne compilerait cette configuration-la. C'est un
@@ -32,6 +42,8 @@
 Step "cargo clippy (features par defaut) -D warnings" `
     { cargo clippy --workspace --all-targets -- -D warnings }
 Step "cargo test --features viz"               { cargo test --workspace --features viz }
+Step "cargo test --features viz,python-api --doc" `
+    { cargo test --features viz,python-api --doc }
 Step "cargo build --features viz-interactive"  { cargo build --features viz-interactive }
 
 Write-Host "OK : Rust."

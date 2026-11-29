@@ -1184,8 +1184,33 @@ fn fold_component<S: SubField + ?Sized>(
 /// `s ∘ value` to every value.
 ///
 /// # Usage
-/// ```ignore
-/// impl_subfield_scalar_ops!(SubNodeField);
+/// ```
+/// # use pyrucast::containers::field::SubField;
+/// # use pyrucast::handle::Handle;
+/// # struct Points;
+/// # #[derive(Clone, Debug)]
+/// # struct Temps { support: Handle<Points>, components: Vec<String>, values: Vec<f64> }
+/// # impl SubField for Temps {
+/// #     type Support = Points;
+/// #     fn support(&self) -> Handle<Points> { self.support.clone() }
+/// #     fn components(&self) -> &[String] { &self.components }
+/// #     fn values(&self) -> &[f64] { &self.values }
+/// #     fn values_mut(&mut self) -> &mut [f64] { &mut self.values }
+/// #     fn same_support_with(&self, components: Vec<String>) -> pyrucast::Result<Self> {
+/// #         let rows = self.values.len() / self.components.len();
+/// #         Ok(Self { support: self.support.clone(),
+/// #                   values: vec![0.0; rows * components.len()], components })
+/// #     }
+/// # }
+/// # let t = Temps { support: Handle::new(Points), components: vec!["T".into()],
+/// #                 values: vec![1.0, 2.0] };
+/// // `Temps`: a one-component sub-field holding `[1.0, 2.0]`.
+/// pyrucast::impl_subfield_scalar_ops!(Temps);
+///
+/// assert_eq!((&t * 2.0).values(), &[2.0, 4.0]);   // by reference: cloned first
+/// assert_eq!((1.0 - &t).values(), &[0.0, -1.0]);  // the scalar on the left
+/// assert_eq!((t / 2.0).values(), &[0.5, 1.0]);    // by value: in place
+/// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[macro_export]
 macro_rules! impl_subfield_scalar_ops {
@@ -1248,8 +1273,34 @@ macro_rules! __subfield_scalar_op {
 /// zero (numpy-like `inf`/`nan`).
 ///
 /// # Usage
-/// ```ignore
-/// impl_subfield_field_ops!(SubNodeField);
+/// ```
+/// # use pyrucast::containers::field::SubField;
+/// # use pyrucast::handle::Handle;
+/// # struct Points;
+/// # #[derive(Clone, Debug)]
+/// # struct Temps { support: Handle<Points>, components: Vec<String>, values: Vec<f64> }
+/// # impl SubField for Temps {
+/// #     type Support = Points;
+/// #     fn support(&self) -> Handle<Points> { self.support.clone() }
+/// #     fn components(&self) -> &[String] { &self.components }
+/// #     fn values(&self) -> &[f64] { &self.values }
+/// #     fn values_mut(&mut self) -> &mut [f64] { &mut self.values }
+/// #     fn same_support_with(&self, components: Vec<String>) -> pyrucast::Result<Self> {
+/// #         let rows = self.values.len() / self.components.len();
+/// #         Ok(Self { support: self.support.clone(),
+/// #                   values: vec![0.0; rows * components.len()], components })
+/// #     }
+/// # }
+/// # let t = Temps { support: Handle::new(Points), components: vec!["T".into()],
+/// #                 values: vec![1.0, 2.0] };
+/// // `Temps`: a one-component sub-field holding `[1.0, 2.0]`.
+/// pyrucast::impl_subfield_field_ops!(Temps);
+///
+/// assert_eq!((&t + &t)?.values(), &[2.0, 4.0]);
+/// // Another support: combining fails, hence the `Result`.
+/// let elsewhere = Temps { support: Handle::new(Points), ..t.clone() };
+/// assert!((&t + &elsewhere).is_err());
+/// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[macro_export]
 macro_rules! impl_subfield_field_ops {
@@ -1288,8 +1339,38 @@ macro_rules! __subfield_field_op {
 /// `(&a + &b)?`, `(&a * 2.0)?`.
 ///
 /// # Usage
-/// ```ignore
-/// impl_field_ops!(NodeField);
+/// ```
+/// # use pyrucast::containers::field::SubField;
+/// # use pyrucast::handle::Handle;
+/// # struct Points;
+/// # #[derive(Clone, Debug)]
+/// # struct Temps { support: Handle<Points>, components: Vec<String>, values: Vec<f64> }
+/// # impl SubField for Temps {
+/// #     type Support = Points;
+/// #     fn support(&self) -> Handle<Points> { self.support.clone() }
+/// #     fn components(&self) -> &[String] { &self.components }
+/// #     fn values(&self) -> &[f64] { &self.values }
+/// #     fn values_mut(&mut self) -> &mut [f64] { &mut self.values }
+/// #     fn same_support_with(&self, components: Vec<String>) -> pyrucast::Result<Self> {
+/// #         let rows = self.values.len() / self.components.len();
+/// #         Ok(Self { support: self.support.clone(),
+/// #                   values: vec![0.0; rows * components.len()], components })
+/// #     }
+/// # }
+/// # let t = Temps { support: Handle::new(Points), components: vec!["T".into()],
+/// #                 values: vec![1.0, 2.0] };
+/// // `Temps`: a one-component sub-field holding `[1.0, 2.0]`; its aggregate
+/// // gets `Field` from the blanket impl once it is an `Aggregate`.
+/// #[derive(Default)]
+/// struct TempsField { subs: Vec<Handle<Temps>> }
+/// pyrucast::impl_aggregate!(TempsField, Temps, temps, "zone(s)");
+/// pyrucast::impl_field_ops!(TempsField);
+///
+/// let f = TempsField { subs: vec![Handle::new(t)] };
+/// assert_eq!((&f * 3.0)?[0].read().values(), &[3.0, 6.0]);
+/// assert_eq!((1.0 - &f)?[0].read().values(), &[0.0, -1.0]);
+/// assert_eq!((&f + &f)?[0].read().values(), &[2.0, 4.0]);
+/// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[macro_export]
 macro_rules! impl_field_ops {

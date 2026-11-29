@@ -24,10 +24,19 @@
 /// Arguments: `stub` or `bare`, depending on whether the block must be decorated
 /// for pyo3-stub-gen; the list of types; then the block itself, braces included.
 ///
-/// ```ignore
-/// impl_pymethods_for_each!(stub [PyNodeField, PyElementField] {
+/// ```
+/// use pyo3::prelude::*;
+///
+/// #[pyclass]
+/// struct A { a: f64 }
+/// #[pyclass]
+/// struct B { b: f64 }
+///
+/// pyrucast::impl_pymethods_for_each!(stub [A, B] {
 ///     fn zero(&self) -> f64 { 0.0 }
 /// });
+///
+/// assert_eq!((A { a: 1.0 }.zero(), B { b: 2.0 }.zero()), (0.0, 0.0));
 /// ```
 ///
 /// **The block arrives as a single `tt`**, not taken apart. That is what allows
@@ -67,16 +76,39 @@ macro_rules! impl_pymethods_for_each {
 /// Arguments: the documentation as `///`, the list of types, the method name —
 /// which is also the name of the `ops::field` function called.
 ///
-/// ```ignore
-/// impl_field_transform_pymethod! {
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::atoms::Node;
+/// # use pyrucast::containers::field::SubField;
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::ops::mesh;
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let support = mesh::poi1_from_nodes(&n)?;
+/// # let temp = NodeField::from_submesh(&support.get(0)?, vec!["T".into()])?;
+/// # temp.get(0)?.write().add_to_component("T", 4.0)?;
+/// use pyo3::prelude::*;
+/// use pyrucast::containers::node_field::NodeField;
+///
+/// #[pyclass]
+/// struct Nodal { inner: NodeField }
+///
+/// pyrucast::impl_field_transform_pymethod! {
 ///     /// Element-wise square root of a field (`nan` for negatives).
-///     [PyNodeField, PyElementField], sqrt
+///     [Nodal], sqrt
 /// }
+///
+/// // `temp`: a nodal field, `T = 4` on every node.
+/// let root = Nodal { inner: temp }.sqrt()?;
+/// assert_eq!(root.inner.get(0)?.read().value(n[0].id(), "T")?, 2.0);
+/// # Ok::<(), PyErr>(())
 /// ```
 ///
-/// generates, on each of the two types:
+/// generates, on each type of the list:
 ///
-/// ```ignore
+/// ```text
 /// fn sqrt(&self) -> PyResult<Self> {
 ///     let out = ops::field::sqrt(&self.inner)?;
 ///     Ok(Self { inner: out })
@@ -127,17 +159,50 @@ macro_rules! impl_subfield_transform_pymethod {
 /// block, the reflected slot taking a **scalar** on the left (`2.0 * field`);
 /// any other left operand falls back to `NotImplemented`.
 ///
-/// ```ignore
-/// impl_field_binary_pyslot! {
-///     /// `field + other` — element-wise sum.
-///     [PyNodeField], __add__, |a, b| a + b
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::atoms::Node;
+/// # use pyrucast::containers::field::SubField;
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::ops::mesh;
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let support = mesh::poi1_from_nodes(&n)?;
+/// # let temp = NodeField::from_submesh(&support.get(0)?, vec!["T".into()])?;
+/// # temp.get(0)?.write().add_to_component("T", 4.0)?;
+/// use pyo3::prelude::*;
+/// use pyrucast::containers::node_field::NodeField;
+///
+/// #[pyclass]
+/// struct Nodal { inner: NodeField }
+///
+/// # use pyrucast::containers::field::Field;
+/// impl Nodal {
+///     // The dispatcher the slots hand over to — a scalar only, here.
+///     fn binary(&self, rhs: &Bound<'_, PyAny>, op: fn(f64, f64) -> f64) -> PyResult<Self> {
+///         Ok(Self { inner: self.inner.combine_scalar(op, rhs.extract()?)? })
+///     }
 /// }
-/// impl_field_binary_pyslot! {
+///
+/// pyrucast::impl_field_binary_pyslot! {
+///     /// `field + other` — element-wise sum.
+///     [Nodal], __add__, |a, b| a + b
+/// }
+/// pyrucast::impl_field_binary_pyslot! {
 ///     /// `field * other` — element-wise product.
-///     [PyNodeField], __mul__, |a, b| a * b,
+///     [Nodal], __mul__, |a, b| a * b,
 ///     /// `scalar * field` — the mirror of `field * scalar`.
 ///     __rmul__, |v, s| s * v
 /// }
+///
+/// // `temp`: a nodal field, `T = 4` on every node. The reflected slot takes a
+/// // plain `f64`, so it runs from Rust too; `__add__` and `__mul__` take a
+/// // Python object.
+/// let twice = Nodal { inner: temp }.__rmul__(2.0)?;
+/// assert_eq!(twice.inner.get(0)?.read().value(n[0].id(), "T")?, 8.0);
+/// # Ok::<(), PyErr>(())
 /// ```
 ///
 /// **To be called from the module declaring the `#[pyclass]`**, with a
@@ -213,11 +278,35 @@ macro_rules! impl_subfield_binary_pyslot {
 /// Arguments: the documentation as `///`, the list of types, the method name —
 /// which is also the name of the `Field` trait method called.
 ///
-/// ```ignore
-/// impl_field_mutator_pymethod! {
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::atoms::Node;
+/// # use pyrucast::containers::field::SubField;
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::ops::mesh;
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let support = mesh::poi1_from_nodes(&n)?;
+/// # let temp = NodeField::from_submesh(&support.get(0)?, vec!["T".into()])?;
+/// # temp.get(0)?.write().add_to_component("T", 4.0)?;
+/// use pyo3::prelude::*;
+/// use pyrucast::containers::node_field::NodeField;
+///
+/// #[pyclass]
+/// struct Nodal { inner: NodeField }
+///
+/// pyrucast::impl_field_mutator_pymethod! {
 ///     /// Add `scalar` to `component` on every zone that defines it.
-///     [PyNodeField, PyElementField], add_to_component
+///     [Nodal], add_to_component
 /// }
+///
+/// // `temp`: a nodal field, `T = 4` on every node.
+/// let field = Nodal { inner: temp };
+/// field.add_to_component("T", 1.0)?;
+/// assert_eq!(field.inner.get(0)?.read().value(n[0].id(), "T")?, 5.0);
+/// # Ok::<(), PyErr>(())
 /// ```
 #[macro_export]
 macro_rules! impl_field_mutator_pymethod {

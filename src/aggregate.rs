@@ -63,8 +63,8 @@ use std::any::Any;
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
 /// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
-/// // Toute la mécanique d'accès — longueur, indexation, itération, union —
-/// // is derived from two methods only, `items` and `items_mut`. One same
+/// // All the access mechanics — length, indexing, iteration, union —
+/// // are derived from two methods only, `items` and `items_mut`. One same
 /// // vocabulary therefore holds for meshes, fields, models and
 /// // matrices.
 /// assert_eq!(maillage.len(), 1);
@@ -575,21 +575,42 @@ pub fn normalize_index(idx: isize, len: usize) -> Option<usize> {
 ///
 /// # Usage
 ///
-/// ```ignore
+/// ```
+/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::coords::Coords;
+/// use pyo3::prelude::*;
+/// use pyrucast::containers::mesh::{Mesh, SubMesh};
+/// use pyrucast::handle::Handle;
+///
+/// #[pyclass]
+/// struct Zones { inner: Mesh }
+/// #[pyclass]
+/// struct Zone { handle: Handle<SubMesh> }
+///
 /// pyrucast::impl_aggregate_pymethods!(
-///     PyMesh, PySubMesh, "Mesh", submesh, Mesh,
+///     Zones, Zone, "Zones", zone, Mesh,
 ///     r#"
-/// class PyMesh:
-///     @overload
-///     def __getitem__(self, key: int) -> pyo3_stub_gen.RustType["PySubMesh"]:
-///         """`mesh[i]` → the `SubMesh` of zone i."""
+/// class Zones:
+///     def __getitem__(self, key: int) -> pyo3_stub_gen.RustType["Zone"]:
+///         """`zones[i]` → the zone i."""
 ///     "#,
 ///     r#"
-/// class PySubMesh:
-///     def __or__(self, other: pyo3_stub_gen.RustType["PySubMesh"]) -> pyo3_stub_gen.RustType["PyMesh"]:
-///         """`sub | sub` → a fresh `Mesh` holding both zones."""
+/// class Zone:
+///     def __or__(self, other: pyo3_stub_gen.RustType["Zone"]) -> pyo3_stub_gen.RustType["Zones"]:
+///         """`zone | zone` → a fresh `Zones` holding both."""
 ///     "#
 /// );
+///
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
+/// # sm.add_cell(&[n[0].id(), n[1].id()])?;
+/// // What needs no interpreter runs from Rust as well.
+/// let zones = Zones { inner: Mesh::from_submesh(sm) };
+/// assert_eq!(zones.__len__()?, 1);
+/// assert!(zones.unit().is_ok());
+/// # Ok::<(), PyErr>(())
 /// ```
 ///
 /// `$sub` is given once; `paste!` derives `{$sub}_count`, `$sub(i)`, and
@@ -1041,9 +1062,9 @@ macro_rules! impl_identity_pymethods {
 /// let m = Mesh::from_submesh(sm);
 /// assert_eq!(m.len(), 1);
 /// assert!(!m.is_empty());
-/// assert!(m.unit().is_ok());        // le raccourci du cas à une zone
+/// assert!(m.unit().is_ok());        // the shortcut of the one-zone case
 /// assert_eq!(m.iter().count(), 1);
-/// assert_eq!(m.union(&m)?.len(), 1); // dédupliqué par handle
+/// assert_eq!(m.union(&m)?.len(), 1); // deduplicated by handle
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[macro_export]
@@ -1078,9 +1099,35 @@ macro_rules! impl_aggregate {
 /// for a concrete type that implements [`Aggregate`].
 ///
 /// # Usage
-/// ```ignore
-/// impl_aggregate_std_traits!(Mesh);
-/// impl_aggregate_std_traits!(FiniteElementSpace);
+/// ```
+/// use pyrucast::aggregate::Aggregate;
+/// use pyrucast::handle::Handle;
+///
+/// #[derive(Debug)]
+/// struct Item(u32);
+///
+/// #[derive(Default)]
+/// struct Bag { items: Vec<Handle<Item>> }
+///
+/// impl Aggregate for Bag {
+///     type Sub = Item;
+///     fn items(&self) -> &[Handle<Item>] { &self.items }
+///     fn items_mut(&mut self) -> &mut Vec<Handle<Item>> { &mut self.items }
+///     fn type_name() -> &'static str { "Bag" }
+/// }
+///
+/// pyrucast::impl_aggregate_std_traits!(Bag);
+///
+/// let (a, b) = (Handle::new(Item(1)), Handle::new(Item(2)));
+/// let bag = Bag::union_subs(&a, &b)?;                          // `sub | sub`
+/// assert_eq!(bag[1].read().0, 2);                               // Index
+/// let mut total = 0;
+/// for h in &bag { total += h.read().0; }                        // IntoIterator for &Bag
+/// assert_eq!(total, 3);
+/// assert!(bag.to_string().starts_with("Bag: 2 item(s)"));     // Display
+/// assert!(format!("{bag:?}").starts_with("Bag { count: 2"));  // Debug
+/// assert_eq!(Bag::union_subs(&a, &a)?.len(), 1);              // deduplicated by handle
+/// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[macro_export]
 macro_rules! impl_aggregate_std_traits {
@@ -1222,8 +1269,31 @@ macro_rules! impl_aggregate_std_traits {
 /// can hand-write their own `Dump` instead.
 ///
 /// # Usage
-/// ```ignore
-/// impl_aggregate_dump!(Mesh);
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::handle::Handle;
+/// use pyrucast::dump::{Dump, DumpOptions};
+/// # #[derive(Debug)]
+/// # struct Item(u32);
+/// # #[derive(Default)]
+/// # struct Bag { items: Vec<Handle<Item>> }
+/// # impl Aggregate for Bag {
+/// #     type Sub = Item;
+/// #     fn items(&self) -> &[Handle<Item>] { &self.items }
+/// #     fn items_mut(&mut self) -> &mut Vec<Handle<Item>> { &mut self.items }
+/// #     fn type_name() -> &'static str { "Bag" }
+/// # }
+/// # pyrucast::impl_aggregate_std_traits!(Bag);
+///
+/// impl Dump for Item {
+///     fn render(&self, _: &DumpOptions) -> String { format!("item {}", self.0) }
+/// }
+/// pyrucast::impl_aggregate_dump!(Bag);
+///
+/// # let bag = Bag::union_subs(&Handle::new(Item(1)), &Handle::new(Item(2)))?;
+/// let text = bag.render(&DumpOptions::default());
+/// assert!(text.contains("── [0]") && text.contains("  item 1"));
+/// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[macro_export]
 macro_rules! impl_aggregate_dump {

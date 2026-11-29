@@ -1,8 +1,8 @@
 //! pyrucast's procedural macros.
 //!
 //! Only one: [`py_op`], which derives from a free function exposed to Python
-//! the **method** of its subject (`CONVENTIONS.md`, § "Le verbe exposé aussi
-//! en méthode").
+//! the **method** of its subject (`CONVENTIONS.md`, § "The verb also exposed
+//! as a method").
 //!
 //! Why a procedural macro rather than a `macro_rules!`: one must *read* an
 //! already written signature to strip its first parameter, and turn
@@ -23,19 +23,36 @@ use syn::{parse_macro_input, FnArg, ItemFn, LitStr, Meta};
 /// the outside in, and this one must still see `#[pyfunction]` and
 /// `#[pyo3(signature = …)]` attached to the item.
 ///
-/// ```ignore
+/// ```
+/// use pyo3::prelude::*;
+/// use pyrucast_macros::py_op;
+///
+/// #[pyclass]
+/// struct PyMesh { cells: usize }
+///
+/// /// The skin of `mesh`.
 /// #[py_op(method_on = PyMesh)]
 /// #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 /// #[pyfunction]
 /// #[pyo3(signature = (mesh, angle_deg=None))]
-/// pub fn skin(mesh: PyRef<PyMesh>, angle_deg: Option<f64>) -> PyResult<PyMesh> {
-///     todo!()
+/// fn skin(mesh: PyRef<PyMesh>, angle_deg: Option<f64>) -> PyResult<PyMesh> {
+///     let _ = angle_deg;
+///     Ok(PyMesh { cells: mesh.cells })
 /// }
+///
+/// # fn main() {
+/// // The method: the same signature, the subject moved into the receiver.
+/// let _: fn(PyRef<'_, PyMesh>, Option<f64>) -> PyResult<PyMesh> = PyMesh::skin;
+/// # }
 /// ```
+///
+/// The annotated function lives at module level: the method calls it as
+/// `self::skin`, which a function declared inside another function does not
+/// satisfy.
 ///
 /// The function is re-emitted **unchanged**, followed by:
 ///
-/// ```ignore
+/// ```text
 /// #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pymethods)]
 /// #[pymethods]
 /// impl PyMesh {

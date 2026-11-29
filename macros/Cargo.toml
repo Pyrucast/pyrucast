@@ -29,3 +29,8 @@ quote = "1"
 # `full` : il faut analyser des items complets (`fn` avec corps), pas seulement
 # des types ou des expressions.
 syn = { version = "2", features = ["full"] }
+
+[dev-dependencies]
+# For the doctest of `py_op` alone, which applies the attribute to a
+# `#[pyclass]`. Already in `Cargo.lock` through pyrucast's `python-api`.
+pyo3 = "0.29"
