@@ -482,7 +482,11 @@ impl<S: Any + Send + Sync + std::fmt::Debug> std::fmt::Debug for DebugItems<'_, 
 /// `display_extra` produces a ready-made suffix (`", 6 cell(s) total"`), meant
 /// for `Display`. Feeding it to `debug_struct` as a plain string would print it
 /// between quotes; this wrapper keeps it readable while `Debug` stays idiomatic.
-pub(crate) struct Unquoted<'a>(pub(crate) &'a str);
+///
+/// Public only because [`crate::impl_aggregate_std_traits`] expands to it in
+/// the caller's crate; hidden from the documentation, it is no API.
+#[doc(hidden)]
+pub struct Unquoted<'a>(pub &'a str);
 
 impl std::fmt::Debug for Unquoted<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
