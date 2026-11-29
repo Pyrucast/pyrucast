@@ -8,8 +8,6 @@ computation: everything that does lives in the ``State``.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import reduce
-from operator import or_
 
 from .. import element_field, node_field
 from .._pyrucast import (
@@ -56,37 +54,35 @@ def _constant_materials_at(materials, laws):
         return [c for c in zone.components() if c not in taken]
 
     if not isinstance(materials, Evolution):
-        zones = [
-            zone
-            if len(names) == len(zone.components())
-            else zone.filter_components(names)
-            for zone in materials
-            if (names := kept(zone))
-        ]
-        field = element_field.consolidate(reduce(or_, zones, ElementField.empty()))
+        field = ElementField.empty()
+        for zone in materials:
+            names = kept(zone)
+            if not names:  # the laws give all of it
+                continue
+            if len(names) == len(zone.components()):
+                field = field | zone
+            else:
+                field = field | zone.filter_components(names)
+        field = element_field.consolidate(field)
         return lambda _t: field
-    curves = []
+    curves = Evolution.empty()
     for k, curve in enumerate(materials):
         frames = materials[k : k + 1].frames()
         names = kept(frames[0][0])
         if len(names) == len(frames[0][0].components()):
-            curves.append(curve)
+            curves = curves | curve
         elif names:
-            curves.append(
-                SubEvolution(
-                    [
-                        (x, frame[0].filter_components(names))
-                        for x, frame in zip(curve.abscissas(), frames, strict=True)
-                    ],
-                    out_of_range=curve.out_of_range,
-                    abscissa_type=curve.abscissa_type(),
-                )
+            curves = curves | SubEvolution(
+                [
+                    (x, frame[0].filter_components(names))
+                    for x, frame in zip(curve.abscissas(), frames, strict=True)
+                ],
+                out_of_range=curve.out_of_range,
+                abscissa_type=curve.abscissa_type(),
             )
-    if not curves:  # the laws give all of it
+    if len(curves) == 0:  # the laws give all of it
         return lambda _t: ElementField.empty()
-    at = _of_time(
-        reduce(or_, curves, Evolution.empty()), Evolution.interpolate_element_field
-    )
+    at = _of_time(curves, Evolution.interpolate_element_field)
     return lambda t: element_field.consolidate(at(t))
 
 
