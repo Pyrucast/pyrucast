@@ -17,7 +17,9 @@ Called by `script/check_doc.{sh,ps1}`, after `cargo doc` and `mdbook build`
                   paragraph, and that is where three of the nine errors found
                   in August 2026 were.
 4. `doctests`   — Rust coverage ratchet: a new public item carries its
-                  example, and the existing debt can only shrink.
+                  example, and the existing debt can only shrink. No doctest
+                  of `src/` or `macros/src/` is marked `ignore`, which the
+                  ratchet would count as an example.
 5. `api-python` — the Python counterpart, at a looser granularity: every
                   public entry is **cited** by an executed example of the book
                   (`tests/python/test_doc_*.py`). Python docstrings being
@@ -584,14 +586,49 @@ def items_documentes(publics):
     return documentes, ambigus
 
 
+CLOTURE_RUST = re.compile(r"^\s*//[/!]\s?\s*(?:`{3,}|~{3,})\s*([^`~]*?)\s*$")
+SOURCES_RUST = (ROOT / "src", ROOT / "macros" / "src")
+
+
+def doctests_ignores() -> list[str]:
+    """The doctest fences marked `ignore` in the Rust sources, as `path:line`.
+
+    `ignore-<target>` counts as well: on its target, it checks nothing either.
+    """
+    trouves = []
+    for racine in SOURCES_RUST:
+        for p in sorted(racine.rglob("*.rs")):
+            for i, ligne in enumerate(p.read_text().splitlines(), 1):
+                m = CLOTURE_RUST.match(ligne)
+                if m and any(
+                    a == "ignore" or a.startswith("ignore-")
+                    for a in re.split(r"[\s,]+", m.group(1))
+                ):
+                    trouves.append(f"{p.relative_to(ROOT)}:{i}")
+    return trouves
+
+
 def check_doctests(ratchet=False):
+    # The ratchet below counts an `ignore` doctest as an example: refused first,
+    # from the source alone, so that it runs even without `target/doc`.
+    ignores = (
+        []
+        if ratchet
+        else [
+            f"{t}: doctest marked `ignore` — it checks nothing (CONVENTIONS.md, "
+            "rule 2): make it run, `no_run`, or move it to a test."
+            for t in doctests_ignores()
+        ]
+    )
     if not (DOC / "all.html").exists():
-        return ["target/doc absent — lancer `cargo doc --no-deps --lib` d'abord"]
+        return ignores + [
+            "target/doc absent — lancer `cargo doc --no-deps --lib` d'abord"
+        ]
     libres, methodes = api_publique()
     publics = libres | methodes
     documentes, ambigus = items_documentes(publics)
     if ambigus:
-        return [
+        return ignores + [
             f"doctest impossible à rattacher, plusieurs items candidats : {a}"
             for a in ambigus
         ]
@@ -611,7 +648,7 @@ def check_doctests(ratchet=False):
         return []
 
     if not LEDGER.exists():
-        return [
+        return ignores + [
             f"{LEDGER.name} missing — create it with `python script/doc_lint.py --ratchet`"
         ]
     connus = {
@@ -619,7 +656,7 @@ def check_doctests(ratchet=False):
         for l in LEDGER.read_text().splitlines()
         if l.strip() and not l.startswith("#")
     }
-    erreurs = []
+    erreurs = ignores
     for item in sorted(sans_exemple - connus):
         erreurs.append(
             f"{item}: public item without an executable example in its documentation "

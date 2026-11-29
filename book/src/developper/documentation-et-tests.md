@@ -224,7 +224,9 @@ Le vocabulaire des attributs, et lequel choisir :
 
 `ignore` est proscrit sans exception : c'est le marqueur qui ne vérifie rien.
 S'il paraît nécessaire, c'est que `no_run` était le bon choix, ou que l'exemple
-appartient à un test.
+appartient à un test. `doc_lint.py doctests` le refuse dans `src/` et
+`macros/src/` : sans lui, un doctest ignoré compterait comme un exemple dans le
+cliquet de couverture.
 
 Deux points utiles :
 
@@ -243,12 +245,12 @@ Deux points utiles :
 | tout verbe éligible a sa méthode | `test_method_exposure.py` | `check_python` |
 | les exemples et le tutoriel tournent | `run_examples` | `check_examples` |
 | les cas de validation tiennent leur tolérance | `test_validation.py` | `check_python` |
-| les doctests compilent et tournent | `cargo test --workspace --features viz` | `check_rust` |
+| les doctests compilent et tournent | `cargo test --workspace --features viz`, puis `cargo test --features viz,python-api --doc` pour ceux de la surface Python | `check_rust` |
 | la rustdoc n'a aucun lien cassé | `cargo doc` avec `RUSTDOCFLAGS="-D warnings"` | `check_doc` |
 | les includes du book résolvent | `doc_lint.py includes` | `check_doc` |
 | aucune page ne possède de code | `doc_lint.py fences` | `check_doc` |
 | la prose ne cite pas de symbole disparu | `doc_lint.py symboles` | `check_doc` |
-| tout item public a un exemple | `doc_lint.py doctests` | `check_doc` |
+| tout item public a un exemple, et aucun doctest n'est marqué `ignore` | `doc_lint.py doctests` | `check_doc` |
 | toute entrée Python est citée par un exemple | `doc_lint.py api-python` | `check_doc` |
 | chaque équation arrive intacte à MathJax | `doc_lint.py equations` | `check_doc` |
 | toute fonction publique est dans la référence et dans le sommaire, une fois, et le book construit la contient bien | `doc_lint.py reference` | `check_doc` |

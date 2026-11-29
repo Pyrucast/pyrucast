@@ -20,10 +20,10 @@ Step "cargo doc --no-deps --lib (sans warning)" {
 Step "figures des elements"             { python script\elements_figures.py }
 Step "mdbook build"                     { mdbook build book }
 # Neuf garde-fous de texte : includes qui resolvent, aucune page qui possede de
-# code, prose sans symbole disparu, cliquet de couverture des doctests Rust,
-# cliquet de citation de l'API Python, equations intactes, reference des
-# operateurs complete, stub fidele au module, cliquet d'ecriture des
-# docstrings. Apres cargo doc et mdbook build, dont le quatrieme et le sixieme
+# code, prose sans symbole disparu, cliquet de couverture des doctests Rust (qui
+# refuse aussi un doctest `ignore`), cliquet de citation de l'API Python,
+# equations intactes, reference des operateurs complete, stub fidele au module,
+# cliquet d'ecriture des docstrings. Apres cargo doc et mdbook build, dont le quatrieme et le sixieme
 # lisent la sortie ; le cinquieme et le huitieme importent le module Python
 # installe.
 Step "garde-fous de la documentation" { python script\doc_lint.py }

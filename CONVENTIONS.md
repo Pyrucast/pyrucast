@@ -701,7 +701,9 @@ Below, the rules alone.
    exactly what disarmed the book 73 times. When the example cannot run,
    `no_run` (it compiles, it does not execute) or `compile_fail` (we document
    what the type system forbids). The setup lines are hidden with `# `, they
-   stay compiled.
+   stay compiled. `doc_lint.py doctests` refuses an `ignore` fence in `src/` and
+   `macros/src/` — an ignored doctest would otherwise count as an example in
+   its coverage ratchet.
 
 3. **An example lives where it is executed**, never copied. Where, depending on
    what it illustrates:
