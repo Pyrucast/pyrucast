@@ -130,6 +130,9 @@ class Problem:
     heat_domain: object | None
     heat_constraints: object | None
     fespace: object | None
+    # Every FE subspace of a model carrying a behaviour, mechanical or
+    # thermal, each once: where the material laws are evaluated.
+    behaviour_fespace: object
     displacement_names: tuple
     multiplier_names: tuple
     heat_multiplier_names: tuple
@@ -175,7 +178,9 @@ def describe_problem(data, options):
     materials and prescribed variables as functions of time.
 
     The constant part of the materials is built here, once: without what the
-    material laws give on their supports, one zone per support. Refuses a model
+    material laws give on their supports, one zone per support. The material
+    laws are evaluated at the Gauss points of every model that carries a
+    behaviour (``behaviour_fespace``), mechanical and thermal. Refuses a model
     with neither a mechanical nor a thermal domain, and prescribed variables
     that carry ``T`` alongside a thermal model (the model then computes it).
 
@@ -207,6 +212,14 @@ def describe_problem(data, options):
         raise ValueError(
             "step_by_step: the model has neither a mechanical nor a thermal domain"
         )
+    # The two physics may each have their own FE space: the laws are
+    # evaluated on both.
+    if mechanics_domain is None:
+        behaviour_fespace = heat_domain.fespace()
+    elif heat_domain is None:
+        behaviour_fespace = mechanics_domain.fespace()
+    else:
+        behaviour_fespace = mechanics_domain.fespace() | heat_domain.fespace()
     variables_at = _of_time(data.get("variables"), Evolution.interpolate_element_field)
     first_variables = variables_at(options.times[0])
     if (
@@ -318,6 +331,7 @@ def describe_problem(data, options):
         heat_domain=heat_domain,
         heat_constraints=heat_constraints,
         fespace=fespace,
+        behaviour_fespace=behaviour_fespace,
         displacement_names=displacement_names,
         multiplier_names=multiplier_names,
         heat_multiplier_names=(

@@ -7,14 +7,15 @@ __all__ = ["gauss_variables", "materials_at"]
 
 
 def gauss_variables(problem, temperature, t):
-    """What the material laws read, at the Gauss points of ``problem.fespace``:
-    the time ``t``, the temperature a thermal model computed (``temperature``,
-    at the nodes) and the prescribed ``variables`` at ``t`` — each law reads
-    its own by name."""
-    variables = ElementField(problem.fespace, [("t", t)])
+    """What the material laws read, at the Gauss points of every model that
+    carries a behaviour (``problem.behaviour_fespace``): the time ``t``, the
+    temperature a thermal model computed (``temperature``, at the nodes) and
+    the prescribed ``variables`` at ``t`` — each law reads its own by name."""
+    fespace = problem.behaviour_fespace
+    variables = ElementField(fespace, [("t", t)])
     if temperature is not None:
         variables = variables | element_field.interp_to_gauss(
-            temperature.filter_components(["T"]), problem.fespace
+            temperature.filter_components(["T"]), fespace
         )
     given = problem.variables_at(t)
     if given is not None:

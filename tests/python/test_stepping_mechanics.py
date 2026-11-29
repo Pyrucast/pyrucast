@@ -339,7 +339,7 @@ def _quadratic(matrix, field):
 
 def _two_layers():
     """A strip in two layers of QUA4 — steel below, copper above — held in x at
-    both ends and in y at the bottom: (model, steel, copper)."""
+    both ends and in y at the bottom: (model, steel, copper, node(i, j))."""
     c = pc.Coords(2)
     grid = [
         c.add_node([i * L / NX, j * H / 2]) for j in range(3) for i in range(NX + 1)
@@ -361,14 +361,14 @@ def _two_layers():
     ends = [node(0, j) for j in range(3)] + [node(NX, j) for j in range(3)]
     bottom = [node(i, 0) for i in range(NX + 1)]
     model = both | _fix(both, ends, "u_x")[0] | _fix(both, bottom, "u_y")[0]
-    return model, steel, copper
+    return model, steel, copper, node
 
 
 def test_each_material_reads_its_own_laws():
     # Steel and copper, each with its E(T) and ν(T) on its own subspace; the
     # copper's constants also carry E and ν, which its laws take over there.
     # Clamped in x and heated, each layer carries σ_xx = −E_i(T) α_i ΔT.
-    model, steel, copper = _two_layers()
+    model, steel, copper, _node = _two_layers()
 
     def law(name, points, solid):
         return pc.Evolution(
@@ -412,6 +412,44 @@ def test_each_material_reads_its_own_laws():
         for cell in range(NX):
             assert zone.value(cell, 0, "sigma_xx") == pytest.approx(exact, rel=1e-12)
             assert abs(zone.value(cell, 0, "sigma_yy")) < 1e-9 * abs(exact)
+
+
+def test_a_conduction_on_an_fe_space_of_its_own_reads_its_laws():
+    # Steel and copper in series between T = 0 at the bottom and T = 100 at
+    # the top, each conduction on an FE space apart from its elasticity's, k
+    # given by a law on each conduction. The same flux crosses both layers:
+    # the interface sits at T = 100·k_c/(k_s + k_c).
+    solids, steel, copper, node = _two_layers()
+    k_steel, k_copper = 50.0, 400.0
+    steel_heat, copper_heat = (
+        pc.model.heat_conduction(pc.FiniteElementSpace(solid.fespace().mesh()))
+        for solid in (steel, copper)
+    )
+    heat = steel_heat | copper_heat
+    cold, cold_support = _fix(heat, [node(i, 0) for i in range(NX + 1)], "T")
+    hot, hot_support = _fix(heat, [node(i, 2) for i in range(NX + 1)], "T")
+
+    def law(conduction, k):
+        return pc.Evolution(
+            [(0.0, k), (100.0, k)],
+            abscissa_type="T",
+            ordinate_type="k",
+            support=conduction.fespace(),
+        )
+
+    data = {
+        "model": solids | heat | cold | hot,
+        "times": [0.0, 1.0],
+        "materials": pc.element_field.material_field(steel, [("E", E), ("nu", NU)])
+        | pc.element_field.material_field(copper, [("E", E), ("nu", NU)]),
+        "material_laws": law(steel_heat, k_steel) | law(copper_heat, k_copper),
+        "loads": _on(cold_support, "imposed", 0.0) | _on(hot_support, "imposed", 100.0),
+    }
+    pc.stepping.step_by_step(data)
+    temperature = data["results"][-1]["temperature"]
+    interface = 100.0 * k_copper / (k_steel + k_copper)
+    for i in range(NX + 1):
+        assert temperature.value(node(i, 1), "T") == pytest.approx(interface, rel=1e-12)
 
 
 def _pulled_strip(materials_of, extra_of):
