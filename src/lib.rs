@@ -63,6 +63,8 @@ pub mod py;
 pub mod viz;
 
 pub use error::{PyrucastError, Result};
+#[doc(hidden)]
+pub use paste;
 
 /// Library version (taken from `Cargo.toml`).
 ///

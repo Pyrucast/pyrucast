@@ -623,7 +623,7 @@ macro_rules! impl_aggregate_pymethods {
         $stub:literal, $sub_stub:literal
         $(, $components:ident)?
     ) => {
-        paste::paste! {
+        $crate::paste::paste! {
             #[cfg_attr(
                 feature = "stub-gen",
                 pyo3_stub_gen::derive::gen_stub_pymethods
@@ -1075,7 +1075,7 @@ macro_rules! impl_aggregate {
     };
     // With Aggregate overrides (check_push, display_extra, …).
     ($T:ty, $Sub:ty, $sub:ident, $name:literal, { $($override:tt)* }) => {
-        paste::paste! {
+        $crate::paste::paste! {
             impl $crate::aggregate::Aggregate for $T {
                 type Sub = $Sub;
                 fn items(&self) -> &[$crate::handle::Handle<$Sub>] { &self.subs }

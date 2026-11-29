@@ -2364,7 +2364,7 @@ macro_rules! physics_operator {
         }
 
         #[cfg(feature = "python-api")]
-        ::paste::paste! {
+        $crate::paste::paste! {
         /// The Python face of this physics — generated, never hand-written.
         pub mod [<$name _py>] {
             #[allow(unused_imports)]
@@ -2412,7 +2412,7 @@ macro_rules! physics_operator {
         }
 
         #[cfg(feature = "python-api")]
-        ::paste::paste! {
+        $crate::paste::paste! {
         /// The Python face of this physics — generated, never hand-written.
         pub mod [<$name _py>] {
             #[allow(unused_imports)]
@@ -2461,7 +2461,7 @@ macro_rules! physics_operator {
         }
 
         #[cfg(feature = "python-api")]
-        ::paste::paste! {
+        $crate::paste::paste! {
         /// The Python face of this physics — generated, never hand-written.
         pub mod [<$name _py>] {
             // The argument types are written in the scope of the physics' own
