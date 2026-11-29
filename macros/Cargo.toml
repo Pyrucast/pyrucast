@@ -18,18 +18,18 @@ repository.workspace = true
 workspace = true
 
 [lib]
-# Une crate `proc-macro` ne peut **rien** exporter d'autre que des macros, et
-# une crate ordinaire ne peut pas en contenir : c'est ce qui impose une seconde
-# crate, et donc le workspace.
+# A `proc-macro` crate can export **nothing** but macros, and an ordinary crate
+# cannot contain any: that is what requires a second crate, hence the
+# workspace.
 proc-macro = true
 
 [dependencies]
-# Déjà tous dans `Cargo.lock` via `pyo3-macros` : cette crate n'ajoute aucune
-# dépendance tierce à l'arbre, seulement des arêtes vers ce qui s'y trouve.
+# All already in `Cargo.lock` through `pyo3-macros`: this crate adds no
+# third-party dependency to the tree, only edges to what is already in it.
 proc-macro2 = "1"
 quote = "1"
-# `full` : il faut analyser des items complets (`fn` avec corps), pas seulement
-# des types ou des expressions.
+# `full`: complete items (a `fn` with its body) must be parsed, not only types
+# or expressions.
 syn = { version = "2", features = ["full"] }
 
 [dev-dependencies]
