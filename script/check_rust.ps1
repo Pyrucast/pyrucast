@@ -8,13 +8,14 @@
 # Un role par pas, et le choix du jeu de features n'est pas neutre.
 #
 # `cargo test` execute deja les doctests : les relancer par un `--doc` explicite
-# etait une pure repetition.
+# serait une pure repetition, de 20 s mesurees le 2026-11-29 pour 1036 doctests.
 #
-# Les doctests tournent sous `viz`, PAS sous `viz-interactive`. Chacun est un
-# binaire separe, lie contre tout le graphe de dependances : 120 crates sous
-# `viz`, 178 sous `viz-interactive`. Sur les ~890 doctests, 237 s contre 364 s.
+# Les doctests tournent sous `viz`, PAS sous `viz-interactive`. L'edition 2024
+# les fusionne en un seul binaire, compile d'un bloc : le graphe de dependances
+# ne pese presque plus sur eux. Mesure le 2026-11-29, 20,3 s sous `viz` (131
+# crates) contre 20,5 s sous `viz-interactive` (193 crates).
 #
-# La couche interactive est donc compilee sans etre testee : elle ne porte aucun
+# La couche interactive est compilee sans etre testee : elle ne porte aucun
 # test (960 lignes de fenetre winit, que rien ne peut exercer sans ecran), et un
 # `build` suffit a garantir qu'elle compile encore.
 #

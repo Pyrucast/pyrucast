@@ -7,15 +7,15 @@
 # Un rôle par pas, et le choix du jeu de features n'est pas neutre.
 #
 # `cargo test` exécute déjà les doctests : les relancer par un `--doc` explicite
-# était une pure répétition, qui coûtait quatre secondes quand il y en avait 31
-# et deux cents aujourd'hui.
+# serait une pure répétition, de 20 s mesurées le 2026-11-29 pour 1036 doctests.
 #
-# Les doctests tournent sous `viz`, **pas** sous `viz-interactive`. Chacun est
-# un binaire séparé, lié contre tout le graphe de dépendances : 120 crates sous
-# `viz`, 178 sous `viz-interactive` — winit, Wayland, X11, tiny-skia. Mesuré sur
-# un même lot, 2,88 s contre 4,68 s ; sur les ~890, 237 s contre 364 s.
+# Les doctests tournent sous `viz`, **pas** sous `viz-interactive`. L'édition
+# 2024 les fusionne en un seul binaire, compilé d'un bloc : le graphe de
+# dépendances ne pèse presque plus sur eux. Mesuré le 2026-11-29, 20,3 s sous
+# `viz` (131 crates) contre 20,5 s sous `viz-interactive` (193 crates — winit,
+# Wayland, X11, tiny-skia).
 #
-# La couche interactive est donc **compilée sans être testée** : elle ne porte
+# La couche interactive est **compilée sans être testée** : elle ne porte
 # aucun test (960 lignes de fenêtre winit, que rien ne peut exercer sans écran),
 # et un `build` suffit à garantir qu'elle compile encore. Il coûte 6 s quand les
 # deux jeux sont en cache, 30 s au premier basculement.
