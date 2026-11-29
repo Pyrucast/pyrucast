@@ -1,5 +1,4 @@
-//! Behaviour operator — integrate the constitutive law of a `Model`
-//! (Cast3m `COMP`, « intégrer le comportement »).
+//! Behaviour operator — integrate the constitutive law of a `Model`.
 //!
 //! Where [`crate::ops::matrix::stiffness`] produces the *linearization* of
 //! the model (a [`crate::containers::matrix::Matrix`]), [`integrate`]
@@ -30,7 +29,7 @@ use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::Behavior;
 
-/// Integrate the constitutive law of `model` (Cast3m `COMP`), stepping A → B.
+/// Integrate the constitutive law of `model`, stepping A → B.
 ///
 /// `deformation` is the **end-of-step** behaviour input ε(B) (from
 /// [`crate::ops::element_field::gradient`](fn@crate::ops::element_field::gradient) / [`crate::ops::element_field::deformation`](fn@crate::ops::element_field::deformation));
@@ -65,8 +64,8 @@ use crate::models::Behavior;
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let modele = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear).unwrap();
-/// # let materiaux = element_field::material_field(&modele,
+/// # let model = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear).unwrap();
+/// # let materials = element_field::material_field(&model,
 /// #     &[("E", 210e3), ("nu", 0.3)]).unwrap();
 /// // The behaviour law, integrated Gauss point by Gauss point: a strain goes
 /// // in, a stress comes out. In linear elasticity,
@@ -74,11 +73,11 @@ use crate::models::Behavior;
 /// let mut eps = ElementField::new(&fes,
 ///     vec!["eps_xx".into(), "eps_yy".into(), "eps_zz".into(), "eps_xy".into()])?;
 /// eps.get(0)?.write().set_uniform("eps_xx", 1e-3)?;
-/// // Le premier pas part de l'état de repos.
-/// let repos = element_field::behavior::initial_state(&modele, &materiaux)?;
-/// let sig = element_field::behavior::integrate(&modele, &eps, &repos, &materiaux, None)?;
-/// let attendu = 210e3 / (1.0 - 0.09) * 1e-3;
-/// assert!((sig.get(0)?.read().value(0, 0, "sigma_xx")? - attendu).abs() < 1e-6);
+/// // The first step starts from the rest state.
+/// let rest = element_field::behavior::initial_state(&model, &materials)?;
+/// let sig = element_field::behavior::integrate(&model, &eps, &rest, &materials, None)?;
+/// let expected = 210e3 / (1.0 - 0.09) * 1e-3;
+/// assert!((sig.get(0)?.read().value(0, 0, "sigma_xx")? - expected).abs() < 1e-6);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn integrate(
@@ -166,12 +165,12 @@ pub fn integrate(
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let modele = model::plasticity_perfect(&fes, Kinematics::PlaneStrain, StrainMeasure::Linear).unwrap();
-/// # let materiaux = element_field::material_field(&modele,
+/// # let model = model::plasticity_perfect(&fes, Kinematics::PlaneStrain, StrainMeasure::Linear).unwrap();
+/// # let materials = element_field::material_field(&model,
 /// #     &[("E", 210e3), ("nu", 0.3), ("sigma_y", 250.0)]).unwrap();
-/// // L'état de repos porte tout ce que la loi écrit, à zéro.
-/// let repos = element_field::behavior::initial_state(&modele, &materiaux)?;
-/// let zone = repos.get(0)?;
+/// // The rest state carries everything the law writes, at zero.
+/// let rest = element_field::behavior::initial_state(&model, &materials)?;
+/// let zone = rest.get(0)?;
 /// assert!(zone.read().components().iter().any(|c| c == "p"));
 /// assert_eq!(zone.read().value(0, 0, "sigma_xx")?, 0.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -280,8 +279,8 @@ mod tests {
         (model, fes, NodeField::from_sub(sol))
     }
 
-    /// Full chain `gradient → integrate`: COMP returns the weak-form flux
-    /// `k·∇T` and the Dirichlet sub-model is skipped.
+    /// Full chain `gradient → integrate`: the integration returns the
+    /// weak-form flux `k·∇T` and the Dirichlet sub-model is skipped.
     #[test]
     fn integrate_returns_weak_form_flux_and_skips_dirichlet() {
         let (model, fes, sol) = seg2(2.0, 3.0, true);
@@ -321,7 +320,7 @@ mod tests {
         assert!(format!("{err}").contains("no SubElementField"));
     }
 
-    /// Two SEG2 zones with different conductivities: COMP picks the right
+    /// Two SEG2 zones with different conductivities: `integrate` picks the right
     /// material per zone, exactly like `crate::ops::matrix::stiffness`.
     #[test]
     fn integrate_picks_per_zone_material() {
