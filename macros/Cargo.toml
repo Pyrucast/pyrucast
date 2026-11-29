@@ -1,9 +1,11 @@
 [package]
 name = "pyrucast-macros"
-# Version **propre**, délibérément décorrélée de celle de `pyrucast` : cet
-# outillage bouge bien plus lentement que la bibliothèque, et rien ne gagnerait
-# à le republier à chaque tag. `release.yml` ne publie la crate que si crates.io
-# ne connaît pas déjà ce numéro.
+# Its **own** version, deliberately decoupled from `pyrucast`'s: this tooling
+# moves far more slowly than the library, and nothing would gain from
+# republishing it at every tag. `release.yml` publishes only the root package;
+# this crate is published by hand with `script/publish_macros.sh`, before the
+# `pyrucast` tag that needs this version — `cargo publish` of `pyrucast` looks
+# it up on crates.io.
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
