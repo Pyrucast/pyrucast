@@ -214,6 +214,11 @@ pub fn embedded(
 /// - `target`: the mechanical model being constrained. The normal couples its
 ///   displacements `u_x`, `u_y` (and `u_z` in 3-D); the dual rows are read
 ///   from it.
+/// - `smooth_normals`: direct each relation along the normal smoothed at the
+///   master nodes — at each node, the normalised sum of the unit normals of
+///   the facets around it, interpolated between them — rather than the
+///   facet's own. For flat facets cutting a curved surface; a true edge of the
+///   master is rounded over a facet on each side.
 ///
 /// # Returns
 ///
@@ -225,13 +230,14 @@ pub fn embedded(
 /// displacements are not those of a mechanical model.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
-#[pyo3(signature = (slave, master, target))]
+#[pyo3(signature = (slave, master, target, smooth_normals=false))]
 pub fn contact(
     slave: PyRef<'_, PyMesh>,
     master: PyRef<'_, PyMesh>,
     target: PyRef<'_, PyModel>,
+    smooth_normals: bool,
 ) -> PyResult<PyModel> {
-    let inner = model::contact(&slave.inner, &master.inner, &target.inner)?;
+    let inner = model::contact(&slave.inner, &master.inner, &target.inner, smooth_normals)?;
     Ok(PyModel { inner })
 }
 

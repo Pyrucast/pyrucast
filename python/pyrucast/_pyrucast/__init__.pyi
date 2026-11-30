@@ -6768,7 +6768,7 @@ def consolidate_node(field: NodeField) -> NodeField:
     `(node, component)` pair.
     """
 
-def contact(slave: Mesh, master: Mesh, target: Model) -> Model:
+def contact(slave: Mesh, master: Mesh, target: Model, smooth_normals: builtins.bool = False) -> Model:
     r"""
     Node-to-surface contact: keep the nodes of `slave` out of the `master` surface.
     
@@ -6790,6 +6790,11 @@ def contact(slave: Mesh, master: Mesh, target: Model) -> Model:
     - `target`: the mechanical model being constrained. The normal couples its
       displacements `u_x`, `u_y` (and `u_z` in 3-D); the dual rows are read
       from it.
+    - `smooth_normals`: direct each relation along the normal smoothed at the
+      master nodes — at each node, the normalised sum of the unit normals of
+      the facets around it, interpolated between them — rather than the
+      facet's own. For flat facets cutting a curved surface; a true edge of the
+      master is rounded over a facet on each side.
     
     # Returns
     

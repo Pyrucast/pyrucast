@@ -1077,7 +1077,8 @@ impl SubModel {
     ///
     /// The facet normal couples the displacements of `target`, one per space
     /// dimension in ambient order (`u_x`, `u_y`, and `u_z` in 3-D), each dual
-    /// row read from `target`. Solve with
+    /// row read from `target`; `smooth_normals` directs it along the normal
+    /// smoothed at the master nodes rather than the facet's own. Solve with
     /// [`solve`](crate::ops::solver::solve); its `−g₀` right-hand side is a
     /// load it carries ([`external_forces`](crate::ops::node_field::external_forces())). See
     /// [`contact::Contact::new`].
@@ -1112,14 +1113,21 @@ impl SubModel {
     /// # let slave = mesh::poi1_from_nodes(&n[2..3])?;
     /// // One **unilateral** relation per slave node, paired with its nearest
     /// // master facet as soon as it is built.
-    /// let m = SubModel::contact(
-    ///     &slave, &master, &cible)?;
+    /// let m = SubModel::contact(&slave, &master, &cible, false)?;
     /// assert_eq!(m.multiplier_nodes().len(), 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn contact(slave: &Mesh, master: &Mesh, target: &Model) -> Result<Self> {
+    pub fn contact(
+        slave: &Mesh,
+        master: &Mesh,
+        target: &Model,
+        smooth_normals: bool,
+    ) -> Result<Self> {
         Ok(SubModel::Contact(contact::Contact::new(
-            slave, master, target,
+            slave,
+            master,
+            target,
+            smooth_normals,
         )?))
     }
 

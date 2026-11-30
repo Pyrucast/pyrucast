@@ -15,6 +15,9 @@ use crate::error::Result;
 ///
 /// The supports come first — `slave`, which carries the relations, then
 /// `master`, onto which it projects — and the model they constrain after them.
+/// `smooth_normals` directs each relation along the normal smoothed at the
+/// master nodes rather than the facet's own — for flat facets cutting a curved
+/// surface; the Python face defaults it to `False`.
 ///
 /// ```
 /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -46,12 +49,12 @@ use crate::error::Result;
 /// # let cible = pyrucast::ops::model::elasticity(
 /// #     &FiniteElementSpace::lagrange1(&maillage)?,
 /// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// let m = model::contact(&slave, &master, &cible)?;
+/// let m = model::contact(&slave, &master, &cible, false)?;
 /// assert_eq!(m.len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn contact(slave: &Mesh, master: &Mesh, target: &Model) -> Result<Model> {
-    single(SubModel::contact(slave, master, target)?)
+pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool) -> Result<Model> {
+    single(SubModel::contact(slave, master, target, smooth_normals)?)
 }
 
 /// The model with its contacts **updated** to the positions `X + u` — `X` the
@@ -69,11 +72,15 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model) -> Result<Model> {
 /// coefficients of the rows and their right-hand side change. At `u = 0`, the
 /// contact as it was built.
 ///
-/// Its coefficients are the exact derivative of the gap at `X + u`: for a
-/// closest-point projection, `δg = n·(δx_s − Σ Nᵢ δx_mᵢ)` — the projected
-/// point slides along the facet, orthogonally to `n`, and `n` stays unit.
-/// What is neglected is the second order, the geometric stiffness of the
-/// contact. A master facet collapsed by the displacement is not detected here:
+/// With the facet normal, its coefficients are the exact derivative of the
+/// gap at `X + u`: for a closest-point projection,
+/// `δg = n·(δx_s − Σ Nᵢ δx_mᵢ)` — the projected point slides along the facet,
+/// orthogonally to `n`, and `n` stays unit. What is neglected is the second
+/// order, the geometric stiffness of the contact. With the normal smoothed at
+/// the master nodes, `n` is no longer orthogonal to the facet, and the slide
+/// of the projected point enters the derivative: the relation is then the gap
+/// at a fixed point `ξ` of the facet, along a fixed `n`. Its value at `X + u`
+/// stays exact either way. A master facet collapsed by the displacement is not detected here:
 /// its normal is non-finite.
 ///
 /// ```
@@ -101,7 +108,7 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model) -> Result<Model> {
 /// # bars.add_cell(&[a.id(), s.id()])?;
 /// # let cible = model::truss(&FiniteElementSpace::lagrange1(&Mesh::from_submesh(bars))?,
 /// #     StrainMeasure::Linear)?;
-/// let contact = model::contact(&slave, &master, &cible)?;
+/// let contact = model::contact(&slave, &master, &cible, false)?;
 /// # let gap = |m: &pyrucast::containers::model::Model| -> f64 {
 /// #     let mult = m.multiplier_mesh().unwrap().node(0, 0, 0).unwrap().id();
 /// #     node_field::external_forces(m, &pyrucast::containers::element_field::ElementField::empty())

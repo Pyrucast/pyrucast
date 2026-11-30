@@ -23,12 +23,28 @@
 //! pointing toward the approaching body): the gap is then positive for a
 //! separated point and negative for a penetrated one, which is the sign
 //! convention the contact constraint consumes.
+//!
+//! # Smoothed normals
+//!
+//! Flat facets cutting a curved surface tilt their normal by half the angle
+//! between two facets, and a point facing a vertex is paired with one facet or
+//! the other by the order of the cells. The contact can ask instead for the
+//! normal **smoothed at the nodes**: at each node, the normalised sum of the
+//! unit normals there of the facets around it; at a point of a facet, the
+//! normalised interpolation `n(ξ) = Σ Nᵢ(ξ) n̄ᵢ` of the normals at its nodes.
+//! The projection then follows that normal: the `ξ` where `F(ξ) + g·n(ξ) = x`,
+//! sought on the closest facet and on every facet sharing a node with it — the
+//! facet the ray falls in is kept. The gap `n·(x − p)` is measured along that
+//! normal. A 2-D segment takes `e_z` as its second tangent, so that `t × e_z`
+//! is its normal `(t_y, −t_x)` and one 3×3 system serves both dimensions.
 
 use crate::atoms::point::pad3;
-use crate::atoms::{ElementType, NodeId, Point3};
+use crate::atoms::{ElementType, NodeId, Point3, Vector2, Vector3};
 use crate::containers::mesh::Mesh;
 use crate::error::{PyrucastError, Result};
 use crate::parallel::*;
+use nalgebra::Matrix3;
+use std::collections::HashMap;
 
 use super::locate::{interpolation_for, reference_centroid, solve_normal};
 
@@ -86,8 +102,9 @@ pub struct Projection {
     pub nodes: Vec<NodeId>,
     /// The projected point `p = Σᵢ Nᵢ(ξ)·Xᵢ` on the surface.
     pub point: Vec<f64>,
-    /// Unit facet normal at the projection (orientation from the facet's node
-    /// ordering — see the module documentation).
+    /// Unit normal at the projection: the facet's own, its orientation from
+    /// the facet's node ordering — or, for the contact that asks for it, the
+    /// normal smoothed at the nodes (see the module documentation).
     pub normal: Vec<f64>,
     /// Signed distance `(x − p)·normal`: positive on the normal's side of the
     /// surface, negative behind it (penetration).
@@ -139,7 +156,8 @@ pub struct Projection {
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn project_points(surface: &Mesh, points: &[Vec<f64>]) -> Result<Vec<Projection>> {
-    let projections = project_points_at(surface, points, |c, n| Ok(c.position(n)?.to_vec()))?;
+    let projections =
+        project_points_at(surface, points, false, |c, n| Ok(c.position(n)?.to_vec()))?;
     // A facet collapsed to a point has no normal: on a surface the caller hands
     // over, that is an error to report.
     if projections
@@ -154,30 +172,25 @@ pub fn project_points(surface: &Mesh, points: &[Vec<f64>]) -> Result<Vec<Project
 }
 
 /// [`project_points`] on positions given node by node: each facet is laid where
-/// `position` puts its nodes (from the `Coords` of its submesh). A facet
-/// collapsed to a point yields a non-finite normal instead of an error — on a
-/// displaced surface, a collapsed mesh is not the projection's to detect.
+/// `position` puts its nodes (from the `Coords` of its submesh), and
+/// `smooth_normals` projects along the normal smoothed at the nodes (see the
+/// module documentation) instead of the facet's own. A facet collapsed to a
+/// point yields a non-finite normal instead of an error — on a displaced
+/// surface, a collapsed mesh is not the projection's to detect —, and so does a
+/// node whose facets face opposite ways, when the normals are smoothed.
 pub(crate) fn project_points_at(
     surface: &Mesh,
     points: &[Vec<f64>],
+    smooth_normals: bool,
     position: impl Fn(&crate::coords::Coords, NodeId) -> Result<Vec<f64>>,
 ) -> Result<Vec<Projection>> {
     // Snapshot every facet once (same pattern as `locate_points`): no Coords
     // guard is held during the Gauss–Newton solves.
-    // Positions in 3-D (`pad3`): a 2-D facet lies in the plane z = 0, and the
-    // loops below read only its first `sdim` components.
-    struct Facet {
-        submesh: usize,
-        cell: usize,
-        element_type: ElementType,
-        nodes: Vec<NodeId>,
-        coords: Vec<Point3>,
-        lo: Point3,
-        hi: Point3,
-    }
-
     let sdim = surface.coords()?.read().dim() as usize;
     let mut facets: Vec<Facet> = Vec::new();
+    // The rank of each node of the surface, for its smoothed normal: a node
+    // shared by two zones has one rank, its normal summing the facets of both.
+    let mut rank: HashMap<NodeId, usize> = HashMap::new();
     for (s_idx, sm_handle) in surface.into_iter().enumerate() {
         // Guard held across the `Coords` read below: distinct objects, and
         // `SubMesh` → `Coords` is the order the whole crate locks in.
@@ -203,6 +216,16 @@ pub(crate) fn project_points_at(
             let (lo, hi) = coords[1..]
                 .iter()
                 .fold((coords[0], coords[0]), |(lo, hi), p| (lo.inf(p), hi.sup(p)));
+            let ranks = if smooth_normals {
+                ids.iter()
+                    .map(|&n| {
+                        let next = rank.len();
+                        *rank.entry(n).or_insert(next)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             facets.push(Facet {
                 submesh: s_idx,
                 cell,
@@ -211,6 +234,7 @@ pub(crate) fn project_points_at(
                 coords,
                 lo,
                 hi,
+                ranks,
             });
         }
     }
@@ -219,6 +243,8 @@ pub(crate) fn project_points_at(
             "project_points: the surface mesh carries no facet".into(),
         ));
     }
+    // The normals at the nodes, once, before the points.
+    let nodal = smooth_normals.then(|| NodalNormals::new(&facets, rank.len()));
 
     // One independent projection per point, in parallel. Facets are scanned in
     // (submesh, cell) order with a cheap bbox-distance lower bound pruning the
@@ -258,7 +284,13 @@ pub(crate) fn project_points_at(
                     best = Some((d2, facet, xi));
                 }
             }
-            let (_, facet, xi) = best.expect("facets is non-empty");
+            let (_, closest, closest_xi) = best.expect("facets is non-empty");
+            // With smoothed normals, the facet the ray along the normal falls
+            // in, among those sharing a node with the closest one.
+            let (facet, xi) = match &nodal {
+                None => (closest, closest_xi),
+                Some(nodal) => along_smoothed_normal(&facets, nodal, closest, x),
+            };
 
             // Rebuild the projection data at the winning ξ.
             let interp = interpolation_for(facet.element_type);
@@ -269,7 +301,10 @@ pub(crate) fn project_points_at(
                     point[a] += ni * facet.coords[i][a];
                 }
             }
-            let normal = facet_normal(facet.element_type, &facet.coords, &xi, sdim)?;
+            let normal = match &nodal {
+                None => facet_normal(facet.element_type, &facet.coords, &xi, sdim)?,
+                Some(nodal) => nodal.at(facet, &weights).as_slice()[..sdim].to_vec(),
+            };
             let gap: f64 = (0..sdim).map(|a| (x[a] - point[a]) * normal[a]).sum();
 
             Ok(Projection {
@@ -284,6 +319,195 @@ pub(crate) fn project_points_at(
             })
         })
         .collect()
+}
+
+/// The most nodes a surface facet carries (`QUA9`): the size of the shape
+/// buffers the projection along the smoothed normal keeps on the stack.
+const MAX_FACET_NODES: usize = 9;
+
+/// One facet of the surface, as the projection reads it.
+struct Facet {
+    submesh: usize,
+    cell: usize,
+    element_type: ElementType,
+    nodes: Vec<NodeId>,
+    /// Positions in 3-D (`pad3`): a 2-D facet lies in the plane z = 0, and the
+    /// closest-point search reads only its first `sdim` components.
+    coords: Vec<Point3>,
+    lo: Point3,
+    hi: Point3,
+    /// The rank of each node in [`NodalNormals`], filled only when the normals
+    /// are smoothed (an empty `Vec` allocates nothing).
+    ranks: Vec<usize>,
+}
+
+/// The normals of a surface smoothed at its nodes, and the facets around each
+/// node.
+struct NodalNormals {
+    /// `normals[r]`: at the node of rank `r`, the normalised sum of the unit
+    /// normals there of the facets around it — non-finite when they cancel.
+    normals: Vec<Vector3>,
+    /// The facets around the node of rank `r`: `around[start[r]..start[r + 1]]`.
+    start: Vec<usize>,
+    /// Facet indices, increasing for each node.
+    around: Vec<usize>,
+}
+
+impl NodalNormals {
+    /// The normals at the `node_count` ranked nodes of `facets`.
+    fn new(facets: &[Facet], node_count: usize) -> Self {
+        // How many facets around each node, then where each node's list starts.
+        let mut start = vec![0; node_count + 1];
+        for facet in facets {
+            for &r in &facet.ranks {
+                start[r + 1] += 1;
+            }
+        }
+        for r in 0..node_count {
+            start[r + 1] += start[r];
+        }
+        let mut next = start[..node_count].to_vec();
+        let mut around = vec![0; start[node_count]];
+        let mut normals = vec![Vector3::zeros(); node_count];
+        let mut dn = [0.0; 2 * MAX_FACET_NODES];
+        for (i, facet) in facets.iter().enumerate() {
+            let at_nodes = facet.element_type.as_kind().ref_nodes();
+            for (&r, xi) in facet.ranks.iter().zip(at_nodes) {
+                around[next[r]] = i;
+                next[r] += 1;
+                let (t1, t2) = tangents(facet, xi, &mut dn);
+                normals[r] += t1.cross(&t2).normalize();
+            }
+        }
+        for normal in &mut normals {
+            normal.normalize_mut();
+        }
+        Self {
+            normals,
+            start,
+            around,
+        }
+    }
+
+    /// The facets around the node of rank `rank`.
+    fn around(&self, rank: usize) -> &[usize] {
+        &self.around[self.start[rank]..self.start[rank + 1]]
+    }
+
+    /// The smoothed normal at the point of `facet` of shape weights `weights`:
+    /// the normalised interpolation of the normals at its nodes.
+    fn at(&self, facet: &Facet, weights: &[f64]) -> Vector3 {
+        facet
+            .ranks
+            .iter()
+            .zip(weights)
+            .fold(Vector3::zeros(), |sum, (&r, &w)| sum + w * self.normals[r])
+            .normalize()
+    }
+}
+
+/// The tangents `∂x/∂ξ₁`, `∂x/∂ξ₂` of `facet` at `ξ`, `dn` a buffer for the
+/// shape derivatives. A 2-D segment has one: its second tangent is `e_z`, so
+/// that `t₁ × t₂` is its normal `(t_y, −t_x)`, as for a 3-D facet.
+fn tangents(facet: &Facet, xi: &[f64], dn: &mut [f64]) -> (Vector3, Vector3) {
+    let tdim = facet.element_type.topological_dim();
+    let dn = &mut dn[..facet.coords.len() * tdim];
+    facet.element_type.as_kind().dshape_into(xi, dn);
+    let mut t = [Vector3::zeros(); 2];
+    for (i, p) in facet.coords.iter().enumerate() {
+        for (j, tj) in t.iter_mut().enumerate().take(tdim) {
+            *tj += dn[i * tdim + j] * p.coords;
+        }
+    }
+    if tdim == 1 {
+        t[1] = Vector3::z();
+    }
+    (t[0], t[1])
+}
+
+/// The facet the ray from `x` along the smoothed normal falls in, and the `ξ`
+/// where it meets it — sought on `closest` and on every facet sharing a node
+/// with it. The facet the least outside wins (0 when the ray falls in it), the
+/// first tried on a tie: on a shared edge, both give the same point.
+fn along_smoothed_normal<'a>(
+    facets: &'a [Facet],
+    nodal: &NodalNormals,
+    closest: &'a Facet,
+    x: &[f64],
+) -> (&'a Facet, Vec<f64>) {
+    let x = pad3(x).coords;
+    let mut chosen: Option<(f64, &Facet, Vector2)> = None;
+    for (k, &r) in closest.ranks.iter().enumerate() {
+        for &g in nodal.around(r) {
+            let candidate = &facets[g];
+            // Already tried, through an earlier node of `closest`.
+            if candidate
+                .ranks
+                .iter()
+                .any(|q| closest.ranks[..k].contains(q))
+            {
+                continue;
+            }
+            let (xi, outside) = along_normal(candidate, nodal, &x);
+            if chosen.as_ref().is_none_or(|(least, _, _)| outside < *least) {
+                chosen = Some((outside, candidate, xi));
+            }
+        }
+    }
+    let (_, facet, xi) = chosen.expect("a facet is around each of its own nodes");
+    (
+        facet,
+        xi.as_slice()[..facet.element_type.topological_dim()].to_vec(),
+    )
+}
+
+/// Where the ray from `x` along the smoothed normal meets `facet`: the `ξ`
+/// solving `F(ξ) + g·n(ξ) = x`, clamped to the reference domain, and how far
+/// outside the facet the unclamped solution falls — its distance, in reference
+/// coordinates, to the domain, 0 when the ray falls in the facet.
+///
+/// Each step solves `[t₁ | t₂ | n]·(Δξ, g) = x − F` at the current `ξ`: on a
+/// flat facet one step meets the ray exactly, and the iteration settles the
+/// normal, which moves with `ξ`. Unsettled after 64 steps, the last `ξ` stands:
+/// the relation along its normal still keeps the point out.
+fn along_normal(facet: &Facet, nodal: &NodalNormals, x: &Vector3) -> (Vector2, f64) {
+    let kind = facet.element_type.as_kind();
+    let tdim = facet.element_type.topological_dim();
+    let mut shape = [0.0; MAX_FACET_NODES];
+    let shape = &mut shape[..facet.coords.len()];
+    let mut dn = [0.0; 2 * MAX_FACET_NODES];
+    let mut xi = Vector2::zeros();
+    xi.as_mut_slice()[..tdim].copy_from_slice(kind.ref_centroid());
+    let mut outside = 0.0;
+    for _ in 0..64 {
+        let at = &xi.as_slice()[..tdim];
+        kind.shape_into(at, shape);
+        let f = facet
+            .coords
+            .iter()
+            .zip(shape.iter())
+            .fold(Vector3::zeros(), |sum, (p, &w)| sum + w * p.coords);
+        let (t1, t2) = tangents(facet, at, &mut dn);
+        let normal = nodal.at(facet, shape);
+        // A singular frame (a collapsed facet) takes no step.
+        let step = Matrix3::from_columns(&[t1, t2, normal])
+            .lu()
+            .solve(&(x - f))
+            .unwrap_or_else(Vector3::zeros);
+        let mut free = xi;
+        for j in 0..tdim {
+            free[j] += step[j];
+        }
+        let mut clamped = free;
+        kind.clamp_ref(&mut clamped.as_mut_slice()[..tdim]);
+        outside = (free - clamped).norm();
+        let moved = (clamped - xi).norm();
+        xi = clamped;
+        if moved <= 1e-12 {
+            break;
+        }
+    }
+    (xi, outside)
 }
 
 /// Squared distance from `x` to the axis-aligned box `[lo, hi]` (0 inside) — the
@@ -520,5 +744,92 @@ mod tests {
         let mesh = Mesh::from_submesh(sm);
         // TRI3 in 2-D is a *domain*, not a surface of the 2-D space.
         assert!(project_points(&mesh, &[vec![0.0, 0.0]]).is_err());
+    }
+
+    /// Smoothed normals on an arc of a regular 16-gon of radius 10, whose
+    /// inner nodes have radial normals. A point facing a vertex gets the
+    /// radial normal and the radial gap. A point beside it gets the facet its
+    /// ray falls in, the normal interpolated there from the radial ones, and a
+    /// foot `p` with `x − p` along that normal. Whatever the order of the
+    /// cells, the relation reads the same nodes, weights and gap.
+    #[test]
+    fn smoothed_projection_follows_the_nodal_normals() {
+        let (r, step) = (10.0_f64, std::f64::consts::PI / 8.0);
+        let beside = 5.0_f64.to_radians();
+        let points = vec![
+            vec![10.2, 0.0],
+            vec![r + 0.2 * beside.cos(), 0.2 * beside.sin()],
+        ];
+        let mut read = Vec::new();
+        for reversed in [false, true] {
+            let coords = Handle::new(Coords::new(2).unwrap());
+            let ids: Vec<_> = (-2..=2)
+                .map(|k| {
+                    let a = f64::from(k) * step;
+                    Node::create_in(coords.clone(), &[r * a.cos(), r * a.sin()])
+                        .unwrap()
+                        .id()
+                })
+                .collect();
+            // Counter-clockwise, so that the normal (t_y, −t_x) points out.
+            let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
+            let mut cells: Vec<usize> = (0..4).collect();
+            if reversed {
+                cells.reverse();
+            }
+            for i in cells {
+                sm.add_cell(&[ids[i], ids[i + 1]]).unwrap();
+            }
+            let mesh = Mesh::from_submesh(sm);
+            let p = project_points_at(&mesh, &points, true, |c, n| Ok(c.position(n)?.to_vec()))
+                .unwrap();
+
+            // Facing the vertex at θ = 0.
+            assert!((p[0].normal[0] - 1.0).abs() < 1e-12 && p[0].normal[1].abs() < 1e-12);
+            assert!((p[0].gap - 0.2).abs() < 1e-12);
+
+            // Beside it.
+            let q = &p[1];
+            assert!(q.xi[0] > -1.0 && q.xi[0] < 1.0);
+            let mut n = [0.0; 2];
+            {
+                let c = coords.read();
+                for (&node, &w) in q.nodes.iter().zip(&q.weights) {
+                    let at = c.position(node).unwrap();
+                    n[0] += w * at[0] / r;
+                    n[1] += w * at[1] / r;
+                }
+            }
+            let norm = n[0].hypot(n[1]);
+            assert!((q.normal[0] - n[0] / norm).abs() < 1e-12);
+            assert!((q.normal[1] - n[1] / norm).abs() < 1e-12);
+            let d = [points[1][0] - q.point[0], points[1][1] - q.point[1]];
+            assert!((d[0] * q.normal[1] - d[1] * q.normal[0]).abs() < 1e-12);
+
+            // What a relation reads: the nodes it weighs, their weights, the gap.
+            read.push(
+                p.iter()
+                    .map(|p| {
+                        let mut terms: Vec<(NodeId, f64)> = p
+                            .nodes
+                            .iter()
+                            .copied()
+                            .zip(p.weights.iter().copied())
+                            .filter(|(_, w)| w.abs() > 1e-12)
+                            .collect();
+                        terms.sort_by_key(|t| t.0);
+                        (terms, p.gap)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+        }
+        for (a, b) in read[0].iter().zip(&read[1]) {
+            assert_eq!(a.0.len(), b.0.len());
+            for (ta, tb) in a.0.iter().zip(&b.0) {
+                assert_eq!(ta.0, tb.0);
+                assert!((ta.1 - tb.1).abs() < 1e-12);
+            }
+            assert!((a.1 - b.1).abs() < 1e-12);
+        }
     }
 }

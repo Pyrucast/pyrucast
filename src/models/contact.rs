@@ -24,7 +24,20 @@
 //! The master surface must be **consistently oriented** with its normal
 //! pointing toward the slave body (see
 //! [`project_points`](crate::ops::geom::project_points())): the initial gap `g₀`
-//! is then positive when separated, negative when penetrating. The relation's
+//! is then positive when separated, negative when penetrating.
+//!
+//! # Smoothed normals
+//!
+//! The normal is the master facet's own, unless the contact is built with
+//! `smooth_normals`: it is then smoothed at the master nodes — at each node,
+//! the normalised sum of the unit normals of the facets around it, interpolated
+//! between the nodes —, and each slave node is paired along it (see the
+//! [projection](crate::ops::geom::project_points())'s module documentation).
+//! That is the normal to take when flat facets cut a curved surface: the facet
+//! normal tilts there by half the angle between two facets, and a slave node
+//! facing a vertex would take one facet or the other by the order of the
+//! cells. A true edge of the master, on the other hand, is rounded over a facet
+//! on each side: there, the facet normal is the right one. The relation's
 //! right-hand side is `−g₀`, geometry the sub-model knows: it carries it as a
 //! load, which [`external_forces`](crate::ops::node_field::external_forces())
 //! returns with the other loads of the model, at each multiplier node's
@@ -121,7 +134,7 @@ struct Component {
 /// #     pyrucast::models::tensor::Kinematics::PlaneStress,
 /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
 /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
-/// let c = Contact::new(&slave, &master, &cible)?;
+/// let c = Contact::new(&slave, &master, &cible, false)?;
 /// assert_eq!(c.relations()?.len(), 1);
 /// assert_eq!(c.gaps().len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -144,6 +157,9 @@ pub struct Contact {
     pairings: Vec<Pairing>,
     /// Displacement components in ambient order (one per space dimension).
     components: Vec<Component>,
+    /// Whether the normal is smoothed at the master nodes rather than the
+    /// facet's own — kept to pair the slaves again the same way.
+    smooth_normals: bool,
 }
 
 impl Contact {
@@ -154,7 +170,10 @@ impl Contact {
     /// ([`Model::dual_of`](crate::containers::model::Model::dual_of)).
     ///
     /// Each relation — one per slave node — gets a multiplier node of its own,
-    /// minted beside its slave node.
+    /// minted beside its slave node. `smooth_normals` directs each relation
+    /// along the normal smoothed at the master nodes rather than the facet's
+    /// own (see the module documentation); the Python face defaults it to
+    /// `False`.
     ///
     /// # Errors
     ///
@@ -162,7 +181,9 @@ impl Contact {
     ///   displacements are not those of a mechanical model;
     /// - `slave` and `master` do not share a `Coords`, or `slave` carries no
     ///   node;
-    /// - `master` is not a surface mesh (facet dim ≠ `sdim − 1`), or is empty.
+    /// - `master` is not a surface mesh (facet dim ≠ `sdim − 1`), or is empty;
+    /// - a master facet is degenerate, or — the normals smoothed — two facets
+    ///   around a master node face opposite ways.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -194,7 +215,7 @@ impl Contact {
     /// #     pyrucast::models::tensor::Kinematics::PlaneStress,
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
-    /// let c = Contact::new(&slave, &master, &cible)?;
+    /// let c = Contact::new(&slave, &master, &cible, false)?;
     /// assert_eq!(c.relations()?.len(), 1);
     /// assert_eq!(c.gaps().len(), 1);
     /// // A constraint on the mechanics, which `filter(Physics::Contact)` finds.
@@ -205,6 +226,7 @@ impl Contact {
         slave: &Mesh,
         master: &Mesh,
         target: &crate::containers::model::Model,
+        smooth_normals: bool,
     ) -> Result<Self> {
         // Slave and master must live in the same Coords (node ids are relative).
         let coords = slave.coords()?;
@@ -258,13 +280,15 @@ impl Contact {
         // Each slave node paired with its closest master facet, on the
         // positions as they are. A collapsed facet is the caller's mesh, and an
         // error here.
-        let pairings = pair(&coords, &slave_ids, master, &HashMap::new())?;
+        let pairings = pair(&coords, &slave_ids, master, smooth_normals, &HashMap::new())?;
         if pairings
             .iter()
             .any(|p| p.normal.iter().any(|v| !v.is_finite()))
         {
             return Err(PyrucastError::Message(
-                "Contact: a master facet is degenerate (zero normal)".into(),
+                "Contact: a master facet is degenerate, or two facets around a master node \
+                 face opposite ways (zero normal)"
+                    .into(),
             ));
         }
 
@@ -279,6 +303,7 @@ impl Contact {
             support_mesh,
             pairings,
             components,
+            smooth_normals,
         })
     }
 
@@ -327,8 +352,14 @@ impl Contact {
                 displaced.insert(node, u);
             }
         }
-        let pairings = pair(&coords, &slave_ids, &self.master_mesh, &displaced)
-            .expect("the slave and master meshes were paired at construction");
+        let pairings = pair(
+            &coords,
+            &slave_ids,
+            &self.master_mesh,
+            self.smooth_normals,
+            &displaced,
+        )
+        .expect("the slave and master meshes were paired at construction");
         let support_mesh = block_support(coords, &slave_ids, &pairings)
             .expect("the block support is made of nodes of the paired meshes");
         Self {
@@ -338,6 +369,7 @@ impl Contact {
             support_mesh,
             pairings,
             components: self.components.clone(),
+            smooth_normals: self.smooth_normals,
         }
     }
 
@@ -376,7 +408,7 @@ impl Contact {
     /// #     pyrucast::models::tensor::Kinematics::PlaneStress,
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
-    /// let c = Contact::new(&slave, &master, &cible)?;
+    /// let c = Contact::new(&slave, &master, &cible, false)?;
     /// assert_eq!(c.relations()?.len(), 1);
     /// assert_eq!(c.gaps().len(), 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -551,6 +583,11 @@ impl SubModelKind for Contact {
         for c in &self.components {
             out.push_str(&format!("\n    {} (dual {})", c.variable, c.target_dual));
         }
+        out.push_str(if self.smooth_normals {
+            "\n  normal: smoothed at the master nodes"
+        } else {
+            "\n  normal: the master facet's"
+        });
         out
     }
 }
@@ -597,7 +634,8 @@ impl Constraint for Contact {
 
 /// Each slave node paired with its closest master facet on the positions
 /// `X + u` — `X` the active configuration, `u` given per node in `displaced`
-/// (empty: the positions `X` themselves). The gap is measured with that pairing
+/// (empty: the positions `X` themselves) —, along the normal smoothed at the
+/// master nodes when `smooth_normals`. The gap is measured with that pairing
 /// and that normal **on `X`**, `g̃ = n·(X_s − Σ Nᵢ X_mᵢ)`: then `g̃ + C·u` is
 /// the gap of `X + u` to first order, the relation linearised there and written
 /// in total displacement from `X`.
@@ -605,6 +643,7 @@ fn pair(
     coords: &Handle<crate::coords::Coords>,
     slave_ids: &[NodeId],
     master: &Mesh,
+    smooth_normals: bool,
     displaced: &HashMap<NodeId, Vec<f64>>,
 ) -> Result<Vec<Pairing>> {
     let at = |c: &crate::coords::Coords, n: NodeId| -> Result<Vec<f64>> {
@@ -624,7 +663,7 @@ fn pair(
             .map(|&n| at(&c, n))
             .collect::<Result<_>>()?
     };
-    let projections = project_points_at(master, &points, at)?;
+    let projections = project_points_at(master, &points, smooth_normals, at)?;
     if displaced.is_empty() {
         return Ok(projections
             .into_iter()
@@ -746,7 +785,7 @@ mod tests {
     #[test]
     fn relations_couple_all_components_through_the_normal() {
         let (slave, master) = seg_and_node(0.25);
-        let contact = Contact::new(&slave, &master, &cible_mecanique(&master)).unwrap();
+        let contact = Contact::new(&slave, &master, &cible_mecanique(&master), false).unwrap();
 
         let rels = contact.relations().unwrap();
         assert_eq!(rels.len(), 1);
