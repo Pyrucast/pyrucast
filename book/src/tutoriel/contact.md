@@ -95,11 +95,12 @@ pièces n'ont aucun nœud en commun, et c'est le contact qui les relie.
 ```
 
 Deux élasticités, une par pièce, réunies par `|` : c'est la cible du contact,
-qui relie les déplacements des deux. `pc.model.contact(esclave, maître, cible,
-variables)` prend :
+qui relie les déplacements des deux. `pc.model.contact(esclave, maître, cible)`
+prend :
 - les nœuds **esclaves**, ceux de la face de l'appui ;
 - la surface **maître**, les faces QUA8 de la moitié basse de l'alésage ;
-- les composantes du déplacement que la normale relie, une par direction.
+- la **cible**, dont la normale relie les trois déplacements `u_x`, `u_y` et
+  `u_z`.
 
 Chaque pièce a son matériau, et la réunion `|` des deux champs en fait un
 seul.

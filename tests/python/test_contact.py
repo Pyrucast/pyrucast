@@ -58,7 +58,7 @@ def _two_blocks():
     slave = pyrucast.mesh.poi1_from_nodes([top[idx(i, 0)] for i in range(N + 1)])
 
     model = pyrucast.model.elasticity(fes, "plane_stress")
-    contact = pyrucast.model.contact(slave, master, model, ["u_x", "u_y"])
+    contact = pyrucast.model.contact(slave, master, model)
     model = model | _clamp(model, bottom + top, "u_x")
     model = model | _clamp(model, [bottom[idx(i, 0)] for i in range(N + 1)], "u_y")
     model = model | contact
@@ -149,20 +149,6 @@ def test_filter_contact_keeps_the_contacts_alone():
     assert len(model.exclude("contact")) == len(model) - 1
 
 
-def test_components_must_match_dimension():
-    """One (variable, dual) pair per space dimension, in ambient order."""
-    c = pyrucast.Coords(2)
-    a = c.add_node([0.0, 0.0])
-    b = c.add_node([1.0, 0.0])
-    s = c.add_node([0.5, 0.5])
-    master = pyrucast.Mesh(c, "SEG2")
-    master.unit().add_cell([a, b])
-    slave = pyrucast.mesh.poi1_from_nodes([s])
-    barre = pyrucast.model.truss(pyrucast.FiniteElementSpace(master))
-    with pytest.raises(Exception, match="component"):
-        pyrucast.model.contact(slave, master, barre, ["u_y"])
-
-
 def test_a_contact_holds_displacements_only():
     """Two diffused species give one unknown per dimension, but no body: a
     contact on them is refused."""
@@ -175,10 +161,9 @@ def test_a_contact_holds_displacements_only():
     slave = pyrucast.mesh.poi1_from_nodes([s])
     fes = pyrucast.FiniteElementSpace(master)
     species = pyrucast.model.fick(fes, "a") | pyrucast.model.fick(fes, "b")
-    names = list(species.primal_vars())
-    assert len(names) == 2
-    with pytest.raises(Exception, match="not the displacements of a mechanical model"):
-        pyrucast.model.contact(slave, master, species, names)
+    assert len(species.primal_vars()) == 2
+    with pytest.raises(Exception, match="has no displacement"):
+        pyrucast.model.contact(slave, master, species)
 
 
 def test_update_contact_pairs_the_slaves_again():

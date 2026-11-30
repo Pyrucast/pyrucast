@@ -167,7 +167,7 @@ for i in reversed(range(N)):
 # Slave: the nodes of the bottom edge of the upper block.
 slave = pyrucast.mesh.poi1_from_nodes([top[idx(i, 0)] for i in range(N + 1)])
 
-contact = pyrucast.model.contact(slave, master, elasticite, ["u_x", "u_y"])
+contact = pyrucast.model.contact(slave, master, elasticite)
 # The pressure on the top edge is a term of the model, as the contact is.
 charge = pyrucast.model.flux(edge_fes, elasticite, "f_y")
 model = elasticite | appuis | contact | charge

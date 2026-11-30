@@ -41,9 +41,10 @@
 //! - [`IMPOSED`] — the dual: the constraint row and the slot for the
 //!   right-hand side `−g₀`.
 //!
-//! `variables` names the displacement components in ambient order (e.g.
-//! `["u_x", "u_y"]` in 2-D), each dual read from the target — exactly one per
-//! space dimension, since the normal couples them all in one scalar relation.
+//! The relation couples the displacements of the mechanical target, one per
+//! space dimension in ambient order — `u_x`, `u_y` (and `u_z` in 3-D), the
+//! translations every mechanical model lists first —, each dual read from the
+//! target: the normal couples them all in one scalar relation.
 
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
@@ -56,6 +57,7 @@ use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::tensor::primal_name;
 use crate::models::transfer::constrained_physics;
 use crate::models::{
     Constraint, ConstraintTerm, Contribution, MatrixKind, Physics, Relation, RelationSense,
@@ -119,8 +121,7 @@ struct Component {
 /// #     pyrucast::models::tensor::Kinematics::PlaneStress,
 /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
 /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
-/// let c = Contact::new(&slave, &master, &cible,
-///     vec!["u_x".into(), "u_y".into()])?;
+/// let c = Contact::new(&slave, &master, &cible)?;
 /// assert_eq!(c.relations()?.len(), 1);
 /// assert_eq!(c.gaps().len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -147,9 +148,9 @@ pub struct Contact {
 
 impl Contact {
     /// Build a contact constraint preventing the nodes of `slave` from
-    /// penetrating the oriented `master` surface, coupling the displacement
-    /// `variables` of `target` — one primal per space dimension, in ambient
-    /// order; the dual row each reaction lands in is read from `target`
+    /// penetrating the oriented `master` surface, coupling the displacements
+    /// of `target` — `u_x`, `u_y` (and `u_z` in 3-D), one per space dimension;
+    /// the dual row each reaction lands in is read from `target`
     /// ([`Model::dual_of`](crate::containers::model::Model::dual_of)).
     ///
     /// Each relation — one per slave node — gets a multiplier node of its own,
@@ -157,8 +158,8 @@ impl Contact {
     ///
     /// # Errors
     ///
-    /// - a variable is not a primal of `target`;
-    /// - `variables` is empty or does not match the space dimension;
+    /// - `target` has no displacement of the space (`u_z` in 3-D, say), or its
+    ///   displacements are not those of a mechanical model;
     /// - `slave` and `master` do not share a `Coords`, or `slave` carries no
     ///   node;
     /// - `master` is not a surface mesh (facet dim ≠ `sdim − 1`), or is empty.
@@ -193,8 +194,7 @@ impl Contact {
     /// #     pyrucast::models::tensor::Kinematics::PlaneStress,
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
-    /// let c = Contact::new(&slave, &master, &cible,
-    ///     vec!["u_x".into(), "u_y".into()])?;
+    /// let c = Contact::new(&slave, &master, &cible)?;
     /// assert_eq!(c.relations()?.len(), 1);
     /// assert_eq!(c.gaps().len(), 1);
     /// // A constraint on the mechanics, which `filter(Physics::Contact)` finds.
@@ -205,32 +205,7 @@ impl Contact {
         slave: &Mesh,
         master: &Mesh,
         target: &crate::containers::model::Model,
-        variables: Vec<String>,
     ) -> Result<Self> {
-        // The target's own names: each variable must be one of its primals,
-        // and the dual row its reaction lands in is read from it.
-        let mut components: Vec<(String, String)> = Vec::with_capacity(variables.len());
-        for v in &variables {
-            let dual = target.dual_of(v).ok_or_else(|| {
-                PyrucastError::Message(format!(
-                    "Contact: `{v}` is not a primal of the model it constrains — it declares \
-                     {:?}",
-                    target.primal_vars()
-                ))
-            })?;
-            components.push((v.clone(), dual));
-        }
-        // The normal is that of a body: what moves along it is a displacement.
-        if constrained_physics(target, variables.iter().map(String::as_str))
-            != Some(Physics::Mechanical)
-        {
-            return Err(PyrucastError::Message(format!(
-                "Contact: {variables:?} are not the displacements of a mechanical model — \
-                 the exchange between two parts of a conduction or a diffusion is an \
-                 interface_transfer"
-            )));
-        }
-
         // Slave and master must live in the same Coords (node ids are relative).
         let coords = slave.coords()?;
         let master_coords = master.coords()?;
@@ -240,13 +215,34 @@ impl Contact {
             ));
         }
         let sdim = coords.read().dim() as usize;
-        if components.len() != sdim {
-            return Err(PyrucastError::Message(format!(
-                "Contact: {} component(s) for a {sdim}-D space — the normal couples \
-                 every displacement component, give one (variable, dual) pair per \
-                 dimension, in ambient order",
-                components.len()
-            )));
+
+        // The displacements the normal couples, one per space dimension in
+        // ambient order: the translations every mechanical model lists first.
+        // The dual row each reaction lands in is read from the target.
+        let mut components: Vec<Component> = Vec::with_capacity(sdim);
+        for variable in (0..sdim).map(primal_name) {
+            let target_dual = target.dual_of(&variable).ok_or_else(|| {
+                PyrucastError::Message(format!(
+                    "Contact: the target has no displacement `{variable}` — a contact keeps \
+                     a body out of a surface, and the model it constrains declares {:?}",
+                    target.primal_vars()
+                ))
+            })?;
+            components.push(Component {
+                variable,
+                target_dual,
+            });
+        }
+        // The normal is that of a body: what moves along it is a displacement.
+        if constrained_physics(target, components.iter().map(|c| c.variable.as_str()))
+            != Some(Physics::Mechanical)
+        {
+            return Err(PyrucastError::Message(
+                "Contact: the unknowns u_x, u_y… of the target are not the displacements of \
+                 a mechanical model — the exchange between two parts of a conduction or a \
+                 diffusion is an interface_transfer"
+                    .into(),
+            ));
         }
 
         // The slave support: one POI1 cell per unique slave node.
@@ -276,14 +272,6 @@ impl Contact {
         let multiplier_mesh = barycenter(&slave_mesh)?;
         let support_mesh = block_support(coords, &slave_ids, &pairings)?;
 
-        let components = components
-            .into_iter()
-            .map(|(variable, target_dual)| Component {
-                variable,
-                target_dual,
-            })
-            .collect();
-
         Ok(Self {
             slave_mesh,
             master_mesh: same_zones(master)?,
@@ -295,13 +283,14 @@ impl Contact {
     }
 
     /// The same contact paired again on the positions `X + u` — `X` the active
-    /// configuration, `u` read in `displacement` on the contact's variables, a
-    /// node or a component it lacks reading zero. Slave and master meshes,
-    /// **multiplier nodes** (so the unknowns `lambda` and the rows `imposed`),
-    /// variables and nature are kept; the pairings and the block support are
-    /// recomputed. The gap is measured with the new pairing and normal on `X`
-    /// (see [`pair`]), so that the relation is the gap linearised at `X + u`,
-    /// written in total displacement. At `u = 0`, the construction again.
+    /// configuration, `u` read in `displacement` on the contact's
+    /// displacements, a node or a component it lacks reading zero. Slave and
+    /// master meshes, **multiplier nodes** (so the unknowns `lambda` and the
+    /// rows `imposed`), displacements and nature are kept; the pairings and the
+    /// block support are recomputed. The gap is measured with the new pairing
+    /// and normal on `X` (see [`pair`]), so that the relation is the gap
+    /// linearised at `X + u`, written in total displacement. At `u = 0`, the
+    /// construction again.
     ///
     /// The meshes were paired at construction: what could fail then cannot
     /// now. A master facet collapsed by the displacement is not this
@@ -387,8 +376,7 @@ impl Contact {
     /// #     pyrucast::models::tensor::Kinematics::PlaneStress,
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
-    /// let c = Contact::new(&slave, &master, &cible,
-    ///     vec!["u_x".into(), "u_y".into()])?;
+    /// let c = Contact::new(&slave, &master, &cible)?;
     /// assert_eq!(c.relations()?.len(), 1);
     /// assert_eq!(c.gaps().len(), 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -758,13 +746,7 @@ mod tests {
     #[test]
     fn relations_couple_all_components_through_the_normal() {
         let (slave, master) = seg_and_node(0.25);
-        let contact = Contact::new(
-            &slave,
-            &master,
-            &cible_mecanique(&master),
-            vec!["u_x".into(), "u_y".into()],
-        )
-        .unwrap();
+        let contact = Contact::new(&slave, &master, &cible_mecanique(&master)).unwrap();
 
         let rels = contact.relations().unwrap();
         assert_eq!(rels.len(), 1);
@@ -795,17 +777,5 @@ mod tests {
             .sum();
         assert!((master_y - 1.0).abs() < 1e-12);
         assert!((contact.gaps()[0] + 0.25).abs() < 1e-12);
-    }
-
-    #[test]
-    fn component_count_must_match_dimension() {
-        let (slave, master) = seg_and_node(0.25);
-        assert!(Contact::new(
-            &slave,
-            &master,
-            &cible_mecanique(&master),
-            vec!["u_y".into()], // 1 component in 2-D
-        )
-        .is_err());
     }
 }

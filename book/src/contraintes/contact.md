@@ -8,14 +8,14 @@ contre un appui.
 
 | | |
 |---|---|
-| opérateur | `pyrucast.model.contact(slave, master, target, variables)` |
+| opérateur | `pyrucast.model.contact(slave, master, target)` |
 | tag | `constraint` et celui de la cible |
 | type | contrainte (`label()` : `"Contact"`) |
 | support | les nœuds esclaves, et les facettes maîtres : `SEG2`, `SEG3` en 2-D ; `TRI3`, `QUA4`, `TRI6`, `QUA8`, `QUA9` en 3-D |
 
-`variables` sont les déplacements de la cible, un par dimension de l'espace,
-dans l'ordre (`["u_x", "u_y"]`). Les deux maillages partagent un même
-`Coords`. La surface maître doit être **orientée** vers le corps esclave : en
+La cible est mécanique : le contact relie ses déplacements `u_x`, `u_y`, et
+`u_z` en 3-D, que toute physique mécanique déclare en premier. Les deux
+maillages partagent un même `Coords`. La surface maître doit être **orientée** vers le corps esclave : en
 2-D, la normale d'un segment est sa tangente tournée de −90°,
 \\(n = (t_y, -t_x)\\) ; en 3-D, elle suit la règle de la main droite sur
 l'ordre des nœuds.
@@ -99,7 +99,7 @@ met ses contacts à jour chaque fois qu'il reconstruit son opérateur.
 |---|---|
 | primale | `lambda`, le multiplicateur de contact (la réaction est \\(-C^{\mathsf T}\lambda\\)) |
 | duale | `imposed` |
-| ce qu'il contraint | les déplacements `variables`, aux nœuds esclaves et maîtres |
+| ce qu'il contraint | les déplacements de la cible, aux nœuds esclaves et maîtres |
 | matériau, comportement | aucun |
 
 ## Ce qu'il produit

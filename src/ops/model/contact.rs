@@ -46,23 +46,17 @@ use crate::error::Result;
 /// # let cible = pyrucast::ops::model::elasticity(
 /// #     &FiniteElementSpace::lagrange1(&maillage)?,
 /// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// let m = model::contact(&slave, &master, &cible,
-///     vec!["u_x".into(), "u_y".into()])?;
+/// let m = model::contact(&slave, &master, &cible)?;
 /// assert_eq!(m.len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn contact(
-    slave: &Mesh,
-    master: &Mesh,
-    target: &Model,
-    variables: Vec<String>,
-) -> Result<Model> {
-    single(SubModel::contact(slave, master, target, variables)?)
+pub fn contact(slave: &Mesh, master: &Mesh, target: &Model) -> Result<Model> {
+    single(SubModel::contact(slave, master, target)?)
 }
 
 /// The model with its contacts **updated** to the positions `X + u` — `X` the
 /// active configuration, `u` read in `displacement` on each contact's
-/// variables (a node or a component it lacks reads zero). Every other
+/// displacements (a node or a component it lacks reads zero). Every other
 /// sub-model is shared as it is; a model without contact comes back unchanged.
 ///
 /// Each slave node is paired again with its closest master facet on `X + u`
@@ -107,7 +101,7 @@ pub fn contact(
 /// # bars.add_cell(&[a.id(), s.id()])?;
 /// # let cible = model::truss(&FiniteElementSpace::lagrange1(&Mesh::from_submesh(bars))?,
 /// #     StrainMeasure::Linear)?;
-/// let contact = model::contact(&slave, &master, &cible, vec!["u_x".into(), "u_y".into()])?;
+/// let contact = model::contact(&slave, &master, &cible)?;
 /// # let gap = |m: &pyrucast::containers::model::Model| -> f64 {
 /// #     let mult = m.multiplier_mesh().unwrap().node(0, 0, 0).unwrap().id();
 /// #     node_field::external_forces(m, &pyrucast::containers::element_field::ElementField::empty())

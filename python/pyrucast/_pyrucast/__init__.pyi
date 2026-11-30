@@ -6768,7 +6768,7 @@ def consolidate_node(field: NodeField) -> NodeField:
     `(node, component)` pair.
     """
 
-def contact(slave: Mesh, master: Mesh, target: Model, variables: typing.Sequence[builtins.str]) -> Model:
+def contact(slave: Mesh, master: Mesh, target: Model) -> Model:
     r"""
     Node-to-surface contact: keep the nodes of `slave` out of the `master` surface.
     
@@ -6787,9 +6787,9 @@ def contact(slave: Mesh, master: Mesh, target: Model, variables: typing.Sequence
     - `slave`: the nodes that must not penetrate.
     - `master`: the surface mesh, consistently oriented, its normal pointing
       toward the slave body.
-    - `target`: the model being constrained; the dual rows are read from it.
-    - `variables`: the displacement primals of `target`, one per spatial axis in
-      ambient order (`["u_x", "u_y"]`).
+    - `target`: the mechanical model being constrained. The normal couples its
+      displacements `u_x`, `u_y` (and `u_z` in 3-D); the dual rows are read
+      from it.
     
     # Returns
     
@@ -6797,7 +6797,8 @@ def contact(slave: Mesh, master: Mesh, target: Model, variables: typing.Sequence
     
     # Raises
     
-    `RuntimeError` if a variable is not a primal of `target`.
+    `RuntimeError` if `target` has no displacement of the space, or if its
+    displacements are not those of a mechanical model.
     """
 
 def convert(mesh: Mesh, element_type: builtins.str, alternate: builtins.bool = False) -> Mesh:

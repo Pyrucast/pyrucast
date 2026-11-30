@@ -1319,13 +1319,7 @@ mod tests {
             StrainMeasure::Linear,
         )
         .unwrap();
-        let contact = crate::ops::model::contact(
-            &slave,
-            &master,
-            &elasticity,
-            vec!["u_x".into(), "u_y".into()],
-        )
-        .unwrap();
+        let contact = crate::ops::model::contact(&slave, &master, &elasticity).unwrap();
         let model = elasticity.union(&contact).unwrap();
         let materials =
             material_field_per_sub_model(&model, &[&[("E", 1.0), ("nu", 0.3)], &[]]).unwrap();

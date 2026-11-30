@@ -143,7 +143,7 @@ def main() -> None:
     #      telles quelles, courbes.
     # EN — The contact: the nodes of the support's face (slaves) do not cross
     #      the lower half of the bore (master), its QUA8 as they are, curved.
-    contact = pc.model.contact(face_appui, demi_alesage, solides, ["u_x", "u_y", "u_z"])
+    contact = pc.model.contact(face_appui, demi_alesage, solides)
     modele = modele | contact
 
     # FR — Un matériau par pièce : chaque champ porte sur son modèle.

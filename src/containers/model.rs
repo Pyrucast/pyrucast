@@ -1075,9 +1075,9 @@ impl SubModel {
     /// relation (`≥`) per slave node, paired at build with its closest master
     /// facet ([`crate::ops::geom::project_points`]).
     ///
-    /// `variables` are the displacement primals of `target`, coupled through the
-    /// facet normal: one per space dimension, in ambient order (e.g.
-    /// `["u_x", "u_y"]`), each dual row read from `target`. Solve with
+    /// The facet normal couples the displacements of `target`, one per space
+    /// dimension in ambient order (`u_x`, `u_y`, and `u_z` in 3-D), each dual
+    /// row read from `target`. Solve with
     /// [`solve`](crate::ops::solver::solve); its `−g₀` right-hand side is a
     /// load it carries ([`external_forces`](crate::ops::node_field::external_forces())). See
     /// [`contact::Contact::new`].
@@ -1113,19 +1113,13 @@ impl SubModel {
     /// // One **unilateral** relation per slave node, paired with its nearest
     /// // master facet as soon as it is built.
     /// let m = SubModel::contact(
-    ///     &slave, &master, &cible,
-    ///     vec!["u_x".into(), "u_y".into()])?;
+    ///     &slave, &master, &cible)?;
     /// assert_eq!(m.multiplier_nodes().len(), 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn contact(
-        slave: &Mesh,
-        master: &Mesh,
-        target: &Model,
-        variables: Vec<String>,
-    ) -> Result<Self> {
+    pub fn contact(slave: &Mesh, master: &Mesh, target: &Model) -> Result<Self> {
         Ok(SubModel::Contact(contact::Contact::new(
-            slave, master, target, variables,
+            slave, master, target,
         )?))
     }
 

@@ -211,9 +211,9 @@ pub fn embedded(
 /// - `slave`: the nodes that must not penetrate.
 /// - `master`: the surface mesh, consistently oriented, its normal pointing
 ///   toward the slave body.
-/// - `target`: the model being constrained; the dual rows are read from it.
-/// - `variables`: the displacement primals of `target`, one per spatial axis in
-///   ambient order (`["u_x", "u_y"]`).
+/// - `target`: the mechanical model being constrained. The normal couples its
+///   displacements `u_x`, `u_y` (and `u_z` in 3-D); the dual rows are read
+///   from it.
 ///
 /// # Returns
 ///
@@ -221,17 +221,17 @@ pub fn embedded(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if a variable is not a primal of `target`.
+/// `RuntimeError` if `target` has no displacement of the space, or if its
+/// displacements are not those of a mechanical model.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
-#[pyo3(signature = (slave, master, target, variables))]
+#[pyo3(signature = (slave, master, target))]
 pub fn contact(
     slave: PyRef<'_, PyMesh>,
     master: PyRef<'_, PyMesh>,
     target: PyRef<'_, PyModel>,
-    variables: Vec<String>,
 ) -> PyResult<PyModel> {
-    let inner = model::contact(&slave.inner, &master.inner, &target.inner, variables)?;
+    let inner = model::contact(&slave.inner, &master.inner, &target.inner)?;
     Ok(PyModel { inner })
 }
 

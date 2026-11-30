@@ -99,7 +99,7 @@ physique ; ce que chacune sait assembler est résumé dans
 | `dirichlet(maillage, cible, variable, sens)` | `lambda` | `imposed` | [Dirichlet](contraintes/dirichlet.md) |
 | `mpc(termes, cible, sens)` | `lambda` | `imposed` | [Multi-points](contraintes/mpc.md) |
 | `embedded(immergé, hôte, cible, variables, tol)` | `lambda` | `imposed` | [Baignage](contraintes/embedded.md) |
-| `contact(esclave, maître, cible, variables)` | `lambda` | `imposed` | [Contact](contraintes/contact.md) |
+| `contact(esclave, maître, cible)` | `lambda` | `imposed` | [Contact](contraintes/contact.md) |
 
 `symétrie` (`"isotropic"`), `mesure` (`"linear"`), `sens` (`"="`) et `tol` ont
 une valeur par défaut. Une poutre lit sa configuration (1-D, plan, espace) sur

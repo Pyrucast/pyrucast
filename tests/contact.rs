@@ -101,12 +101,7 @@ fn two_blocks() -> Result<TwoBlocks> {
         MaterialSymmetry::Isotropic,
         StrainMeasure::Linear,
     )?;
-    let contact = model::contact(
-        &slave,
-        &master,
-        &elasticite,
-        vec!["u_x".into(), "u_y".into()],
-    )?;
+    let contact = model::contact(&slave, &master, &elasticite)?;
 
     // Uniaxial column: u_x = 0 everywhere, u_y = 0 on the bottom edge.
     let all_nodes: Vec<Node> = bottom.iter().chain(top.iter()).cloned().collect();
@@ -312,12 +307,7 @@ fn contact_3d_two_cubes() -> Result<()> {
         MaterialSymmetry::Isotropic,
         StrainMeasure::Linear,
     )?;
-    let contact = model::contact(
-        &slave,
-        &master,
-        &elasticite,
-        vec!["u_x".into(), "u_y".into(), "u_z".into()],
-    )?;
+    let contact = model::contact(&slave, &master, &elasticite)?;
 
     // Uniaxial column: u_x = u_y = 0 everywhere, u_z = 0 at the base.
     let all_nodes: Vec<Node> = bottom.iter().chain(top.iter()).cloned().collect();
@@ -421,7 +411,7 @@ fn turning_floor() -> Result<(Vec<Node>, Model)> {
         &FiniteElementSpace::lagrange1(&Mesh::from_submesh(bars))?,
         StrainMeasure::Linear,
     )?;
-    let contact = model::contact(&slave, &master, &target, vec!["u_x".into(), "u_y".into()])?;
+    let contact = model::contact(&slave, &master, &target)?;
     Ok((nodes, contact))
 }
 

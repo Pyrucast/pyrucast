@@ -594,9 +594,7 @@ def _ramp(times, pull):
     floor = pc.Mesh(c, "SEG2")
     floor.unit().add_cell([b, a])
     floor.unit().add_cell([top, b])
-    contact = pc.model.contact(
-        pc.mesh.poi1_from_nodes([s]), floor, bars, ["u_x", "u_y"]
-    )
+    contact = pc.model.contact(pc.mesh.poi1_from_nodes([s]), floor, bars)
     model = bars | contact
     for variable in ("u_x", "u_y"):
         model = model | _fix(bars, [anchor, a, b, top], variable)[0]
