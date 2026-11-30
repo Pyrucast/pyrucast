@@ -27,17 +27,9 @@ use crate::viz::View;
 use plotters::coord::Shift;
 use plotters::prelude::*;
 
+use crate::atoms::point::pad3;
 use crate::atoms::Point3;
 use std::collections::{HashMap, HashSet};
-
-/// Pad world coordinates to a 3-D point, filling missing components with 0.0.
-pub(crate) fn pad3(coords: &[f64]) -> Point3 {
-    Point3::new(
-        coords.first().copied().unwrap_or(0.0),
-        coords.get(1).copied().unwrap_or(0.0),
-        coords.get(2).copied().unwrap_or(0.0),
-    )
-}
 
 /// Read every node referenced by `connectivity` from `coords`, padded to 3-D.
 fn read_points(coords: &Handle<Coords>, connectivity: &[NodeId]) -> Result<Vec<Point3>> {
@@ -1323,14 +1315,5 @@ mod tests {
         sm.add_cell(&[b.id(), d.id(), c.id()]).unwrap();
         let prims = submesh_wireframe_primitives(&sm).unwrap();
         assert_eq!(prims.len(), 5);
-    }
-
-    #[test]
-    fn pad3_truncates_and_pads() {
-        assert_eq!(pad3(&[]), Point3::new(0.0, 0.0, 0.0));
-        assert_eq!(pad3(&[1.0]), Point3::new(1.0, 0.0, 0.0));
-        assert_eq!(pad3(&[1.0, 2.0]), Point3::new(1.0, 2.0, 0.0));
-        assert_eq!(pad3(&[1.0, 2.0, 3.0]), Point3::new(1.0, 2.0, 3.0));
-        assert_eq!(pad3(&[1.0, 2.0, 3.0, 4.0]), Point3::new(1.0, 2.0, 3.0));
     }
 }

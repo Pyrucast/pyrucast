@@ -434,9 +434,9 @@ pub(crate) fn node_field_points(
     component: &str,
 ) -> Result<Vec<(crate::atoms::Point3, f64)>> {
     use crate::aggregate::Aggregate;
+    use crate::atoms::point::pad3;
     use crate::containers::field::SubField;
     use crate::containers::node_field::{first_rows, SubNodeField};
-    use crate::viz::mesh_draw::pad3;
     let mut held: Vec<(crate::atoms::NodeId, f64)> = Vec::new();
     {
         let guards: Vec<crate::handle::ReadGuard<SubNodeField>> =
@@ -476,7 +476,7 @@ pub(crate) fn node_field_is_axisymmetric(field: &crate::containers::node_field::
 pub(crate) fn node_field_bbox(
     field: &crate::containers::node_field::NodeField,
 ) -> Result<crate::viz::camera::Bbox3> {
-    use crate::viz::mesh_draw::pad3;
+    use crate::atoms::point::pad3;
     let coords = field.coords()?;
     let c = coords.read();
     let mut bb = crate::viz::camera::Bbox3::empty();

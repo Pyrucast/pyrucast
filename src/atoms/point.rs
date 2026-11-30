@@ -45,3 +45,28 @@ pub type Vector2 = nalgebra::Vector2<f64>;
 /// assert_eq!(n, Vector3::z());
 /// ```
 pub type Vector3 = nalgebra::Vector3<f64>;
+
+/// A position of any dimension laid in 3-D: the missing components are 0, the
+/// extra ones dropped. A 2-D point lies in the plane `z = 0`, so 2-D geometry
+/// runs through the same 3-D code.
+pub(crate) fn pad3(coords: &[f64]) -> Point3 {
+    Point3::new(
+        coords.first().copied().unwrap_or(0.0),
+        coords.get(1).copied().unwrap_or(0.0),
+        coords.get(2).copied().unwrap_or(0.0),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pad3_truncates_and_pads() {
+        assert_eq!(pad3(&[]), Point3::new(0.0, 0.0, 0.0));
+        assert_eq!(pad3(&[1.0]), Point3::new(1.0, 0.0, 0.0));
+        assert_eq!(pad3(&[1.0, 2.0]), Point3::new(1.0, 2.0, 0.0));
+        assert_eq!(pad3(&[1.0, 2.0, 3.0]), Point3::new(1.0, 2.0, 3.0));
+        assert_eq!(pad3(&[1.0, 2.0, 3.0, 4.0]), Point3::new(1.0, 2.0, 3.0));
+    }
+}

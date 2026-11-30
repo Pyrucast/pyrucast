@@ -311,9 +311,9 @@ pub(crate) fn submesh_primitives_smooth(
     vmax: f64,
     n: usize,
 ) -> Result<Vec<Primitive>> {
+    use crate::atoms::point::pad3;
     use crate::atoms::Interpolation;
     use crate::atoms::Point3;
-    use crate::viz::mesh_draw::pad3;
     use crate::viz::subdivide::{subdivide, CellSubdivision};
 
     let et = sm.element_type();

@@ -24,7 +24,8 @@
 //! separated point and negative for a penetrated one, which is the sign
 //! convention the contact constraint consumes.
 
-use crate::atoms::{ElementType, NodeId};
+use crate::atoms::point::pad3;
+use crate::atoms::{ElementType, NodeId, Point3};
 use crate::containers::mesh::Mesh;
 use crate::error::{PyrucastError, Result};
 use crate::parallel::*;
@@ -163,14 +164,16 @@ pub(crate) fn project_points_at(
 ) -> Result<Vec<Projection>> {
     // Snapshot every facet once (same pattern as `locate_points`): no Coords
     // guard is held during the Gauss–Newton solves.
+    // Positions in 3-D (`pad3`): a 2-D facet lies in the plane z = 0, and the
+    // loops below read only its first `sdim` components.
     struct Facet {
         submesh: usize,
         cell: usize,
         element_type: ElementType,
         nodes: Vec<NodeId>,
-        coords: Vec<Vec<f64>>,
-        lo: Vec<f64>,
-        hi: Vec<f64>,
+        coords: Vec<Point3>,
+        lo: Point3,
+        hi: Point3,
     }
 
     let sdim = surface.coords()?.read().dim() as usize;
@@ -193,18 +196,13 @@ pub(crate) fn project_points_at(
         let c = coords_handle.read();
         for cell in 0..conn.len() / npc {
             let ids = &conn[cell * npc..(cell + 1) * npc];
-            let coords: Vec<Vec<f64>> = ids
+            let coords: Vec<Point3> = ids
                 .iter()
-                .map(|&n| position(&c, n))
+                .map(|&n| position(&c, n).map(|p| pad3(&p)))
                 .collect::<Result<_>>()?;
-            let mut lo = coords[0].clone();
-            let mut hi = coords[0].clone();
-            for p in &coords[1..] {
-                for a in 0..sdim {
-                    lo[a] = lo[a].min(p[a]);
-                    hi[a] = hi[a].max(p[a]);
-                }
-            }
+            let (lo, hi) = coords[1..]
+                .iter()
+                .fold((coords[0], coords[0]), |(lo, hi), p| (lo.inf(p), hi.sup(p)));
             facets.push(Facet {
                 submesh: s_idx,
                 cell,
@@ -289,8 +287,9 @@ pub(crate) fn project_points_at(
 }
 
 /// Squared distance from `x` to the axis-aligned box `[lo, hi]` (0 inside) — the
-/// lower bound of the distance to anything inside the box.
-fn bbox_dist2(x: &[f64], lo: &[f64], hi: &[f64]) -> f64 {
+/// lower bound of the distance to anything inside the box. Only the first
+/// `x.len()` axes count: a 2-D box lies in the plane z = 0.
+fn bbox_dist2(x: &[f64], lo: &Point3, hi: &Point3) -> f64 {
     let mut d2 = 0.0;
     for a in 0..x.len() {
         let d = if x[a] < lo[a] {
@@ -307,7 +306,7 @@ fn bbox_dist2(x: &[f64], lo: &[f64], hi: &[f64]) -> f64 {
 
 /// Projected Gauss–Newton: the `ξ` (clamped to the reference domain) minimising
 /// `‖x − F(ξ)‖²` over one facet. Clamping handles edge/corner projections.
-fn closest_on_facet(element_type: ElementType, coords: &[Vec<f64>], x: &[f64]) -> Vec<f64> {
+fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> Vec<f64> {
     let kind = element_type.as_kind();
     let tdim = element_type.topological_dim();
     let sdim = x.len();
@@ -364,7 +363,7 @@ fn clamp_reference(element_type: ElementType, xi: &mut [f64]) {
 /// tangent in 2D, the cross product of the tangents in 3D.
 fn facet_normal(
     element_type: ElementType,
-    coords: &[Vec<f64>],
+    coords: &[Point3],
     xi: &[f64],
     sdim: usize,
 ) -> Result<Vec<f64>> {
