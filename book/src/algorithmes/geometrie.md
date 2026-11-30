@@ -19,7 +19,10 @@ sous les contraintes qui les consomment) :
   `SEG2`/`SEG3` en 2D, `TRI*`/`QUA*` en 3D). Pour chaque point, la facette la
   plus proche, `ξ` clampé au domaine de référence (bords/coins gérés par le
   clamp), poids `Nᵢ(ξ)`, **normale** orientée et **jeu signé** `(x − p)·n`.
-  C'est la brique du [contact](../contraintes/contact.md).
+  C'est la brique du [contact](../contraintes/contact.md), qui peut aussi
+  projeter le long de la normale **lissée** aux nœuds de la surface
+  (`smooth_normals`) : la normale de chaque nœud est la somme normalisée de
+  celles des facettes qui l'entourent, interpolée entre les nœuds.
 
 ## Nœud le plus proche — une méthode, plus un opérateur
 

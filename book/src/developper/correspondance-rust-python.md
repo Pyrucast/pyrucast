@@ -332,7 +332,7 @@ a une.
 | `dirichlet(imposed_mesh: &Mesh, target: &Model, variable: &str, sense: RelationSense) -> Model` | `dirichlet(imposed_mesh, target, variable, sense="=") -> Model` |
 | `mpc(terms: &[(&Mesh, &str, f64)], target: &Model, sense: RelationSense) -> Model` | `mpc(terms, target, sense="=") -> Model` — `terms` : liste de `(mesh, variable, coefficient)` |
 | `embedded(immersed: &Mesh, host: &Mesh, target: &Model, variables: Vec<String>, tol: f64) -> Model` | `embedded(immersed, host, target, variables, tol=1e-6) -> Model` — `tol` est un jeu dans l'élément de **référence**, sans dimension ; défaut `embedded::DEFAULT_TOL` |
-| `contact(slave: &Mesh, master: &Mesh, target: &Model) -> Model` | `contact(slave, master, target) -> Model` |
+| `contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool) -> Model` | `contact(slave, master, target, smooth_normals=False) -> Model` |
 | `update_contact(model: &Model, displacement: &NodeField) -> Model` | `update_contact(model, displacement) -> Model`, et la méthode `Model.update_contact(displacement)` |
 
 **Même ordre partout.** Le support d'abord — l'espace EF balayé, ou les

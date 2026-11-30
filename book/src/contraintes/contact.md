@@ -8,7 +8,7 @@ contre un appui.
 
 | | |
 |---|---|
-| opérateur | `pyrucast.model.contact(slave, master, target)` |
+| opérateur | `pyrucast.model.contact(slave, master, target, smooth_normals=False)` |
 | tag | `constraint` et celui de la cible |
 | type | contrainte (`label()` : `"Contact"`) |
 | support | les nœuds esclaves, et les facettes maîtres : `SEG2`, `SEG3` en 2-D ; `TRI3`, `QUA4`, `TRI6`, `QUA8`, `QUA9` en 3-D |
@@ -41,8 +41,9 @@ T}\lambda\\), ne fait que pousser.
 
 L'appariement est calculé **à la construction**, par projection au point le
 plus proche (`ops::geom::project_points`), \\(\xi\\) ramené au domaine de
-référence : un nœud face à un bord se projette sur le bord. Il est ensuite
-figé : petits déplacements, petits glissements.
+référence : un nœud face à un bord se projette sur le bord. Avec
+`smooth_normals=True`, il suit la normale lissée (voir plus bas). Il est
+ensuite figé : petits déplacements, petits glissements.
 
 > **Une surface maître courbe reste courbe.** La projection se fait sur la
 > facette elle-même, avec ses propres fonctions de forme : une facette `TRI6`,
@@ -69,6 +70,41 @@ figé : petits déplacements, petits glissements.
 > plus près du vrai bord. Dans un maillage linéaire, les faces `TRI3` et
 > `QUA4` sont plates de toute façon : la flèche est là, et seul le raffinement
 > du bord courbe la réduit.
+
+**Normale lissée.** Par défaut, chaque relation suit la normale de la
+facette maître au point apparié. Quand des facettes plates découpent une
+surface courbe, un alésage maillé en `TRI3` ou en `QUA4` par exemple, cette
+normale penche de la moitié de l'angle entre deux facettes. Un nœud esclave en
+face d'un sommet est alors rattaché à l'une ou à l'autre facette selon l'ordre
+des mailles. `smooth_normals=True` lisse la normale aux nœuds maîtres :
+- en chaque nœud, la normale est la somme normalisée des normales des
+  facettes qui l'entourent ;
+- entre les nœuds, c'est l'interpolation de ces normales par les fonctions de
+  forme de la facette.
+
+Chaque nœud esclave est alors apparié le long de cette normale, sur la facette
+où elle tombe parmi la plus proche et ses voisines, et son jeu se mesure le
+long d'elle.
+
+Sur un polygone régulier à 16 côtés de rayon 10, avec un nœud esclave au
+rayon 10,2 :
+
+| nœud esclave | normale de la facette | normale lissée |
+|---|---|---|
+| en face d'un sommet | à ±11,25° du rayon, selon la facette retenue ; jeu 0,196157 | le rayon ; jeu 0,2 |
+| à 5° d'un sommet | s'appuie sur ce sommet ; jeu 0,192010 ou 0,198811 selon la facette | sur la facette où tombe le rayon ; jeu 0,202638 |
+
+Sur un problème symétrique, la normale de la facette brise la symétrie : le
+nœud en face d'un sommet est poussé de côté. La normale lissée la respecte.
+
+Le lissage arrondit aussi les **vrais angles** de la surface maître, sur une
+facette de chaque côté. Prenons un sol plat de A(−1, 0) à B(1, 0) qui se
+relève en B en une rampe à 26,6°. La normale lissée penche de 13,3° en B, et
+encore de 10° sur le plat, en (0,5 ; 0). Un appui sans frottement y pousserait
+de côté. Là, c'est la normale de la facette qui est juste : seul celui qui
+construit le modèle sait si ses facettes approchent une courbe ou bordent un
+angle, d'où l'option. Une face quadratique (`TRI6`, `QUA8`, `QUA9`) est déjà
+courbe et sa normale suit la surface : le lissage n'y change presque rien.
 
 **Le jeu est un chargement que porte le contact.** Le second membre de chaque
 relation est \\(-g_0\\), une donnée géométrique : `external_forces` le rend, à
