@@ -58,7 +58,7 @@ Modèle et matériau;COMP;Intègre la loi de comportement (déf -> contraintes);
 Modèle et matériau;ELAS;Opérateur élastique : contraintes d'une déformation (D:ε) ou déformation d'une contrainte (D⁻¹:σ);elastic_stress / elastic_strain (D de la loi : Hooke de l'élasticité, D du prédicteur d'une plasticité, D non endommagé)
 Modèle et matériau;VMIS;Contrainte équivalente de von Mises aux points de Gauss;element_field.von_mises (aussi la forme de Hill, coefficients F, G, H, L, M, N)
 Assemblage matrices;RIGI;Matrice de rigidité;stiffness
-Assemblage matrices;MASS;Matrice de masse;mass
+Assemblage matrices;MASS;Matrice de masse;mass (coques : translations ; fluide acoustique et paroi fluide-structure)
 Assemblage matrices;COND;Matrice de conductivité (thermique);stiffness (heat_conduction)
 Assemblage matrices;CAPA;Matrice de capacité thermique;mass (heat_conduction)
 Assemblage matrices;AMOR;Matrice d'amortissement;—
@@ -79,7 +79,7 @@ Conditions limites / chargement;CONV;Échange par convection (Robin / film);mode
 Conditions limites / chargement;CHAR;Définit un chargement (évolution temporelle);NodeField
 Résolution;RESO;Résout un système linéaire K.u = f;solve
 Résolution;PASAPAS;Procédure pas à pas (transitoire / non-linéaire);stepping.step_by_step (Python ; une fonction par procédure : resolve_options, describe_problem, initial_state, materials_at, heat_step, mechanical_step, store_step, adjust_time_step) · grands déplacements lus sur la mesure des lois (strain_measure, plutôt que GRANDS_DEPLACEMENTS), en lagrangien total : opérateur K_e + K_σ sur la configuration courante (K_SIGMA ↔ geometric_stiffness), pression suiveuse et échanges thermiques sur la pièce déformée, conduction sur la référence (conductivité lagrangienne K₀, axes tournant avec la pièce) ; barres en Green–Lagrange · AUTOPILO redéfini ↔ crochet automatic_measure (taille signée, franchit les points limites) ; contact et poutres/coques refusés en grands déplacements
-Résolution;VIBR;Modes propres de vibration;solver.eigen (a = raideur, b = masse ; les valeurs les plus proches d'un décalage, une liste de modes)
+Résolution;VIBR;Modes propres de vibration;solver.eigen (a = raideur, b = masse ; les valeurs les plus proches d'un décalage, une liste de modes ; lignes sans raideur retirées, inconnues mises à l'échelle, erreur inverse)
 Résolution;VIBC;Modes complexes de petits problèmes (matrices projetées);solver.quadratic_eigen
 Résolution;FLAM;Modes de flambage;—
 Résolution;INVE (mat.);Inverse d'une matrice;solve (résolution dense LU)

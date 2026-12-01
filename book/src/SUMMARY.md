@@ -24,6 +24,7 @@
   - [Rayonnement](rayonnement.md)
   - [Diffusion (loi de Fick)](diffusion.md)
   - [Échanges et flux imposé](echanges.md)
+  - [Acoustique et couplage fluide-structure](acoustique.md)
   - [Mécanique](mecanique.md)
     - [Barre](mecanique/truss.md)
     - [Élasticité linéaire](mecanique/elasticite.md)

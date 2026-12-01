@@ -106,6 +106,10 @@ model.mazars model.damage_tc model.damage_sic_sic}}
 
 {{#pysummary model.truss model.bernoulli model.timoshenko model.shell}}
 
+### Acoustique
+
+{{#pysummary model.acoustic_fluid model.fluid_structure}}
+
 ### Contraintes
 
 {{#pysummary

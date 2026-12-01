@@ -27,7 +27,7 @@
 //!
 //! The cells of Σ need no orientation of their own. Each one is found among
 //! the outward faces of the fluid's cells
-//! ([`oriented_facets`](crate::ops::mesh::orient)), and its normal is turned
+//! ([`oriented_facets`](mod@crate::ops::mesh::orient)), and its normal is turned
 //! out of the fluid where it points in. A cell of Σ that is no face of the
 //! fluid — a fluid meshed on nodes of its own — is refused.
 //!

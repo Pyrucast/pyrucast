@@ -42,7 +42,9 @@ contraintes (`dirichlet`, `mpc`, `embedded`, `contact`), les échanges
 chargement réparti (`flux`). Ils reçoivent cette physique, leur **cible** :
 elle donne la ligne où écrire leur effet (`q` pour une contrainte sur `T`,
 `f_x` pour une contrainte sur `u_x`), et garantit qu'une physique du problème
-assemble bien cette ligne.
+assemble bien cette ligne. La paroi fluide-structure (`fluid_structure`) en
+reçoit deux, la structure et le fluide : chaque variable a sa ligne sur le
+modèle qui la porte.
 
 ```python
 {{#include ../../tests/python/test_doc_conteneurs.py:model_api}}
@@ -95,7 +97,9 @@ physique ; ce que chacune sait assembler est résumé dans
 | `mazars`, `damage_tc`, `damage_sic_sic` `(fes, cinématique, mesure)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Mazars](mecanique/mazars.md), [lois d'endommagement](mecanique/endommagement.md) |
 | `truss(fes, mesure)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Barre](mecanique/truss.md) |
 | `bernoulli(fes)`, `timoshenko(fes)` | 1-D : `w, theta` ; plan : `u_x, u_y, r_z` ; espace : `u_x…u_z, r_x…r_z` | `f_w, m_theta` ; `f_x, f_y, m_z` ; `f_x…f_z, m_x…m_z` | [Euler-Bernoulli](mecanique/bernoulli.md), [Timoshenko](mecanique/timoshenko.md) |
-| `shell(fes, formulation)` | `u_x…u_z, r_x…r_z` | `f_x…f_z, m_x…m_z` | [Coques](mecanique/coques.md) |
+| `shell(fes, formulation, symétrie)` | `u_x…u_z, r_x…r_z` | `f_x…f_z, m_x…m_z` | [Coques](mecanique/coques.md) |
+| `acoustic_fluid(fes)` | `p, phi` | `f_p, f_phi` | [Acoustique](acoustique.md) |
+| `fluid_structure(paroi, structure, fluide)` | `u_x…`(de la structure), `phi` (du fluide) | celles de la structure et du fluide | [Acoustique](acoustique.md#théorie) |
 | `dirichlet(maillage, cible, variable, sens)` | `lambda` | `imposed` | [Dirichlet](contraintes/dirichlet.md) |
 | `mpc(termes, cible, sens)` | `lambda` | `imposed` | [Multi-points](contraintes/mpc.md) |
 | `embedded(immergé, hôte, cible, variables, tol)` | `lambda` | `imposed` | [Baignage](contraintes/embedded.md) |

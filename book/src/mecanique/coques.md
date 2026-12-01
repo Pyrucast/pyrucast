@@ -8,7 +8,7 @@ une dalle mince.
 
 | | |
 |---|---|
-| opérateur | `pyrucast.model.shell(fespace, formulation)` |
+| opérateur | `pyrucast.model.shell(fespace, formulation, symmetry="isotropic")` |
 | tag | `mechanical` |
 | type | domaine avec comportement (`label()` : `"Shell"`) |
 | éléments | `TRI3`, `QUA4`, dans un espace 3-D |
@@ -17,7 +17,9 @@ une dalle mince.
 de façon réduite) ou `"kirchhoff"` (Kirchhoff discret, DKT et DKQ, sans
 cisaillement). Les deux partagent les inconnues, le repère local et la
 membrane ; seuls la flexion et le cisaillement changent. Chaque maille est une
-facette plane : une forte courbure demande un maillage plus fin.
+facette plane : une forte courbure demande un maillage plus fin. `symmetry` est
+`"isotropic"` (le défaut) ou `"orthotropic"` : une section de bois, de
+composite, dont le fil est donné globalement et projeté sur chaque facette.
 
 ## Théorie
 
@@ -69,13 +71,40 @@ et la base reste de Lagrange. La limite mince est exacte par construction : il
 n'y a pas de cisaillement à bloquer. L'effort tranchant d'une plaque mince est
 alors une réaction, pas une sortie de la loi.
 
+**Une section orthotrope.** Le matériau est donné dans ses axes : `E_1` le long
+du fil, `E_2` en travers, `nu_12`, `G_12`, et `G_13`, `G_23` quand la
+formulation a un cisaillement transverse. La loi de contraintes planes y vaut
+
+\\[
+Q = \frac{1}{\Delta}\begin{bmatrix} E_1 & \nu_{12} E_2 & 0 \\\\ \nu_{12} E_2 & E_2 & 0 \\\\ 0 & 0 & \Delta\\,G_{12} \end{bmatrix},
+\qquad \Delta = 1 - \nu_{12}^2 \frac{E_2}{E_1} .
+\\]
+
+Le fil `V1X, V1Y, V1Z` est donné dans les axes globaux. Chaque facette le
+projette sur son plan, \\( e_1 = (V_1 - (V_1\cdot n)\\,n)/|\ldots| \\), et tourne la loi
+de cet angle autour de sa normale : \\( D_m = h\\,\bar Q \\), \\( D_b = \tfrac{h^3}{12}\\,\bar Q \\),
+\\( D_s = k_s\\,h\\,\bar G \\) sur `(γ_xz, γ_yz)`. Le vrillage prend `G_12`. Un fil normal
+à une facette n'y laisse aucune direction, et c'est une erreur ; une section
+anisotrope est refusée. Avec des constantes isotropes (`E_1 = E_2`,
+`G = E/2(1+ν)`), la section orthotrope redonne la section isotrope à l'arrondi
+près, quel que soit le fil.
+
+**La masse** est celle d'une coque mince :
+\\( \rho h \int N_i N_j \\) sur les trois translations, avec les fonctions de forme
+linéaires, et aucune masse sur les rotations (l'inertie de rotation de la fibre,
+\\( \rho h^3/12 \\), est négligée), dans les deux formulations. Elle converge vers
+la solution exacte par le haut, à l'ordre 2 ; une masse de flèche cubique,
+plus précise à maillage égal, est en discussion
+([issue #40](https://github.com/Pyrucast/pyrucast/issues/40)).
+
 ## Variables
 
 | | `thick` | `kirchhoff` |
 |---|---|---|
 | primales | `u_x`, `u_y`, `u_z`, `r_x`, `r_y`, `r_z` | `u_x`, `u_y`, `u_z`, `r_x`, `r_y`, `r_z` |
 | duales | `f_x`, `f_y`, `f_z`, `m_x`, `m_y`, `m_z` | `f_x`, `f_y`, `f_z`, `m_x`, `m_y`, `m_z` |
-| matériau requis | `E`, `nu`, `h` | `E`, `nu`, `h` |
+| matériau requis, `isotropic` | `E`, `nu`, `h` | `E`, `nu`, `h` |
+| matériau requis, `orthotropic` | `E_1`, `E_2`, `nu_12`, `G_12`, `G_13`, `G_23`, `h`, `V1X`, `V1Y`, `V1Z` | `E_1`, `E_2`, `nu_12`, `G_12`, `h`, `V1X`, `V1Y`, `V1Z` |
 | matériau facultatif | `rho`, `k_s` | `rho` |
 | entrée du comportement | `eps_xx`, `eps_yy`, `eps_xy`, `kappa_xx`, `kappa_yy`, `kappa_xy`, `drill`, `gamma_xz`, `gamma_yz` | `eps_xx`, `eps_yy`, `eps_xy`, `kappa_xx`, `kappa_yy`, `kappa_xy`, `drill` |
 | sortie du comportement | `N_xx`, `N_yy`, `N_xy`, `M_xx`, `M_yy`, `M_xy`, `M_drill`, `Q_xz`, `Q_yz` | `N_xx`, `N_yy`, `N_xy`, `M_xx`, `M_yy`, `M_xy`, `M_drill` |
@@ -90,7 +119,7 @@ point réduit.
 | | |
 |---|---|
 | raideur | membrane, flexion, cisaillement (`thick`) et vrillage |
-| masse | — |
+| masse | \\( \rho h \int N_i N_j \\) sur les translations, `rho` requis |
 | géométrique | — |
 | tangente | = raideur |
 | forces internes | le transposé du même \\(B\\), ramené aux axes globaux : \\(\int B^{\mathsf T}\sigma = K\\,u\\) exactement |
@@ -103,6 +132,12 @@ Une facette carrée, ses inconnues et son matériau :
 {{#include ../../../tests/python/test_doc_mecanique.py:model-shell}}
 ```
 
+La même facette en épicéa, le fil selon `y`, et sa masse :
+
+```python
+{{#include ../../../tests/python/test_doc_mecanique.py:coque_orthotrope}}
+```
+
 ## Côté Rust
 
 `Shell` (`src/models/shell.rs`, `src/models/shell/`) porte sa formulation en
@@ -111,8 +146,16 @@ attribut (`ShellFormulation`). Les deux formulations construisent leur
 flexion. `thick` intègre sur deux sous-espaces du même maillage, à quadrature
 complète et réduite ; la physique les construit elle-même.
 
+La section d'une maille (`shell::Section`) est lue une fois, à partir du
+matériau et, pour une section orthotrope, du repère de la facette
+(`symmetry::shell_material_rotation`, `symmetry::orthotropic_shell_law`).
+
 Les tests retrouvent la flèche d'une plaque carrée encastrée sous charge
-uniforme et vérifient que le maillage converge ; ils mesurent la flèche
+uniforme et vérifient que le maillage converge ; ils retrouvent les fréquences
+d'une plaque d'épicéa appuyée face à la série de Navier, en `kirchhoff` sur des
+triangles de toutes orientations et en `thick` sur une grille de quadrangles ;
+ils vérifient qu'une section orthotrope à constantes isotropes redonne
+l'isotrope et que la masse d'un triangle est la masse cohérente ; ils mesurent la flèche
 normalisée d'une plaque mince sur deux décades d'épaisseur, qu'un élément
 bloqué perdrait ; ils vérifient la membrane, et qu'une rotation rigide ne
 coûte aucune énergie.

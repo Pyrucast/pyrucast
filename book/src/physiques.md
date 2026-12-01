@@ -24,12 +24,16 @@ Les pages sont rangées par tag :
 | `thermal` | conduction ; rayonnement, qui porte aussi `radiation` |
 | `diffusion` | diffusion de Fick |
 | `mechanical` | élasticité, plasticité, endommagement, barre, poutres, coques |
+| `acoustic` | fluide acoustique |
 | `constraint` | Dirichlet, multi-points, baignage ; contact, qui porte aussi `contact` |
+| `other` | paroi fluide-structure |
 
 Les échanges et le flux imposé n'ont pas de tag propre : ils prennent celui de
 la physique qu'ils visent, `thermal` sur une conduction, `mechanical` sur une
 élasticité. Une contrainte porte `constraint` **et** le tag de la physique dont
-elle fige les inconnues.
+elle fige les inconnues. La paroi fluide-structure lie deux physiques : elle ne
+porte que `other`, si bien que `filter("mechanical")` rend la structure seule et
+`filter("acoustic")` le fluide seul.
 
 ## Les types de modèle
 
@@ -38,7 +42,7 @@ Une physique est de l'un de trois types, selon ce qu'elle sait faire :
 | type | ce qu'il fait | physiques |
 |---|---|---|
 | **domaine avec comportement** | intègre sur un sous-espace éléments finis, lit un matériau, et porte une **loi** : de ce que la solution produit (gradient, déformation, courbures), elle calcule un flux, une contrainte ou des efforts, plus un éventuel état | conduction, rayonnement, Fick, élasticité, plasticité, endommagement, barre, poutres, coques |
-| **domaine sans comportement** | intègre sur un sous-espace et lit un matériau, sans loi | échange de bord, transfert d'interface, flux imposé |
+| **domaine sans comportement** | intègre sur un sous-espace et lit un matériau, sans loi | échange de bord, transfert d'interface, flux imposé, fluide acoustique, paroi fluide-structure |
 | **contrainte** | impose des relations linéaires entre inconnues par des multiplicateurs de Lagrange ; aucun sous-espace, aucun matériau | Dirichlet, multi-points, baignage, contact |
 
 Ce que les accesseurs d'un sous-modèle répondent :
@@ -125,7 +129,19 @@ différences finies sur sa loi ; « aucune » qu'elle refuse la demande.
 | [`mazars`](mecanique/mazars.md), [`damage_tc`, `damage_sic_sic`](mecanique/endommagement.md) | avec comportement | non endommagée | oui | oui | aucune |
 | [`truss`](mecanique/truss.md) | avec comportement | oui | oui | oui | = raideur |
 | [`bernoulli`](mecanique/bernoulli.md), [`timoshenko`](mecanique/timoshenko.md) | avec comportement | oui | oui | oui, sauf en 1-D | = raideur |
-| [`shell`](mecanique/coques.md) | avec comportement | oui | — | — | = raideur |
+| [`shell`](mecanique/coques.md) | avec comportement | oui | translations `ρh` | — | = raideur |
+
+### `acoustic`
+
+| physique | type | raideur | masse | géométrique | tangente |
+|---|---|---|---|---|---|
+| [`acoustic_fluid`](acoustique.md) | sans comportement | `p` seul | `p`–`phi` et `phi`–`phi` | — | = raideur |
+
+### `other`
+
+| physique | type | raideur | masse | géométrique | tangente |
+|---|---|---|---|---|---|
+| [`fluid_structure`](acoustique.md) | sans comportement | — | `u`–`phi`, symétrique | — | — |
 
 ### `constraint`
 

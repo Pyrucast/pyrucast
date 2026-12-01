@@ -328,7 +328,9 @@ a une.
 | `damage(fespace: &FiniteElementSpace, kinematics: Kinematics, law: DamageLaw, strain_measure: StrainMeasure) -> Model` | une fonction par loi : `damage_tc`, `damage_sic_sic` — `(fespace, kinematics, strain_measure="linear") -> Model`, qui existent aussi en Rust, `(fespace, kinematics, strain_measure)` |
 | `bernoulli(fespace: &FiniteElementSpace) -> Model` | `bernoulli(fespace) -> Model` |
 | `timoshenko(fespace: &FiniteElementSpace) -> Model` | `timoshenko(fespace) -> Model` |
-| `shell(fespace: &FiniteElementSpace, formulation: ShellFormulation) -> Model` | `shell(fespace, formulation) -> Model` (`"thick"` ou `"kirchhoff"`) |
+| `shell(fespace: &FiniteElementSpace, formulation: ShellFormulation, symmetry: MaterialSymmetry) -> Model` | `shell(fespace, formulation, symmetry="isotropic") -> Model` (`"thick"` ou `"kirchhoff"` ; `"isotropic"` ou `"orthotropic"`) |
+| `acoustic_fluid(fespace: &FiniteElementSpace) -> Model` | `acoustic_fluid(fespace) -> Model` |
+| `fluid_structure(fespace: &FiniteElementSpace, structure: &Model, fluid: &Model) -> Model` | `fluid_structure(fespace, structure, fluid) -> Model` — les déplacements et leurs duales lus sur `structure`, `phi` et sa duale sur `fluid` |
 | `dirichlet(imposed_mesh: &Mesh, target: &Model, variable: &str, sense: RelationSense) -> Model` | `dirichlet(imposed_mesh, target, variable, sense="=") -> Model` |
 | `mpc(terms: &[(&Mesh, &str, f64)], target: &Model, sense: RelationSense) -> Model` | `mpc(terms, target, sense="=") -> Model` — `terms` : liste de `(mesh, variable, coefficient)` |
 | `embedded(immersed: &Mesh, host: &Mesh, target: &Model, variables: Vec<String>, tol: f64) -> Model` | `embedded(immersed, host, target, variables, tol=1e-6) -> Model` — `tol` est un jeu dans l'élément de **référence**, sans dimension ; défaut `embedded::DEFAULT_TOL` |

@@ -242,6 +242,7 @@ fn bar_and_air(
 /// frequencies and 9.3e-4 on the ratio, whose **sign** says the normal points
 /// out of the fluid. The wall given either way round gives the same modes:
 /// the coupling orients it.
+// ANCHOR: bar-and-air
 #[test]
 fn a_bar_and_a_column_of_air_split_their_quarter_waves() -> Result<()> {
     let expected = [(159.5323, -6.40263e5), (340.4677, 1.36643e6)];
@@ -267,3 +268,4 @@ fn a_bar_and_a_column_of_air_split_their_quarter_waves() -> Result<()> {
     }
     Ok(())
 }
+// ANCHOR_END: bar-and-air

@@ -151,8 +151,8 @@ MECANIQUE - élément fini;POUT (SEG2/SEG3);Poutre d'Euler-Bernoulli (2D ou 3D);
 MECANIQUE - élément fini;TIMO (SEG2);Poutre de Timoshenko (cisaillement transverse);mechanical;—;model.timoshenko (espace MODEL_EMBEDDED — configuration 1-D/plan/spatial déduite du maillage) — élément exact, corrigé par Φ
 MECANIQUE - élément fini;TUYA / TUFI (SEG2/SEG3);Tuyau droit, coude, tuyau fissuré;—;—;—
 MECANIQUE - élément fini;JOI1 (SEG2);Joint unidimensionnel à deux nœuds;—;—;—
-MECANIQUE - élément fini;COQ2 / COQ3 / COQ4 / COQ6 / COQ8;Coques minces et épaisses;mechanical;thick;model.shell (thick) — Reissner-Mindlin sur TRI3/QUA4, 6 DDL/nœud, cisaillement sous-intégré
-MECANIQUE - élément fini;DKT / DST / SHB8;Coque de Kirchhoff discrète, avec cisaillement transverse, coque volumique;mechanical;kirchhoff;model.shell (kirchhoff) — DKT sur TRI3 et DKQ sur QUA4, 6 DDL/nœud, aucun cisaillement transverse (DST et SHB8 restent à faire)
+MECANIQUE - élément fini;COQ2 / COQ3 / COQ4 / COQ6 / COQ8;Coques minces et épaisses;mechanical;thick;model.shell (thick) — Reissner-Mindlin sur TRI3/QUA4, 6 DDL/nœud, cisaillement sous-intégré ; isotrope ou orthotrope (symmetry=orthotropic, fil V1 projeté sur chaque facette) ; masse sur les translations
+MECANIQUE - élément fini;DKT / DST / SHB8;Coque de Kirchhoff discrète, avec cisaillement transverse, coque volumique;mechanical;kirchhoff;model.shell (kirchhoff) — DKT sur TRI3 et DKQ sur QUA4, 6 DDL/nœud, aucun cisaillement transverse ; isotrope ou orthotrope ; masse sur les translations, flèche linéaire (cubique en discussion, #40) (DST et SHB8 restent à faire)
 MECANIQUE - élément fini;TRI3 / QUA4 / TET4 / PRI6 / CUB8 (massifs);Éléments massifs linéaires;mechanical;—;Mesh TRI3 / QUA4 / TET4 / PENTA6 / HEX8 + model.elasticity
 MECANIQUE - élément fini;TRI6 / QUA8 / TE10 / PRI15 / CU20 (massifs);Éléments massifs quadratiques;mechanical;—;Mesh TRI6 / QUA8 / TET10 / PENTA15 / HEX20 (+ QUA9 / HEX27) + model.elasticity
 MECANIQUE - élément fini;Q4RI / Q8RI;Intégration réduite (1x1, 2x2 points de Gauss);—;—;—
@@ -205,8 +205,8 @@ POREUX;PLASTIQUE PARFAIT;von Mises sans écrouissage en milieu poreux;—;—;�
 POREUX;PLASTIQUE CINEMATIQUE;von Mises à écrouissage cinématique linéaire en milieu poreux;—;—;—
 POREUX;PLASTIQUE DRUCKER_PRAGER;Drucker-Prager non associé en milieu poreux;—;—;—
 POREUX;PLASTIQUE DRUCKER_PARFAIT;Drucker-Prager simplifié (parfait) en milieu poreux;—;—;—
-LIQUIDE;LIQUIDE;Formulation fluide (aucun matériau à préciser);—;—;—
-LIQUIDE;LIQUIDE MECANIQUE;Formulation couplée fluide-structure;—;—;—
+LIQUIDE;LIQUIDE;Formulation fluide (aucun matériau à préciser);acoustic;—;model.acoustic_fluid — pression p et potentiel phi (PI), matériau rho et c, ouverture p = phi = 0
+LIQUIDE;LIQUIDE MECANIQUE;Formulation couplée fluide-structure;other;—;model.fluid_structure(paroi, structure, fluide) — masse ρ_f ∫ N n N entre u et phi, nœuds partagés, normale orientée par le fluide, matériau rho_fluid
 NAVIER_STOKES;NAVIER_STOKES;Écoulement visqueux incompressible (éléments LINE, MACRO, QUAF…);—;—;—
 EULER;EULER;Écoulement compressible non visqueux (volumes finis);—;—;—
 DARCY;ISOTROPE;Écoulement en milieu poreux, perméabilité isotrope;—;—;—

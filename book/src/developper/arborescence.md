@@ -85,6 +85,8 @@ src/
 │   ├── interface_transfer.rs # échange à travers une interface entre deux maillages
 │   ├── transfer.rs         # la loi d'échange h(a − b), partagée par les deux échanges
 │   ├── flux.rs             # charge répartie ∫ φ N
+│   ├── acoustic_fluid.rs   # fluide acoustique en pression et potentiel (p, φ)
+│   ├── fluid_structure.rs  # paroi mouillée : la masse ρ_f ∫ N n N entre u et φ
 │   ├── continuum/          # LA MODÉLISATION continue, partagée par les trois
 │   │   │                   #   familles mécaniques — pas une physique
 │   │   ├── mod.rs          #     Continuum + les noyaux K, M, Kg, Kt

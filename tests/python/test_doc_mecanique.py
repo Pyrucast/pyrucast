@@ -380,3 +380,40 @@ print(K.n_rows)  # 24: six unknowns per node
 
 assert coque[0].primal_vars() == ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"]
 assert K.n_rows == 24
+
+# ANCHOR: coque_orthotrope
+# Spruce, the fibre along y: given globally, projected on each facet.
+bois = pyrucast.model.shell(
+    pyrucast.FiniteElementSpace(surface), "kirchhoff", symmetry="orthotropic"
+)
+print(bois[0].material_components())
+# ['E_1', 'E_2', 'nu_12', 'G_12', 'h', 'V1X', 'V1Y', 'V1Z']
+epicea = pyrucast.element_field.material_field(
+    bois,
+    [
+        ("E_1", 6.322e9),
+        ("E_2", 0.78e9),
+        ("nu_12", 0.59),
+        ("G_12", 0.854e9),
+        ("h", 0.002),
+        ("rho", 444.0),
+        ("V1X", 0.0),
+        ("V1Y", 1.0),
+        ("V1Z", 0.0),
+    ],
+)
+M = pyrucast.matrix.mass(bois, epicea)
+print(M.n_rows)  # 12: the three translations of each node
+# ANCHOR_END: coque_orthotrope
+
+assert bois[0].material_components() == [
+    "E_1",
+    "E_2",
+    "nu_12",
+    "G_12",
+    "h",
+    "V1X",
+    "V1Y",
+    "V1Z",
+]
+assert M.n_rows == 12

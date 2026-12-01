@@ -114,29 +114,44 @@ l'ensemble actif factorise en LU quoi qu'on demande, parce que le système d'un
 statut n'est jamais symétrique (une relation inactive y devient la ligne
 `λ = 0`, sa colonne restant en place).
 
-**Les relations sont mises à l'échelle de la structure.** Par la voie des
-multiplicateurs, un système `[[K, Cᵀ], [C, 0]]` mêle deux ordres de grandeur :
-la raideur de la pièce (`E·h`, de l'ordre de 10⁹ pour de l'acier) et les
-coefficients des relations (1 pour un blocage). Factorisé tel quel, il perd
-de la précision justement sur les relations : les nœuds bloqués d'une pièce en
-acier gardaient quelques millionièmes du plus grand déplacement. Avant la
-factorisation, chaque relation est donc ramenée à l'échelle des inconnues
-qu'elle lie : sa ligne (`imposed`) et la colonne de son multiplicateur
-(`lambda`) sont multipliées par
+**Le système est équilibré avant d'être factorisé : ses inconnues, puis ses
+relations.** Deux sortes d'échelles se rencontrent dans une matrice.
 
-\\[ s\_r = 1{,}5\\, \frac{\max\_k |K|\_k}{\max\_k |a\_{rk}|}, \\]
+- **Des inconnues de tailles très différentes.** La pression et le potentiel
+  d'un fluide acoustique (`φ ≈ p/(ρω²)`) mettent côte à côte, dans `a − σb`,
+  des termes de 10⁻¹² et de quelques centaines. Factorisée telle quelle, une
+  cavité de 39 190 prismes perdait les petits : `eigen` refusait son premier
+  mode.
+- **Des relations à côté d'une raideur.** Par la voie des multiplicateurs, un
+  système `[[K, Cᵀ], [C, 0]]` mêle la raideur de la pièce (`E·h`, de l'ordre
+  de 10⁹ pour de l'acier) et les coefficients des relations (1 pour un
+  blocage). Factorisé tel quel, il perd de la précision justement sur les
+  relations : les nœuds bloqués d'une pièce en acier gardaient quelques
+  millionièmes du plus grand déplacement.
 
-où \\( k \\) parcourt les inconnues de la relation, \\( a\_{rk} \\) ses
-coefficients, et \\( |K|\_k \\) la plus grande valeur, en valeur absolue, de la
-colonne de l'inconnue \\( k \\) hors des relations. Une inconnue sans rien à
-mesurer retombe sur la plus grande valeur de la matrice. Un facteur par
-relation, et non un seul pour toutes : une relation posée sur une pièce
-souple, à côté d'une pièce mille fois plus raide, est ramenée à l'échelle de sa
-pièce, non de l'autre. La solution est ensuite remise à l'échelle : c'est la
-même, et les relations tiennent à l'arrondi près. La boucle de l'ensemble
-actif garde ses tolérances dans les unités d'origine (un multiplicateur en
-newtons, un jeu en mètres). Cela coûte une copie des valeurs de la matrice,
-faite seulement quand elle porte des relations.
+D'abord, chaque inconnue dont le terme diagonal n'est pas nul est divisée par
+\\( \sqrt{|A\_{ii}|} \\), sur sa ligne et sur sa colonne : la matrice mise à
+l'échelle a une diagonale unité, et reste symétrique si elle l'était. Une ligne
+de relation et une colonne de multiplicateur ont une diagonale nulle et gardent
+le facteur 1. Ensuite, sur cette matrice mise à l'échelle, chaque relation est
+ramenée à l'échelle des inconnues qu'elle lie : sa ligne (`imposed`) et la
+colonne de son multiplicateur (`lambda`) sont multipliées par
+
+\\[ s\_r = 1{,}5\\, \frac{\max\_k |\tilde K|\_k}{\max\_k |\tilde a\_{rk}|}, \\]
+
+où \\( k \\) parcourt les inconnues de la relation, \\( \tilde a\_{rk} \\) ses
+coefficients mis à l'échelle, et \\( |\tilde K|\_k \\) la plus grande valeur
+mise à l'échelle, en valeur absolue, de la colonne de l'inconnue \\( k \\) hors
+des relations. Une inconnue sans rien à mesurer retombe sur la plus grande
+valeur de la matrice. Un facteur par relation, et non un seul pour toutes : une
+relation posée sur une pièce souple, à côté d'une pièce mille fois plus raide,
+est ramenée à l'échelle de sa pièce, non de l'autre. La solution est ensuite
+remise à l'échelle : c'est la même, ses petites inconnues et ses relations
+tenant à l'arrondi près. La boucle de l'ensemble actif garde ses tolérances
+dans les unités d'origine (un multiplicateur en newtons, un jeu en mètres).
+Cela coûte une copie des valeurs de la matrice et un vecteur par inconnue :
+sur une conduction de 70 602 inconnues, +0,58 Mo pour un pic de 3,30 Go, et un
+temps de résolution inchangé (35,37 contre 35,03 s).
 
 **Une relation relâchée tient à l'arrondi près.** Dans l'ensemble actif, la
 ligne d'une relation inactive devient \\( d\_r\\,\lambda\_r = 0 \\), avec un pivot
