@@ -140,8 +140,8 @@ use crate::models::symmetry::MaterialSymmetry;
 use crate::models::tensor::Kinematics;
 use crate::models::{
     acoustic_fluid, bernoulli, boundary_transfer, contact, damage, dirichlet, elasticity, embedded,
-    fick, flux, heat_conduction, interface_transfer, mpc, plasticity, radiation, shell, timoshenko,
-    truss, Constraint, MatrixKind, Physics, RelationSense, SubModelKind,
+    fick, fluid_structure, flux, heat_conduction, interface_transfer, mpc, plasticity, radiation,
+    shell, timoshenko, truss, Constraint, MatrixKind, Physics, RelationSense, SubModelKind,
 };
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -264,6 +264,9 @@ pub enum SubModel {
     /// Acoustic fluid in pressure and potential — see
     /// [`acoustic_fluid::AcousticFluid`].
     AcousticFluid(acoustic_fluid::AcousticFluid),
+    /// Fluid–structure coupling on a wet wall — see
+    /// [`fluid_structure::FluidStructure`].
+    FluidStructure(fluid_structure::FluidStructure),
 }
 
 impl SubModel {
@@ -320,6 +323,7 @@ impl SubModel {
             SubModel::Shell(p) => p,
             SubModel::Flux(p) => p,
             SubModel::AcousticFluid(p) => p,
+            SubModel::FluidStructure(p) => p,
         }
     }
 
@@ -350,6 +354,47 @@ impl SubModel {
         Ok(SubModel::AcousticFluid(acoustic_fluid::AcousticFluid::new(
             fespace,
         )?))
+    }
+
+    /// Fluid–structure sub-model on a zone of the wet wall, between
+    /// `structure` (its displacements) and `fluid` (its potential). See
+    /// [`fluid_structure::FluidStructure::new`].
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::containers::model::SubModel;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::shell::ShellFormulation;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::Physics;
+    /// # use pyrucast::ops::{mesh, model};
+    /// # let coords = Handle::new(Coords::new(3).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>())?;
+    /// # let plate = Mesh::from_submesh(sm);
+    /// # let air = mesh::extrude(&plate, &[0.0, 0.0, -1.0], 1, None)?;
+    /// # let table = model::shell(&FiniteElementSpace::lagrange1(&plate)?,
+    /// #     ShellFormulation::Kirchhoff, MaterialSymmetry::Isotropic)?;
+    /// # let fluid = model::acoustic_fluid(&FiniteElementSpace::lagrange1(&air)?)?;
+    /// let wall = FiniteElementSpace::lagrange1(&plate)?;
+    /// let coupling = SubModel::fluid_structure(wall.get(0)?, &table, &fluid)?;
+    /// assert_eq!(coupling.physics(), &[Physics::Other]);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn fluid_structure(
+        fespace: Handle<SubFiniteElementSpace>,
+        structure: &Model,
+        fluid: &Model,
+    ) -> Result<Self> {
+        Ok(SubModel::FluidStructure(
+            fluid_structure::FluidStructure::new(fespace, structure, fluid)?,
+        ))
     }
 
     /// Distributed-load sub-model on an FE subspace: `∫ φ N dΓ` into the `dual`

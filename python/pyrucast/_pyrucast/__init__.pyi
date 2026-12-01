@@ -71,6 +71,7 @@ __all__ = [
     "external_forces",
     "extrude",
     "fick",
+    "fluid_structure",
     "flux",
     "from_arrays",
     "from_live_nodes",
@@ -7762,6 +7763,41 @@ def fick(fespace: FiniteElementSpace, species: builtins.str, symmetry: builtins.
     # Raises
     
     `ValueError` for an unknown `symmetry`.
+    """
+
+def fluid_structure(fespace: FiniteElementSpace, structure: Model, fluid: Model) -> Model:
+    r"""
+    The wet wall where an acoustic fluid meets a structure.
+    
+    On the wetted surface Σ the fluid follows the wall (`∇phi·n = u·n`) and its
+    pressure loads it: one symmetric term of the mass, `ρ_f ∫_Σ N n N` between the
+    displacements of `structure` and the potential `phi` of `fluid`, with `n` out
+    of the fluid. No relation, no stiffness.
+    
+    Σ shares its nodes with both: build the fluid on the nodes of the wall. The
+    normal needs no care: each cell of Σ is found among the faces of the fluid,
+    and turned out of it.
+    
+    Material: `rho_fluid`, the density of the fluid (not `rho`, which on a shell
+    would be the structure's).
+    
+    # Parameters
+    
+    - `fespace`: the FE space of the wall Σ, of boundary cells.
+    - `structure`: the model whose displacements `u_x…` the wall carries — a
+      shell, a solid.
+    - `fluid`: the model of the fluid (`pyrucast.model.acoustic_fluid`), whose
+      `phi` the wall carries and whose cells Σ bounds.
+    
+    # Returns
+    
+    A `Model` with one sub-model per zone of `fespace`.
+    
+    # Raises
+    
+    `RuntimeError` if the cells are not a boundary, if `structure` has no
+    displacements or does not carry a node of Σ, if `fluid` has no `phi`, or if a
+    cell of Σ is not a face of exactly one cell of the fluid.
     """
 
 def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Model:

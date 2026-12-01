@@ -341,6 +341,10 @@ fn _pyrucast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py::ops::matrix::tangent, m)?)?;
     m.add_function(wrap_pyfunction!(models::flux::flux_py::flux, m)?)?;
     m.add_function(wrap_pyfunction!(
+        models::fluid_structure::fluid_structure_py::fluid_structure,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(
         models::acoustic_fluid::acoustic_fluid_py::acoustic_fluid,
         m
     )?)?;

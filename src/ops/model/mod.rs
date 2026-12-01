@@ -75,6 +75,7 @@ pub use crate::models::damage::mazars::mazars;
 pub use crate::models::damage::sic_sic::damage_sic_sic;
 pub use crate::models::elasticity::elasticity;
 pub use crate::models::fick::fick;
+pub use crate::models::fluid_structure::fluid_structure;
 pub use crate::models::flux::flux;
 pub use crate::models::heat_conduction::heat_conduction;
 pub use crate::models::plasticity::drucker_prager::drucker_prager;

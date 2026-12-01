@@ -9,6 +9,10 @@
 //! `HΦ = (ω²/c²) Q₀Φ`: its eigenvalues are those of the heat equation on the
 //! same mesh, provided the solver leaves out the rows of `φ`, which carry no
 //! stiffness.
+//!
+//! **Coupled to a structure.** An elastic bar and a column of air, joined at
+//! a wall, against the closed form of their coupled quarter waves: the
+//! frequencies, and the sign of the pressure the wall feels.
 
 use pyrucast::aggregate::Aggregate;
 use pyrucast::atoms::{ElementType, Node};
@@ -19,6 +23,8 @@ use pyrucast::containers::node_field::{NodeField, SubNodeField};
 use pyrucast::coords::Coords;
 use pyrucast::handle::Handle;
 use pyrucast::models::symmetry::MaterialSymmetry;
+use pyrucast::models::tensor::Kinematics;
+use pyrucast::ops::element_field::StrainMeasure;
 use pyrucast::ops::model;
 use pyrucast::ops::solver::Normalization;
 use pyrucast::Result;
@@ -146,5 +152,118 @@ fn the_fluid_alone_is_the_helmholtz_equation() -> Result<()> {
     // The duct's first mode, a quarter wave: c/4L = 170 Hz, within the mesh.
     let f1 = fluid_modes[0].eigenvalue.sqrt() / (2.0 * std::f64::consts::PI);
     assert!((f1 - 170.0).abs() < 0.01 * 170.0, "first mode at {f1} Hz");
+    Ok(())
+}
+
+/// An elastic bar clamped at `x = 0`, 0.1 m long (`E = 1e5`, `ρ_s = 10`,
+/// `ν = 0`, held laterally: `c_s = 100 m/s`, a quarter wave at 250 Hz), then
+/// 0.34 m of air open at its far end (a quarter wave at 250 Hz too), on a
+/// 0.02 m square section, in HEX8 of 5 mm. The wall at `x = 0.1` is the face
+/// of the bar, and the air is built on its nodes. Returns the model, its
+/// materials, the wall's nodes and the wall `Mesh`, flipped when asked.
+#[allow(clippy::type_complexity)]
+fn bar_and_air(
+    flipped: bool,
+) -> Result<(
+    pyrucast::containers::model::Model,
+    pyrucast::containers::element_field::ElementField,
+    Vec<Node>,
+)> {
+    let coords = Handle::new(Coords::new(3)?);
+    let corner = |y: f64, z: f64| Node::create_in(coords.clone(), &[0.0, y, z]);
+    let base: Vec<Node> = [(0.0, 0.0), (0.02, 0.0), (0.02, 0.02), (0.0, 0.02)]
+        .iter()
+        .map(|&(y, z)| corner(y, z))
+        .collect::<Result<_>>()?;
+    let mut section = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::QUA4));
+    section.add_cell(&base.iter().map(Node::id).collect::<Vec<_>>())?;
+    let bar = pyrucast::ops::mesh::extrude(&section, &[0.1, 0.0, 0.0], 20, None)?;
+    let at_wall =
+        pyrucast::ops::mesh::points_on_plane(&bar, &[0.1, 0.0, 0.0], &[1.0, 0.0, 0.0], None)?;
+    let skin = pyrucast::ops::mesh::skin(&bar, pyrucast::ops::mesh::skin::DEFAULT_ANGLE_DEG)?;
+    let face =
+        pyrucast::ops::mesh::consolidate(&pyrucast::ops::mesh::elements_on(&skin, &at_wall, true)?);
+    let air = pyrucast::ops::mesh::extrude(&face, &[0.34, 0.0, 0.0], 68, None)?;
+    let wall = if flipped {
+        pyrucast::ops::mesh::invert(&face)?
+    } else {
+        face
+    };
+
+    let solid = model::elasticity(
+        &FiniteElementSpace::lagrange1(&bar)?,
+        Kinematics::Full3D,
+        MaterialSymmetry::Isotropic,
+        StrainMeasure::Linear,
+    )?;
+    let clamp =
+        pyrucast::ops::mesh::points_on_plane(&bar, &[0.0, 0.0, 0.0], &[1.0, 0.0, 0.0], None)?;
+    let held = model::dirichlet(&clamp, &solid, "u_x", Default::default())?
+        .union(&model::dirichlet(&bar, &solid, "u_y", Default::default())?)?
+        .union(&model::dirichlet(&bar, &solid, "u_z", Default::default())?)?;
+    let fluid = model::acoustic_fluid(&FiniteElementSpace::lagrange1(&air)?)?;
+    let opening =
+        pyrucast::ops::mesh::points_on_plane(&air, &[0.44, 0.0, 0.0], &[1.0, 0.0, 0.0], None)?;
+    let open = model::dirichlet(&opening, &fluid, "p", Default::default())?.union(
+        &model::dirichlet(&opening, &fluid, "phi", Default::default())?,
+    )?;
+    let coupling = model::fluid_structure(&FiniteElementSpace::lagrange1(&wall)?, &solid, &fluid)?;
+
+    let materials = pyrucast::ops::element_field::material_field(
+        &solid,
+        &[("E", 1e5), ("nu", 0.0), ("rho", 10.0)],
+    )?
+    .union(&pyrucast::ops::element_field::material_field(
+        &fluid,
+        &[("rho", RHO), ("c", C)],
+    )?)?
+    .union(&pyrucast::ops::element_field::material_field(
+        &coupling,
+        &[("rho_fluid", RHO)],
+    )?)?;
+    let model = solid
+        .union(&held)?
+        .union(&fluid)?
+        .union(&open)?
+        .union(&coupling)?;
+    let wall_nodes =
+        pyrucast::ops::mesh::points_on_plane(&wall, &[0.1, 0.0, 0.0], &[1.0, 0.0, 0.0], None)?;
+    let nodes = (0..4)
+        .map(|k| wall_nodes.node(0, k, 0))
+        .collect::<Result<Vec<_>>>()?;
+    Ok((model, materials, nodes))
+}
+
+/// The bar and the air couple through the wall into two modes that split the
+/// two 250 Hz quarter waves. The closed form,
+/// `E k_s cos(k_s L_s) cos(k_f L_f) = ρ c ω sin(k_s L_s) sin(k_f L_f)`, gives
+/// 159.5323 and 340.4677 Hz, with `p/u_x = −E k_s cot(k_s L_s)` at the wall:
+/// −6.40263e5 and +1.36643e6 Pa/m. The mesh is within 3.1e-4 on the
+/// frequencies and 9.3e-4 on the ratio, whose **sign** says the normal points
+/// out of the fluid. The wall given either way round gives the same modes:
+/// the coupling orients it.
+#[test]
+fn a_bar_and_a_column_of_air_split_their_quarter_waves() -> Result<()> {
+    let expected = [(159.5323, -6.40263e5), (340.4677, 1.36643e6)];
+    for flipped in [false, true] {
+        let (model, materials, nodes) = bar_and_air(flipped)?;
+        let k = pyrucast::ops::matrix::stiffness(&model, &materials)?;
+        let m = pyrucast::ops::matrix::mass(&model, &materials)?;
+        let shift = (2.0 * std::f64::consts::PI * 250.0).powi(2);
+        let modes = pyrucast::ops::solver::eigen(&k, &m, 2, shift, Normalization::Mass)?;
+        for (mode, (f_ref, ratio_ref)) in modes.iter().zip(expected) {
+            let f = mode.eigenvalue.sqrt() / (2.0 * std::f64::consts::PI);
+            let p = mode.shape.value(nodes[0].id(), "p")?;
+            let ratio = p / mode.shape.value(nodes[0].id(), "u_x")?;
+            assert!(
+                (f - f_ref).abs() < 1e-3 * f_ref,
+                "flipped = {flipped}: {f} Hz against {f_ref}"
+            );
+            assert!(
+                (ratio - ratio_ref).abs() < 2e-3 * ratio_ref.abs(),
+                "flipped = {flipped}: p/u_x = {ratio} against {ratio_ref}"
+            );
+        }
+    }
     Ok(())
 }

@@ -54,6 +54,7 @@ pub mod dirichlet;
 pub mod elasticity;
 pub mod embedded;
 pub mod fick;
+pub mod fluid_structure;
 pub mod flux;
 pub mod frame;
 pub mod frame3d;
@@ -2436,6 +2437,49 @@ macro_rules! physics_operator {
             ) -> ::pyo3::PyResult<$crate::py::model::PyModel> {
                 Ok($crate::py::model::PyModel {
                     inner: super::$name(&fespace.inner, &target.inner $(, $arg)*)?,
+                })
+            }
+        } }
+    };
+    // ── Physics bearing on two models ───────────────────────────────────────
+    //
+    // A coupling between two physics of different natures reads each side on
+    // the model that owns it — the displacements on the structure, the
+    // potential on the fluid — where a load reads its row on one target. The
+    // fespace stays first, the two models follow in the order the physics
+    // names them. This arm comes before the next: the next would take a
+    // `Model` for a plain argument.
+    (
+        $(#[$rust_doc:meta])*
+        pub fn $name:ident(fespace, $first:ident: Model, $second:ident: Model $(,)?) via $sub:path;
+        python: $py_doc:literal
+    ) => {
+        $(#[$rust_doc])*
+        pub fn $name(
+            fespace: &$crate::containers::finite_element_space::FiniteElementSpace,
+            $first: &$crate::containers::model::Model,
+            $second: &$crate::containers::model::Model,
+        ) -> $crate::error::Result<$crate::containers::model::Model> {
+            $crate::ops::model::spanning(fespace, |zone| $sub(zone, $first, $second))
+        }
+
+        #[cfg(feature = "python-api")]
+        $crate::paste::paste! {
+        /// The Python face of this physics — generated, never hand-written.
+        pub mod [<$name _py>] {
+            #[allow(unused_imports)]
+            use super::*;
+
+            #[doc = $py_doc]
+            #[cfg_attr(feature = "stub-gen", ::pyo3_stub_gen::derive::gen_stub_pyfunction)]
+            #[::pyo3::pyfunction]
+            pub fn $name(
+                fespace: ::pyo3::PyRef<$crate::py::finite_element_space::PyFiniteElementSpace>,
+                $first: ::pyo3::PyRef<$crate::py::model::PyModel>,
+                $second: ::pyo3::PyRef<$crate::py::model::PyModel>,
+            ) -> ::pyo3::PyResult<$crate::py::model::PyModel> {
+                Ok($crate::py::model::PyModel {
+                    inner: super::$name(&fespace.inner, &$first.inner, &$second.inner)?,
                 })
             }
         } }

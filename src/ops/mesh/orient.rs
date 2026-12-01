@@ -277,7 +277,7 @@ pub fn orient(mesh: &Mesh) -> Result<Mesh> {
 /// each facet's **corners**: two adjacent cells agree on the corners of the
 /// facet they share whatever their degree, so a quadratic mesh orients exactly
 /// like its linear parent.
-fn oriented_facets(et: ElementType, corners: &[NodeId]) -> Vec<(Vec<NodeId>, i8)> {
+pub(crate) fn oriented_facets(et: ElementType, corners: &[NodeId]) -> Vec<(Vec<NodeId>, i8)> {
     // d = 1: the two ends. Tail is -1, head is +1; two segments sharing a node
     // are consistent iff it is one's head and the other's tail.
     if matches!(et, ElementType::SEG2 | ElementType::SEG3) {
@@ -299,7 +299,7 @@ fn oriented_facets(et: ElementType, corners: &[NodeId]) -> Vec<(Vec<NodeId>, i8)
 /// Orientation of a facet's directed corner sequence relative to the canonical
 /// orientation of its (sorted) key: `+1` or `-1`. Reversing the sequence flips
 /// the sign; the value is invariant to the starting corner (cyclic rotation).
-fn facet_sign(seq: &[NodeId]) -> i8 {
+pub(crate) fn facet_sign(seq: &[NodeId]) -> i8 {
     let n = seq.len();
     debug_assert!(n >= 2);
     if n == 2 {
