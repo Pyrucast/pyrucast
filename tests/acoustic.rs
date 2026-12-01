@@ -7,8 +7,8 @@
 //!
 //! **Alone, the Helmholtz equation.** Eliminated, the fluid's two rows are
 //! `HΦ = (ω²/c²) Q₀Φ`: its eigenvalues are those of the heat equation on the
-//! same mesh, provided the solver leaves out the rows of `φ`, which carry no
-//! stiffness.
+//! same mesh, provided the solver leaves out the share of the mass on the rows
+//! of `φ`, which carry no stiffness.
 //!
 //! **Coupled to a structure.** An elastic bar and a column of air, joined at
 //! a wall, against the closed form of their coupled quarter waves: the
@@ -114,8 +114,8 @@ fn duct(layers: usize) -> Result<(FiniteElementSpace, Mesh)> {
 /// The fluid alone gives back the eigenvalues of the heat equation with
 /// `k = 1`, `ρc_p = 1/c²` on the same mesh: eliminated, its two rows are the
 /// Helmholtz equation `HΦ = (ω²/c²) Q₀Φ`. This takes the eigenvalue solver
-/// past the rows of `φ`, which carry no stiffness: without dropping them, a
-/// mode at λ = 0 per node of air would come first.
+/// past the rows of `φ`, which carry no stiffness: without dropping their
+/// share of the mass, a mode at λ = 0 per node of air would come first.
 ///
 /// In SI units for air, `P/Φ = ρω²` reaches 1e6–1e7 on these modes: the
 /// solver must weigh the two unknowns alike to find them.

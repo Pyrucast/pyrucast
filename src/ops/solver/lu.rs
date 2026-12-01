@@ -575,6 +575,12 @@ impl Factorization {
         x
     }
 
+    /// The balancing the matrix was factorized with (see `scaling`), `None`
+    /// when it changed nothing.
+    pub(super) fn scaling(&self) -> Option<&SystemScaling> {
+        self.scaling.as_ref()
+    }
+
     /// [`solve_vec`](Self::solve_vec) in the caller's buffer: `b` becomes `x`.
     pub(super) fn solve_in_place(&self, b: &mut [f64]) {
         match &self.scaling {

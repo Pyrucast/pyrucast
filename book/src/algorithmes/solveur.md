@@ -120,13 +120,13 @@ relations.** Deux sortes d'échelles se rencontrent dans une matrice.
 - **Des inconnues de tailles très différentes.** La pression et le potentiel
   d'un fluide acoustique (`φ ≈ p/(ρω²)`) mettent côte à côte, dans `a − σb`,
   des termes de 10⁻¹² et de quelques centaines. Factorisée telle quelle, une
-  cavité de 39 190 prismes perdait les petits : `eigen` refusait son premier
+  cavité de 39 190 prismes perd les petits, et `eigen` refuse son premier
   mode.
 - **Des relations à côté d'une raideur.** Par la voie des multiplicateurs, un
   système `[[K, Cᵀ], [C, 0]]` mêle la raideur de la pièce (`E·h`, de l'ordre
   de 10⁹ pour de l'acier) et les coefficients des relations (1 pour un
   blocage). Factorisé tel quel, il perd de la précision justement sur les
-  relations : les nœuds bloqués d'une pièce en acier gardaient quelques
+  relations : les nœuds bloqués d'une pièce en acier gardent quelques
   millionièmes du plus grand déplacement.
 
 D'abord, chaque inconnue dont le terme diagonal n'est pas nul est divisée par

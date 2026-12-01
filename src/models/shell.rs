@@ -44,6 +44,20 @@
 //! matrix per **element**, not per Gauss point. It is built from the node
 //! coordinates — the first edge, and the facet normal — which makes it exact for
 //! a flat facet and a well-behaved average for a slightly warped one.
+//!
+//! ## Isotropic or orthotropic sections
+//!
+//! The material symmetry is an attribute too. An orthotropic section reads its
+//! constants in the material axes and its fibre `V1` in the global ones; each
+//! facet projects the fibre on its own plane and turns the plane-stress law to
+//! its local axes ([`symmetry::shell_material_rotation`],
+//! [`symmetry::orthotropic_shell_law`]). A cell's section is read once
+//! (`Section`); an isotropic one reads `E, nu` into the isotropic laws.
+//!
+//! ## The mass is a thin shell's
+//!
+//! `ρ h ∫ N_i N_j` on the three translations, with the linear shape functions;
+//! the rotations carry none, the rotary inertia of the fibre being left out.
 
 pub mod kirchhoff;
 pub mod thick;
@@ -76,41 +90,22 @@ use serde::{Deserialize, Serialize};
 const PRIMAL: [&str; 6] = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"];
 /// Dual DOF names (force and moment).
 const DUAL: [&str; 6] = ["f_x", "f_y", "f_z", "m_x", "m_y", "m_z"];
-/// Required material of an isotropic shell: the elastic constants and the
-/// thickness.
-const MATERIAL_COMPONENTS: &[&str] = &["E", "nu", "h"];
 /// The thickness, by name, in every contract.
 const THICKNESS: &str = "h";
+/// Required material of an isotropic shell: the elastic constants and the
+/// thickness.
+const MATERIAL_COMPONENTS: &[&str] = &["E", "nu", THICKNESS];
 
-/// The required material of a shell, in the order its kernels read it:
-/// `E, nu, h` for an isotropic one; for an orthotropic one, the in-plane
-/// constants, the transverse shear moduli where the formulation has a shear,
-/// the thickness, then the fibre `V1X, V1Y, V1Z`.
-fn material_contract(
-    symmetry: MaterialSymmetry,
-    formulation: ShellFormulation,
-) -> Vec<&'static str> {
-    match symmetry {
-        MaterialSymmetry::Isotropic => MATERIAL_COMPONENTS.to_vec(),
-        _ => {
-            let mut contract = symmetry::ORTHOTROPIC_SHELL.to_vec();
-            if formulation.has_transverse_shear() {
-                contract.extend(symmetry::ORTHOTROPIC_SHELL_SHEAR);
-            }
-            contract.push(THICKNESS);
-            contract.extend(symmetry::SHELL_FRAME);
-            contract
-        }
-    }
-}
-
-/// Where the thickness sits in [`material_contract`]; the fibre follows it in
-/// an orthotropic contract.
+/// Where the thickness sits in the material contract
+/// ([`Domain::material_components`]): after the elastic constants, and before
+/// the fibre in an orthotropic contract.
 fn thickness_slot(symmetry: MaterialSymmetry, formulation: ShellFormulation) -> usize {
     match symmetry {
-        MaterialSymmetry::Isotropic => 2,
-        _ if formulation.has_transverse_shear() => 6,
-        _ => 4,
+        MaterialSymmetry::Isotropic => MATERIAL_COMPONENTS.len() - 1,
+        _ if formulation.has_transverse_shear() => {
+            symmetry::ORTHOTROPIC_SHELL.len() + symmetry::ORTHOTROPIC_SHELL_SHEAR.len()
+        }
+        _ => symmetry::ORTHOTROPIC_SHELL.len(),
     }
 }
 
@@ -563,8 +558,21 @@ impl Domain for Shell {
         self.fespace.clone()
     }
 
+    /// `E, nu, h` for an isotropic section; for an orthotropic one, the
+    /// in-plane constants, the transverse shear moduli where the formulation
+    /// has a shear, the thickness, then the fibre `V1X, V1Y, V1Z` — the order
+    /// the kernels read them in.
     fn material_components(&self) -> Vec<String> {
-        owned_components(&material_contract(self.symmetry, self.formulation))
+        if self.symmetry == MaterialSymmetry::Isotropic {
+            return owned_components(MATERIAL_COMPONENTS);
+        }
+        let mut contract = owned_components(&symmetry::ORTHOTROPIC_SHELL);
+        if self.formulation.has_transverse_shear() {
+            contract.extend(owned_components(&symmetry::ORTHOTROPIC_SHELL_SHEAR));
+        }
+        contract.push(THICKNESS.to_string());
+        contract.extend(owned_components(&symmetry::SHELL_FRAME));
+        contract
     }
 
     /// `rho` for a mass matrix, `k_s` to override the shear-correction factor
@@ -878,7 +886,7 @@ pub(crate) enum ShearLaw {
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum Section {
     /// The isotropic constants, read as they are: the laws come from
-    /// [`thick::membrane_law`] and its siblings, unchanged.
+    /// [`thick::membrane_law`] and its siblings.
     Isotropic { e: f64, nu: f64, h: f64 },
     /// The orthotropic law turned to the facet's local axes
     /// ([`symmetry::orthotropic_shell_law`]); `g_12`, the in-plane shear
@@ -911,7 +919,7 @@ impl Section {
             });
         }
         // `E_1, E_2, nu_12, G_12`, then `G_13, G_23` where there is a shear,
-        // then `h` and the fibre: the order of `material_contract`.
+        // then `h` and the fibre: the order of `material_components`.
         let (g_13, g_23) = if formulation.has_transverse_shear() {
             (v(4), v(5))
         } else {
@@ -934,7 +942,9 @@ impl Section {
     pub(crate) fn membrane(&self) -> [[f64; 3]; 3] {
         match *self {
             Self::Isotropic { e, nu, h } => thick::membrane_law(e, nu, h),
-            Self::Orthotropic { ref law, h, .. } => in_plane(law, h),
+            Self::Orthotropic { ref law, h, .. } => {
+                std::array::from_fn(|i| std::array::from_fn(|j| law[IN_PLANE[i]][IN_PLANE[j]] * h))
+            }
         }
     }
 
@@ -942,7 +952,10 @@ impl Section {
     pub(crate) fn bending(&self) -> [[f64; 3]; 3] {
         match *self {
             Self::Isotropic { e, nu, h } => thick::bending_law(e, nu, h),
-            Self::Orthotropic { ref law, h, .. } => in_plane(law, h * h * h / 12.0),
+            Self::Orthotropic { ref law, h, .. } => {
+                let s = h * h * h / 12.0;
+                std::array::from_fn(|i| std::array::from_fn(|j| law[IN_PLANE[i]][IN_PLANE[j]] * s))
+            }
         }
     }
 
@@ -970,11 +983,9 @@ impl Section {
     }
 }
 
-/// The in-plane block (`xx, yy, xy`) of a Voigt law, times `scale`.
-fn in_plane(law: &[[f64; 6]; 6], scale: f64) -> [[f64; 3]; 3] {
-    const SLOTS: [usize; 3] = [0, 1, 5];
-    std::array::from_fn(|i| std::array::from_fn(|j| law[SLOTS[i]][SLOTS[j]] * scale))
-}
+/// The in-plane slots (`xx, yy, xy`) of a Voigt law: what a membrane or a
+/// bending law reads of it.
+const IN_PLANE: [usize; 3] = [0, 1, 5];
 
 /// What a formulation settles **once per cell** before it can write a bending
 /// row of `B`.

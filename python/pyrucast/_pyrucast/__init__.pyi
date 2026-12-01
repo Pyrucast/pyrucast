@@ -6384,8 +6384,9 @@ def acoustic_fluid(fespace: FiniteElementSpace) -> Model:
     between `p` and `phi` and `−ρ ∫ ∇phi·∇q` on `phi`, so that the coupling to
     a structure (`pyrucast.model.fluid_structure`) is symmetric too. Rigid walls
     are the natural condition; an opening holds `p = 0` and `phi = 0`, two
-    `pyrucast.model.dirichlet`. `pyrucast.solver.eigen` drops the rows of `phi`,
-    which carry no stiffness.
+    `pyrucast.model.dirichlet`. The rows of `phi` carry no stiffness:
+    `pyrucast.solver.eigen` drops their share of the mass, which would give one
+    spurious zero mode per node.
     
     Material: `rho` (density) and `c` (speed of sound).
     

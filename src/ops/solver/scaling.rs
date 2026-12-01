@@ -34,8 +34,8 @@
 //!
 //! The system solved is `R A C · y = R b`, with `R` and `C` diagonal (`d_i`
 //! times `s_i` on a relation's row and multiplier column), and the solution is
-//! `x = C y`: the same `x`, its small unknowns and its relations now holding
-//! to round-off.
+//! `x = C y`: the same `x`, with its small unknowns and its relations held to
+//! round-off.
 
 use crate::containers::matrix::{dof_node, dof_var, DofKey};
 use crate::models::{IMPOSED, MULTIPLIER};

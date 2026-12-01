@@ -140,8 +140,8 @@ impl AcousticFluid {
         Ok(Self { fespace, support })
     }
 
-    /// The layout on `primal` and their duals: the stiffness reads `p` alone,
-    /// the mass both unknowns.
+    /// The layout on the first `unknowns` of `p, phi` and their duals: the
+    /// stiffness reads `p` alone, the mass both.
     fn layout(&self, unknowns: usize) -> MatrixLayout {
         MatrixLayout {
             fespaces: vec![self.fespace.clone()],
@@ -335,5 +335,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn acoustic_fluid(fespace) via SubModel::acoustic_fluid;
-    python: "An acoustic fluid at rest: the air of a cavity, in pressure and potential.\n\nTwo unknowns per node: the pressure `p` and the displacement potential\n`phi`, with `u = grad phi` the displacement of the fluid and `p = rho ω² phi`.\nThe stiffness holds `∫ p q/(ρc²)` on `p` alone; the mass holds `∫ p q/c²`\nbetween `p` and `phi` and `−ρ ∫ ∇phi·∇q` on `phi`, so that the coupling to\na structure (`pyrucast.model.fluid_structure`) is symmetric too. Rigid walls\nare the natural condition; an opening holds `p = 0` and `phi = 0`, two\n`pyrucast.model.dirichlet`. `pyrucast.solver.eigen` drops the rows of `phi`,\nwhich carry no stiffness.\n\nMaterial: `rho` (density) and `c` (speed of sound).\n\n# Parameters\n\n- `fespace`: the FE space of the fluid, of volume cells (surface cells in 2-D).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if the cells do not fill the space."
+    python: "An acoustic fluid at rest: the air of a cavity, in pressure and potential.\n\nTwo unknowns per node: the pressure `p` and the displacement potential\n`phi`, with `u = grad phi` the displacement of the fluid and `p = rho ω² phi`.\nThe stiffness holds `∫ p q/(ρc²)` on `p` alone; the mass holds `∫ p q/c²`\nbetween `p` and `phi` and `−ρ ∫ ∇phi·∇q` on `phi`, so that the coupling to\na structure (`pyrucast.model.fluid_structure`) is symmetric too. Rigid walls\nare the natural condition; an opening holds `p = 0` and `phi = 0`, two\n`pyrucast.model.dirichlet`. The rows of `phi` carry no stiffness:\n`pyrucast.solver.eigen` drops their share of the mass, which would give one\nspurious zero mode per node.\n\nMaterial: `rho` (density) and `c` (speed of sound).\n\n# Parameters\n\n- `fespace`: the FE space of the fluid, of volume cells (surface cells in 2-D).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if the cells do not fill the space."
 }

@@ -76,7 +76,8 @@ croissant.
 
    Les inconnues y sont **mises à l'échelle** : chacune est multipliée par
    `√|c_ii|`, `c_ii` étant le terme de `c` entre la ligne de sa duale et sa
-   propre colonne.
+   propre colonne. C'est l'échelle même que la factorisation de `c` a prise
+   (voir [Solveur](solveur.md)).
    Les valeurs propres ne changent pas, et des inconnues de tailles très
    différentes pèsent autant dans les produits scalaires. C'est le cas de la
    pression et du potentiel d'un fluide acoustique : `P ≈ ρω²Φ`, de 10⁶ à 10⁷

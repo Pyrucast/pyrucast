@@ -187,7 +187,7 @@ pub struct Mode {
 
 /// The backward error a mode must reach, once refined: `‖D(A x − λ B x)‖∞ /
 /// ((‖DAD‖∞ + |λ| ‖DBD‖∞) ‖D⁻¹x‖∞)` on the primal rows and columns, `D` the
-/// scaling of [`jacobi_scaling`].
+/// balancing of the factorization of `a − σb` (`scaling`).
 const RESIDUAL_TOLERANCE: f64 = 1e-8;
 
 /// The tolerance handed to the Krylov-Schur iteration.
@@ -377,7 +377,21 @@ pub fn eigen_cancellable(
     let (b_rows, b_cols) = reindex(b, &c)?;
     let (a_rows, a_cols) = reindex(a, &c)?;
     let n_c = c.n_rows()?;
-    let b_stiff = rows_with_stiffness(a, &a_rows, &b_rows, n_c)?;
+    // The rows of `b` (their ranks in `b`) on which `a` holds a nonzero value.
+    // On a row `i` where `a` holds nothing, `(a x)_i = 0 = λ (b x)_i`: every
+    // mode of nonzero λ has `(b x)_i = 0` there, and dropping that row of `b v`
+    // from the shift-inverted operator changes none of them. What it removes
+    // are the modes `a x = 0` with `(b x)_i ≠ 0` — one per such row, at λ = 0,
+    // which a shift would otherwise rank among the nearest: they go to θ = 0,
+    // never retained. A stiffness that covers every unknown has no such row.
+    let b_stiff: Vec<usize> = {
+        let (offsets, _, values) = a.csr_arrays()?;
+        let mut stiff = vec![false; n_c];
+        for (r, &row) in a_rows.iter().enumerate() {
+            stiff[row] = values[offsets[r]..offsets[r + 1]].iter().any(|&v| v != 0.0);
+        }
+        (0..b_rows.len()).filter(|&r| stiff[b_rows[r]]).collect()
+    };
     let count = count.min(b_stiff.len());
     if count == 0 {
         return Ok(Vec::new());
@@ -386,10 +400,20 @@ pub fn eigen_cancellable(
     // potential with no stiffness pairs its row in `b` alone.
     let pairs = pairs_of(&[a, b]);
     let partners = row_partners(&c, &pairs)?;
-    let (row_scale, col_scale) = jacobi_scaling(&c, &partners)?;
-    let b_scale: Vec<f64> = b_cols.iter().map(|&k| col_scale[k]).collect();
     let fact = Factorization::new(&c, &SolveOptions::default())?;
     cancel.check()?;
+    // The factorization's own balancing of `c` (`scaling`: Jacobi on the
+    // unknowns): the Krylov iteration runs on its unknowns and the residual is
+    // checked in them, so that unknowns of very different sizes — the pressure
+    // and the potential of a fluid, `P ≈ ρω²Φ` — weigh alike.
+    let (row_scale, col_scale): (Vec<f64>, Vec<f64>) = match fact.scaling() {
+        Some(s) => (
+            (0..n_c).map(|r| s.row(r)).collect(),
+            (0..n_c).map(|k| s.col(k)).collect(),
+        ),
+        None => (vec![1.0; n_c], vec![1.0; n_c]),
+    };
+    let b_scale: Vec<f64> = b_cols.iter().map(|&k| col_scale[k]).collect();
     let (b_offsets, b_indices, b_values) = b.csr_arrays()?;
     let op = ShiftInvert {
         fact: &fact,
@@ -939,9 +963,9 @@ struct ShiftInvert<'a> {
     /// The rank in `c` of each column of `b`.
     b_cols: &'a [usize],
     /// The rows of `b` (their ranks in `b`) on which `a` holds a value: the
-    /// only rows of `b v` the operator keeps (see [`rows_with_stiffness`]).
+    /// only rows of `b v` the operator keeps.
     b_stiff: &'a [usize],
-    /// The scaling `D` of each column of `b` ([`jacobi_scaling`]): the
+    /// The scaling `D` of each column of `b`, the factorization's: the
     /// iteration runs on `y = D⁻¹ v`, the operator `D⁻¹ (a − σb)⁻¹ b D` — the
     /// same eigenvalues, its vectors balanced.
     scale: &'a [f64],
@@ -1022,53 +1046,6 @@ impl LinOp<f64> for ShiftInvert<'_> {
     ) {
         self.apply(out, rhs, par, stack);
     }
-}
-
-/// The rows of `b`, by their ranks in `b`, on which `a` holds a nonzero value.
-///
-/// On a row `i` where `a` holds nothing, `(a x)_i = 0 = λ (b x)_i`: every mode
-/// of nonzero λ has `(b x)_i = 0` there, and dropping that row of `b v` from
-/// the shift-inverted operator changes none of them. What it removes are the
-/// modes `a x = 0` with `(b x)_i ≠ 0` — one per such row, at λ = 0, which a
-/// shift would otherwise rank among the nearest: they go to θ = 0, never
-/// retained. A formulation that writes an equation free of ω² into the mass
-/// (the potential of an acoustic fluid) has such rows; a stiffness that covers
-/// every unknown has none, and nothing changes.
-fn rows_with_stiffness(
-    a: &Matrix,
-    a_rows: &[usize],
-    b_rows: &[usize],
-    n_c: usize,
-) -> Result<Vec<usize>> {
-    let (offsets, _, values) = a.csr_arrays()?;
-    let mut stiff = vec![false; n_c];
-    for (r, &row) in a_rows.iter().enumerate() {
-        stiff[row] = values[offsets[r]..offsets[r + 1]].iter().any(|&v| v != 0.0);
-    }
-    Ok((0..b_rows.len()).filter(|&r| stiff[b_rows[r]]).collect())
-}
-
-/// The symmetric diagonal scaling of `c = a − σb` on its primal unknowns,
-/// `(rows, columns)`: `1/√|c_rp|` on each row `r` and the column `p` of its
-/// primal where that entry is nonzero, `1` elsewhere (a multiplier, an imposed
-/// value). In these variables the unknowns of very different sizes — the
-/// pressure and the potential of a fluid, `P ≈ ρω²Φ` — weigh alike, in the
-/// Krylov products and in the residual check.
-fn jacobi_scaling(c: &Matrix, partners: &[(usize, usize)]) -> Result<(Vec<f64>, Vec<f64>)> {
-    let (offsets, cols, values) = c.csr_arrays()?;
-    let mut rows = vec![1.0; c.n_rows()?];
-    let mut columns = vec![1.0; c.n_cols()?];
-    for &(r, p) in partners {
-        let diagonal = (offsets[r]..offsets[r + 1])
-            .find(|&k| cols[k] == p)
-            .map_or(0.0, |k| values[k].abs());
-        if diagonal > 0.0 {
-            let d = 1.0 / diagonal.sqrt();
-            rows[r] = d;
-            columns[p] = d;
-        }
-    }
-    Ok((rows, columns))
 }
 
 /// `‖D m D‖∞` on the primal rows and columns: `max_r Σ_k d_r |m_rk| d_k`, the

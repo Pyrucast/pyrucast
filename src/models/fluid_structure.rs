@@ -194,7 +194,24 @@ impl FluidStructure {
             dual,
         });
         let reversed = orientation(&submesh, fluid)?;
-        on_structure(&submesh, structure, &components[0].variable)?;
+        // Every node of Σ carries the displacements in the structure.
+        let first = &components[0].variable;
+        let mut carried: HashSet<NodeId> = HashSet::new();
+        for mesh in cells_carrying(structure, first) {
+            carried.extend(mesh.read().connectivity().iter().copied());
+        }
+        if let Some(node) = submesh
+            .read()
+            .connectivity()
+            .iter()
+            .find(|node| !carried.contains(node))
+        {
+            return Err(PyrucastError::Message(format!(
+                "FluidStructure: node {} of the wall carries no `{first}` of the structure — the \
+                 wall must lie on the structure",
+                node.0
+            )));
+        }
         let support = SubMesh::to_poi1(&submesh);
         Ok(Self {
             fespace,
@@ -203,22 +220,10 @@ impl FluidStructure {
             reversed,
         })
     }
-
-    /// The block: rows the duals, columns the unknowns, on the nodes of Σ.
-    fn layout(&self) -> MatrixLayout {
-        MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
-            dual_vars: self.components.iter().map(|c| c.dual.clone()).collect(),
-            primal_vars: self.components.iter().map(|c| c.variable.clone()).collect(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        }
-    }
 }
 
-/// The cells of the sub-models of `model` that carry `variable`, each with its
-/// element type: what a wall is checked and oriented against.
+/// The sub-meshes of the sub-models of `model` that carry `variable`: what a
+/// wall is checked and oriented against.
 fn cells_carrying(model: &Model, variable: &str) -> Vec<Handle<SubMesh>> {
     let mut meshes = Vec::new();
     for h in model {
@@ -285,28 +290,6 @@ fn orientation(wall: &Handle<SubMesh>, fluid: &Model) -> Result<Vec<bool>> {
     Ok(reversed)
 }
 
-/// Errors unless every node of the wall carries `variable` (the first
-/// displacement) in a sub-model of `structure`.
-fn on_structure(wall: &Handle<SubMesh>, structure: &Model, variable: &str) -> Result<()> {
-    let mut carried: HashSet<NodeId> = HashSet::new();
-    for mesh in cells_carrying(structure, variable) {
-        carried.extend(mesh.read().connectivity().iter().copied());
-    }
-    match wall
-        .read()
-        .connectivity()
-        .iter()
-        .find(|node| !carried.contains(node))
-    {
-        Some(node) => Err(PyrucastError::Message(format!(
-            "FluidStructure: node {} of the wall carries no `{variable}` of the structure — the \
-             wall must lie on the structure",
-            node.0
-        ))),
-        None => Ok(()),
-    }
-}
-
 impl SubModelKind for FluidStructure {
     fn primal_vars(&self) -> Vec<String> {
         self.components.iter().map(|c| c.variable.clone()).collect()
@@ -320,20 +303,31 @@ impl SubModelKind for FluidStructure {
         Some(self)
     }
 
+    /// The block: rows the duals, columns the unknowns, on the nodes of Σ.
     fn mass_layout(&self) -> Option<MatrixLayout> {
-        Some(self.layout())
+        Some(MatrixLayout {
+            fespaces: vec![self.fespace.clone()],
+            support: self.support.clone(),
+            dual_vars: self.dual_vars(),
+            primal_vars: self.primal_vars(),
+            ordering: DofOrdering::NodesThenVars,
+            symmetry: Symmetry::Full,
+        })
     }
 
-    /// The mass alone: the wall adds no stiffness, nor any other matrix.
+    /// The mass alone: the wall adds no stiffness, nor any other matrix,
+    /// where the default would fall back to literal stiffness blocks — the
+    /// path of a constraint.
     fn contributions(
         &self,
         kind: MatrixKind,
         _material: Option<&Handle<SubElementField>>,
     ) -> Result<Vec<Contribution>> {
-        Ok(match kind {
-            MatrixKind::Mass => vec![Contribution::Computed(self.layout())],
-            _ => Vec::new(),
-        })
+        Ok(self
+            .matrix_layout(kind)
+            .into_iter()
+            .map(Contribution::Computed)
+            .collect())
     }
 
     /// Neither the structure's nor the fluid's: a term tying two physics

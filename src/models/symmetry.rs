@@ -1,8 +1,8 @@
 //! Material symmetry — **isotropic**, **orthotropic**, **anisotropic**.
 //!
 //! Symmetry is an axis of its own, orthogonal to the kinematic hypothesis
-//! ([`Kinematics`]) and to the physics: elasticity, heat conduction and
-//! Fickian diffusion all read their coefficients through this module. A physics
+//! ([`Kinematics`]) and to the physics: elasticity, shells, heat conduction
+//! and Fickian diffusion all read their coefficients through this module. A physics
 //! stores a [`MaterialSymmetry`] and asks here for its constitutive matrix; it
 //! never parses a frame or inverts a compliance itself.
 //!
@@ -15,6 +15,7 @@
 //! |---|---|---|
 //! | 2-D | `V1X`, `V1Y` | the first material axis; the second is its in-plane normal |
 //! | 3-D | `V1X…V1Z`, `V2X…V2Z` | the first two axes; the third is `V1 × V2` |
+//! | shell | `V1X…V1Z` | the fibre, projected on each facet; the second axis is its in-plane normal, the third the facet normal |
 //!
 //! They are orthonormalised here (Gram-Schmidt), so `V2` need only be
 //! *approximately* perpendicular to `V1` — it is the plane they span that

@@ -93,9 +93,7 @@ près, quel que soit le fil.
 \\( \rho h \int N_i N_j \\) sur les trois translations, avec les fonctions de forme
 linéaires, et aucune masse sur les rotations (l'inertie de rotation de la fibre,
 \\( \rho h^3/12 \\), est négligée), dans les deux formulations. Elle converge vers
-la solution exacte par le haut, à l'ordre 2 ; une masse de flèche cubique,
-plus précise à maillage égal, est en discussion
-([issue #40](https://github.com/Pyrucast/pyrucast/issues/40)).
+la solution exacte par le haut, à l'ordre 2.
 
 ## Variables
 
