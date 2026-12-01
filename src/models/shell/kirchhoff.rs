@@ -57,12 +57,11 @@ use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
 use crate::error::{PyrucastError, Result};
 use crate::models::shell::{
-    accumulate, accumulate_scalar, b_into, drilling_law, local_coords_into, local_frame, to_global,
-    BendingSetup, ShellB, ShellMatrix, ShellNodes2, MAX_SHELL_DOFS, SHELL_STRAINS,
+    accumulate, accumulate_scalar, b_into, local_coords_into, local_frame, to_global, BendingSetup,
+    Section, ShellB, ShellFormulation, ShellMatrix, ShellNodes2, MAX_SHELL_DOFS, SHELL_STRAINS,
 };
+use crate::models::symmetry::MaterialSymmetry;
 use crate::models::{CellGeom, ElementLayout};
-
-use super::thick::bending_law;
 
 /// The five coefficients of one side — see the module documentation.
 #[derive(Clone, Copy, Default)]
@@ -317,6 +316,7 @@ fn bending_b(
 /// #               vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(),
 /// #                    "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::shell::kirchhoff;
+/// # use pyrucast::models::symmetry::MaterialSymmetry;
 /// // **One** `CellGeom`, not two: there is no shear term, hence no second
 /// // quadrature to integrate it with.
 /// # use pyrucast::models::ElementLayout;
@@ -328,7 +328,8 @@ fn bending_b(
 /// let bloc = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-///     |geoms, m, _s, ke| kirchhoff::element_stiffness(&geoms[0], m, &lay, ke),
+///     |geoms, m, _s, ke| kirchhoff::element_stiffness(
+///         &geoms[0], m, &lay, MaterialSymmetry::Isotropic, ke),
 /// )?;
 /// // The block carries each node's six DOFs: 18 × 18 on a TRI3.
 /// assert_eq!((bloc.n_rows(), bloc.n_cols()), (18, 18));
@@ -341,22 +342,23 @@ pub fn element_stiffness(
     geom: &CellGeom,
     material: &SubElementField,
     lay: &ElementLayout,
+    symmetry: MaterialSymmetry,
     ke: &mut [f64],
 ) -> Result<()> {
     let n = geom.n_nodes;
     let side = 6 * n;
-    let cell = geom.cell;
-    // `E`, `nu`, `h`, in the order `MATERIAL_COMPONENTS` declares.
-    let row = material.row(cell, 0);
-    let (e, nu, h) = (
-        row[lay.material[0] as usize],
-        row[lay.material[1] as usize],
-        row[lay.material[2] as usize],
-    );
-    let db = bending_law(e, nu, h);
-
-    let dm = super::thick::membrane_law(e, nu, h);
-    let kd = drilling_law(e, nu, h);
+    // The section, read once for the cell in the contract's order.
+    let row = material.row(geom.cell, 0);
+    let section = Section::read(
+        symmetry,
+        ShellFormulation::Kirchhoff,
+        row,
+        &lay.material,
+        geom,
+    )?;
+    let db = section.bending();
+    let dm = section.membrane();
+    let kd = section.drilling();
 
     let frame = local_frame(geom)?;
     // The linear/quadratic pair and the elimination, settled **once** for the

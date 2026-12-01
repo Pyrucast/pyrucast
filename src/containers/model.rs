@@ -706,15 +706,21 @@ impl SubModel {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// let m = SubModel::shell(fes.get(0)?, ShellFormulation::Thick)?;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// let m = SubModel::shell(fes.get(0)?, ShellFormulation::Thick, MaterialSymmetry::Isotropic)?;
     /// assert_eq!(m.physics(), &[Physics::Mechanical]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn shell(
         fespace: Handle<SubFiniteElementSpace>,
         formulation: shell::ShellFormulation,
+        symmetry: MaterialSymmetry,
     ) -> Result<Self> {
-        Ok(SubModel::Shell(shell::Shell::new(fespace, formulation)?))
+        Ok(SubModel::Shell(shell::Shell::new(
+            fespace,
+            formulation,
+            symmetry,
+        )?))
     }
 
     /// Interface-exchange sub-model between two **conforming** boundary FE

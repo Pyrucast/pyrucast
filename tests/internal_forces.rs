@@ -36,6 +36,7 @@ use pyrucast::containers::node_field::{NodeField, SubNodeField};
 use pyrucast::coords::Coords;
 use pyrucast::handle::Handle;
 use pyrucast::models::shell::ShellFormulation;
+use pyrucast::models::symmetry::MaterialSymmetry;
 use pyrucast::ops::element_field::{behavior, material_field, strain, StrainMeasure};
 use pyrucast::ops::model;
 use pyrucast::ops::node_field::internal_forces;
@@ -371,7 +372,7 @@ fn check_shell(
     formulation: ShellFormulation,
 ) -> Result<()> {
     let (fes, nodes) = plate(kind, plan, cells)?;
-    let model = model::shell(&fes, formulation)?;
+    let model = model::shell(&fes, formulation, MaterialSymmetry::Isotropic)?;
     let materials = material_field(&model, &[("E", 210_000.0), ("nu", 0.3), ("h", 0.02)])?;
     let u = imposed(&model, &nodes)?;
 

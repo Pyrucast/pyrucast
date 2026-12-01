@@ -483,6 +483,150 @@ pub fn rotate_voigt(d: &[[f64; 6]; 6], r: &Matrix3<f64>) -> [[f64; 6]; 6] {
     from_tensor(&rotate_tensor(&to_tensor(d), r))
 }
 
+// ─── Shells ─────────────────────────────────────────────────────────────────
+
+/// The material axis of an orthotropic shell: the first axis alone, `V1` (the
+/// fibre), given in global coordinates. Each facet projects it on its own
+/// plane; the second axis is its in-plane normal, the third the facet normal.
+///
+/// ```
+/// # use pyrucast::models::symmetry;
+/// assert_eq!(symmetry::SHELL_FRAME, ["V1X", "V1Y", "V1Z"]);
+/// ```
+pub const SHELL_FRAME: [&str; 3] = ["V1X", "V1Y", "V1Z"];
+
+/// The in-plane constants of an orthotropic shell, in the material axes: what
+/// its membrane and bending laws read.
+///
+/// ```
+/// # use pyrucast::models::symmetry;
+/// // The plane-stress subset of the solid's nine constants, by the same names.
+/// assert!(symmetry::ORTHOTROPIC_SHELL
+///     .iter()
+///     .all(|c| symmetry::ORTHOTROPIC_ELASTIC.contains(c)));
+/// ```
+pub const ORTHOTROPIC_SHELL: [&str; 4] = ["E_1", "E_2", "nu_12", "G_12"];
+
+/// The transverse shear moduli an orthotropic shell adds when its formulation
+/// carries a transverse shear.
+///
+/// ```
+/// # use pyrucast::models::symmetry;
+/// assert_eq!(symmetry::ORTHOTROPIC_SHELL_SHEAR, ["G_13", "G_23"]);
+/// ```
+pub const ORTHOTROPIC_SHELL_SHEAR: [&str; 2] = ["G_13", "G_23"];
+
+/// Below this fraction of `|V1|`, the part of `V1` in the plane of a facet is
+/// lost in rounding and gives no direction.
+const SHELL_FRAME_TOLERANCE: f64 = 1e-8;
+
+/// The rotation about the facet normal taking the material axes to the
+/// facet's local axes `frame` (`[e₁, e₂, n]` in global coordinates): its
+/// columns are the material axes seen in the local ones. `V1` is projected on
+/// the facet, `e₁ᵐ = (V1 − (V1·n)n)/|…|`, and `e₂ᵐ = n × e₁ᵐ`.
+///
+/// Errors if `V1` is null or normal to the facet: no fibre direction is left
+/// in its plane.
+///
+/// ```
+/// # use pyrucast::models::symmetry;
+/// // A facet of the z = 0 plane whose first edge runs along x, a fibre along y:
+/// // a quarter turn, the material axis 1 lying on the local axis 2.
+/// let frame = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+/// let r = symmetry::shell_material_rotation([0.0, 1.0, 0.0], &frame)?;
+/// assert!((r[(0, 0)]).abs() < 1e-15 && (r[(1, 0)] - 1.0).abs() < 1e-15);
+/// // The normal part of V1 does not count: only its projection orients.
+/// let tilted = symmetry::shell_material_rotation([0.0, 1.0, 5.0], &frame)?;
+/// assert!((tilted - r).amax() < 1e-15);
+/// // A fibre along the normal leaves no direction in the facet.
+/// assert!(symmetry::shell_material_rotation([0.0, 0.0, 1.0], &frame).is_err());
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+pub fn shell_material_rotation(v1: [f64; 3], frame: &[[f64; 3]; 3]) -> Result<Matrix3<f64>> {
+    let v = Vector3::from(v1);
+    let [e1, e2, n] = frame.map(Vector3::from);
+    let scale = v.norm();
+    let along = v - n * v.dot(&n);
+    let norm = along.norm();
+    if scale <= f64::MIN_POSITIVE || norm <= SHELL_FRAME_TOLERANCE * scale {
+        return Err(PyrucastError::Message(format!(
+            "material frame: V1 = {v1:?} has no direction in the plane of the facet of normal \
+             {:?} — the fibre must not be null nor normal to the shell",
+            frame[2]
+        )));
+    }
+    let along = along / norm;
+    let (c, s) = (along.dot(&e1), along.dot(&e2));
+    Ok(Matrix3::new(c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0))
+}
+
+/// The plane-stress orthotropic law of a shell in the facet's local axes,
+/// engineering Voigt `6×6` (`[xx, yy, zz, yz, xz, xy]`): in the material axes,
+/// `Q11 = E_1/Δ`, `Q22 = E_2/Δ`, `Q12 = ν_12·E_2/Δ` with
+/// `Δ = 1 − ν_12·ν_21`, `ν_21 = ν_12·E_2/E_1`, then `G_12` on `xy`, `G_13` on
+/// `xz`, `G_23` on `yz`, nothing on `zz`; rotated by `r`
+/// ([`shell_material_rotation`]) through [`rotate_voigt`]. A rotation about the
+/// normal keeps the in-plane block and the transverse-shear block apart, so the
+/// embedding in `6×6` is exact.
+///
+/// `g` is `[G_12, G_13, G_23]`. Errors on a non-positive modulus, or when
+/// `ν_12² ≥ E_1/E_2`: the in-plane compliance is then not invertible.
+///
+/// ```
+/// # use pyrucast::models::symmetry;
+/// # use nalgebra::Matrix3;
+/// // Spruce, fibre along the material axis 1.
+/// let d = symmetry::orthotropic_shell_law(
+///     [6.322e9, 0.78e9], 0.59, [0.854e9, 0.0, 0.0], &Matrix3::identity())?;
+/// let delta = 1.0 - 0.59 * 0.59 * 0.78 / 6.322;
+/// assert!((d[0][0] - 6.322e9 / delta).abs() < 1.0);
+/// assert!((d[0][1] - 0.59 * 0.78e9 / delta).abs() < 1.0);
+/// assert_eq!(d[5][5], 0.854e9);
+/// // A quarter turn about the normal swaps the two in-plane directions.
+/// let quarter = Matrix3::new(0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+/// let turned = symmetry::orthotropic_shell_law(
+///     [6.322e9, 0.78e9], 0.59, [0.854e9, 0.0, 0.0], &quarter)?;
+/// assert!((turned[1][1] - d[0][0]).abs() < 1e-3 && (turned[0][0] - d[1][1]).abs() < 1e-3);
+/// // ν_12² beyond E_1/E_2: no compliance to invert.
+/// assert!(symmetry::orthotropic_shell_law(
+///     [1.0, 4.0], 0.6, [1.0, 1.0, 1.0], &Matrix3::identity()).is_err());
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+pub fn orthotropic_shell_law(
+    e: [f64; 2],
+    nu_12: f64,
+    g: [f64; 3],
+    r: &Matrix3<f64>,
+) -> Result<[[f64; 6]; 6]> {
+    let [e1, e2] = e;
+    for (name, value) in [("E_1", e1), ("E_2", e2)] {
+        if value <= 0.0 {
+            return Err(PyrucastError::Message(format!(
+                "orthotropic shell: {name} = {value} — the Young moduli must be positive"
+            )));
+        }
+    }
+    let delta = 1.0 - nu_12 * nu_12 * e2 / e1;
+    if delta <= 0.0 {
+        return Err(PyrucastError::Message(format!(
+            "orthotropic shell: ν_12² = {} reaches E_1/E_2 = {} — the in-plane compliance is \
+             not invertible",
+            nu_12 * nu_12,
+            e1 / e2
+        )));
+    }
+    let [g12, g13, g23] = g;
+    let mut d = [[0.0; 6]; 6];
+    d[0][0] = e1 / delta;
+    d[1][1] = e2 / delta;
+    d[0][1] = nu_12 * e2 / delta;
+    d[1][0] = d[0][1];
+    d[3][3] = g23;
+    d[4][4] = g13;
+    d[5][5] = g12;
+    Ok(rotate_voigt(&d, r))
+}
+
 // ─── Elasticity ─────────────────────────────────────────────────────────────
 
 /// Orthotropic elastic constants, in the material axes.

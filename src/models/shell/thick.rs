@@ -52,9 +52,11 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::error::Result;
 use crate::models::shell::{
-    accumulate, accumulate_scalar, b_into, drilling_law, local_frame, shear_b_into, to_global,
-    BendingSetup, ShellB, ShellMatrix, MAX_SHELL_DOFS, SHEAR_ROW, SHELL_STRAINS,
+    accumulate, accumulate_scalar, b_into, local_frame, shear_b_into, to_global, BendingSetup,
+    Section, ShearLaw, ShellB, ShellFormulation, ShellMatrix, MAX_SHELL_DOFS, SHEAR_ROW,
+    SHELL_STRAINS,
 };
+use crate::models::symmetry::MaterialSymmetry;
 use crate::models::{CellGeom, ElementLayout};
 
 /// The membrane law `D_m` of a homogeneous section (plane stress × thickness).
@@ -203,6 +205,7 @@ const K_S_SLOT: usize = 1;
 /// #               vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(),
 /// #                    "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::shell::thick;
+/// # use pyrucast::models::symmetry::MaterialSymmetry;
 /// // Two `CellGeom`: the **full** quadrature for membrane and bending, the
 /// // **reduced** one for transverse shear — that is what keeps a thin shell
 /// // from locking.
@@ -218,7 +221,8 @@ const K_S_SLOT: usize = 1;
 /// let bloc = assemble_block(
 ///     &[zone.clone(), zone.clone()], &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-///     |geoms, m, _s, ke| thick::element_stiffness(&geoms[0], &geoms[1], m, &lay, ke),
+///     |geoms, m, _s, ke| thick::element_stiffness(
+///         &geoms[0], &geoms[1], m, &lay, MaterialSymmetry::Isotropic, ke),
 /// )?;
 /// // The block carries each node's six DOFs: 18 × 18 on a TRI3.
 /// assert_eq!((bloc.n_rows(), bloc.n_cols()), (18, 18));
@@ -232,21 +236,18 @@ pub fn element_stiffness(
     reduced: &CellGeom,
     material: &SubElementField,
     lay: &ElementLayout,
+    symmetry: MaterialSymmetry,
     ke: &mut [f64],
 ) -> Result<()> {
     let n = full.n_nodes;
     let side = 6 * n;
-    // `E`, `nu`, `h`, in the order `MATERIAL_COMPONENTS` declares.
+    // The section, read once for the cell in the contract's order.
     let row = material.row(full.cell, 0);
-    let (e, nu, h) = (
-        row[lay.material[0] as usize],
-        row[lay.material[1] as usize],
-        row[lay.material[2] as usize],
-    );
-    let dm = membrane_law(e, nu, h);
-    let db = bending_law(e, nu, h);
-    let kd = drilling_law(e, nu, h);
-    let ds = shear_law(e, nu, h, shear_factor(row, lay));
+    let section = Section::read(symmetry, ShellFormulation::Thick, row, &lay.material, full)?;
+    let dm = section.membrane();
+    let db = section.bending();
+    let kd = section.drilling();
+    let shear = section.shear(shear_factor(row, lay));
 
     let frame = local_frame(full)?;
     // The fibre rotation is a field in its own right: its curvature is its
@@ -267,9 +268,20 @@ pub fn element_stiffness(
     }
 
     // ── Transverse shear: reduced quadrature, against locking ─────────────
-    for g in 0..reduced.n_gauss {
-        shear_b_into(reduced, &frame, g, &mut b)?;
-        accumulate_scalar(&mut local, &b[SHEAR_ROW..], ds, reduced.det_j_w(g), side);
+    // The law's kind is a fact of the cell: settled here, outside the loop.
+    match shear {
+        ShearLaw::Isotropic(ds) => {
+            for g in 0..reduced.n_gauss {
+                shear_b_into(reduced, &frame, g, &mut b)?;
+                accumulate_scalar(&mut local, &b[SHEAR_ROW..], ds, reduced.det_j_w(g), side);
+            }
+        }
+        ShearLaw::Oriented(ds) => {
+            for g in 0..reduced.n_gauss {
+                shear_b_into(reduced, &frame, g, &mut b)?;
+                accumulate(&mut local, &b[SHEAR_ROW..], &ds, reduced.det_j_w(g), side);
+            }
+        }
     }
 
     to_global(&local, &frame, n, ke);

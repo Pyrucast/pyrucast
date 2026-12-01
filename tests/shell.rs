@@ -36,6 +36,7 @@ use pyrucast::containers::node_field::{NodeField, SubNodeField};
 use pyrucast::coords::Coords;
 use pyrucast::handle::Handle;
 use pyrucast::models::shell::ShellFormulation;
+use pyrucast::models::symmetry::MaterialSymmetry;
 use pyrucast::ops::model;
 use pyrucast::ops::solver::solve;
 use pyrucast::Result;
@@ -205,7 +206,7 @@ fn membrane_stretch(formulation: ShellFormulation) -> Result<()> {
     let (grid, fes, coords, n) = plate(4, ElementType::QUA4)?;
     let idx = |i: usize, j: usize| j * (n + 1) + i;
 
-    let mut model = model::shell(&fes, formulation)?;
+    let mut model = model::shell(&fes, formulation, MaterialSymmetry::Isotropic)?;
     // Roller on the x = 0 edge (u_x), one point pinned in y and z, and every
     // rotation held: a pure membrane state.
     let left: Vec<Node> = (0..=n).map(|j| grid[idx(0, j)].clone()).collect();
@@ -258,7 +259,7 @@ fn a_rigid_drilling_rotation_costs_no_energy() -> Result<()> {
 fn rigid_drilling(formulation: ShellFormulation) -> Result<()> {
     let h = 0.02;
     let (grid, fes, _coords, n) = plate(2, ElementType::QUA4)?;
-    let model = model::shell(&fes, formulation)?;
+    let model = model::shell(&fes, formulation, MaterialSymmetry::Isotropic)?;
     let materials =
         pyrucast::ops::element_field::material_field(&model, &[("E", E), ("nu", NU), ("h", h)])?;
     let k = pyrucast::ops::matrix::stiffness(&model, &materials)?;
@@ -312,7 +313,7 @@ fn a_rigid_tilt_of_the_plate_costs_no_energy() -> Result<()> {
     for formulation in [ShellFormulation::Thick, ShellFormulation::Kirchhoff] {
         for element in [ElementType::QUA4, ElementType::TRI3] {
             let (grid, fes, _coords, _) = plate(2, element)?;
-            let model = model::shell(&fes, formulation)?;
+            let model = model::shell(&fes, formulation, MaterialSymmetry::Isotropic)?;
             let materials = pyrucast::ops::element_field::material_field(
                 &model,
                 &[("E", E), ("nu", NU), ("h", h)],
@@ -366,7 +367,7 @@ fn a_triangle_has_the_consistent_mass_of_its_translations() -> Result<()> {
     sm.add_cell(&nodes.iter().map(Node::id).collect::<Vec<_>>())?;
     let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
     for formulation in [ShellFormulation::Thick, ShellFormulation::Kirchhoff] {
-        let model = model::shell(&fes, formulation)?;
+        let model = model::shell(&fes, formulation, MaterialSymmetry::Isotropic)?;
         let materials = pyrucast::ops::element_field::material_field(
             &model,
             &[("E", E), ("nu", NU), ("h", h), ("rho", rho)],
@@ -406,6 +407,197 @@ fn a_triangle_has_the_consistent_mass_of_its_translations() -> Result<()> {
             mass * 6.0 / 12.0
         );
         assert_eq!(spun, 0.0, "{formulation}: the rotations carry no mass");
+    }
+    Ok(())
+}
+
+/// Spruce, the wood of a soundboard: the fibre is the material axis 1.
+const SPRUCE: [(&str, f64); 4] = [
+    ("E_1", 6.322e9),
+    ("E_2", 0.78e9),
+    ("nu_12", 0.59),
+    ("G_12", 0.854e9),
+];
+const SPRUCE_RHO: f64 = 444.0;
+
+/// The `count` lowest frequencies of a simply supported orthotropic plate
+/// `a × b` of thickness `h`, its fibre along `y`, by Navier's series — exact
+/// for a thin plate: `ω²_mn = π⁴/(ρh)·[D_xx(m/a)⁴ + 2(D_12 + 2D_66)(m/a)²(n/b)²
+/// + D_yy(n/b)⁴]`, with `D_xx` across the fibre and `D_yy` along it.
+fn navier(a: f64, b: f64, h: f64, count: usize) -> Vec<f64> {
+    let [(_, e1), (_, e2), (_, nu12), (_, g12)] = SPRUCE;
+    let delta = 1.0 - nu12 * nu12 * e2 / e1;
+    let c = h * h * h / 12.0;
+    let (d_along, d_across) = (e1 * c / delta, e2 * c / delta);
+    let (d12, d66) = (nu12 * e2 * c / delta, g12 * c);
+    let pi4 = std::f64::consts::PI.powi(4);
+    let mut f: Vec<f64> = (1..=6)
+        .flat_map(|m| (1..=6).map(move |n| (m as f64 / a, n as f64 / b)))
+        .map(|(p, q)| {
+            let w2 = pi4 / (SPRUCE_RHO * h)
+                * (d_across * p.powi(4)
+                    + 2.0 * (d12 + 2.0 * d66) * p * p * q * q
+                    + d_along * q.powi(4));
+            w2.sqrt() / (2.0 * std::f64::consts::PI)
+        })
+        .collect();
+    f.sort_by(f64::total_cmp);
+    f.truncate(count);
+    f
+}
+
+/// The supported plate of [`navier`]: 0.2 × 0.4 m, 2 mm thick.
+const PLATE: (f64, f64, f64) = (0.2, 0.4, 0.002);
+
+/// The `count` lowest frequencies of the plate of [`PLATE`] in shells of edge
+/// `size`, `u = 0` on its edge (the rotations free), the fibre given as
+/// `V1 = (0, 1, 0)` and projected on each facet. In TRI3, the rectangle is
+/// triangulated, and the facets' local axes follow first edges of every
+/// direction; in QUA4, it is a grid.
+fn supported_plate(
+    formulation: ShellFormulation,
+    element: ElementType,
+    size: f64,
+    count: usize,
+) -> Result<Vec<f64>> {
+    let (a, b, h) = PLATE;
+    let coords = Handle::new(Coords::new(3)?);
+    let (nx, ny) = ((a / size).round() as usize, (b / size).round() as usize);
+    let (dx, dy) = (a / nx as f64, b / ny as f64);
+    let plate = if element == ElementType::TRI3 {
+        let mut ring = Vec::new();
+        ring.extend((0..nx).map(|i| [i as f64 * dx, 0.0, 0.0]));
+        ring.extend((0..ny).map(|j| [a, j as f64 * dy, 0.0]));
+        ring.extend((0..nx).map(|i| [a - i as f64 * dx, b, 0.0]));
+        ring.extend((0..ny).map(|j| [0.0, b - j as f64 * dy, 0.0]));
+        let ring: Vec<Node> = ring
+            .iter()
+            .map(|p| Node::create_in(coords.clone(), p))
+            .collect::<Result<_>>()?;
+        let mut contour = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::SEG2));
+        for k in 0..ring.len() {
+            contour.add_cell(&[ring[k].id(), ring[(k + 1) % ring.len()].id()])?;
+        }
+        pyrucast::ops::mesh::triangulate_surface(&contour, ElementType::TRI3, Some(size))?
+    } else {
+        let grid: Vec<Node> = (0..=ny)
+            .flat_map(|j| (0..=nx).map(move |i| [i as f64 * dx, j as f64 * dy, 0.0]))
+            .map(|p| Node::create_in(coords.clone(), &p))
+            .collect::<Result<_>>()?;
+        let at = |i: usize, j: usize| grid[j * (nx + 1) + i].id();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::QUA4));
+        for j in 0..ny {
+            for i in 0..nx {
+                mesh.add_cell(&[at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)])?;
+            }
+        }
+        mesh
+    };
+    let edge = pyrucast::ops::mesh::border(&plate, None)?;
+    let fes = FiniteElementSpace::lagrange1(&plate)?;
+    let shell = model::shell(&fes, formulation, MaterialSymmetry::Orthotropic)?;
+    let mut supported =
+        shell.union(&model::dirichlet(&edge, &shell, "u_x", Default::default())?)?;
+    for var in ["u_y", "u_z"] {
+        supported = supported.union(&model::dirichlet(&edge, &shell, var, Default::default())?)?;
+    }
+    let mut pairs = SPRUCE.to_vec();
+    // Transverse shear moduli of their own, two different ones, so that the
+    // rotation of the shear block is exercised.
+    pairs.extend([("G_13", 0.854e9), ("G_23", 0.427e9)]);
+    pairs.extend([
+        ("h", h),
+        ("rho", SPRUCE_RHO),
+        ("V1X", 0.0),
+        ("V1Y", 1.0),
+        ("V1Z", 0.0),
+    ]);
+    let materials = pyrucast::ops::element_field::material_field(&supported, &pairs)?;
+    let k = pyrucast::ops::matrix::stiffness(&supported, &materials)?;
+    let m = pyrucast::ops::matrix::mass(&shell, &materials)?;
+    let modes = pyrucast::ops::solver::eigen(
+        &k,
+        &m,
+        count,
+        0.0,
+        pyrucast::ops::solver::Normalization::Mass,
+    )?;
+    Ok(modes
+        .iter()
+        .map(|mode| mode.eigenvalue.sqrt() / (2.0 * std::f64::consts::PI))
+        .collect())
+}
+
+/// A simply supported spruce plate, its fibre along `y`, against Navier's
+/// series, at an edge of 2 cm. Discrete Kirchhoff on a triangulated rectangle
+/// — local axes in every direction — converges to it at order 2: the largest
+/// gap is 1.53 % at 2 cm, 0.39 % at 1 cm, 0.10 % at 5 mm. The thick quadrangle
+/// carries the transverse shear too: 4.07 % at 2 cm, 0.79 % at 1 cm, then just
+/// below the thin theory at 5 mm (−0.37 % to +0.01 %), as the isotropic element
+/// is. A factor 2 on `G_12` would move the first mode by some 17 %.
+#[test]
+fn an_orthotropic_supported_plate_matches_navier() -> Result<()> {
+    let (a, b, h) = PLATE;
+    let exact = navier(a, b, h, 5);
+    for (formulation, element, tolerance) in [
+        (ShellFormulation::Kirchhoff, ElementType::TRI3, 0.02),
+        (ShellFormulation::Thick, ElementType::QUA4, 0.05),
+    ] {
+        let f = supported_plate(formulation, element, 0.02, 5)?;
+        for (k, (got, want)) in f.iter().zip(&exact).enumerate() {
+            assert!(
+                (got - want).abs() < tolerance * want,
+                "{formulation} {element:?}: mode {k} at {got} Hz, Navier {want} Hz"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// An orthotropic section whose constants are isotropic — `E_1 = E_2 = E`,
+/// every `G = E/2(1+ν)` — is the isotropic section, whatever its fibre: on an
+/// oblique triangle, the two stiffness matrices agree to rounding, in both
+/// formulations. A convergence tolerance would let a factor on `G_12` hide;
+/// this cannot.
+#[test]
+fn a_degenerate_orthotropic_section_is_the_isotropic_one() -> Result<()> {
+    let coords = Handle::new(Coords::new(3)?);
+    let nodes: Vec<Node> = [[0.0, 0.0, 0.0], [1.0, 0.2, 0.3], [0.3, 0.9, -0.2]]
+        .iter()
+        .map(|p| Node::create_in(coords.clone(), p))
+        .collect::<Result<_>>()?;
+    let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    sm.add_cell(&nodes.iter().map(Node::id).collect::<Vec<_>>())?;
+    let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
+    let (h, g) = (0.01, E / (2.0 * (1.0 + NU)));
+    for formulation in [ShellFormulation::Thick, ShellFormulation::Kirchhoff] {
+        let iso = model::shell(&fes, formulation, MaterialSymmetry::Isotropic)?;
+        let ortho = model::shell(&fes, formulation, MaterialSymmetry::Orthotropic)?;
+        let iso_mat =
+            pyrucast::ops::element_field::material_field(&iso, &[("E", E), ("nu", NU), ("h", h)])?;
+        let ortho_mat = pyrucast::ops::element_field::material_field(
+            &ortho,
+            &[
+                ("E_1", E),
+                ("E_2", E),
+                ("nu_12", NU),
+                ("G_12", g),
+                ("G_13", g),
+                ("G_23", g),
+                ("h", h),
+                ("V1X", 0.3),
+                ("V1Y", 0.8),
+                ("V1Z", 0.1),
+            ],
+        )?;
+        let k_iso = pyrucast::ops::matrix::stiffness(&iso, &iso_mat)?.to_dmatrix()?;
+        let k_ortho = pyrucast::ops::matrix::stiffness(&ortho, &ortho_mat)?.to_dmatrix()?;
+        let gap = (&k_ortho - &k_iso).amax();
+        assert!(
+            gap <= 1e-12 * k_iso.amax(),
+            "{formulation}: the degenerate orthotropic section differs by {gap:e} (scale {:e})",
+            k_iso.amax()
+        );
     }
     Ok(())
 }
@@ -508,7 +700,7 @@ fn central_deflection(
     let (grid, fes, coords, _) = plate(n, element)?;
     let idx = |i: usize, j: usize| j * (n + 1) + i;
 
-    let mut model = model::shell(&fes, formulation)?;
+    let mut model = model::shell(&fes, formulation, MaterialSymmetry::Isotropic)?;
     // Clamped all round: every DOF held on the boundary.
     let mut boundary = Vec::new();
     for j in 0..=n {

@@ -63,6 +63,7 @@ use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::MAX_CELL_DOFS;
 use crate::models::owned_components;
+use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
 use crate::models::{
@@ -75,10 +76,44 @@ use serde::{Deserialize, Serialize};
 const PRIMAL: [&str; 6] = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"];
 /// Dual DOF names (force and moment).
 const DUAL: [&str; 6] = ["f_x", "f_y", "f_z", "m_x", "m_y", "m_z"];
-/// Required material: the elastic constants and the thickness.
+/// Required material of an isotropic shell: the elastic constants and the
+/// thickness.
 const MATERIAL_COMPONENTS: &[&str] = &["E", "nu", "h"];
-/// Where the thickness sits in [`MATERIAL_COMPONENTS`].
-const THICKNESS_SLOT: usize = 2;
+/// The thickness, by name, in every contract.
+const THICKNESS: &str = "h";
+
+/// The required material of a shell, in the order its kernels read it:
+/// `E, nu, h` for an isotropic one; for an orthotropic one, the in-plane
+/// constants, the transverse shear moduli where the formulation has a shear,
+/// the thickness, then the fibre `V1X, V1Y, V1Z`.
+fn material_contract(
+    symmetry: MaterialSymmetry,
+    formulation: ShellFormulation,
+) -> Vec<&'static str> {
+    match symmetry {
+        MaterialSymmetry::Isotropic => MATERIAL_COMPONENTS.to_vec(),
+        _ => {
+            let mut contract = symmetry::ORTHOTROPIC_SHELL.to_vec();
+            if formulation.has_transverse_shear() {
+                contract.extend(symmetry::ORTHOTROPIC_SHELL_SHEAR);
+            }
+            contract.push(THICKNESS);
+            contract.extend(symmetry::SHELL_FRAME);
+            contract
+        }
+    }
+}
+
+/// Where the thickness sits in [`material_contract`]; the fibre follows it in
+/// an orthotropic contract.
+fn thickness_slot(symmetry: MaterialSymmetry, formulation: ShellFormulation) -> usize {
+    match symmetry {
+        MaterialSymmetry::Isotropic => 2,
+        _ if formulation.has_transverse_shear() => 6,
+        _ => 4,
+    }
+}
+
 /// Where the density sits among the optional components, in both formulations.
 const RHO_SLOT: usize = 0;
 /// The translations, first three of [`PRIMAL`] / [`DUAL`]: the only unknowns a
@@ -251,9 +286,10 @@ impl std::fmt::Display for ShellFormulation {
 /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # use pyrucast::models::shell::{Shell, ShellFormulation};
+/// # use pyrucast::models::symmetry::MaterialSymmetry;
 /// // A shell lives on a surface embedded in 3-D and carries the thickness in
 /// // its material.
-/// let s = Shell::new(zone.clone(), ShellFormulation::Thick)?;
+/// let s = Shell::new(zone.clone(), ShellFormulation::Thick, MaterialSymmetry::Isotropic)?;
 /// assert!(s.material_components().contains(&"h".to_string()));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -268,11 +304,15 @@ pub struct Shell {
     /// POI1 support over the unique nodes (row/col support).
     pub(crate) support: Handle<SubMesh>,
     pub(crate) formulation: ShellFormulation,
+    /// The material the section reads: isotropic, or orthotropic about a fibre
+    /// projected on each facet.
+    pub(crate) symmetry: MaterialSymmetry,
 }
 
 impl Shell {
     /// Shell physics on a surface FE subspace. Errors unless the subspace is a
-    /// **manifold** of TRI3 or QUA4 in a 3-D configuration.
+    /// **manifold** of TRI3 or QUA4 in a 3-D configuration, and for an
+    /// anisotropic `symmetry`: a section is isotropic or orthotropic.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -291,16 +331,34 @@ impl Shell {
     /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # use pyrucast::models::shell::{Shell, ShellFormulation};
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
     /// // A shell lives on a surface embedded in 3-D and carries the thickness
     /// // in its material.
-    /// let s = Shell::new(zone.clone(), ShellFormulation::Thick)?;
+    /// let s = Shell::new(zone.clone(), ShellFormulation::Thick, MaterialSymmetry::Isotropic)?;
     /// assert!(s.material_components().contains(&"h".to_string()));
+    /// // Orthotropic: the in-plane constants, the transverse shear moduli of a
+    /// // thick section, the thickness and the fibre.
+    /// let wood = Shell::new(zone.clone(), ShellFormulation::Thick, MaterialSymmetry::Orthotropic)?;
+    /// assert_eq!(
+    ///     wood.material_components(),
+    ///     ["E_1", "E_2", "nu_12", "G_12", "G_13", "G_23", "h", "V1X", "V1Y", "V1Z"]
+    /// );
+    /// // No section is anisotropic.
+    /// assert!(Shell::new(zone, ShellFormulation::Thick, MaterialSymmetry::Anisotropic).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(
         fespace: Handle<SubFiniteElementSpace>,
         formulation: ShellFormulation,
+        symmetry: MaterialSymmetry,
     ) -> Result<Self> {
+        if symmetry == MaterialSymmetry::Anisotropic {
+            return Err(PyrucastError::Message(
+                "Shell: a section is isotropic or orthotropic — an anisotropic one is not \
+                 supported"
+                    .into(),
+            ));
+        }
         let (submesh, space_dim, ref_dim, element) = {
             let s = fespace.read();
             let sm = s.submesh();
@@ -343,6 +401,7 @@ impl Shell {
             shear,
             support,
             formulation,
+            symmetry,
         })
     }
 }
@@ -491,9 +550,9 @@ impl SubModelKind for Shell {
         let dual = self.dual_vars().join(", ");
         let n = self.support.read().cell_count();
         format!(
-            "SubModel<Shell({})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
+            "SubModel<Shell({}, {})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)",
-            self.formulation
+            self.formulation, self.symmetry
         )
     }
 }
@@ -504,7 +563,7 @@ impl Domain for Shell {
     }
 
     fn material_components(&self) -> Vec<String> {
-        owned_components(MATERIAL_COMPONENTS)
+        owned_components(&material_contract(self.symmetry, self.formulation))
     }
 
     /// `rho` for a mass matrix, `k_s` to override the shear-correction factor
@@ -526,10 +585,10 @@ impl Domain for Shell {
     ) -> Result<()> {
         match self.formulation {
             ShellFormulation::Thick => {
-                thick::element_stiffness(&geoms[0], &geoms[1], material, lay, ke)
+                thick::element_stiffness(&geoms[0], &geoms[1], material, lay, self.symmetry, ke)
             }
             ShellFormulation::Kirchhoff => {
-                kirchhoff::element_stiffness(&geoms[0], material, lay, ke)
+                kirchhoff::element_stiffness(&geoms[0], material, lay, self.symmetry, ke)
             }
         }
     }
@@ -554,7 +613,8 @@ impl Domain for Shell {
                 "Shell mass matrix: material component `rho` (density) is required".into(),
             ));
         }
-        let (rho, h) = (i_rho as usize, lay.material[THICKNESS_SLOT] as usize);
+        let h = lay.material[thickness_slot(self.symmetry, self.formulation)] as usize;
+        let rho = i_rho as usize;
         for g in 0..geom.n_gauss {
             let n = geom.n_at_g(g);
             let row = material.row(geom.cell, g);
@@ -606,7 +666,7 @@ impl Behavior for Shell {
 
     fn integrate_point(
         &self,
-        _geom: &CellGeom,
+        geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
         deformation: &[f64],
@@ -615,13 +675,15 @@ impl Behavior for Shell {
         _dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
-        let (e, nu, h) = (
-            material[lay.material[0] as usize],
-            material[lay.material[1] as usize],
-            material[lay.material[2] as usize],
-        );
-        let dm = thick::membrane_law(e, nu, h);
-        let db = thick::bending_law(e, nu, h);
+        let section = Section::read(
+            self.symmetry,
+            self.formulation,
+            material,
+            &lay.material,
+            geom,
+        )?;
+        let dm = section.membrane();
+        let db = section.bending();
         let d = |k: usize| deformation[lay.deformation[k] as usize];
 
         let eps = [d(0), d(1), d(2)];
@@ -632,7 +694,7 @@ impl Behavior for Shell {
         }
         // The drilling moment: `α·G·h·(θ_z − ω_z)`, the law of a stress whose
         // strain is a single number.
-        out[DRILL_ROW] = drilling_law(e, nu, h) * d(DRILL_ROW);
+        out[DRILL_ROW] = section.drilling() * d(DRILL_ROW);
         if self.formulation.has_transverse_shear() {
             // `k_s` overrides the 5/6 of a homogeneous rectangular section; which
             // of the two applies is a fact of the zone, settled in the layout.
@@ -640,9 +702,18 @@ impl Behavior for Shell {
                 ABSENT_COMPONENT => 5.0 / 6.0,
                 i => material[i as usize],
             };
-            let ds = thick::shear_law(e, nu, h, k_s);
-            for i in 0..2 {
-                out[SHEAR_ROW + i] = ds * d(SHEAR_ROW + i);
+            let gamma = [d(SHEAR_ROW), d(SHEAR_ROW + 1)];
+            match section.shear(k_s) {
+                ShearLaw::Isotropic(ds) => {
+                    for i in 0..2 {
+                        out[SHEAR_ROW + i] = ds * gamma[i];
+                    }
+                }
+                ShearLaw::Oriented(ds) => {
+                    for i in 0..2 {
+                        out[SHEAR_ROW + i] = ds[i][0] * gamma[0] + ds[i][1] * gamma[1];
+                    }
+                }
             }
         }
         Ok(())
@@ -789,6 +860,115 @@ const DRILLING_WEIGHT: f64 = 1e-3;
 /// them: a modulus, on the `D` side, with nothing of the geometry in it.
 pub(crate) fn drilling_law(e: f64, nu: f64, h: f64) -> f64 {
     DRILLING_WEIGHT * e / (2.0 * (1.0 + nu)) * h
+}
+
+/// The transverse-shear law of a cell on `(γ_xz, γ_yz)`: one modulus
+/// `k_s·G·h` for an isotropic section, a `2×2` matrix once a fibre orients it.
+pub(crate) enum ShearLaw {
+    Isotropic(f64),
+    Oriented([[f64; 2]; 2]),
+}
+
+/// A cell's section, read **once** from one row of its material: the
+/// constants its laws are built from, in the facet's local axes.
+pub(crate) enum Section {
+    /// The isotropic constants, read as they are: the laws come from
+    /// [`thick::membrane_law`] and its siblings, unchanged.
+    Isotropic { e: f64, nu: f64, h: f64 },
+    /// The orthotropic law turned to the facet's local axes
+    /// ([`symmetry::orthotropic_shell_law`]); `g_12`, the in-plane shear
+    /// modulus of the material axes, weights the drilling constraint.
+    Orthotropic {
+        law: [[f64; 6]; 6],
+        g_12: f64,
+        h: f64,
+    },
+}
+
+impl Section {
+    /// The section of the cell of `geom`, from the material `row` and the
+    /// positions `slots` of the contract's components in it. An orthotropic
+    /// section projects its fibre on the facet ([`local_frame`]); an isotropic
+    /// one needs no frame and builds none.
+    pub(crate) fn read(
+        symmetry: MaterialSymmetry,
+        formulation: ShellFormulation,
+        row: &[f64],
+        slots: &[u32],
+        geom: &CellGeom,
+    ) -> Result<Self> {
+        let v = |k: usize| row[slots[k] as usize];
+        if symmetry == MaterialSymmetry::Isotropic {
+            return Ok(Self::Isotropic {
+                e: v(0),
+                nu: v(1),
+                h: v(2),
+            });
+        }
+        // `E_1, E_2, nu_12, G_12`, then `G_13, G_23` where there is a shear,
+        // then `h` and the fibre: the order of `material_contract`.
+        let (g_13, g_23) = if formulation.has_transverse_shear() {
+            (v(4), v(5))
+        } else {
+            (0.0, 0.0)
+        };
+        let at = thickness_slot(symmetry, formulation);
+        let frame = local_frame(geom)?;
+        let rotation =
+            symmetry::shell_material_rotation([v(at + 1), v(at + 2), v(at + 3)], &frame)?;
+        let law =
+            symmetry::orthotropic_shell_law([v(0), v(1)], v(2), [v(3), g_13, g_23], &rotation)?;
+        Ok(Self::Orthotropic {
+            law,
+            g_12: v(3),
+            h: v(at),
+        })
+    }
+
+    /// `D_m`: the plane-stress law times the thickness.
+    pub(crate) fn membrane(&self) -> [[f64; 3]; 3] {
+        match *self {
+            Self::Isotropic { e, nu, h } => thick::membrane_law(e, nu, h),
+            Self::Orthotropic { ref law, h, .. } => in_plane(law, h),
+        }
+    }
+
+    /// `D_b`: the plane-stress law times `h³/12`.
+    pub(crate) fn bending(&self) -> [[f64; 3]; 3] {
+        match *self {
+            Self::Isotropic { e, nu, h } => thick::bending_law(e, nu, h),
+            Self::Orthotropic { ref law, h, .. } => in_plane(law, h * h * h / 12.0),
+        }
+    }
+
+    /// The drilling modulus `α·G·h`, with `G_12` for an orthotropic section.
+    pub(crate) fn drilling(&self) -> f64 {
+        match *self {
+            Self::Isotropic { e, nu, h } => drilling_law(e, nu, h),
+            Self::Orthotropic { g_12, h, .. } => DRILLING_WEIGHT * g_12 * h,
+        }
+    }
+
+    /// `D_s = k_s·h·G` on `(γ_xz, γ_yz)`.
+    pub(crate) fn shear(&self, k_s: f64) -> ShearLaw {
+        match *self {
+            Self::Isotropic { e, nu, h } => ShearLaw::Isotropic(thick::shear_law(e, nu, h, k_s)),
+            Self::Orthotropic { ref law, h, .. } => {
+                // Voigt `xz` is slot 4, `yz` slot 3: the order of the shear rows.
+                let s = k_s * h;
+                ShearLaw::Oriented([
+                    [s * law[4][4], s * law[4][3]],
+                    [s * law[3][4], s * law[3][3]],
+                ])
+            }
+        }
+    }
+}
+
+/// The in-plane block (`xx, yy, xy`) of a Voigt law, times `scale`.
+fn in_plane(law: &[[f64; 6]; 6], scale: f64) -> [[f64; 3]; 3] {
+    const SLOTS: [usize; 3] = [0, 1, 5];
+    std::array::from_fn(|i| std::array::from_fn(|j| law[SLOTS[i]][SLOTS[j]] * scale))
 }
 
 /// What a formulation settles **once per cell** before it can write a bending
@@ -949,31 +1129,32 @@ pub(crate) fn accumulate_scalar(
     }
 }
 
-/// `local += Bᵀ D B · w` for a 3-component strain.
+/// `local += Bᵀ D B · w` for an `N`-component strain: the three of membrane
+/// and bending, the two of an oriented transverse shear.
 ///
-pub(crate) fn accumulate(
+pub(crate) fn accumulate<const N: usize>(
     local: &mut ShellMatrix,
     b: &[[f64; MAX_SHELL_DOFS]],
-    d: &[[f64; 3]; 3],
+    d: &[[f64; N]; N],
     w: f64,
     side: usize,
 ) {
-    // `D B` first: three rows, so the inner loop stays short and the intermediate
+    // `D B` first: `N` rows, so the inner loop stays short and the intermediate
     // is what a reader can check against the law above. It lives on the stack —
     // this runs at every Gauss point of every cell.
-    let mut db = [[0.0_f64; MAX_SHELL_DOFS]; 3];
-    for r in 0..3 {
+    let mut db = [[0.0_f64; MAX_SHELL_DOFS]; N];
+    for r in 0..N {
         for c in 0..side {
-            db[r][c] = (0..3).map(|k| d[r][k] * b[k][c]).sum();
+            db[r][c] = (0..N).map(|k| d[r][k] * b[k][c]).sum();
         }
     }
     for a in 0..side {
-        let contributes = (0..3).any(|k| b[k][a] != 0.0);
+        let contributes = (0..N).any(|k| b[k][a] != 0.0);
         if !contributes {
             continue;
         }
         for bcol in 0..side {
-            let acc: f64 = (0..3).map(|k| b[k][a] * db[k][bcol]).sum();
+            let acc: f64 = (0..N).map(|k| b[k][a] * db[k][bcol]).sum();
             local[a * MAX_SHELL_DOFS + bcol] += acc * w;
         }
     }
@@ -1044,12 +1225,17 @@ crate::physics_operator! {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// let m = model::shell(&fes, ShellFormulation::Thick)?;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// let m = model::shell(&fes, ShellFormulation::Thick, MaterialSymmetry::Isotropic)?;
     /// assert_eq!(m.len(), fes.len());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn shell(fespace, formulation: ShellFormulation) via SubModel::shell;
-    python: "A shell: a surface carrying membrane forces and bending moments.\n\nOn a TRI3/QUA4 mesh in 3-D. Material `E`, `nu`, `h` (thickness), plus an\noptional `rho`. Six unknowns per node (`u_x…u_z, r_x…r_z`), as for a 3-D\nbeam, so a shell and a space frame share nodes directly. The sixth — the\n**drilling** rotation about the normal — is tied to the membrane's own\nin-plane rotation, which removes the singularity a flat facet would otherwise\nhave.\n\n# Parameters\n\n- `fespace`: the FE space, of surface cells in a 3-D `Coords`.\n- `formulation`:\n  - `\"thick\"` (Reissner-Mindlin), the general case, integrates the\n    transverse shear at **reduced** quadrature: at full quadrature it would\n    overwhelm the bending term by `1/h²` as the shell thins, and the element\n    would refuse to bend (shear locking). It takes an optional `k_s`, the\n    shear-correction factor (`5/6` by default).\n  - `\"kirchhoff\"` (DKT on a triangle, DKQ on a quadrangle), for thin shells,\n    has no transverse shear: `γ = 0` is imposed at the corners and along each\n    side, so the thin limit is exact by construction. It reports six\n    generalized forces rather than eight.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `formulation`.\n- `RuntimeError` if the cells are not a surface in a 3-D `Coords`."
+    pub fn shell(
+        fespace,
+        formulation: ShellFormulation,
+        symmetry: MaterialSymmetry = MaterialSymmetry::Isotropic,
+    ) via SubModel::shell;
+    python: "A shell: a surface carrying membrane forces and bending moments.\n\nOn a TRI3/QUA4 mesh in 3-D. Six unknowns per node (`u_x…u_z, r_x…r_z`), as\nfor a 3-D beam, so a shell and a space frame share nodes directly. The sixth —\nthe **drilling** rotation about the normal — is tied to the membrane's own\nin-plane rotation, which removes the singularity a flat facet would otherwise\nhave. An optional `rho` gives the mass matrix, on the translations only: the\nrotations carry no mass.\n\n# Parameters\n\n- `fespace`: the FE space, of surface cells in a 3-D `Coords`.\n- `formulation`:\n  - `\"thick\"` (Reissner-Mindlin), the general case, integrates the\n    transverse shear at **reduced** quadrature: at full quadrature it would\n    overwhelm the bending term by `1/h²` as the shell thins, and the element\n    would refuse to bend (shear locking). It takes an optional `k_s`, the\n    shear-correction factor (`5/6` by default).\n  - `\"kirchhoff\"` (DKT on a triangle, DKQ on a quadrangle), for thin shells,\n    has no transverse shear: `γ = 0` is imposed at the corners and along each\n    side, so the thin limit is exact by construction. It reports seven\n    generalized forces rather than nine.\n- `symmetry`: the material the section reads.\n  - `\"isotropic\"`: `E`, `nu`, `h` (the thickness).\n  - `\"orthotropic\"`: `E_1`, `E_2`, `nu_12`, `G_12` in the material axes,\n    then `G_13`, `G_23` for `\"thick\"`, then `h` and the fibre `V1X, V1Y, V1Z`.\n    The fibre is given in global axes and projected on each facet; it must\n    not be normal to one.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `formulation` or `symmetry`.\n- `RuntimeError` if the cells are not a surface in a 3-D `Coords`, or for an\n  `\"anisotropic\"` symmetry."
 }
 
 // ─── Unit tests ──────────────────────────────────────────────────────────────

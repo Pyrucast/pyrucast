@@ -1362,6 +1362,7 @@ mod tests {
                 SubModel::shell(
                     fes.get(0).unwrap(),
                     crate::models::shell::ShellFormulation::Thick,
+                    crate::models::symmetry::MaterialSymmetry::Isotropic,
                 )
                 .unwrap(),
             ))

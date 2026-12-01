@@ -9963,16 +9963,16 @@ def set_positions(field: NodeField, components: typing.Optional[typing.Sequence[
     `components` does not hold one name per axis.
     """
 
-def shell(fespace: FiniteElementSpace, formulation: builtins.str) -> Model:
+def shell(fespace: FiniteElementSpace, formulation: builtins.str, symmetry: builtins.str = 'isotropic') -> Model:
     r"""
     A shell: a surface carrying membrane forces and bending moments.
     
-    On a TRI3/QUA4 mesh in 3-D. Material `E`, `nu`, `h` (thickness), plus an
-    optional `rho`. Six unknowns per node (`u_x…u_z, r_x…r_z`), as for a 3-D
-    beam, so a shell and a space frame share nodes directly. The sixth — the
-    **drilling** rotation about the normal — is tied to the membrane's own
+    On a TRI3/QUA4 mesh in 3-D. Six unknowns per node (`u_x…u_z, r_x…r_z`), as
+    for a 3-D beam, so a shell and a space frame share nodes directly. The sixth —
+    the **drilling** rotation about the normal — is tied to the membrane's own
     in-plane rotation, which removes the singularity a flat facet would otherwise
-    have.
+    have. An optional `rho` gives the mass matrix, on the translations only: the
+    rotations carry no mass.
     
     # Parameters
     
@@ -9985,8 +9985,14 @@ def shell(fespace: FiniteElementSpace, formulation: builtins.str) -> Model:
         shear-correction factor (`5/6` by default).
       - `"kirchhoff"` (DKT on a triangle, DKQ on a quadrangle), for thin shells,
         has no transverse shear: `γ = 0` is imposed at the corners and along each
-        side, so the thin limit is exact by construction. It reports six
-        generalized forces rather than eight.
+        side, so the thin limit is exact by construction. It reports seven
+        generalized forces rather than nine.
+    - `symmetry`: the material the section reads.
+      - `"isotropic"`: `E`, `nu`, `h` (the thickness).
+      - `"orthotropic"`: `E_1`, `E_2`, `nu_12`, `G_12` in the material axes,
+        then `G_13`, `G_23` for `"thick"`, then `h` and the fibre `V1X, V1Y, V1Z`.
+        The fibre is given in global axes and projected on each facet; it must
+        not be normal to one.
     
     # Returns
     
@@ -9994,8 +10000,9 @@ def shell(fespace: FiniteElementSpace, formulation: builtins.str) -> Model:
     
     # Raises
     
-    - `ValueError` for an unknown `formulation`.
-    - `RuntimeError` if the cells are not a surface in a 3-D `Coords`.
+    - `ValueError` for an unknown `formulation` or `symmetry`.
+    - `RuntimeError` if the cells are not a surface in a 3-D `Coords`, or for an
+      `"anisotropic"` symmetry.
     """
 
 def shell_deformation(field: NodeField, fespace: FiniteElementSpace, formulation: builtins.str) -> ElementField:
