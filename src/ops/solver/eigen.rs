@@ -403,16 +403,15 @@ pub fn eigen_cancellable(
         n_c,
     };
 
-    // A singular `a − shift·b` factorizes with a zero pivot, and its first
-    // product is not finite: refused before the iteration runs on it.
+    // A singular `a − shift·b` that factorizes with an exact zero pivot gives a
+    // first product that is not finite: refused before the iteration runs on
+    // it. One whose pivot rounding left finds an eigenvalue on the shift, and
+    // is refused after.
     let v0 = starting_vector(b_cols.len());
     let mut probe = vec![0.0; n_c];
     op.solve_from(&v0, &mut probe);
     if probe.iter().any(|v| !v.is_finite()) {
-        return Err(PyrucastError::Message(format!(
-            "eigen: a − shift·b is singular (shift = {shift}); a free structure has λ = 0, \
-             give it a negative shift"
-        )));
+        return Err(singular_shift(shift));
     }
 
     let par = Par::Seq;
@@ -493,6 +492,11 @@ pub fn eigen_cancellable(
     let mut modes = Vec::with_capacity(count);
     for (rank, &k) in order.iter().enumerate() {
         let lambda = lambdas[k];
+        // An eigenvalue on the shift to rounding: `a − shift·b` is singular,
+        // whatever pivot its factorization happened to leave.
+        if (lambda - shift).abs() * b_norm <= SINGULAR_SHIFT * (a_norm + shift.abs() * b_norm) {
+            return Err(singular_shift(shift));
+        }
         let (mut x, ax, bx) = (combine(&xs, k), combine(&axs, k), combine(&bxs, k));
         // The backward error, in the scaled unknowns, on the primal rows: a
         // relation holds by the solve, and its multiplier — a reaction — is no
@@ -1096,6 +1100,18 @@ fn scaled_norm(
         largest = largest.max(row_scale[row] * sum);
     }
     Ok(largest)
+}
+
+/// Closer to the shift than this fraction of the scaled pencil's size, an
+/// eigenvalue is the shift itself: `a − shift·b` is singular.
+const SINGULAR_SHIFT: f64 = 1e-10;
+
+/// The refusal of a singular `a − shift·b`.
+fn singular_shift(shift: f64) -> PyrucastError {
+    PyrucastError::Message(format!(
+        "eigen: a − shift·b is singular (shift = {shift}); a free structure has λ = 0, give it \
+         a negative shift"
+    ))
 }
 
 /// Within this fraction of the largest, two magnitudes are a tie.

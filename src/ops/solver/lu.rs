@@ -91,7 +91,7 @@ use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::interrupt::Cancel;
 
-use super::scaling::RelationScaling;
+use super::scaling::SystemScaling;
 use super::SolveOptions;
 use faer::linalg::solvers::Solve;
 use faer::sparse::linalg::LltError;
@@ -513,9 +513,10 @@ pub(super) struct Factorization {
     /// life of a solve loop has no reason to hold its own eight bytes per DOF.
     vars: Arc<Vec<String>>,
     row_keys: Arc<Vec<DofKey>>,
-    /// The relations brought to the scale of the structure before factorizing
-    /// — `None` when the matrix holds none: it is then factorized as assembled.
-    scaling: Option<RelationScaling>,
+    /// The unknowns balanced and the relations brought to their scale before
+    /// factorizing (see `scaling`) — `None` when that changes nothing: the
+    /// matrix is then factorized as assembled.
+    scaling: Option<SystemScaling>,
 }
 
 impl Factorization {
@@ -536,9 +537,10 @@ impl Factorization {
         // faer without ever being materialised in another form — and, when the
         // matrix declares itself symmetric, without even being turned around.
         let (offsets, cols, vals) = matrix.csr_arrays()?;
-        // A saddle-point is factorized with its relations at the structure's
-        // scale (see `scaling`): the values are then copied once, scaled.
-        let scaling = RelationScaling::of(&vars, &row_keys, &col_keys, offsets, cols, vals);
+        // A system is factorized balanced — its unknowns to a unit diagonal, its
+        // relations to their scale (see `scaling`): the values are then copied
+        // once, scaled.
+        let scaling = SystemScaling::of(&vars, &row_keys, &col_keys, offsets, cols, vals);
         let factored = match &scaling {
             Some(scale) => factorize_csr(
                 row_keys.len(),

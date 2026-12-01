@@ -57,7 +57,7 @@ use std::sync::Arc;
 
 use super::lu::{self, factorize_csc_arrays, lu_solve_vec, SparseLu};
 use super::relations::relation_rows;
-use super::scaling::RelationScaling;
+use super::scaling::SystemScaling;
 use super::SolveOptions;
 
 type NamedDof = (NodeId, String);
@@ -262,9 +262,9 @@ struct ActiveSetState {
     /// The loop over the matrix's inequality relations — their coefficients
     /// already scaled when `scaling` is set.
     set: ActiveSet,
-    /// The relations brought to the structure's scale (see
+    /// The unknowns balanced and the relations brought to their scale (see
     /// [`super::scaling`]); `None` when nothing is scaled.
-    scaling: Option<RelationScaling>,
+    scaling: Option<SystemScaling>,
 }
 
 /// The active-set path of [`super::solve`], for a matrix that carries
@@ -299,8 +299,8 @@ pub(super) fn solve(
     }
     cancel.check()?;
 
-    // ── Step 2 — full rhs (g at the constraint rows) + base CSC, both at
-    //    the structure's scale when the relations are scaled ────────────
+    // ── Step 2 — full rhs (g at the constraint rows) + base CSC, both
+    //    balanced when the system is scaled ──────────────────────────────
     let mut b_full = rhs.gather(&state.row_dofs);
     let mut csc = matrix.to_csc()?;
     if let Some(scale) = &state.scaling {
@@ -673,7 +673,7 @@ fn build_state(matrix: &Matrix) -> Result<ActiveSetState> {
     let vars = matrix.dof_vars();
     let (row_keys, col_keys) = matrix.dof_key_orders()?;
     let (offsets, cols, vals) = matrix.csr_arrays()?;
-    let scaling = RelationScaling::of(&vars, &row_keys, &col_keys, offsets, cols, vals);
+    let scaling = SystemScaling::of(&vars, &row_keys, &col_keys, offsets, cols, vals);
     // The coefficients of a relation follow the system they are read against:
     // scaled with it, each test keeping its two factors.
     let row_of = |r: usize| scaling.as_ref().map_or(1.0, |s| s.row(r));
