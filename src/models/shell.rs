@@ -338,7 +338,8 @@ impl Shell {
     /// assert!(s.material_components().contains(&"h".to_string()));
     /// // Orthotropic: the in-plane constants, the transverse shear moduli of a
     /// // thick section, the thickness and the fibre.
-    /// let wood = Shell::new(zone.clone(), ShellFormulation::Thick, MaterialSymmetry::Orthotropic)?;
+    /// let wood =
+    ///     Shell::new(zone.clone(), ShellFormulation::Thick, MaterialSymmetry::Orthotropic)?;
     /// assert_eq!(
     ///     wood.material_components(),
     ///     ["E_1", "E_2", "nu_12", "G_12", "G_13", "G_23", "h", "V1X", "V1Y", "V1Z"]

@@ -111,15 +111,13 @@ fn duct(layers: usize) -> Result<(FiniteElementSpace, Mesh)> {
 /// past the rows of `φ`, which carry no stiffness: without dropping them, a
 /// mode at λ = 0 per node of air would come first.
 ///
-/// The units make the pressure and the potential of comparable sizes
-/// (`ρ = 1`, `c = 1`: `P/Φ = ρω²` stays below 300 on these modes). In SI
-/// units for air, `P/Φ` reaches 1e6–1e7 and the solver loses `Φ`: see the
-/// limitations of [`pyrucast::ops::solver::eigen`].
+/// In SI units for air, `P/Φ = ρω²` reaches 1e6–1e7 on these modes: the
+/// solver must weigh the two unknowns alike to find them.
 #[test]
 fn the_fluid_alone_is_the_helmholtz_equation() -> Result<()> {
     let (fes, opening) = duct(20)?;
-    let (rho, c) = (1.0, 1.0);
-    let shift = (2.0 * std::f64::consts::PI * 0.3).powi(2);
+    let (rho, c) = (RHO, C);
+    let shift = (2.0 * std::f64::consts::PI * 100.0).powi(2);
 
     let air = model::acoustic_fluid(&fes)?;
     let open = model::dirichlet(&opening, &air, "p", Default::default())?.union(
@@ -145,8 +143,8 @@ fn the_fluid_alone_is_the_helmholtz_equation() -> Result<()> {
         let (lf, lh) = (fluid.eigenvalue, heat.eigenvalue);
         assert!((lf - lh).abs() < 1e-9 * lh, "fluid λ = {lf}, heat λ = {lh}");
     }
-    // The duct's first mode, a quarter wave: c/4L = 0.5 Hz, within the mesh.
+    // The duct's first mode, a quarter wave: c/4L = 170 Hz, within the mesh.
     let f1 = fluid_modes[0].eigenvalue.sqrt() / (2.0 * std::f64::consts::PI);
-    assert!((f1 - 0.5).abs() < 0.01 * 0.5, "first mode at {f1} Hz");
+    assert!((f1 - 170.0).abs() < 0.01 * 170.0, "first mode at {f1} Hz");
     Ok(())
 }

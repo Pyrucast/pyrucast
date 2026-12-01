@@ -73,6 +73,25 @@ croissant.
    n'entrent pas dans ses produits scalaires. Son vecteur de départ est
    pseudo-aléatoire, tiré d'une graine fixe : le calcul se répète à
    l'identique, et aucune symétrie de ce vecteur ne cache un mode.
+
+   Les inconnues y sont **mises à l'échelle** : chacune est multipliée par
+   `√|c_ii|`, `c_ii` étant le terme de `c` entre la ligne de sa duale et sa
+   propre colonne.
+   Les valeurs propres ne changent pas, et des inconnues de tailles très
+   différentes pèsent autant dans les produits scalaires. C'est le cas de la
+   pression et du potentiel d'un fluide acoustique : `P ≈ ρω²Φ`, de 10⁶ à 10⁷
+   fois plus grand en unités SI. Sans cette mise à l'échelle, Φ se perdrait
+   sous la tolérance de l'itération.
+
+   **Les lignes sans raideur** sont retirées du produit `b v`. Sur une ligne
+   où `a` n'a aucun terme, tout mode de λ non nul a `(b x)_i = 0` : le
+   retrait ne change aucun de ces modes. Il écarte en revanche les faux
+   modes à λ = 0 qu'une telle ligne ajoute, un par ligne, et qu'un décalage
+   classerait parmi les plus proches. C'est le cas du potentiel d'un fluide
+   acoustique, dont l'équation, sans ω², est rangée dans la masse. Une
+   raideur qui couvre toutes les inconnues n'a pas de telle ligne. Une pièce
+   dont on a oublié la raideur reste donc immobile dans tous les modes, au
+   lieu d'apparaître en modes à λ = 0.
 3. **Une résolution de plus par mode** donne le vecteur entier : les
    inconnues sans masse (des rotations sans inertie, par exemple) et les
    multiplicateurs. Les relations y sont tenues.
@@ -82,31 +101,30 @@ croissant.
    (`B̂` en vibration, `Â` en flambage), puis décomposition symétrique. Deux
    modes de même valeur propre — les deux flexions d'une poutre de section
    carrée — sortent ainsi orthogonaux pour `b`.
-5. **Le résidu** de chaque mode, `‖a x − λ b x‖`, rapporté à
-   `‖a x‖ + |λ| ‖b x‖`, doit être sous 1e-8 ; sinon l'erreur nomme le mode.
+5. **L'erreur inverse** de chaque mode, dans les inconnues mises à
+   l'échelle `D` de l'étape 2, sur les lignes des inconnues primales :
+   `‖D(a x − λ b x)‖∞` rapporté à `(‖DaD‖∞ + |λ| ‖DbD‖∞) ‖D⁻¹x‖∞`, doit être
+   sous 1e-8 ; sinon l'erreur nomme le mode. Les relations sont tenues par la
+   résolution, et leurs multiplicateurs, des réactions, ne mesurent pas le
+   mode.
 6. **La normalisation** : `"mass"` (le défaut) ramène φᵀbφ à ±1, si bien que,
    projetée sur les modes, `b` devient l'identité et `a` la diagonale des
    valeurs propres ; `"max"` ramène à 1 la valeur de plus grande valeur
-   absolue. Dans les deux cas, cette valeur est positive.
+   absolue. Dans les deux cas, cette valeur est positive. Quand plusieurs
+   valeurs sont égales à 1e-9 près, comme aux points symétriques d'une
+   structure symétrique, c'est la première qui compte : l'arrondi ne choisit
+   jamais le signe.
 
 `a` et `b` doivent être symétriques, et l'une des deux définie positive sur
-les inconnues que les relations laissent libres. Une relation unilatérale
+les modes trouvés. Une relation unilatérale
 (`>=`, `<=`) est refusée : elle n'a pas de problème propre.
 
-Trois cas connus échouent alors que les modes existent
-([issue #31](https://github.com/Pyrucast/pyrucast/issues/31)) :
-
-- **Une valeur propre double**, celle des deux flexions d'une poutre de section
-  carrée ou d'une plaque carrée, peut sortir de l'itération comme une paire
-  complexe. Ses deux modes reçoivent alors le même vecteur, et le calcul
-  échoue : l'orthogonalisation de l'étape 4 ne s'applique qu'à deux modes
-  rendus réels.
-- **Beaucoup de modes** : au-delà d'environ 36, les derniers vecteurs peuvent
-  être faux alors que l'itération les dit convergés. Sur une plaque de
-  50 × 50 QUA4 en conduction, 36 modes passent et 38 échouent au mode 28.
-- **Des matrices mal conditionnées**, celles d'une poutre de Bernoulli de 500
-  mailles HERMITE3 ou plus : le contrôle du résidu (étape 5) est hors de portée
-  et refuse des modes aussi justes que les matrices le permettent.
+Un cas connu échoue alors que les modes existent
+([issue #31](https://github.com/Pyrucast/pyrucast/issues/31)) : **une valeur
+propre double**, celle des deux flexions d'une poutre de section carrée, peut
+sortir de l'itération comme une paire complexe. Ses deux modes reçoivent alors
+le même vecteur, et le calcul échoue : l'orthogonalisation de l'étape 4 ne
+s'applique qu'à deux modes rendus réels.
 
 Un `Ctrl+C` arrête le calcul entre deux étapes : après la factorisation, après
 l'itération, avant la résolution de chaque mode. La factorisation et

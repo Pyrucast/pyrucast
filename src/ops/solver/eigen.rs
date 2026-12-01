@@ -100,7 +100,8 @@ pub enum Normalization {
     /// `φᵀBφ = ±1`: projected on the modes, `b` becomes the identity and `a`
     /// the diagonal of the eigenvalues.
     Mass,
-    /// The value of largest magnitude of each shape is `1`.
+    /// The value of largest magnitude of each shape is `1` (the first one,
+    /// when several are equal to rounding: see [`eigen`]).
     Max,
 }
 
@@ -184,8 +185,9 @@ pub struct Mode {
     pub generalized_mass: f64,
 }
 
-/// The relative residual a mode must reach, `‖A x − λ B x‖ / (‖A x‖ + |λ|
-/// ‖B x‖)`, once refined.
+/// The backward error a mode must reach, once refined: `‖D(A x − λ B x)‖∞ /
+/// ((‖DAD‖∞ + |λ| ‖DBD‖∞) ‖D⁻¹x‖∞)` on the primal rows and columns, `D` the
+/// scaling of [`jacobi_scaling`].
 const RESIDUAL_TOLERANCE: f64 = 1e-8;
 
 /// The tolerance handed to the Krylov-Schur iteration.
@@ -203,7 +205,16 @@ const KRYLOV_TOLERANCE: f64 = 1e-12;
 /// columns): `a − shift·b` is factorized once, as `solve` does. One more solve
 /// per mode then gives the whole vector, unknowns without mass and multipliers
 /// included, and a Rayleigh-Ritz step on the modes found makes those of a
-/// common eigenvalue `b`-orthogonal. Every mode is checked by its residual.
+/// common eigenvalue `b`-orthogonal.
+///
+/// **Unknowns of very different sizes.** The iteration runs on the unknowns
+/// `y_i = x_i·√|c_ii|` (`c = a − shift·b`, `c_ii` between the row of a dual
+/// and the column of its primal): the same eigenvalues, with vectors in which
+/// the pressure and the potential of a fluid (`P ≈ ρω²Φ`, some 1e6–1e7 in SI
+/// units) weigh alike.
+/// Every mode is then checked by its backward error in these unknowns,
+/// `‖D(a x − λ b x)‖∞ / ((‖DaD‖∞ + |λ| ‖DbD‖∞) ‖D⁻¹x‖∞)` on the primal rows,
+/// against `1e-8`.
 ///
 /// **Rows without stiffness.** On a row where `a` holds nothing, every mode of
 /// nonzero λ has `(b x)_i = 0`, so the operator drops that row of `b v`: no
@@ -223,7 +234,9 @@ const KRYLOV_TOLERANCE: f64 = 1e-12;
 ///   vibrations; `0.0` in Python). A free structure has λ = 0: give it a
 ///   negative shift.
 /// - `normalization`: how each shape is scaled ([`Normalization`]; `"mass"`
-///   in Python). The value of largest magnitude of a shape is positive.
+///   in Python). The value of largest magnitude of a shape is positive —
+///   the first one, when several are equal to within `1e-9` (the symmetric
+///   points of a symmetric structure), so that rounding never picks the sign.
 ///
 /// # Errors
 ///
@@ -235,23 +248,10 @@ const KRYLOV_TOLERANCE: f64 = 1e-12;
 ///
 /// # Limitations
 ///
-/// Three known cases fail although the modes exist (GitHub issue #31):
-///
-/// - **a double eigenvalue** (a beam of square section, a square plate) may
-///   come out of the iteration as a complex pair; its two modes then get the
-///   same vector, and the call fails;
-/// - **many modes**: beyond some 36, the last vectors may be inaccurate
-///   although the iteration reports them converged (a 50 × 50 QUA4 plate in
-///   heat conduction: 36 modes pass, 38 fail at mode 28);
-/// - **ill-conditioned matrices** (a Bernoulli beam of 500 HERMITE3 cells or
-///   more): the residual check is out of reach and refuses modes as accurate
-///   as the matrices allow.
-///
-/// A fourth: **unknowns of very different sizes**, the pressure and the
-/// potential of an acoustic fluid in SI units, where `P ≈ ρω²Φ` reaches
-/// 1e6–1e7. The Krylov products lose the smaller unknowns: in a duct of air,
-/// λ is off by 2.6e-6 at the third mode, and the residual check refuses the
-/// modes from the first one on.
+/// One known case fails although the modes exist (GitHub issue #31): **a
+/// double eigenvalue** (a beam of square section) may come out of the
+/// iteration as a complex pair; its two modes then get the same vector, and
+/// the call fails.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -382,6 +382,12 @@ pub fn eigen_cancellable(
     if count == 0 {
         return Ok(Vec::new());
     }
+    // Each row paired with the column of its primal, from both members: a
+    // potential with no stiffness pairs its row in `b` alone.
+    let pairs = pairs_of(&[a, b]);
+    let partners = row_partners(&c, &pairs)?;
+    let (row_scale, col_scale) = jacobi_scaling(&c, &partners)?;
+    let b_scale: Vec<f64> = b_cols.iter().map(|&k| col_scale[k]).collect();
     let fact = Factorization::new(&c, &SolveOptions::default())?;
     cancel.check()?;
     let (b_offsets, b_indices, b_values) = b.csr_arrays()?;
@@ -393,6 +399,7 @@ pub fn eigen_cancellable(
         b_rows: &b_rows,
         b_cols: &b_cols,
         b_stiff: &b_stiff,
+        scale: &b_scale,
         n_c,
     };
 
@@ -430,12 +437,18 @@ pub fn eigen_cancellable(
         )));
     }
 
-    // The whole vector of each mode, on the columns of `c`: x = (a − σb)⁻¹ b v / θ.
-    // The real eigenvalues of a symmetric pair come with real vectors.
+    // The whole vector of each mode, on the columns of `c`: x = (a − σb)⁻¹ b D y / θ
+    // for the scaled Krylov vector y. The real eigenvalues of a symmetric pair
+    // come with real vectors.
     let mut xs: Vec<Vec<f64>> = Vec::with_capacity(count);
     for (i, theta) in thetas.iter().enumerate() {
         cancel.check()?;
-        let v: Vec<f64> = vectors.col(i).iter().map(|z| z.re).collect();
+        let v: Vec<f64> = vectors
+            .col(i)
+            .iter()
+            .zip(&b_scale)
+            .map(|(z, d)| z.re * d)
+            .collect();
         let mut x = vec![0.0; n_c];
         op.solve_from(&v, &mut x);
         x.iter_mut().for_each(|e| *e /= theta.re);
@@ -445,8 +458,6 @@ pub fn eigen_cancellable(
     // Rayleigh-Ritz on the modes found: Â y = λ B̂ y, with Â = Xᵀ(A X) and
     // B̂ = Xᵀ(B X) — the products pair each row with the column of its primal.
     // Modes of a common eigenvalue come out b-orthogonal.
-    let pairs = pairs_of(&[a]);
-    let partners = row_partners(&c, &pairs)?;
     let gather = |x: &[f64], cols: &[usize]| -> Vec<f64> { cols.iter().map(|&k| x[k]).collect() };
     let mut axs = Vec::with_capacity(count);
     let mut bxs = Vec::with_capacity(count);
@@ -468,6 +479,9 @@ pub fn eigen_cancellable(
         }
         out
     };
+    // The norms of the scaled members the backward error weighs against.
+    let a_norm = scaled_norm(a, &a_rows, &a_cols, &row_scale, &col_scale, &partners, n_c)?;
+    let b_norm = scaled_norm(b, &b_rows, &b_cols, &row_scale, &col_scale, &partners, n_c)?;
     let multiplier_cols = multiplier_columns(&c)?;
     let primal_names: Vec<String> = c
         .dof_vars()
@@ -480,26 +494,28 @@ pub fn eigen_cancellable(
     for (rank, &k) in order.iter().enumerate() {
         let lambda = lambdas[k];
         let (mut x, ax, bx) = (combine(&xs, k), combine(&axs, k), combine(&bxs, k));
-        let residual = ax
-            .iter()
-            .zip(&bx)
-            .map(|(p, q)| (p - lambda * q).powi(2))
-            .sum::<f64>()
-            .sqrt();
-        let scale = norm(&ax) + lambda.abs() * norm(&bx);
+        // The backward error, in the scaled unknowns, on the primal rows: a
+        // relation holds by the solve, and its multiplier — a reaction — is no
+        // measure of the mode.
+        let (mut residual, mut size) = (0.0_f64, 0.0_f64);
+        for &(r, k) in &partners {
+            residual = residual.max((row_scale[r] * (ax[r] - lambda * bx[r])).abs());
+            size = size.max((x[k] / col_scale[k]).abs());
+        }
+        let scale = (a_norm + lambda.abs() * b_norm) * size;
         if residual > RESIDUAL_TOLERANCE * scale {
             return Err(PyrucastError::Message(format!(
-                "eigen: mode {rank} (λ = {lambda}) did not converge: relative residual {:e}",
+                "eigen: mode {rank} (λ = {lambda}) did not converge: backward error {:e}",
                 residual / scale
             )));
         }
         let g = paired_dot(&partners, &bx, &x);
-        let largest = x
+        let magnitudes: Vec<f64> = x
             .iter()
             .zip(&multiplier_cols)
-            .filter(|&(_, is_multiplier)| !is_multiplier)
-            .map(|(v, _)| *v)
-            .fold(0.0, |m: f64, v| if v.abs() > m.abs() { v } else { m });
+            .map(|(v, &is_multiplier)| if is_multiplier { 0.0 } else { v.abs() })
+            .collect();
+        let largest = x[reference_component(&magnitudes)];
         let s = match normalization {
             Normalization::Mass => largest.signum() / g.abs().sqrt(),
             Normalization::Max => 1.0 / largest,
@@ -541,7 +557,8 @@ pub fn eigen_cancellable(
 ///   damping is the empty matrix, `Matrix::default()` (`None` in Python).
 /// - `normalization`: `"mass"` scales each shape to `XᴴMX = 1`, `"max"` its
 ///   value of largest modulus to `1` ([`Normalization`]; `"mass"` in Python).
-///   Either way, that value is real and positive.
+///   Either way, that value is real and positive — the first one, when
+///   several are equal to within `1e-9`, as in [`eigen`].
 ///
 /// # Errors
 ///
@@ -793,16 +810,9 @@ pub fn quadratic_eigen_cancellable(
             .iter()
             .map(|&(r, c)| x_re[c] * m_re[r] + x_im[c] * m_im[r])
             .sum();
-        let (re, im) = x_re
-            .iter()
-            .zip(&x_im)
-            .fold((0.0f64, 0.0f64), |(a, b), (&u, &v)| {
-                if u.hypot(v) > a.hypot(b) {
-                    (u, v)
-                } else {
-                    (a, b)
-                }
-            });
+        let moduli: Vec<f64> = x_re.iter().zip(&x_im).map(|(u, v)| u.hypot(*v)).collect();
+        let reference = reference_component(&moduli);
+        let (re, im) = (x_re[reference], x_im[reference]);
         let modulus = re.hypot(im);
         // The factor that makes the largest component real and positive,
         // then scales: conj(z)/|z|/√h for "mass", 1/z for "max".
@@ -927,6 +937,10 @@ struct ShiftInvert<'a> {
     /// The rows of `b` (their ranks in `b`) on which `a` holds a value: the
     /// only rows of `b v` the operator keeps (see [`rows_with_stiffness`]).
     b_stiff: &'a [usize],
+    /// The scaling `D` of each column of `b` ([`jacobi_scaling`]): the
+    /// iteration runs on `y = D⁻¹ v`, the operator `D⁻¹ (a − σb)⁻¹ b D` — the
+    /// same eigenvalues, its vectors balanced.
+    scale: &'a [f64],
     /// The size of `c`.
     n_c: usize,
 }
@@ -984,14 +998,14 @@ impl LinOp<f64> for ShiftInvert<'_> {
         let (v, x) = buffer.split_at_mut(n_b);
         for j in 0..rhs.ncols() {
             v.iter_mut()
-                .zip(rhs.col(j).iter())
-                .for_each(|(d, s)| *d = *s);
+                .zip(rhs.col(j).iter().zip(self.scale))
+                .for_each(|(d, (s, w))| *d = *s * w);
             self.solve_from(v, x);
             out.rb_mut()
                 .col_mut(j)
                 .iter_mut()
-                .zip(self.b_cols)
-                .for_each(|(o, &k)| *o = x[k]);
+                .zip(self.b_cols.iter().zip(self.scale))
+                .for_each(|(o, (&k, w))| *o = x[k] / w);
         }
     }
 
@@ -1028,6 +1042,76 @@ fn rows_with_stiffness(
         stiff[row] = values[offsets[r]..offsets[r + 1]].iter().any(|&v| v != 0.0);
     }
     Ok((0..b_rows.len()).filter(|&r| stiff[b_rows[r]]).collect())
+}
+
+/// The symmetric diagonal scaling of `c = a − σb` on its primal unknowns,
+/// `(rows, columns)`: `1/√|c_rp|` on each row `r` and the column `p` of its
+/// primal where that entry is nonzero, `1` elsewhere (a multiplier, an imposed
+/// value). In these variables the unknowns of very different sizes — the
+/// pressure and the potential of a fluid, `P ≈ ρω²Φ` — weigh alike, in the
+/// Krylov products and in the residual check.
+fn jacobi_scaling(c: &Matrix, partners: &[(usize, usize)]) -> Result<(Vec<f64>, Vec<f64>)> {
+    let (offsets, cols, values) = c.csr_arrays()?;
+    let mut rows = vec![1.0; c.n_rows()?];
+    let mut columns = vec![1.0; c.n_cols()?];
+    for &(r, p) in partners {
+        let diagonal = (offsets[r]..offsets[r + 1])
+            .find(|&k| cols[k] == p)
+            .map_or(0.0, |k| values[k].abs());
+        if diagonal > 0.0 {
+            let d = 1.0 / diagonal.sqrt();
+            rows[r] = d;
+            columns[p] = d;
+        }
+    }
+    Ok((rows, columns))
+}
+
+/// `‖D m D‖∞` on the primal rows and columns: `max_r Σ_k d_r |m_rk| d_k`, the
+/// rows and columns of `m` ranked in `c` by `rows` / `cols`.
+fn scaled_norm(
+    m: &Matrix,
+    rows: &[usize],
+    cols: &[usize],
+    row_scale: &[f64],
+    col_scale: &[f64],
+    partners: &[(usize, usize)],
+    n_c: usize,
+) -> Result<f64> {
+    let (mut primal_row, mut primal_col) = (vec![false; n_c], vec![false; n_c]);
+    for &(r, k) in partners {
+        primal_row[r] = true;
+        primal_col[k] = true;
+    }
+    let (offsets, indices, values) = m.csr_arrays()?;
+    let mut largest = 0.0_f64;
+    for (r, &row) in rows.iter().enumerate() {
+        if !primal_row[row] {
+            continue;
+        }
+        let sum: f64 = (offsets[r]..offsets[r + 1])
+            .filter(|&k| primal_col[cols[indices[k]]])
+            .map(|k| values[k].abs() * col_scale[cols[indices[k]]])
+            .sum();
+        largest = largest.max(row_scale[row] * sum);
+    }
+    Ok(largest)
+}
+
+/// Within this fraction of the largest, two magnitudes are a tie.
+const SIGN_TIE: f64 = 1e-9;
+
+/// The component that sets the sign of a shape: the first whose magnitude
+/// reaches the largest to within [`SIGN_TIE`]. Equal amplitudes are common —
+/// the symmetric points of a symmetric structure — and a strict maximum would
+/// let the last bit of rounding pick the sign, differently from one solver
+/// to the other.
+fn reference_component(magnitudes: &[f64]) -> usize {
+    let largest = magnitudes.iter().copied().fold(0.0_f64, f64::max);
+    magnitudes
+        .iter()
+        .position(|&m| m >= (1.0 - SIGN_TIE) * largest)
+        .unwrap_or(0)
 }
 
 /// A starting vector of the Krylov iteration: pseudo-random entries in
@@ -1102,10 +1186,6 @@ fn scatter_product(m: &Matrix, rows: &[usize], x: &[f64], n: usize) -> Result<Ve
 /// of a row vector and a column vector of it.
 fn paired_dot(partners: &[(usize, usize)], y: &[f64], x: &[f64]) -> f64 {
     partners.iter().map(|&(r, c)| y[r] * x[c]).sum()
-}
-
-fn norm(v: &[f64]) -> f64 {
-    v.iter().map(|e| e * e).sum::<f64>().sqrt()
 }
 
 /// The rank in `onto` of each row and of each column of `from`, in `from`'s

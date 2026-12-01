@@ -141,9 +141,13 @@ pub fn solve(
 ///
 /// The modes are those of the shift-inverted operator `(a − shift·b)⁻¹ b`:
 /// `a − shift·b` is factorized once, as `solve` does, and a Krylov-Schur
-/// iteration runs over the unknowns `b` carries. Each mode is then completed
-/// (unknowns without mass, multipliers) and checked by its residual; modes of a
-/// common eigenvalue come out `b`-orthogonal.
+/// iteration runs over the unknowns `b` carries, as `y_i = x_i·√|c_ii|`
+/// (`c = a − shift·b`) so that unknowns of very different sizes weigh alike —
+/// the pressure and the potential of `pyrucast.model.acoustic_fluid`, some
+/// 1e6–1e7 apart in SI units. Each mode is then completed (unknowns without
+/// mass, multipliers) and checked by its backward error in these scaled
+/// unknowns, on the primal rows; modes of a common eigenvalue come out
+/// `b`-orthogonal.
 ///
 /// On a row where `a` holds nothing, every mode of nonzero `λ` has
 /// `(b x)_i = 0`, so the operator drops that row of `b v`: no such mode
@@ -163,7 +167,8 @@ pub fn solve(
 /// - `normalization`: `"mass"` scales each shape to `φᵀbφ = ±1`, so that, projected
 ///   on the modes, `b` becomes the identity and `a` the diagonal of the
 ///   eigenvalues; `"max"` scales its value of largest magnitude to `1`. Either way,
-///   that value is positive.
+///   that value is positive — the first one, when several are equal to within
+///   `1e-9` (the symmetric points of a symmetric structure).
 ///
 /// # Returns
 ///
@@ -192,23 +197,9 @@ pub fn solve(
 ///
 /// # Notes
 ///
-/// Three known cases fail although the modes exist (GitHub issue #31):
-///
-/// - a double eigenvalue (a beam of square section, a square plate) may come out
-///   of the iteration as a complex pair; its two modes then get the same vector,
-///   and the call fails;
-/// - beyond some 36 modes, the last vectors may be inaccurate although the
-///   iteration reports them converged (a 50 × 50 QUA4 plate in heat conduction:
-///   36 modes pass, 38 fail at mode 28);
-/// - on ill-conditioned matrices (a Bernoulli beam of 500 HERMITE3 cells or
-///   more), the residual check is out of reach and refuses modes as accurate as
-///   the matrices allow.
-///
-/// A fourth: unknowns of very different sizes, the pressure and the potential of
-/// `pyrucast.model.acoustic_fluid` in SI units, where `P ≈ ρω²Φ` reaches
-/// 1e6–1e7. The Krylov products lose the smaller unknowns: in a duct of air, `λ`
-/// is off by 2.6e-6 at the third mode, and the residual check refuses the modes
-/// from the first one on.
+/// One known case fails although the modes exist (GitHub issue #31): a double
+/// eigenvalue (a beam of square section) may come out of the iteration as a
+/// complex pair; its two modes then get the same vector, and the call fails.
 ///
 /// `Ctrl+C` is honoured between the steps: after the factorization of
 /// `a − shift·b`, after the Krylov-Schur iteration and before the solve of each
@@ -251,7 +242,8 @@ pub fn eigen<'py>(
 /// - `mass`, `stiffness`: assembled matrices without relations.
 /// - `damping`: the damping matrix; `None` for none.
 /// - `normalization`: `"mass"` scales each shape to `XᴴMX = 1`, `"max"` its value
-///   of largest modulus to `1`. Either way, that value is real and positive.
+///   of largest modulus to `1`. Either way, that value is real and positive — the
+///   first one, when several are equal to within `1e-9`, as in `eigen`.
 ///
 /// # Returns
 ///
