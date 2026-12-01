@@ -77,6 +77,13 @@ const PRIMAL: [&str; 6] = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"];
 const DUAL: [&str; 6] = ["f_x", "f_y", "f_z", "m_x", "m_y", "m_z"];
 /// Required material: the elastic constants and the thickness.
 const MATERIAL_COMPONENTS: &[&str] = &["E", "nu", "h"];
+/// Where the thickness sits in [`MATERIAL_COMPONENTS`].
+const THICKNESS_SLOT: usize = 2;
+/// Where the density sits among the optional components, in both formulations.
+const RHO_SLOT: usize = 0;
+/// The translations, first three of [`PRIMAL`] / [`DUAL`]: the only unknowns a
+/// shell's mass reads.
+const TRANSLATIONS: usize = 3;
 
 /// A shell's maximum width: four nodes (QUA4) at six DOFs. `Shell::new` refuses
 /// any element other than TRI3 or QUA4, so the bound is acquired at build time
@@ -378,6 +385,21 @@ impl SubModelKind for Shell {
         })
     }
 
+    /// The mass of a thin shell: the three **translations** only, on the full
+    /// quadrature and the same support as the stiffness. The rotary inertia of
+    /// the fibre, `ρh³/12` against `ρh`, is left out, in both formulations: the
+    /// rotations carry no mass.
+    fn mass_layout(&self) -> Option<MatrixLayout> {
+        Some(MatrixLayout {
+            fespaces: vec![self.fespace.clone()],
+            support: self.support.clone(),
+            dual_vars: owned_components(&DUAL[..TRANSLATIONS]),
+            primal_vars: owned_components(&PRIMAL[..TRANSLATIONS]),
+            ordering: DofOrdering::NodesThenVars,
+            symmetry: Symmetry::Full,
+        })
+    }
+
     /// Internal forces `f = ∫ Bᵀ σ dA` — the **transpose** of the `B` this
     /// physics builds its stiffness from (`b_into`, `shear_b_into`),
     /// integrated against the generalised forces. The continuum default reads a
@@ -510,6 +532,43 @@ impl Domain for Shell {
                 kirchhoff::element_stiffness(&geoms[0], material, lay, ke)
             }
         }
+    }
+
+    /// `M[(i,a),(j,a)] = Σ_g ρ h N_i N_j |J|_g w_g` on each translation `a`,
+    /// node-major over `u_x, u_y, u_z` (the layout of
+    /// [`mass_layout`](SubModelKind::mass_layout)). `rho` is optional in the
+    /// contract — a stiffness never reads it — and required here.
+    fn element_mass(
+        &self,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        let geom = &geoms[0];
+        let n_nodes = geom.n_nodes;
+        let side = TRANSLATIONS * n_nodes;
+        let i_rho = lay.optional_material[RHO_SLOT];
+        if i_rho == ABSENT_COMPONENT {
+            return Err(PyrucastError::Message(
+                "Shell mass matrix: material component `rho` (density) is required".into(),
+            ));
+        }
+        let (rho, h) = (i_rho as usize, lay.material[THICKNESS_SLOT] as usize);
+        for g in 0..geom.n_gauss {
+            let n = geom.n_at_g(g);
+            let row = material.row(geom.cell, g);
+            let w = geom.det_j_w(g) * row[rho] * row[h];
+            for i in 0..n_nodes {
+                for j in 0..n_nodes {
+                    let m = n[i] * n[j] * w;
+                    for a in 0..TRANSLATIONS {
+                        ke[(i * TRANSLATIONS + a) * side + j * TRANSLATIONS + a] += m;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 

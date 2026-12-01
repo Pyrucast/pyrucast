@@ -349,6 +349,67 @@ fn a_rigid_tilt_of_the_plate_costs_no_energy() -> Result<()> {
     Ok(())
 }
 
+/// The mass of one triangle of area `A_t`: on each translation, the consistent
+/// `ρhA_t/12·[[2,1,1],[1,2,1],[1,1,2]]`; on the rotations, nothing. Read through
+/// `uᵀMu` on three fields: one node moving (`2/12`), two nodes moving together
+/// (`(2+2+1+1)/12`), and every rotation at once (zero).
+#[test]
+fn a_triangle_has_the_consistent_mass_of_its_translations() -> Result<()> {
+    let (rho, h) = (7800.0, 0.01);
+    let coords = Handle::new(Coords::new(3)?);
+    let nodes: Vec<Node> = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.5, 1.5, 0.0]]
+        .iter()
+        .map(|p| Node::create_in(coords.clone(), p))
+        .collect::<Result<_>>()?;
+    let area = 0.5 * 2.0 * 1.5;
+    let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    sm.add_cell(&nodes.iter().map(Node::id).collect::<Vec<_>>())?;
+    let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
+    for formulation in [ShellFormulation::Thick, ShellFormulation::Kirchhoff] {
+        let model = model::shell(&fes, formulation)?;
+        let materials = pyrucast::ops::element_field::material_field(
+            &model,
+            &[("E", E), ("nu", NU), ("h", h), ("rho", rho)],
+        )?;
+        let m = pyrucast::ops::matrix::mass(&model, &materials)?;
+        let mass = rho * h * area;
+        let sm = Handle::new(SubMesh::poi1_from_nodes(&nodes)?);
+        let kinetic = |moving: &[(usize, &str)]| -> Result<f64> {
+            let mut field = SubNodeField::from_poi1(&sm, comps_of())?;
+            for &(k, var) in moving {
+                field.set_value(nodes[k].id(), var, 1.0)?;
+            }
+            let u = NodeField::from_sub(field);
+            let mu = m.mul_field(&u)?;
+            let mut e = 0.0;
+            for node in &nodes {
+                for (var, dual) in [("u_x", "f_x"), ("u_y", "f_y"), ("u_z", "f_z")] {
+                    e += u.value(node.id(), var)? * mu.value(node.id(), dual)?;
+                }
+            }
+            Ok(e)
+        };
+        let one = kinetic(&[(0, "u_z")])?;
+        let two = kinetic(&[(0, "u_x"), (1, "u_x")])?;
+        let rotations: Vec<(usize, &str)> = (0..3)
+            .flat_map(|k| ["r_x", "r_y", "r_z"].map(|r| (k, r)))
+            .collect();
+        let spun = kinetic(&rotations)?;
+        assert!(
+            (one - mass * 2.0 / 12.0).abs() < 1e-12 * mass,
+            "{formulation}: one node, {one} against {}",
+            mass * 2.0 / 12.0
+        );
+        assert!(
+            (two - mass * 6.0 / 12.0).abs() < 1e-12 * mass,
+            "{formulation}: two nodes, {two} against {}",
+            mass * 6.0 / 12.0
+        );
+        assert_eq!(spun, 0.0, "{formulation}: the rotations carry no mass");
+    }
+    Ok(())
+}
+
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 
 /// The six shell DOF names.
