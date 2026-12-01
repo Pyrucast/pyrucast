@@ -323,9 +323,7 @@ d'*export* (`src/ops/export`), pendant « écriture » du lecteur `read_gmsh`.
 L'écrivain VTK n'est qu'un **formateur** : la mise à plat (quels points, quelles
 cellules dans quel ordre, quelles valeurs) vient de `to_arrays`, la sortie que
 partagent tous les échanges (voir
-[`to_arrays`](algorithmes/maillage-echanges.md#le-chemin-inverse--to_arrays)). Les
-fichiers ASCII produits sont identiques, octet pour octet, à ceux de la
-première version.
+[`to_arrays`](algorithmes/maillage-echanges.md#le-chemin-inverse--to_arrays)).
 
 ### Binaire
 
@@ -353,19 +351,117 @@ Côté Rust : `ops::export::write_vtk_mesh`, `write_vtk_node_field`,
 `write_vtk_element_field` (avec un `VtkEncoding`), `write_vtk_series`, et les
 variantes `vtk_*_string` qui rendent le texte ASCII sans toucher au disque.
 
-### Limites actuelles et évolutions possibles
+### Limites
 
-- **VTK legacy uniquement.** Pas de `.vtu` (XML) ni de compression. Évolution :
-  un back-end `.vtu`, recommandé par ParaView.
+- **Un seul jeu de données.** Les sous-maillages ne se distinguent pas dans
+  ParaView. `export_vtm` (ci-dessous) écrit un bloc par maillage nommé.
 - **Composantes en scalaires séparés.** Chaque composante donne un tableau
-  `SCALARS` distinct ; pas de regroupement en `VECTORS`/`TENSORS`. Un
-  déplacement `(ux, uy, uz)` sort en trois scalaires plutôt qu'en un champ
-  vectoriel directement « warpable » dans ParaView.
+  `SCALARS` distinct : un déplacement `(u_x, u_y, u_z)` sort en trois
+  scalaires, que *Warp By Vector* ne sait pas utiliser. `export_vtm` regroupe
+  les vecteurs et les tenseurs.
+- **Un champ par fichier.** `export_vtm` en écrit plusieurs dans les mêmes
+  fichiers.
 - **`CELL_DATA` = moyenne des points de Gauss.** VTK ne connaît pas de donnée
-  au point d'intégration. Pour garder les points de Gauss, passer par MED
-  (`to_medcoupling`, `ON_GAUSS_PT`).
-- **Un champ par fichier.** Plusieurs champs simultanés dans un même fichier
-  restent à faire.
+  au point d'intégration, dans un format comme dans l'autre. Pour garder les
+  points de Gauss, passer par MED (`to_medcoupling`, `ON_GAUSS_PT`).
+
+## Export multiblock pour ParaView (`export_vtm`)
+
+{{#pyalgo export.export_vtm}}
+
+`export_vtm` écrit le format XML de VTK, celui que ParaView recommande : un
+fichier `.vtu` par maillage nommé, réunis par un fichier `.vtm`. ParaView
+affiche chaque maillage comme un **bloc** à son nom, qu'on montre, cache ou
+extrait (*Extract Block*). Plusieurs champs vont dans les mêmes fichiers, et
+le déplacement y devient un vecteur dont *Warp By Vector* déforme le maillage.
+
+```python
+{{#include ../../tests/python/test_doc_visualization.py:export-export_vtm}}
+```
+
+### Blocs et champs
+
+- `meshes` est un `dict` du nom de bloc vers le `Mesh`, tous sur un même
+  `Coords`. Un `Mesh` seul donne un bloc nommé d'après le fichier
+  (`plaque.vtm` → `plaque`).
+- Chaque bloc porte les cellules de son maillage et les nœuds qu'elles
+  référencent. Les points sont la configuration active du `Coords`, complétée
+  par `z = 0` en 2-D.
+- Une zone de champ se pose sur un sous-maillage quand elle est construite sur
+  lui : une zone de `NodeField` sur le compagnon POI1 du sous-maillage, une
+  zone d'`ElementField` sur un espace bâti sur le sous-maillage. Sinon, elle
+  n'est pas écrite sur ce bloc. Dans l'exemple, le déplacement construit sur
+  la plaque n'apparaît pas sur le bloc `bas`, bien qu'ils partagent des nœuds.
+- Un tableau est présent sur un bloc dès qu'un de ses sous-maillages le
+  porte ; il vaut 0 sur les points ou les cellules des autres sous-maillages.
+- Un `ElementField` donne, par cellule, la moyenne de ses points de Gauss.
+- Une même composante portée deux fois sur un même support est refusée. Sur
+  deux supports différents, les deux zones remplissent le même tableau.
+
+### Vecteurs et tenseurs
+
+Les composantes se regroupent d'après leur nom, coupé au dernier `_` :
+
+| Composantes | Tableau VTK |
+|---|---|
+| `u_x`, `u_y` (et `u_z`) | vecteur `u` à 3 composantes, `u_z = 0` en 2-D |
+| `sigma_xx`, `sigma_yy`, `sigma_zz`, `sigma_xy` (et `sigma_yz`, `sigma_xz`) | tenseur symétrique `sigma` à 6 composantes, dans l'ordre XX, YY, ZZ, XY, YZ, XZ |
+| `F_xx`, `F_xy`, `F_yx`, `F_yy` (et les autres `F_ij`) | tenseur `F` à 9 composantes, ligne par ligne |
+| `T`, `p`, `sigma_y` seule… | un tableau par composante |
+
+Un regroupement demande au moins deux composantes d'une même base, toutes de
+la même forme. `sigma_y` seule (une limite d'élasticité) reste donc un
+scalaire, et une base qui mêle `q_x` et `q_xy` garde ses composantes séparées.
+Les composantes absentes valent 0. ParaView affiche les vrais noms des
+composantes (`u_x`, `u_y`, `u_z`).
+
+### Voir la déformée dans ParaView
+
+1. Ouvrir le `.vtm`, ou le `.vtm.series` d'une série.
+2. Appliquer le filtre *Warp By Vector*, vecteur `u`.
+3. Régler *Scale Factor* : 1 donne la déformée réelle, davantage l'amplifie.
+
+Les points écrits sont ceux de la configuration active, c'est-à-dire la
+référence après un `step_by_step` : *Warp By Vector* les déplace de `u`. Une
+contrainte portée par les cellules se colore sur la déformée.
+
+### Séries en temps
+
+Une `Evolution` de champs en temps `t` (`abscissa_type="t"`, le nom du temps
+de `step_by_step`) donne une série :
+
+- `path` est l'index `.vtm.series`, que ParaView ouvre comme un seul jeu de
+  données muni d'un curseur de temps ;
+- chaque temps `k` a son `.vtm`, `stem/stem_000k.vtm`, qui renvoie à ses
+  `.vtu`, `stem/<maillage>_000k.vtu` ;
+- toutes les évolutions ont les mêmes temps. Un champ fixe est écrit à chaque
+  temps, pour rester visible sur toute la série ;
+- chaque temps porte son propre `u` : la déformée suit le curseur.
+
+Une évolution de scalaires n'a pas de place dans un fichier VTK et est
+refusée, comme une évolution dans une autre variable que `t`, ou deux
+évolutions à des temps différents.
+
+### Fichiers écrits
+
+| Appel | Fichiers |
+|---|---|
+| `export_vtm({"plaque": p, "bas": b}, champs, "plaque.vtm")` | `plaque.vtm`, `plaque/plaque.vtu`, `plaque/bas.vtu` |
+| `export_vtm({"plaque": p, "bas": b}, [evolution], "essai.vtm.series")`, deux temps | `essai.vtm.series`, `essai/essai_0000.vtm`, `essai/essai_0001.vtm`, `essai/plaque_0000.vtu`, `essai/plaque_0001.vtu`, `essai/bas_0000.vtu`, `essai/bas_0001.vtu` |
+
+`stem` est le nom de `path` jusqu'à son premier point. Le `.vtu` d'un maillage
+prend son nom, chaque caractère hors `[A-Za-z0-9._-]` devenant `_` ; deux
+maillages qui donneraient le même fichier sont refusés. `binary=True` écrit
+les nombres en binaire brut petit-boutiste à la fin de chaque `.vtu` : bien
+plus petit et plus rapide à lire. La fonction rend la liste des fichiers
+écrits, celui à ouvrir en dernier.
+
+Tous les refus ont lieu avant l'écriture du premier fichier. Les fichiers
+sont écrits au fil de l'eau : la géométrie d'un maillage est mise en forme
+une fois pour tous les temps, puis les tableaux de valeurs l'un après l'autre.
+
+Côté Rust : `ops::export::vtm::write(groups, fields, path, encoding)`, où
+`fields` est une liste de `VtkField` (`Node`, `Element`, `Evolution`).
 
 ## Échanger avec gmsh et Salome (`to_gmsh`, `to_medcoupling`)
 
@@ -404,7 +500,7 @@ aucun des deux, ils ne sont importés qu'à l'appel de ces fonctions.
 
 ## Notes techniques
 
-- Le rendu utilise l'algorithme du **peintre** : projection 3D → 2D, tri des triangles par profondeur moyenne (du plus lointain au plus proche), puis dessin des facettes pleines **opaques** suivies des arêtes noires en superposition. L'opacité assure l'élimination des faces cachées (les facettes proches recouvrent les lointaines) ; c'est ce qui fait qu'un solide 3D se lit comme un solide et non comme une coque transparente. Coût : `O(n log n)` à chaque rafraîchissement, raisonnable jusqu'à quelques milliers de cellules. Pour des maillages plus lourds ou un post-traitement avancé, exporter vers ParaView avec `export_vtk` (voir ci-dessus).
+- Le rendu utilise l'algorithme du **peintre** : projection 3D → 2D, tri des triangles par profondeur moyenne (du plus lointain au plus proche), puis dessin des facettes pleines **opaques** suivies des arêtes noires en superposition. L'opacité assure l'élimination des faces cachées (les facettes proches recouvrent les lointaines) ; c'est ce qui fait qu'un solide 3D se lit comme un solide et non comme une coque transparente. Coût : `O(n log n)` à chaque rafraîchissement, raisonnable jusqu'à quelques milliers de cellules. Pour des maillages plus lourds ou un post-traitement avancé, exporter vers ParaView avec `export_vtm` ou `export_vtk` (voir ci-dessus).
 - Limite connue de l'algorithme du peintre : pour un solide **fortement non convexe**, le tri par profondeur moyenne peut mal ordonner deux facettes qui se chevauchent en profondeur. C'est inhérent à la méthode ; un *z-buffer* par pixel le corrigerait, au prix d'un rendu non vectoriel.
 - Le balayage axisymétrique (`revolve`) multiplie le nombre de primitives par le nombre de secteurs, mais **seulement sur le bord** de la section (les arêtes intérieures ne balaient rien) : le coût reste proportionnel au périmètre, pas à la surface. Une section partielle ajoute en plus une copie de la section à chaque extrémité.
 - L'export reste **portable Linux ↔ Windows** : tout le rendu se fait en CPU, sans pilote GPU. Le binaire `viz-interactive` nécessite en revanche un serveur d'affichage (X11, Wayland ou Windows) à l'exécution — ce qui est attendu pour une fenêtre interactive.

@@ -412,6 +412,7 @@ quelles d'un langage à l'autre. Voir
 | `write_vtk_series(mesh: &Mesh, evolution: &Evolution, path: &Path, encoding: VtkEncoding) -> Vec<PathBuf>` | `export_vtk(mesh, path, field=evolution, binary=False) -> None` |
 | `to_arrays(groups: &[(String, &Mesh)], node_fields: &[&NodeField], element_fields: &[(&ElementField, ElementLayout)], order: NodeOrder, first_tag: i64) -> Exported` | `to_arrays(groups, *, node_fields=[], element_fields=[], gauss=False, order="pyrucast", first_tag=1) -> dict` |
 | `vtk_mesh_string` / `vtk_node_field_string` / `vtk_element_field_string` (le fichier VTK dans une `String`) | — |
+| `vtm::write(groups: &[(String, &Mesh)], fields: &[VtkField], path: &Path, encoding: VtkEncoding) -> Vec<PathBuf>` | `export_vtm(meshes, fields, path, *, binary=False) -> list[str]` |
 | — (exige l'interpréteur) | `to_gmsh(meshes, fields=None, *, model_name="pyrucast") -> str` |
 | — (exige l'interpréteur) | `to_medcoupling(meshes, fields=None, *, mesh_name="mesh", gauss=True) -> MEDFileData` |
 

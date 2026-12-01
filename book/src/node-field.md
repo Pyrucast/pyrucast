@@ -241,7 +241,7 @@ Ces champs sont ensuite **consommés** :
   `displace_from`, qui traitent une fois un nœud partagé ;
 - par `pyrucast.model.update_contact`, les réductions de `pyrucast.measure`
   (`integral`, `xtx`, `xty`), l'export (`pyrucast.export.to_arrays(…,
-  node_fields=[…])`, `export_vtk`) et le tracé.
+  node_fields=[…])`, `export_vtm`, `export_vtk`) et le tracé.
 
 ## Ce qui est mis en cache
 

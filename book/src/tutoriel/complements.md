@@ -76,9 +76,11 @@ pyrucast échange avec trois outils externes :
 - **MED** (Salome, code_aster) au travers de medcoupling — maillages, groupes,
   champs aux nœuds, aux mailles et aux points de Gauss, séries temporelles
   (`pyrucast.mesh.from_medcoupling`, `pyrucast.export.to_medcoupling`) ;
-- **VTK** pour ParaView, dans l'ancien format `.vtk`, en texte ou en
-  binaire, et séries temporelles (`pyrucast.export.export_vtk`) — voir la fin
-  du script de barre plus haut.
+- **VTK** pour ParaView : le format XML multiblock, un bloc par maillage
+  nommé, plusieurs champs par fichier, le déplacement en vecteur pour
+  *Warp By Vector* et les séries temporelles (`pyrucast.export.export_vtm`) ;
+  ou l'ancien format `.vtk`, en texte ou en binaire, et séries temporelles
+  (`pyrucast.export.export_vtk`) — voir la fin du script de barre plus haut.
 
 Un calcul se sauvegarde et se relit avec `pyrucast.save` et `pyrucast.load` :
 la page [Thermique non linéaire](thermique-non-lineaire.md) écrit un fichier
@@ -88,8 +90,9 @@ que relisent les pages
 [Plasticité](plasticite.md).
 
 > **Non disponible dans pyrucast.** Pas d'échange Nastran/Abaqus, pas de
-> format CSV/Excel dédié pour les listes ou les tables. L'export VTK n'écrit
-> que l'ancien format `.vtk` (pas de `.vtu`), et un seul champ par fichier.
+> format CSV/Excel dédié pour les listes ou les tables. VTK ne connaît pas de
+> valeur au point de Gauss : un champ aux éléments y sort en moyenne par
+> maille, et MED (`to_medcoupling`) garde les points de Gauss.
 
 ## Développer sur pyrucast
 

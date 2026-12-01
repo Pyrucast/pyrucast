@@ -108,7 +108,7 @@ Le fichier est le même sous Linux et sous Windows : entiers rangés dans un ord
 
 ## Ce n'est pas un format d'échange
 
-Un fichier `.pyr` est le format de **session** de pyrucast : il sert à reprendre un calcul, pas à le donner à un autre logiciel. Pour cela, [`export_vtk`](visualization.md#export-vers-paraview-export_vtk) écrit un fichier que ParaView lit, et [`to_gmsh`](reference/export.md#export-to_gmsh) et [`to_medcoupling`](reference/export.md#export-to_medcoupling) passent maillages et champs à gmsh et à MED.
+Un fichier `.pyr` est le format de **session** de pyrucast : il sert à reprendre un calcul, pas à le donner à un autre logiciel. Pour cela, [`export_vtm`](visualization.md#export-multiblock-pour-paraview-export_vtm) et [`export_vtk`](visualization.md#export-vers-paraview-export_vtk) écrivent des fichiers que ParaView lit, et [`to_gmsh`](reference/export.md#export-to_gmsh) et [`to_medcoupling`](reference/export.md#export-to_medcoupling) passent maillages et champs à gmsh et à MED.
 
 Les deux usages tirent en sens contraire. Un format d'échange décrit des maillages et des champs pour des logiciels qui ne connaissent pas pyrucast : le graphe de ses objets — modèles, matrices, évolutions, zones et supports partagés — n'y a pas sa place, et la garantie du haut de cette page s'y perdrait. Un format de session n'est lu que par pyrucast : il suit ses objets tels qu'ils sont, et son numéro de format change avec eux.
 

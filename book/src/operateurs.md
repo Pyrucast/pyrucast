@@ -206,7 +206,8 @@ mesh.from_arrays}}
 ### Écrire un maillage et ses champs
 
 {{#pysummary
-export.export_vtk export.to_gmsh export.to_medcoupling export.to_arrays}}
+export.export_vtm export.export_vtk export.to_gmsh export.to_medcoupling
+export.to_arrays}}
 
 Voir aussi [Visualisation](visualization.md).
 
