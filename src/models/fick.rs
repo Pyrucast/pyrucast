@@ -145,37 +145,6 @@ const ANISOTROPIC_3D: &[&str] = &[
     "D_11", "D_12", "D_13", "D_22", "D_23", "D_33", "V1X", "V1Y", "V1Z", "V2X", "V2Y", "V2Z",
 ];
 
-/// The material contract of a symmetry, **with the species** carried by every
-/// diffusivity and by nothing else.
-///
-/// The species follows `D` and the direction index goes last (`D_H2_1`,
-/// `D_H2_11`), as in `grad_c_H2_x` and `j_H2_x`. The axes `V1X…V2Z` keep their
-/// bare names: they are the medium's frame, shared by everything that diffuses
-/// through it.
-fn material_contract(symmetry: MaterialSymmetry, space_dim: usize, species: &str) -> Vec<String> {
-    static_contract(symmetry, space_dim)
-        .iter()
-        .map(|name| {
-            if let Some(index) = name.strip_prefix('D') {
-                format!("D_{species}{index}")
-            } else {
-                (*name).to_string()
-            }
-        })
-        .collect()
-}
-
-/// The species-free contract, one table per symmetry.
-fn static_contract(symmetry: MaterialSymmetry, space_dim: usize) -> &'static [&'static str] {
-    match (symmetry, space_dim) {
-        (MaterialSymmetry::Isotropic, _) => MATERIAL_COMPONENTS,
-        (MaterialSymmetry::Orthotropic, 2) => ORTHOTROPIC_2D,
-        (MaterialSymmetry::Orthotropic, _) => ORTHOTROPIC_3D,
-        (MaterialSymmetry::Anisotropic, 2) => ANISOTROPIC_2D,
-        (MaterialSymmetry::Anisotropic, _) => ANISOTROPIC_3D,
-    }
-}
-
 /// Axis suffixes for the vector components, indexed by spatial direction.
 const AXES: [&str; 3] = ["x", "y", "z"];
 
@@ -400,11 +369,27 @@ impl Domain for Fick {
         self.fespace.clone()
     }
 
-    /// Every diffusivity carries the species, before the direction index
-    /// (`D_H2`, `D_H2_1`, `D_H2_11`); the material axes `V1X…V2Z` keep their
-    /// bare names, being the medium's frame rather than the species' business.
+    /// The contract of the symmetry in this space, **with the species**
+    /// carried by every diffusivity and by nothing else. The species follows
+    /// `D` and the direction index goes last (`D_H2`, `D_H2_1`, `D_H2_11`), as
+    /// in `grad_c_H2_x` and `j_H2_x`. The material axes `V1X…V2Z` keep their
+    /// bare names: they are the medium's frame, shared by everything that
+    /// diffuses through it.
     fn material_components(&self) -> Vec<String> {
-        material_contract(self.symmetry, self.space_dim, &self.species)
+        let contract = match (self.symmetry, self.space_dim) {
+            (MaterialSymmetry::Isotropic, _) => MATERIAL_COMPONENTS,
+            (MaterialSymmetry::Orthotropic, 2) => ORTHOTROPIC_2D,
+            (MaterialSymmetry::Orthotropic, _) => ORTHOTROPIC_3D,
+            (MaterialSymmetry::Anisotropic, 2) => ANISOTROPIC_2D,
+            (MaterialSymmetry::Anisotropic, _) => ANISOTROPIC_3D,
+        };
+        contract
+            .iter()
+            .map(|name| match name.strip_prefix('D') {
+                Some(index) => format!("D_{}{index}", self.species),
+                None => (*name).to_string(),
+            })
+            .collect()
     }
 
     /// `poro` — required only by the storage (mass) matrix, never by the

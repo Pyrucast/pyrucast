@@ -129,18 +129,6 @@ const ANISOTROPIC_3D: &[&str] = &[
     "k_11", "k_12", "k_13", "k_22", "k_23", "k_33", "V1X", "V1Y", "V1Z", "V2X", "V2Y", "V2Z",
 ];
 
-/// The material contract of a symmetry in a space of dimension `space_dim` —
-/// disjoint component sets, so an isotropic and an orthotropic conduction zone
-/// resolve separately on one mesh (see [`crate::ops::matrix::assemble_kind`]).
-fn material_contract(symmetry: MaterialSymmetry, space_dim: usize) -> &'static [&'static str] {
-    match (symmetry, space_dim) {
-        (MaterialSymmetry::Isotropic, _) => MATERIAL_COMPONENTS,
-        (MaterialSymmetry::Orthotropic, 2) => ORTHOTROPIC_2D,
-        (MaterialSymmetry::Orthotropic, _) => ORTHOTROPIC_3D,
-        (MaterialSymmetry::Anisotropic, 2) => ANISOTROPIC_2D,
-        (MaterialSymmetry::Anisotropic, _) => ANISOTROPIC_3D,
-    }
-}
 /// Extra material components consumed **only** by the heat-capacity (mass)
 /// matrix: density `rho` and specific heat `cp` (so the volumetric heat capacity
 /// is `ρ·cp`). Optional — the conductivity assembly does not need them.
@@ -362,8 +350,17 @@ impl Domain for HeatConduction {
         self.fespace.clone()
     }
 
+    /// The contract of the symmetry in this space — disjoint component sets,
+    /// so an isotropic and an orthotropic conduction zone resolve separately
+    /// on one mesh (see [`crate::ops::matrix::assemble_kind`]).
     fn material_components(&self) -> Vec<String> {
-        owned_components(material_contract(self.symmetry, self.space_dim))
+        owned_components(match (self.symmetry, self.space_dim) {
+            (MaterialSymmetry::Isotropic, _) => MATERIAL_COMPONENTS,
+            (MaterialSymmetry::Orthotropic, 2) => ORTHOTROPIC_2D,
+            (MaterialSymmetry::Orthotropic, _) => ORTHOTROPIC_3D,
+            (MaterialSymmetry::Anisotropic, 2) => ANISOTROPIC_2D,
+            (MaterialSymmetry::Anisotropic, _) => ANISOTROPIC_3D,
+        })
     }
 
     /// `rho` + `cp` — required only by the heat-capacity (mass) matrix, never by
