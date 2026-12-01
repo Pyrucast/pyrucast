@@ -46,7 +46,7 @@ use crate::handle::Handle;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 
-/// Reverse the orientation of **every** cell of `mesh` (cast3m `INVE`).
+/// Reverse the orientation of **every** cell of `mesh`.
 ///
 /// Each cell is rewritten through [`ElementType::reversal_permutation`]: a
 /// surface cell's winding is flipped, a segment is traversed the other way, a
@@ -119,7 +119,7 @@ pub fn invert(mesh: &Mesh) -> Result<Mesh> {
     Ok(result)
 }
 
-/// Harmonise the orientation of `mesh`'s cells (cast3m `ORIE`).
+/// Harmonise the orientation of `mesh`'s cells.
 ///
 /// Cells that share a facet are made **consistently oriented** (all normals of
 /// a surface point the same way, all segments of a curve run head-to-tail, all

@@ -115,14 +115,14 @@ pub use kernel::CellGeom;
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MatrixKind {
-    /// Stiffness / conductivity `K` — `∫ Bᵀ D B` (Cast3M `RIGI` / `COND`).
+    /// Stiffness / conductivity `K` — `∫ Bᵀ D B`.
     #[default]
     Stiffness,
-    /// Mass / capacity `M` — `∫ ρ Nᵀ N` (Cast3M `MASS` / `CAPA`).
+    /// Mass / capacity `M` — `∫ ρ Nᵀ N`.
     Mass,
-    /// Geometric (initial-stress) stiffness `K_g` — `∫ Gᵀ σ̂ G` (Cast3M `KSIG`).
+    /// Geometric (initial-stress) stiffness `K_g` — `∫ Gᵀ σ̂ G`.
     Geometric,
-    /// Consistent tangent `K_t` — `∫ Bᵀ D_alg B` (Cast3M `KTAN`).
+    /// Consistent tangent `K_t` — `∫ Bᵀ D_alg B`.
     Tangent,
 }
 
@@ -928,7 +928,7 @@ pub trait SubModelKind: Sync {
     }
 
     /// Local internal-force vector of one cell — the pure, sequential kernel
-    /// that applies `Bᵀ` to the stress (Cast3m `BSIG`). It is the **transpose**
+    /// that applies `Bᵀ` to the stress. It is the **transpose**
     /// of this physics' deformation operator `B` (the same `B` behind its
     /// [`crate::ops::element_field::deformation`](fn@crate::ops::element_field::deformation) /
     /// [`crate::ops::element_field::beam_deformation`](fn@crate::ops::element_field::beam_deformation)),
@@ -2250,7 +2250,7 @@ pub trait Behavior: Domain {
         out: &mut [f64],
     ) -> Result<()>;
 
-    /// Integrate the constitutive law (Cast3m `COMP`). **Provided**: drives the
+    /// Integrate the constitutive law. **Provided**: drives the
     /// point kernel [`integrate_point`](Self::integrate_point) in parallel over
     /// the behaviour FE subspace via [`kernel::element_pointwise`].
     ///

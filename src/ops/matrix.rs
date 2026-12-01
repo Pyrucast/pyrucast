@@ -446,8 +446,8 @@ fn build_contribution(
     Ok(blocks)
 }
 
-/// Assemble the consistent **mass** matrix `M` for `model` (Cast3M `MASS`), or
-/// the **heat-capacity** matrix `C` for a thermal model (Cast3M `CAPA`).
+/// Assemble the consistent **mass** matrix `M` for `model`, or the
+/// **heat-capacity** matrix `C` for a thermal model.
 ///
 /// Mechanics contributes `M = ∫ ρ Nᵀ N` (material `rho`); heat conduction
 /// contributes `C = ∫ ρ cp Nᵀ N` (material `rho`, `cp`). A physics with no mass
@@ -491,8 +491,8 @@ pub fn mass(model: &Model, materials: &ElementField) -> Result<Matrix> {
     )
 }
 
-/// Assemble the **geometric (initial-stress) stiffness** `K_g` for `model`
-/// (Cast3M `KSIG`): `K_g = ∫ Gᵀ σ̂ G`, the stress-stiffening term for buckling
+/// Assemble the **geometric (initial-stress) stiffness** `K_g` for `model`:
+/// `K_g = ∫ Gᵀ σ̂ G`, the stress-stiffening term for buckling
 /// and prestress analyses.
 ///
 /// `stress` is the current Cauchy-stress [`ElementField`] (Voigt-named
@@ -543,7 +543,7 @@ pub fn geometric(model: &Model, materials: &ElementField, stress: &ElementField)
 }
 
 /// Assemble the **consistent (algorithmic) tangent** `K_t = ∫ Bᵀ D_alg B` for
-/// `model` (Cast3M `KTAN`) — the operator that gives quadratic Newton
+/// `model` — the operator that gives quadratic Newton
 /// convergence for a non-linear law.
 ///
 /// `D_alg` is evaluated **at the Gauss point**, from the inputs
@@ -606,8 +606,8 @@ pub fn tangent(
     )
 }
 
-/// **Lump** an assembled matrix into a diagonal one by **row-sum concentration**
-/// (Cast3M `LUMP`): each diagonal entry becomes the sum of its row, every
+/// **Lump** an assembled matrix into a diagonal one by **row-sum concentration**:
+/// each diagonal entry becomes the sum of its row, every
 /// off-diagonal is dropped. Applied to a consistent mass / heat-capacity matrix
 /// it yields the diagonal (lumped) mass, which conserves the total mass
 /// (`Σ_i M_lumped[i,i] = Σ_ij M[i,j]`) — the cheap, decoupled form used by

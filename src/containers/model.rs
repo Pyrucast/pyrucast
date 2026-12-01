@@ -1890,7 +1890,7 @@ impl SubModel {
             .and_then(|c| c.multiplier_mesh().coords().ok())
     }
 
-    /// Integrate this sub-model's constitutive law (Cast3m `COMP`), stepping
+    /// Integrate this sub-model's constitutive law, stepping
     /// A → B. The caller ([`crate::ops::element_field::behavior::integrate`]) supplies the
     /// matching per-zone end-of-step `deformation` ε(B) (from
     /// [`crate::ops::element_field::gradient`] / [`crate::ops::element_field::deformation`]),

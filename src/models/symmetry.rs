@@ -56,9 +56,9 @@ use serde::{Deserialize, Serialize};
 
 /// Which material symmetry the coefficients of a physics obey.
 ///
-/// Mirrors Cast3M, where `ISOTROPE` / `ORTHOTROPE` / `ANISOTROPE` qualifies the
-/// **material** of a formulation rather than naming a different kinematics — hence an
-/// axis carried by the existing physics, not three duplicated ones.
+/// The symmetry qualifies the **material** of a formulation rather than naming
+/// a different kinematics — hence an axis carried by the existing physics, not
+/// three duplicated ones.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
