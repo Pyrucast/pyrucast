@@ -871,6 +871,10 @@ pub(crate) enum ShearLaw {
 
 /// A cell's section, read **once** from one row of its material: the
 /// constants its laws are built from, in the facet's local axes.
+// `Isotropic` carries three numbers and `Orthotropic` a 6×6 law. Boxing would
+// even the two out at the price of one heap allocation per cell, in kernels
+// where everything else lives on the stack, as `BendingSetup` does.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Section {
     /// The isotropic constants, read as they are: the laws come from
     /// [`thick::membrane_law`] and its siblings, unchanged.
