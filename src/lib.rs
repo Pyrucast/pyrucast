@@ -268,6 +268,7 @@ fn _pyrucast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py::ops::mesh::read_gmsh, m)?)?;
     m.add_function(wrap_pyfunction!(py::ops::mesh::read_gmsh_str, m)?)?;
     m.add_function(wrap_pyfunction!(py::ops::export::export_vtk, m)?)?;
+    m.add_function(wrap_pyfunction!(py::ops::export::export_vtm, m)?)?;
     m.add_function(wrap_pyfunction!(py::ops::export::to_arrays, m)?)?;
     m.add_function(wrap_pyfunction!(py::ops::mesh::consolidate, m)?)?;
     m.add_function(wrap_pyfunction!(py::ops::node_field::consolidate, m)?)?;

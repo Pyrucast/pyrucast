@@ -178,6 +178,7 @@ PYTHON_ONLY = {
     "integral": "dispatched by type onto `measure::integral` / `integral_element`",
     "integrate_behavior": "qualified name of `element_field::behavior::integrate`",
     "export_vtk": "qualified name of `export::vtk::write`",
+    "export_vtm": "qualified name of `export::vtm::write`",
     "xtx": "primitive of the `Field` trait, exposed as a reduction operator",
     "xty": "primitive of the `Field` trait, exposed as a reduction operator",
     # The only entry that is not a plain renaming: `from_gmsh` needs a live

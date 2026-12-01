@@ -79,6 +79,125 @@ pub fn export_vtk(
     Ok(())
 }
 
+/// Write meshes and fields to VTK XML multiblock files for ParaView.
+///
+/// Each mesh is a block: ParaView lists the meshes by name and shows, hides or
+/// extracts each one. Several fields go into one file, and components named
+/// like a vector or a tensor make one array, so that *Warp By Vector* deforms
+/// the mesh by the displacement `u`. An `Evolution` makes a time series.
+///
+/// # Parameters
+///
+/// - `meshes`: a `dict` from block name to `Mesh`, all on one `Coords`; or a
+///   `Mesh` alone, one block named after `path` up to its first dot. Each
+///   block is a `.vtu` holding the cells of its mesh and the nodes they
+///   reference; points are the active configuration of the `Coords`, a 2-D
+///   one completed with `z = 0`.
+/// - `fields`: a list of `NodeField`, `ElementField` and `Evolution`, `[]` for
+///   the geometry alone. A zone lands on a sub-mesh when it stands on it: a
+///   `NodeField` zone on the sub-mesh's POI1 companion, an `ElementField`
+///   zone on a space built on the sub-mesh; it is skipped otherwise. An array
+///   is present on a block when one of its sub-meshes carries it, and reads
+///   `0` on the points or cells the others hold. An `ElementField` gives the
+///   mean of each cell's Gauss values. An `Evolution` tabulates node or
+///   element fields in time `t` (`abscissa_type="t"`), all evolutions at the
+///   same times; a fixed field is written at every time.
+/// - `path`: the file ParaView opens. Without evolution, the `.vtm`; the
+///   `.vtu` go to the folder `stem/` next to it, `stem` being the name of
+///   `path` up to its first dot. With an evolution, the `.vtm.series` index;
+///   time `k` gets `stem/stem_000k.vtm` and its `stem/<mesh>_000k.vtu`. A
+///   `.vtu` takes its mesh's name, each character outside `[A-Za-z0-9._-]`
+///   turned to `_`.
+/// - `binary`: `False` writes text; `True` appends raw little-endian numbers,
+///   much smaller and faster to read for a large mesh.
+///
+/// Components are grouped by their names, cut at the last `_`: a base with at
+/// least two components whose suffixes all fall in `x, y, z` makes a
+/// 3-component vector (`u_x, u_y` give `u`, with `u_z = 0`), in
+/// `xx, yy, zz, xy, yz, xz` a 6-component symmetric tensor in that order,
+/// among the nine `xx … zz` a 9-component tensor row by row; missing
+/// components read `0`. Every other component is an array of its own.
+///
+/// # Returns
+///
+/// The files written: the `.vtu`, then the `.vtm`, then the index of a series.
+///
+/// # Raises
+///
+/// - `TypeError` if `meshes` is neither a `Mesh` nor a `dict` of `Mesh`, or if
+///   `fields` holds anything else than a `NodeField`, an `ElementField` or an
+///   `Evolution`.
+/// - `RuntimeError`, before any file is written, for an evolution of scalars,
+///   in another variable than `t`, or at other times than another one; for a
+///   component carried twice on one support; for meshes on different
+///   `Coords`; for two meshes writing one file. Also if a file cannot be
+///   written.
+#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
+#[pyfunction]
+#[pyo3(signature = (meshes, fields, path, *, binary=false))]
+pub fn export_vtm(
+    meshes: &Bound<'_, PyAny>,
+    fields: Vec<Bound<'_, PyAny>>,
+    path: &str,
+    binary: bool,
+) -> PyResult<Vec<String>> {
+    use crate::ops::export::vtm::{self, VtkField};
+    use crate::ops::export::VtkEncoding;
+    let path = Path::new(path);
+    let named: Vec<(String, PyRef<'_, PyMesh>)> =
+        if let Ok(mesh) = meshes.extract::<PyRef<PyMesh>>() {
+            vec![(vtm::stem(path).to_string(), mesh)]
+        } else if let Ok(dict) = meshes.cast::<PyDict>() {
+            dict.iter()
+                .map(|(k, v)| Ok((k.extract::<String>()?, v.extract::<PyRef<PyMesh>>()?)))
+                .collect::<PyResult<_>>()?
+        } else {
+            return Err(PyTypeError::new_err(
+                "meshes must be a Mesh or a dict of Mesh",
+            ));
+        };
+    let groups: Vec<(String, &Mesh)> = named.iter().map(|(k, m)| (k.clone(), &m.inner)).collect();
+    enum Held<'py> {
+        Node(PyRef<'py, PyNodeField>),
+        Element(PyRef<'py, PyElementField>),
+        Evolution(PyRef<'py, PyEvolution>),
+    }
+    let held = fields
+        .iter()
+        .map(|f| {
+            if let Ok(x) = f.extract::<PyRef<PyNodeField>>() {
+                Ok(Held::Node(x))
+            } else if let Ok(x) = f.extract::<PyRef<PyElementField>>() {
+                Ok(Held::Element(x))
+            } else if let Ok(x) = f.extract::<PyRef<PyEvolution>>() {
+                Ok(Held::Evolution(x))
+            } else {
+                Err(PyTypeError::new_err(
+                    "fields must hold NodeField, ElementField or Evolution",
+                ))
+            }
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let fields: Vec<VtkField<'_>> = held
+        .iter()
+        .map(|h| match h {
+            Held::Node(x) => VtkField::Node(&x.inner),
+            Held::Element(x) => VtkField::Element(&x.inner),
+            Held::Evolution(x) => VtkField::Evolution(&x.inner),
+        })
+        .collect();
+    let encoding = if binary {
+        VtkEncoding::Binary
+    } else {
+        VtkEncoding::Ascii
+    };
+    let written = vtm::write(&groups, &fields, path, encoding)?;
+    Ok(written
+        .into_iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect())
+}
+
 /// Lay meshes and fields out as flat arrays, the shape `mesh.from_arrays` reads.
 ///
 /// It is the one exit every exchange format goes through

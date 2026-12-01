@@ -68,6 +68,7 @@ __all__ = [
     "embedded",
     "exp",
     "export_vtk",
+    "export_vtm",
     "external_forces",
     "extrude",
     "fick",
@@ -7664,6 +7665,63 @@ def export_vtk(mesh: Mesh, path: builtins.str, field: typing.Optional[typing.Any
     
     - `TypeError` if `field` is none of the types above.
     - `RuntimeError` if a file cannot be written.
+    """
+
+def export_vtm(meshes: typing.Any, fields: typing.Sequence[typing.Any], path: builtins.str, *, binary: builtins.bool = False) -> builtins.list[builtins.str]:
+    r"""
+    Write meshes and fields to VTK XML multiblock files for ParaView.
+    
+    Each mesh is a block: ParaView lists the meshes by name and shows, hides or
+    extracts each one. Several fields go into one file, and components named
+    like a vector or a tensor make one array, so that *Warp By Vector* deforms
+    the mesh by the displacement `u`. An `Evolution` makes a time series.
+    
+    # Parameters
+    
+    - `meshes`: a `dict` from block name to `Mesh`, all on one `Coords`; or a
+      `Mesh` alone, one block named after `path` up to its first dot. Each
+      block is a `.vtu` holding the cells of its mesh and the nodes they
+      reference; points are the active configuration of the `Coords`, a 2-D
+      one completed with `z = 0`.
+    - `fields`: a list of `NodeField`, `ElementField` and `Evolution`, `[]` for
+      the geometry alone. A zone lands on a sub-mesh when it stands on it: a
+      `NodeField` zone on the sub-mesh's POI1 companion, an `ElementField`
+      zone on a space built on the sub-mesh; it is skipped otherwise. An array
+      is present on a block when one of its sub-meshes carries it, and reads
+      `0` on the points or cells the others hold. An `ElementField` gives the
+      mean of each cell's Gauss values. An `Evolution` tabulates node or
+      element fields in time `t` (`abscissa_type="t"`), all evolutions at the
+      same times; a fixed field is written at every time.
+    - `path`: the file ParaView opens. Without evolution, the `.vtm`; the
+      `.vtu` go to the folder `stem/` next to it, `stem` being the name of
+      `path` up to its first dot. With an evolution, the `.vtm.series` index;
+      time `k` gets `stem/stem_000k.vtm` and its `stem/<mesh>_000k.vtu`. A
+      `.vtu` takes its mesh's name, each character outside `[A-Za-z0-9._-]`
+      turned to `_`.
+    - `binary`: `False` writes text; `True` appends raw little-endian numbers,
+      much smaller and faster to read for a large mesh.
+    
+    Components are grouped by their names, cut at the last `_`: a base with at
+    least two components whose suffixes all fall in `x, y, z` makes a
+    3-component vector (`u_x, u_y` give `u`, with `u_z = 0`), in
+    `xx, yy, zz, xy, yz, xz` a 6-component symmetric tensor in that order,
+    among the nine `xx … zz` a 9-component tensor row by row; missing
+    components read `0`. Every other component is an array of its own.
+    
+    # Returns
+    
+    The files written: the `.vtu`, then the `.vtm`, then the index of a series.
+    
+    # Raises
+    
+    - `TypeError` if `meshes` is neither a `Mesh` nor a `dict` of `Mesh`, or if
+      `fields` holds anything else than a `NodeField`, an `ElementField` or an
+      `Evolution`.
+    - `RuntimeError`, before any file is written, for an evolution of scalars,
+      in another variable than `t`, or at other times than another one; for a
+      component carried twice on one support; for meshes on different
+      `Coords`; for two meshes writing one file. Also if a file cannot be
+      written.
     """
 
 def external_forces(model: Model, materials: ElementField) -> NodeField:

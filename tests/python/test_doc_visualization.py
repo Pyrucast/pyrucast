@@ -200,6 +200,36 @@ pyrucast.export.export_vtk(mesh, "chauffe.vtk.series", field=chauffe, binary=Tru
 print(chauffe.shared_abscissas(), len(chauffe.frames()))  # [0.0, 30.0] 2
 # ANCHOR_END: vtk_serie
 
+# ── export vtm ─────────────────────────────────────────────
+
+coords = pyrucast.Coords(2)
+gauche, droite = coords.add_node([0.0, 0.0]), coords.add_node([2.0, 0.0])
+bas = pyrucast.mesh.line(gauche, droite, 4)
+plaque = pyrucast.mesh.extrude(bas, [0.0, 1.0], 2)
+repos = pyrucast.NodeField(plaque, ["u_x", "u_y"])
+deplacement = pyrucast.NodeField(plaque, ["u_x", "u_y"])
+contraintes = pyrucast.ElementField(
+    pyrucast.FiniteElementSpace(plaque),
+    ["sigma_xx", "sigma_yy", "sigma_zz", "sigma_xy"],
+)
+# ANCHOR: export-export_vtm
+import pyrucast
+
+# Two named meshes: two blocks ParaView lists, shows and hides by name.
+pieces = {"plaque": plaque, "bas": bas}
+# u_x, u_y make the vector u (for Warp By Vector), sigma_xx … sigma_xy a
+# symmetric tensor: both in the same files.
+pyrucast.export.export_vtm(pieces, [deplacement, contraintes], "plaque.vtm")
+# → plaque.vtm, plaque/plaque.vtu, plaque/bas.vtu
+
+# An Evolution in time t: one .vtm per time, and the index ParaView opens.
+histoire = pyrucast.Evolution([(0.0, repos), (1.0, deplacement)], abscissa_type="t")
+pyrucast.export.export_vtm(
+    pieces, [histoire, contraintes], "essai.vtm.series", binary=True
+)
+# → essai.vtm.series, essai/essai_0000.vtm, essai/plaque_0000.vtu, …
+# ANCHOR_END: export-export_vtm
+
 # ── Évolutions ──────────────────────────────────────────────────────────────
 
 
