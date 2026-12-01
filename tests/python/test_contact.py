@@ -149,8 +149,8 @@ def test_filter_contact_keeps_the_contacts_alone():
     assert len(model.exclude("contact")) == len(model) - 1
 
 
-def test_a_contact_holds_displacements_only():
-    """Two diffused species give one unknown per dimension, but no body: a
+def test_a_contact_needs_the_displacements():
+    """Two diffused species give one unknown per dimension, but no `u_x`: a
     contact on them is refused."""
     c = pyrucast.Coords(2)
     a = c.add_node([0.0, 0.0])

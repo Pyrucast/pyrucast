@@ -226,8 +226,7 @@ pub fn embedded(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `target` has no displacement of the space, or if its
-/// displacements are not those of a mechanical model.
+/// `RuntimeError` if `target` has no displacement of the space.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (slave, master, target, smooth_normals=false))]

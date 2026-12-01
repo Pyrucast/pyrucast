@@ -71,7 +71,6 @@ use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::tensor::primal_name;
-use crate::models::transfer::constrained_physics;
 use crate::models::{
     Constraint, ConstraintTerm, Contribution, MatrixKind, Physics, Relation, RelationSense,
     SubModelKind, IMPOSED, MULTIPLIER,
@@ -177,8 +176,7 @@ impl Contact {
     ///
     /// # Errors
     ///
-    /// - `target` has no displacement of the space (`u_z` in 3-D, say), or its
-    ///   displacements are not those of a mechanical model;
+    /// - `target` has no displacement of the space (`u_z` in 3-D, say);
     /// - `slave` and `master` do not share a `Coords`, or `slave` carries no
     ///   node;
     /// - `master` is not a surface mesh (facet dim ≠ `sdim − 1`), or is empty;
@@ -254,17 +252,6 @@ impl Contact {
                 variable,
                 target_dual,
             });
-        }
-        // The normal is that of a body: what moves along it is a displacement.
-        if constrained_physics(target, components.iter().map(|c| c.variable.as_str()))
-            != Some(Physics::Mechanical)
-        {
-            return Err(PyrucastError::Message(
-                "Contact: the unknowns u_x, u_y… of the target are not the displacements of \
-                 a mechanical model — the exchange between two parts of a conduction or a \
-                 diffusion is an interface_transfer"
-                    .into(),
-            ));
         }
 
         // The slave support: one POI1 cell per unique slave node.

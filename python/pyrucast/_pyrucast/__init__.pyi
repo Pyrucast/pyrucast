@@ -6802,8 +6802,7 @@ def contact(slave: Mesh, master: Mesh, target: Model, smooth_normals: builtins.b
     
     # Raises
     
-    `RuntimeError` if `target` has no displacement of the space, or if its
-    displacements are not those of a mechanical model.
+    `RuntimeError` if `target` has no displacement of the space.
     """
 
 def convert(mesh: Mesh, element_type: builtins.str, alternate: builtins.bool = False) -> Mesh:
