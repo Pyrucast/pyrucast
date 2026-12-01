@@ -19,6 +19,7 @@ displaced configuration — and is also ``Model.update_contact``.
 """
 
 from ._pyrucast import (
+    acoustic_fluid,
     bernoulli,
     boundary_transfer,
     contact,
@@ -51,6 +52,7 @@ from ._pyrucast import (
 )
 
 __all__ = [
+    "acoustic_fluid",
     "bernoulli",
     "boundary_transfer",
     "contact",

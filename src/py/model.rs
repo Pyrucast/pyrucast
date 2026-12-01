@@ -46,7 +46,7 @@ impl PySubModel {
 
     /// The physics nature(s) of this sub-model as a list of tags among
     /// `"mechanical"`, `"thermal"`, `"diffusion"`, `"radiation"`,
-    /// `"constraint"` and `"contact"`. A flux or an exchange takes the nature
+    /// `"constraint"`, `"contact"`, `"acoustic"` and `"other"`. A flux or an exchange takes the nature
     /// of the model it targets; a constraint carries `"constraint"` plus that
     /// nature, or alone when its relation spans two physics; radiation carries
     /// `"thermal"` and `"radiation"`; a contact carries `"constraint"`,

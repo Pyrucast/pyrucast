@@ -158,6 +158,7 @@ pub fn physics_slice(physics: Physics) -> &'static [Physics] {
         Physics::Diffusion => &[Physics::Diffusion],
         Physics::Radiation => &[Physics::Radiation],
         Physics::Contact => &[Physics::Contact],
+        Physics::Acoustic => &[Physics::Acoustic],
     }
 }
 
@@ -190,6 +191,7 @@ pub fn constraint_physics(target: Option<Physics>) -> &'static [Physics] {
         Some(Physics::Other) => &[Physics::Constraint, Physics::Other],
         Some(Physics::Diffusion) => &[Physics::Constraint, Physics::Diffusion],
         Some(Physics::Radiation) => &[Physics::Constraint, Physics::Radiation],
+        Some(Physics::Acoustic) => &[Physics::Constraint, Physics::Acoustic],
     }
 }
 

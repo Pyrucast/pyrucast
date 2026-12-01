@@ -139,9 +139,9 @@ use crate::handle::Handle;
 use crate::models::symmetry::MaterialSymmetry;
 use crate::models::tensor::Kinematics;
 use crate::models::{
-    bernoulli, boundary_transfer, contact, damage, dirichlet, elasticity, embedded, fick, flux,
-    heat_conduction, interface_transfer, mpc, plasticity, radiation, shell, timoshenko, truss,
-    Constraint, MatrixKind, Physics, RelationSense, SubModelKind,
+    acoustic_fluid, bernoulli, boundary_transfer, contact, damage, dirichlet, elasticity, embedded,
+    fick, flux, heat_conduction, interface_transfer, mpc, plasticity, radiation, shell, timoshenko,
+    truss, Constraint, MatrixKind, Physics, RelationSense, SubModelKind,
 };
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -261,6 +261,9 @@ pub enum SubModel {
     /// Distributed load — see [`flux::Flux`]. The first variant whose whole term
     /// is on the right of `Σ f_int = Σ f_ext`.
     Flux(flux::Flux),
+    /// Acoustic fluid in pressure and potential — see
+    /// [`acoustic_fluid::AcousticFluid`].
+    AcousticFluid(acoustic_fluid::AcousticFluid),
 }
 
 impl SubModel {
@@ -316,7 +319,37 @@ impl SubModel {
             SubModel::Bernoulli(p) => p,
             SubModel::Shell(p) => p,
             SubModel::Flux(p) => p,
+            SubModel::AcousticFluid(p) => p,
         }
+    }
+
+    /// Acoustic-fluid sub-model on a volume FE subspace: unknowns `p` and
+    /// `phi`, material `rho` and `c` supplied at assembly time. See
+    /// [`acoustic_fluid::AcousticFluid::new`].
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::containers::model::SubModel;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::Physics;
+    /// # let coords = Handle::new(Coords::new(3).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TET4);
+    /// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>())?;
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
+    /// let air = SubModel::acoustic_fluid(fes.get(0)?)?;
+    /// assert_eq!(air.physics(), &[Physics::Acoustic]);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn acoustic_fluid(fespace: Handle<SubFiniteElementSpace>) -> Result<Self> {
+        Ok(SubModel::AcousticFluid(acoustic_fluid::AcousticFluid::new(
+            fespace,
+        )?))
     }
 
     /// Distributed-load sub-model on an FE subspace: `∫ φ N dΓ` into the `dual`

@@ -67,6 +67,7 @@ pub mod interface_transfer;
 pub mod mpc;
 pub mod plasticity;
 
+pub use crate::models::acoustic_fluid::acoustic_fluid;
 pub use crate::models::bernoulli::bernoulli;
 pub use crate::models::boundary_transfer::boundary_transfer;
 pub use crate::models::damage::damage_tc::damage_tc;

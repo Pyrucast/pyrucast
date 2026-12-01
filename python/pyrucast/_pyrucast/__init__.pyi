@@ -27,6 +27,7 @@ __all__ = [
     "SubModel",
     "SubNodeField",
     "abs",
+    "acoustic_fluid",
     "along",
     "arc",
     "barycenter",
@@ -5770,7 +5771,7 @@ class SubModel:
         r"""
         The physics nature(s) of this sub-model as a list of tags among
         `"mechanical"`, `"thermal"`, `"diffusion"`, `"radiation"`,
-        `"constraint"` and `"contact"`. A flux or an exchange takes the nature
+        `"constraint"`, `"contact"`, `"acoustic"` and `"other"`. A flux or an exchange takes the nature
         of the model it targets; a constraint carries `"constraint"` plus that
         nature, or alone when its relation spans two physics; radiation carries
         `"thermal"` and `"radiation"`; a contact carries `"constraint"`,
@@ -6370,6 +6371,34 @@ def abs(field: typing.Any) -> typing.Any:
     # Raises
     
     `TypeError` if `field` is none of the four field types.
+    """
+
+def acoustic_fluid(fespace: FiniteElementSpace) -> Model:
+    r"""
+    An acoustic fluid at rest: the air of a cavity, in pressure and potential.
+    
+    Two unknowns per node: the pressure `p` and the displacement potential
+    `phi`, with `u = grad phi` the displacement of the fluid and `p = rho ω² phi`.
+    The stiffness holds `∫ p q/(ρc²)` on `p` alone; the mass holds `∫ p q/c²`
+    between `p` and `phi` and `−ρ ∫ ∇phi·∇q` on `phi`, so that the coupling to
+    a structure (`pyrucast.model.fluid_structure`) is symmetric too. Rigid walls
+    are the natural condition; an opening holds `p = 0` and `phi = 0`, two
+    `pyrucast.model.dirichlet`. `pyrucast.solver.eigen` drops the rows of `phi`,
+    which carry no stiffness.
+    
+    Material: `rho` (density) and `c` (speed of sound).
+    
+    # Parameters
+    
+    - `fespace`: the FE space of the fluid, of volume cells (surface cells in 2-D).
+    
+    # Returns
+    
+    A `Model` with one sub-model per subspace of `fespace`.
+    
+    # Raises
+    
+    `RuntimeError` if the cells do not fill the space.
     """
 
 def along(field: NodeField, line: Mesh, components: typing.Optional[typing.Sequence[builtins.str]] = None) -> Evolution:

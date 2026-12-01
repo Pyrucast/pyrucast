@@ -43,6 +43,7 @@ use crate::handle::Handle;
 use crate::named::Named;
 use serde::{Deserialize, Serialize};
 
+pub mod acoustic_fluid;
 pub mod beam;
 pub mod bernoulli;
 pub mod boundary_transfer;
@@ -514,7 +515,7 @@ pub struct CouplingLayout {
 /// # use pyrucast::models::Physics;
 /// // A sub-model's nature travels with every assembled block: it is what
 /// // `Model::filter` and `Matrix::filter` read.
-/// assert_eq!(Physics::ALL.len(), 7);
+/// assert_eq!(Physics::ALL.len(), 8);
 /// // Diffusion and thermal are **distinct** despite their common Laplacian:
 /// // a coupled problem must be able to select one without the other.
 /// assert_ne!(Physics::Diffusion, Physics::Thermal);
@@ -546,6 +547,11 @@ pub enum Physics {
     /// by a contact sub-model — so it stays part of the constraints, while
     /// `filter("contact")` isolates the contacts on their own.
     Contact,
+    /// Acoustics — the pressure and displacement potential of a fluid at
+    /// rest. Distinct from [`Mechanical`](Self::Mechanical): a coupled
+    /// fluid–structure problem must be able to select the cavity without the
+    /// structure.
+    Acoustic,
 }
 
 impl Physics {
@@ -555,7 +561,7 @@ impl Physics {
     /// ```
     /// # use pyrucast::models::Physics;
     /// # use pyrucast::named::Named;
-    /// // Exact inverse of `from_name`, for the seven natures.
+    /// // Exact inverse of `from_name`, for the eight natures.
     /// assert!(Physics::ALL.iter().all(|p| Physics::from_name(p.name()) == Some(*p)));
     /// ```
     pub fn name(self) -> &'static str {
@@ -567,6 +573,7 @@ impl Physics {
             Self::Diffusion => "diffusion",
             Self::Radiation => "radiation",
             Self::Contact => "contact",
+            Self::Acoustic => "acoustic",
         }
     }
 
@@ -580,7 +587,7 @@ impl Physics {
     /// // nature cannot be added without the messages following.
     /// assert!(Physics::ALL.contains(&Physics::Radiation));
     /// ```
-    pub const ALL: [Physics; 7] = [
+    pub const ALL: [Physics; 8] = [
         Self::Mechanical,
         Self::Thermal,
         Self::Constraint,
@@ -588,6 +595,7 @@ impl Physics {
         Self::Diffusion,
         Self::Radiation,
         Self::Contact,
+        Self::Acoustic,
     ];
 }
 
