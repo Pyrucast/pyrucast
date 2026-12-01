@@ -205,11 +205,20 @@ const KRYLOV_TOLERANCE: f64 = 1e-12;
 /// included, and a Rayleigh-Ritz step on the modes found makes those of a
 /// common eigenvalue `b`-orthogonal. Every mode is checked by its residual.
 ///
+/// **Rows without stiffness.** On a row where `a` holds nothing, every mode of
+/// nonzero λ has `(b x)_i = 0`, so the operator drops that row of `b v`: no
+/// such mode changes, and the modes `a x = 0` that `b` would put at λ = 0 —
+/// one per such row, the potential of an acoustic fluid — are never retained.
+/// A stiffness that covers every unknown has no such row. A part whose
+/// stiffness is left out of `a` therefore stays still in every mode, rather
+/// than showing up as modes at λ = 0.
+///
 /// # Parameters
 ///
-/// - `a`, `b`: assembled symmetric matrices; `a` or `b` is positive definite
-///   on the unknowns the relations leave free (the stiffness, or the mass).
-/// - `count`: how many modes; at most the number of columns of `b`.
+/// - `a`, `b`: assembled symmetric matrices; on the modes found, `a` or `b`
+///   is positive definite (the stiffness, or the mass).
+/// - `count`: how many modes; at most the number of rows of `b` on which `a`
+///   holds a value.
 /// - `shift`: the value near which to look, in the units of λ (ω² for
 ///   vibrations; `0.0` in Python). A free structure has λ = 0: give it a
 ///   negative shift.
@@ -237,6 +246,12 @@ const KRYLOV_TOLERANCE: f64 = 1e-12;
 /// - **ill-conditioned matrices** (a Bernoulli beam of 500 HERMITE3 cells or
 ///   more): the residual check is out of reach and refuses modes as accurate
 ///   as the matrices allow.
+///
+/// A fourth: **unknowns of very different sizes**, the pressure and the
+/// potential of an acoustic fluid in SI units, where `P ≈ ρω²Φ` reaches
+/// 1e6–1e7. The Krylov products lose the smaller unknowns: in a duct of air,
+/// λ is off by 2.6e-6 at the third mode, and the residual check refuses the
+/// modes from the first one on.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -271,6 +286,13 @@ const KRYLOV_TOLERANCE: f64 = 1e-12;
 /// // Near 3.5, the nearer one comes alone.
 /// let near = solver::eigen(&k, &m, 1, 3.5, Normalization::Mass)?;
 /// assert!((near[0].eigenvalue - 4.0).abs() < 1e-9);
+/// // A second unknown with no stiffness, an equation free of λ written into
+/// // the mass: det(a − λb) = λ(2 − λ). Its λ = 0, nearer 0.5 than λ = 2, is
+/// // not a mode of the problem, and is never retained.
+/// let a = matrix(&[(0, 0, 1.0)])?;
+/// let b = matrix(&[(0, 1, 1.0), (1, 0, 1.0), (1, 1, -2.0)])?;
+/// let near = solver::eigen(&a, &b, 1, 0.5, Normalization::Mass)?;
+/// assert!((near[0].eigenvalue - 2.0).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn eigen(
@@ -353,12 +375,13 @@ pub fn eigen_cancellable(
     }
     let c = (a - &(b * shift))?;
     let (b_rows, b_cols) = reindex(b, &c)?;
-    let count = count.min(b_cols.len());
+    let (a_rows, a_cols) = reindex(a, &c)?;
+    let n_c = c.n_rows()?;
+    let b_stiff = rows_with_stiffness(a, &a_rows, &b_rows, n_c)?;
+    let count = count.min(b_stiff.len());
     if count == 0 {
         return Ok(Vec::new());
     }
-    let (a_rows, a_cols) = reindex(a, &c)?;
-    let n_c = c.n_rows()?;
     let fact = Factorization::new(&c, &SolveOptions::default())?;
     cancel.check()?;
     let (b_offsets, b_indices, b_values) = b.csr_arrays()?;
@@ -369,6 +392,7 @@ pub fn eigen_cancellable(
         b_values,
         b_rows: &b_rows,
         b_cols: &b_cols,
+        b_stiff: &b_stiff,
         n_c,
     };
 
@@ -900,16 +924,21 @@ struct ShiftInvert<'a> {
     b_rows: &'a [usize],
     /// The rank in `c` of each column of `b`.
     b_cols: &'a [usize],
+    /// The rows of `b` (their ranks in `b`) on which `a` holds a value: the
+    /// only rows of `b v` the operator keeps (see [`rows_with_stiffness`]).
+    b_stiff: &'a [usize],
     /// The size of `c`.
     n_c: usize,
 }
 
 impl ShiftInvert<'_> {
     /// `x = c⁻¹ (b v)`, on the columns of `c`, written into `x`: each row of
-    /// `b v` lands on its rank in `c`, the rows `b` does not have stay 0.
+    /// `b v` that `a` stiffens lands on its rank in `c`; the rows `b` does not
+    /// have, and those where `a` holds nothing, stay 0.
     fn solve_from(&self, v: &[f64], x: &mut [f64]) {
         x.fill(0.0);
-        for (r, &row) in self.b_rows.iter().enumerate() {
+        for &r in self.b_stiff {
+            let row = self.b_rows[r];
             x[row] = (self.b_offsets[r]..self.b_offsets[r + 1])
                 .map(|k| self.b_values[k] * v[self.b_indices[k]])
                 .sum();
@@ -975,6 +1004,30 @@ impl LinOp<f64> for ShiftInvert<'_> {
     ) {
         self.apply(out, rhs, par, stack);
     }
+}
+
+/// The rows of `b`, by their ranks in `b`, on which `a` holds a nonzero value.
+///
+/// On a row `i` where `a` holds nothing, `(a x)_i = 0 = λ (b x)_i`: every mode
+/// of nonzero λ has `(b x)_i = 0` there, and dropping that row of `b v` from
+/// the shift-inverted operator changes none of them. What it removes are the
+/// modes `a x = 0` with `(b x)_i ≠ 0` — one per such row, at λ = 0, which a
+/// shift would otherwise rank among the nearest: they go to θ = 0, never
+/// retained. A formulation that writes an equation free of ω² into the mass
+/// (the potential of an acoustic fluid) has such rows; a stiffness that covers
+/// every unknown has none, and nothing changes.
+fn rows_with_stiffness(
+    a: &Matrix,
+    a_rows: &[usize],
+    b_rows: &[usize],
+    n_c: usize,
+) -> Result<Vec<usize>> {
+    let (offsets, _, values) = a.csr_arrays()?;
+    let mut stiff = vec![false; n_c];
+    for (r, &row) in a_rows.iter().enumerate() {
+        stiff[row] = values[offsets[r]..offsets[r + 1]].iter().any(|&v| v != 0.0);
+    }
+    Ok((0..b_rows.len()).filter(|&r| stiff[b_rows[r]]).collect())
 }
 
 /// A starting vector of the Krylov iteration: pseudo-random entries in

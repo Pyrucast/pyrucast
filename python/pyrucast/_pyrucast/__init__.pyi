@@ -7375,11 +7375,19 @@ def eigen(a: Matrix, b: Matrix, count: builtins.int, shift: builtins.float = 0.0
     (unknowns without mass, multipliers) and checked by its residual; modes of a
     common eigenvalue come out `b`-orthogonal.
     
+    On a row where `a` holds nothing, every mode of nonzero `λ` has
+    `(b x)_i = 0`, so the operator drops that row of `b v`: no such mode
+    changes, and the modes that `b` would put at `λ = 0` — one per such row,
+    the potential `phi` of `pyrucast.model.acoustic_fluid` — are never retained.
+    A part whose stiffness is left out of `a` therefore stays still in every
+    mode, rather than showing up as modes at `λ = 0`.
+    
     # Parameters
     
-    - `a`, `b`: assembled symmetric matrices; `a` or `b` is positive definite on
-      the unknowns the relations leave free (the stiffness, or the mass).
-    - `count`: how many modes; at most the number of unknowns `b` carries.
+    - `a`, `b`: assembled symmetric matrices; on the modes found, `a` or `b` is
+      positive definite (the stiffness, or the mass).
+    - `count`: how many modes; at most the number of rows of `b` on which `a`
+      holds a value.
     - `shift`: the value near which to look, in the units of `λ` (`ω²` for
       vibrations). A free structure has `λ = 0`: give it a negative shift.
     - `normalization`: `"mass"` scales each shape to `φᵀbφ = ±1`, so that, projected
@@ -7425,6 +7433,12 @@ def eigen(a: Matrix, b: Matrix, count: builtins.int, shift: builtins.float = 0.0
     - on ill-conditioned matrices (a Bernoulli beam of 500 HERMITE3 cells or
       more), the residual check is out of reach and refuses modes as accurate as
       the matrices allow.
+    
+    A fourth: unknowns of very different sizes, the pressure and the potential of
+    `pyrucast.model.acoustic_fluid` in SI units, where `P ≈ ρω²Φ` reaches
+    1e6–1e7. The Krylov products lose the smaller unknowns: in a duct of air, `λ`
+    is off by 2.6e-6 at the third mode, and the residual check refuses the modes
+    from the first one on.
     
     `Ctrl+C` is honoured between the steps: after the factorization of
     `a − shift·b`, after the Krylov-Schur iteration and before the solve of each
