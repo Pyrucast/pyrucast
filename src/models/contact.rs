@@ -71,6 +71,7 @@ use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::tensor::primal_name;
+use crate::models::transfer::component_of;
 use crate::models::{
     Constraint, ConstraintTerm, Contribution, MatrixKind, Physics, Relation, RelationSense,
     SubModelKind, IMPOSED, MULTIPLIER,
@@ -88,13 +89,6 @@ struct Pairing {
     weights: Vec<f64>,
     normal: Vec<f64>,
     gap: f64,
-}
-
-/// One displacement component and the dual row its reaction lands in.
-#[derive(Clone, Serialize, Deserialize)]
-struct Component {
-    variable: String,
-    target_dual: String,
 }
 
 /// Node-to-surface contact constraint (frictionless, small displacements).
@@ -140,22 +134,23 @@ struct Component {
 /// ```
 #[derive(Serialize, Deserialize)]
 pub struct Contact {
-    /// POI1 mesh of the slave nodes, one cell per relation (its cell `r` is
-    /// the slave node of relation `r`).
-    slave_mesh: Mesh,
-    /// The oriented master surface, kept to pair the slaves again
+    /// POI1 zone of the slave nodes, one cell per relation (its cell `r` is the
+    /// slave node of relation `r`).
+    slaves: Handle<SubMesh>,
+    /// The zones of the oriented master surface, kept to pair the slaves again
     /// ([`update_contact`](crate::ops::model::update_contact())).
-    master_mesh: Mesh,
-    /// POI1 mesh of the fresh multiplier nodes, colocated with the slave nodes
+    masters: Vec<Handle<SubMesh>>,
+    /// POI1 zone of the fresh multiplier nodes, colocated with the slave nodes
     /// (paired cell-for-cell).
-    multiplier_mesh: Mesh,
-    /// POI1 support listing every node the constraint blocks reference — the
-    /// slave nodes and every paired master node — deduplicated.
-    support_mesh: Mesh,
-    /// Master binding per slave node (same order as `slave_mesh`'s cells).
+    multipliers: Handle<SubMesh>,
+    /// POI1 zone of every node the constraint blocks reference — the slave
+    /// nodes and every paired master node — deduplicated.
+    constrained: Handle<SubMesh>,
+    /// Master binding per slave node (same order as `slaves`' cells).
     pairings: Vec<Pairing>,
-    /// Displacement components in ambient order (one per space dimension).
-    components: Vec<Component>,
+    /// The `(primal, dual)` pairs of the displacements, in ambient order (one
+    /// per space dimension).
+    components: Vec<(String, String)>,
     /// Whether the normal is smoothed at the master nodes rather than the
     /// facet's own — kept to pair the slaves again the same way.
     smooth_normals: bool,
@@ -239,20 +234,9 @@ impl Contact {
         // The displacements the normal couples, one per space dimension in
         // ambient order: the translations every mechanical model lists first.
         // The dual row each reaction lands in is read from the target.
-        let mut components: Vec<Component> = Vec::with_capacity(sdim);
-        for variable in (0..sdim).map(primal_name) {
-            let target_dual = target.dual_of(&variable).ok_or_else(|| {
-                PyrucastError::Message(format!(
-                    "Contact: the target has no displacement `{variable}` — a contact keeps \
-                     a body out of a surface, and the model it constrains declares {:?}",
-                    target.primal_vars()
-                ))
-            })?;
-            components.push(Component {
-                variable,
-                target_dual,
-            });
-        }
+        let components = (0..sdim)
+            .map(|axis| component_of("Contact", target, &primal_name(axis)))
+            .collect::<Result<Vec<_>>>()?;
 
         // The slave support: one POI1 cell per unique slave node.
         let slave_ids = unique_nodes(slave);
@@ -279,15 +263,12 @@ impl Contact {
             ));
         }
 
-        // Fresh multiplier nodes, colocated with the slave nodes.
-        let multiplier_mesh = barycenter(&slave_mesh)?;
-        let support_mesh = block_support(coords, &slave_ids, &pairings)?;
-
         Ok(Self {
-            slave_mesh,
-            master_mesh: same_zones(master)?,
-            multiplier_mesh,
-            support_mesh,
+            // Fresh multiplier nodes, colocated with the slave nodes.
+            multipliers: barycenter(&slave_mesh)?.unit()?,
+            slaves: slave_mesh.unit()?,
+            masters: master.items().to_vec(),
+            constrained: block_support(coords, &slave_ids, &pairings)?,
             pairings,
             components,
             smooth_normals,
@@ -308,22 +289,18 @@ impl Contact {
     /// now. A master facet collapsed by the displacement is not this
     /// function's to detect; its normal is non-finite.
     pub(crate) fn updated(&self, displacement: &NodeField) -> Self {
-        let coords = self
-            .slave_mesh
-            .coords()
-            .expect("a contact's slave mesh lives in a Coords");
-        let slave_ids: Vec<NodeId> = self
-            .slave_mesh
-            .get(0)
-            .expect("a contact has its slave submesh")
-            .read()
-            .connectivity()
-            .to_vec();
+        // The guard is released before the pairing, which writes nothing but
+        // reads the same zones.
+        let (coords, slave_ids) = {
+            let slaves = self.slaves.read();
+            (slaves.coords(), slaves.connectivity().to_vec())
+        };
         // `u` at every node a pairing may reach — the slaves and every master
         // node — read once, before the projection.
         let mut displaced: HashMap<NodeId, Vec<f64>> = HashMap::new();
-        let master_nodes: Vec<NodeId> = (&self.master_mesh)
-            .into_iter()
+        let master_nodes: Vec<NodeId> = self
+            .masters
+            .iter()
             .flat_map(|sm| sm.read().connectivity().to_vec())
             .collect();
         for &node in slave_ids.iter().chain(&master_nodes) {
@@ -333,7 +310,7 @@ impl Contact {
             let u: Vec<f64> = self
                 .components
                 .iter()
-                .map(|c| displacement.value_opt(node, &c.variable).unwrap_or(0.0))
+                .map(|(primal, _)| displacement.value_opt(node, primal).unwrap_or(0.0))
                 .collect();
             if u.iter().any(|&v| v != 0.0) {
                 displaced.insert(node, u);
@@ -342,18 +319,18 @@ impl Contact {
         let pairings = pair(
             &coords,
             &slave_ids,
-            &self.master_mesh,
+            &Mesh::from_zones(self.masters.clone()),
             self.smooth_normals,
             &displaced,
         )
         .expect("the slave and master meshes were paired at construction");
-        let support_mesh = block_support(coords, &slave_ids, &pairings)
+        let constrained = block_support(coords, &slave_ids, &pairings)
             .expect("the block support is made of nodes of the paired meshes");
         Self {
-            slave_mesh: same_zones(&self.slave_mesh).expect(SHARED),
-            master_mesh: same_zones(&self.master_mesh).expect(SHARED),
-            multiplier_mesh: same_zones(&self.multiplier_mesh).expect(SHARED),
-            support_mesh,
+            slaves: self.slaves.clone(),
+            masters: self.masters.clone(),
+            multipliers: self.multipliers.clone(),
+            constrained,
             pairings,
             components: self.components.clone(),
             smooth_normals: self.smooth_normals,
@@ -403,26 +380,6 @@ impl Contact {
     pub fn gaps(&self) -> Vec<f64> {
         self.pairings.iter().map(|p| p.gap).collect()
     }
-
-    /// The single POI1 submesh of multiplier nodes.
-    fn multiplier_sm(&self) -> Result<Handle<SubMesh>> {
-        self.multiplier_mesh.get(0)
-    }
-
-    /// The single POI1 support submesh of the constraint blocks.
-    fn support_sm(&self) -> Result<Handle<SubMesh>> {
-        self.support_mesh.get(0)
-    }
-
-    /// Slave node of relation `r`.
-    fn slave_node(&self, r: usize) -> Result<NodeId> {
-        Ok(self.slave_mesh.get(0)?.read().connectivity()[r])
-    }
-
-    /// Multiplier node of relation `r`.
-    fn multiplier_node(&self, r: usize) -> Result<NodeId> {
-        Ok(self.multiplier_mesh.get(0)?.read().connectivity()[r])
-    }
 }
 
 impl SubModelKind for Contact {
@@ -445,10 +402,7 @@ impl SubModelKind for Contact {
     /// `imposed` — the gap is geometry this sub-model knows, so it carries it as
     /// a load rather than leave it to be remembered.
     fn external_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
-        let mult_sm = self
-            .multiplier_sm()
-            .expect("a contact has its multiplier mesh");
-        let mut gaps = SubNodeField::from_poi1(&mult_sm, vec![IMPOSED.to_string()])
+        let mut gaps = SubNodeField::from_poi1(&self.multipliers, vec![IMPOSED.to_string()])
             .expect("the multipliers of a contact are a POI1 support");
         // The support's node order is the relations' order: a positional write.
         for (value, pairing) in gaps.values_mut().iter_mut().zip(&self.pairings) {
@@ -479,33 +433,25 @@ impl SubModelKind for Contact {
         if kind != MatrixKind::Stiffness {
             return Ok(Vec::new());
         }
-        let mult_sm = self.multiplier_sm()?;
-        let support_sm = self.support_sm()?;
-        let variables: Vec<String> = self.components.iter().map(|c| c.variable.clone()).collect();
-        let duals: Vec<String> = self
-            .components
-            .iter()
-            .map(|c| c.target_dual.clone())
-            .collect();
-
+        let (variables, duals) = self.components.iter().cloned().unzip();
         // Neither block is symmetric alone; the pair is. The identity folds in
         // both supports and every component's pair of names — which is what
         // tells one contact from another.
         let (id_c, id_ct) = {
-            let (mult_g, sup_g) = (mult_sm.read(), support_sm.read());
+            let (mult_g, sup_g) = (self.multipliers.read(), self.constrained.read());
             let mut h = FNV_SEED;
             h = hash_nodes(h, mult_g.connectivity());
             h = hash_nodes(h, sup_g.connectivity());
-            for comp in &self.components {
-                h = hash_name(h, &comp.variable);
-                h = hash_name(h, &comp.target_dual);
+            for (primal, dual) in &self.components {
+                h = hash_name(h, primal);
+                h = hash_name(h, dual);
             }
             mint_pair(h)
         };
-        // C: rows (multiplier, IMPOSED), cols (support, every variable).
+        // C: rows (multiplier, IMPOSED), cols (constrained, every variable).
         let mut c = SubMatrix::new(
-            mult_sm.clone(),
-            support_sm.clone(),
+            self.multipliers.clone(),
+            self.constrained.clone(),
             vec![IMPOSED.to_string()],
             variables,
             DofOrdering::NodesThenVars,
@@ -513,26 +459,32 @@ impl SubModelKind for Contact {
         )?;
         // Every row is a unilateral relation: the solver reads it here.
         c.set_row_sense(RelationSense::GreaterEqual);
-        // Cᵀ: rows (support, every dual), cols (multiplier, MULTIPLIER).
+        // Cᵀ: rows (constrained, every dual), cols (multiplier, MULTIPLIER).
         let mut ct = SubMatrix::new(
-            support_sm,
-            mult_sm,
+            self.constrained.clone(),
+            self.multipliers.clone(),
             duals,
             vec![MULTIPLIER.to_string()],
             DofOrdering::NodesThenVars,
             Symmetry::Half(id_ct),
         )?;
-        for (r, p) in self.pairings.iter().enumerate() {
-            let m = self.multiplier_node(r)?;
-            let s = self.slave_node(r)?;
-            for (comp, &n_c) in self.components.iter().zip(&p.normal) {
+        // Both blocks are built, hence both supports sealed, the only writes:
+        // `add_entry` reads them.
+        let (multipliers, slaves) = (self.multipliers.read(), self.slaves.read());
+        for ((&m, &s), p) in multipliers
+            .connectivity()
+            .iter()
+            .zip(slaves.connectivity())
+            .zip(&self.pairings)
+        {
+            for ((primal, dual), &n_c) in self.components.iter().zip(&p.normal) {
                 // +n_c on the slave node.
-                c.add_entry(m, IMPOSED, s, &comp.variable, n_c)?;
-                ct.add_entry(s, &comp.target_dual, m, MULTIPLIER, n_c)?;
+                c.add_entry(m, IMPOSED, s, primal, n_c)?;
+                ct.add_entry(s, dual, m, MULTIPLIER, n_c)?;
                 // −Nᵢ·n_c on each master node.
                 for (node, w) in p.nodes.iter().zip(p.weights.iter()) {
-                    c.add_entry(m, IMPOSED, *node, &comp.variable, -w * n_c)?;
-                    ct.add_entry(*node, &comp.target_dual, m, MULTIPLIER, -w * n_c)?;
+                    c.add_entry(m, IMPOSED, *node, primal, -w * n_c)?;
+                    ct.add_entry(*node, dual, m, MULTIPLIER, -w * n_c)?;
                 }
             }
         }
@@ -567,8 +519,8 @@ impl SubModelKind for Contact {
              {IMPOSED} (imposed value / −g₀)\n  slave nodes: {}\n  components:",
             self.pairings.len()
         );
-        for c in &self.components {
-            out.push_str(&format!("\n    {} (dual {})", c.variable, c.target_dual));
+        for (primal, dual) in &self.components {
+            out.push_str(&format!("\n    {primal} (dual {dual})"));
         }
         out.push_str(if self.smooth_normals {
             "\n  normal: smoothed at the master nodes"
@@ -580,8 +532,8 @@ impl SubModelKind for Contact {
 }
 
 impl Constraint for Contact {
-    fn multiplier_mesh(&self) -> &Mesh {
-        &self.multiplier_mesh
+    fn multiplier_mesh(&self) -> Mesh {
+        Mesh::from_zones(vec![self.multipliers.clone()])
     }
 
     /// One **unilateral** [`Relation`] (`≥`) per slave node: the slave terms
@@ -589,22 +541,26 @@ impl Constraint for Contact {
     /// (master node × component) with coefficient `−Nᵢ·n_c`.
     fn relations(&self) -> Result<Vec<Relation>> {
         let mut relations = Vec::with_capacity(self.pairings.len());
-        for (r, p) in self.pairings.iter().enumerate() {
-            let m = self.multiplier_node(r)?;
-            let s = self.slave_node(r)?;
+        let (multipliers, slaves) = (self.multipliers.read(), self.slaves.read());
+        for ((&m, &s), p) in multipliers
+            .connectivity()
+            .iter()
+            .zip(slaves.connectivity())
+            .zip(&self.pairings)
+        {
             let mut terms = Vec::with_capacity((1 + p.nodes.len()) * self.components.len());
-            for (comp, &n_c) in self.components.iter().zip(&p.normal) {
+            for ((primal, dual), &n_c) in self.components.iter().zip(&p.normal) {
                 terms.push(ConstraintTerm {
                     node: s,
-                    variable: comp.variable.clone(),
-                    target_dual: comp.target_dual.clone(),
+                    variable: primal.clone(),
+                    target_dual: dual.clone(),
                     coefficient: n_c,
                 });
                 for (node, w) in p.nodes.iter().zip(p.weights.iter()) {
                     terms.push(ConstraintTerm {
                         node: *node,
-                        variable: comp.variable.clone(),
-                        target_dual: comp.target_dual.clone(),
+                        variable: primal.clone(),
+                        target_dual: dual.clone(),
                         coefficient: -w * n_c,
                     });
                 }
@@ -693,7 +649,7 @@ fn block_support(
     coords: Handle<crate::coords::Coords>,
     slave_ids: &[NodeId],
     pairings: &[Pairing],
-) -> Result<Mesh> {
+) -> Result<Handle<SubMesh>> {
     let mut support_ids = slave_ids.to_vec();
     let mut seen: HashSet<NodeId> = support_ids.iter().copied().collect();
     for p in pairings {
@@ -703,22 +659,10 @@ fn block_support(
             }
         }
     }
-    Ok(Mesh::from_submesh(SubMesh::poi1_from_node_ids(
+    Ok(Handle::new(SubMesh::poi1_from_node_ids(
         coords,
         &support_ids,
     )?))
-}
-
-/// Why sharing the zones of one of the contact's own meshes cannot fail.
-const SHARED: &str = "the zones of one mesh go together";
-
-/// A mesh of the same zones as `mesh` — the same handles, nothing copied.
-fn same_zones(mesh: &Mesh) -> Result<Mesh> {
-    let mut out = Mesh::empty();
-    for sm in mesh {
-        out.add_sub(sm.clone())?;
-    }
-    Ok(out)
 }
 
 /// Unique node ids of a mesh, in order of first appearance across submeshes.

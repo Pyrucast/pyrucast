@@ -309,30 +309,38 @@ pub(crate) fn target_physics(
     })
 }
 
-/// The `(primal, dual)` pairs of the `variables` a term acts on, each dual read
-/// from the model it couples into ([`Model::dual_of`]), with that model's nature
-/// for them ([`target_physics`]).
+/// The `(primal, dual)` pair of `variable`, its dual read from `target`, the
+/// model a term acts on ([`Model::dual_of`]).
 ///
-/// The caller names what is transferred and nothing more: the dual row is a
-/// fact of the physics already declared, not something to type again. A
-/// variable `target` does not declare is refused here, rather than building a
-/// term coupled to nothing.
+/// The caller names the variable and nothing more: the dual row is a fact of
+/// the physics already declared, not something to type again. A variable
+/// `target` does not declare is refused here, rather than building a term
+/// coupled to nothing — a singular matrix, with nothing to point at.
+pub(crate) fn component_of(
+    label: &str,
+    target: &Model,
+    variable: &str,
+) -> Result<(String, String)> {
+    let dual = target.dual_of(variable).ok_or_else(|| {
+        PyrucastError::Message(format!(
+            "{label}: `{variable}` is not an unknown of the model it acts on — it declares {:?}",
+            target.primal_vars()
+        ))
+    })?;
+    Ok((variable.to_string(), dual))
+}
+
+/// The pairs of the `variables` a term acts on ([`component_of`]), with the
+/// nature of `target` for them ([`target_physics`]).
 pub(crate) fn target_pairs(
     label: &str,
     target: &Model,
     variables: &[String],
 ) -> Result<(Vec<(String, String)>, Physics)> {
-    let mut pairs = Vec::with_capacity(variables.len());
-    for v in variables {
-        let dual = target.dual_of(v).ok_or_else(|| {
-            PyrucastError::Message(format!(
-                "{label}: `{v}` is not an unknown of the model it couples into — it declares \
-                 {:?}",
-                target.primal_vars()
-            ))
-        })?;
-        pairs.push((v.clone(), dual));
-    }
+    let pairs = variables
+        .iter()
+        .map(|v| component_of(label, target, v))
+        .collect::<Result<Vec<_>>>()?;
     let physics = target_physics(label, target, &pairs)?;
     Ok((pairs, physics))
 }

@@ -1217,9 +1217,9 @@ pub trait SubModelKind: Sync {
 /// ```
 pub trait Constraint {
     /// POI1 mesh carrying this constraint's multiplier nodes — one node per
-    /// relation, minted by the constraint itself. Borrowed from the sub-model;
-    /// generic code clones it when an owned [`Mesh`] is needed.
-    fn multiplier_mesh(&self) -> &Mesh;
+    /// relation, minted by the constraint itself. The mesh shares the zones the
+    /// sub-model holds.
+    fn multiplier_mesh(&self) -> Mesh;
 
     /// The linear relations this constraint imposes, in a **method-neutral**
     /// form: one [`Relation`] per multiplier node, each carrying its terms

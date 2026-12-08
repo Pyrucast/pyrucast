@@ -162,7 +162,7 @@ def test_a_contact_needs_the_displacements():
     fes = pyrucast.FiniteElementSpace(master)
     species = pyrucast.model.fick(fes, "a") | pyrucast.model.fick(fes, "b")
     assert len(species.primal_vars()) == 2
-    with pytest.raises(Exception, match="has no displacement"):
+    with pytest.raises(Exception, match="`u_x` is not an unknown"):
         pyrucast.model.contact(slave, master, species)
 
 

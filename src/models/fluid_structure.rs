@@ -48,6 +48,7 @@ use crate::handle::Handle;
 use crate::models::acoustic_fluid::POTENTIAL;
 use crate::models::kernel::MAX_CELL_DOFS;
 use crate::models::tensor::primal_name;
+use crate::models::transfer::component_of;
 use crate::models::{
     CellGeom, Contribution, Domain, ElementLayout, MatrixKind, MatrixLayout, Physics, SubModelKind,
 };
@@ -62,13 +63,6 @@ use std::collections::{HashMap, HashSet};
 /// assert_eq!(fluid_structure::FLUID_DENSITY, "rho_fluid");
 /// ```
 pub const FLUID_DENSITY: &str = "rho_fluid";
-
-/// One coupled unknown and the dual row its own model assembles it in.
-#[derive(Clone, Serialize, Deserialize)]
-struct Coupled {
-    variable: String,
-    dual: String,
-}
 
 /// The coupling of an acoustic fluid and a structure on their shared wall Σ:
 /// the symmetric mass block `ρ_f ∫_Σ N n N` between `u_x…u_d` and `phi`.
@@ -111,7 +105,7 @@ pub struct FluidStructure {
     pub(crate) support: Handle<SubMesh>,
     /// `u_x…u_d` with their duals read on the structure, then `phi` with its
     /// dual read on the fluid.
-    components: Vec<Coupled>,
+    components: Vec<(String, String)>,
     /// Per cell of Σ: true where the cell's normal points into the fluid.
     reversed: Vec<bool>,
 }
@@ -172,30 +166,13 @@ impl FluidStructure {
         }
         // The displacements, one per space dimension, their rows on the
         // structure; the potential, its row on the fluid.
-        let mut components = Vec::with_capacity(space_dim + 1);
-        for variable in (0..space_dim).map(primal_name) {
-            let dual = structure.dual_of(&variable).ok_or_else(|| {
-                PyrucastError::Message(format!(
-                    "FluidStructure: the structure has no displacement `{variable}` — it \
-                     declares {:?}",
-                    structure.primal_vars()
-                ))
-            })?;
-            components.push(Coupled { variable, dual });
-        }
-        let dual = fluid.dual_of(POTENTIAL).ok_or_else(|| {
-            PyrucastError::Message(format!(
-                "FluidStructure: the fluid has no potential `{POTENTIAL}` — it declares {:?}",
-                fluid.primal_vars()
-            ))
-        })?;
-        components.push(Coupled {
-            variable: POTENTIAL.to_string(),
-            dual,
-        });
+        let mut components = (0..space_dim)
+            .map(|axis| component_of("FluidStructure (structure)", structure, &primal_name(axis)))
+            .collect::<Result<Vec<_>>>()?;
+        components.push(component_of("FluidStructure (fluid)", fluid, POTENTIAL)?);
         let reversed = orientation(&submesh, fluid)?;
         // Every node of Σ carries the displacements in the structure.
-        let first = &components[0].variable;
+        let (first, _) = &components[0];
         let mut carried: HashSet<NodeId> = HashSet::new();
         for mesh in cells_carrying(structure, first) {
             carried.extend(mesh.read().connectivity().iter().copied());
@@ -292,11 +269,11 @@ fn orientation(wall: &Handle<SubMesh>, fluid: &Model) -> Result<Vec<bool>> {
 
 impl SubModelKind for FluidStructure {
     fn primal_vars(&self) -> Vec<String> {
-        self.components.iter().map(|c| c.variable.clone()).collect()
+        self.components.iter().map(|(p, _)| p.clone()).collect()
     }
 
     fn dual_vars(&self) -> Vec<String> {
-        self.components.iter().map(|c| c.dual.clone()).collect()
+        self.components.iter().map(|(_, d)| d.clone()).collect()
     }
 
     fn as_domain(&self) -> Option<&dyn Domain> {

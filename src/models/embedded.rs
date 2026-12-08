@@ -52,7 +52,7 @@ use crate::containers::mesh::{Mesh, SubMesh};
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::transfer::{constrained_physics, constraint_physics};
+use crate::models::transfer::{component_of, constrained_physics, constraint_physics};
 use crate::models::{
     Constraint, ConstraintTerm, Contribution, MatrixKind, Physics, Relation, RelationSense,
     SubModelKind, IMPOSED, MULTIPLIER,
@@ -82,13 +82,6 @@ pub const DEFAULT_TOL: f64 = 1e-6;
 struct HostBinding {
     nodes: Vec<NodeId>,
     weights: Vec<f64>,
-}
-
-/// One constrained component: its primal variable and dual row.
-#[derive(Serialize, Deserialize)]
-struct Component {
-    variable: String,
-    target_dual: String,
 }
 
 /// Embedded (immersed) constraint tying immersed nodes to a host interpolation.
@@ -136,20 +129,20 @@ struct Component {
 /// ```
 #[derive(Serialize, Deserialize)]
 pub struct Embedded {
-    /// POI1 mesh of the immersed nodes, one cell per relation-group (its cell
+    /// POI1 zone of the immersed nodes, one cell per relation-group (its cell
     /// `r` is the immersed node of relation-group `r`).
-    immersed_mesh: Mesh,
-    /// POI1 mesh of the fresh multiplier nodes: submesh `c` for component `c`,
-    /// colocated with the immersed nodes (paired cell-for-cell).
-    multiplier_mesh: Mesh,
-    /// POI1 support listing every node the constraint blocks reference — the
-    /// immersed nodes and every host node — deduplicated. Row/col support of the
-    /// `Cᵀ` / `C` blocks.
-    constrained_mesh: Mesh,
-    /// Host binding per immersed node (same order as `immersed_mesh`'s cells).
+    immersed: Handle<SubMesh>,
+    /// POI1 zones of the fresh multiplier nodes, one per component, colocated
+    /// with the immersed nodes (paired cell-for-cell).
+    multipliers: Vec<Handle<SubMesh>>,
+    /// POI1 zone of every node the constraint blocks reference — the immersed
+    /// nodes and every host node — deduplicated. Row/col support of the `Cᵀ` /
+    /// `C` blocks.
+    constrained: Handle<SubMesh>,
+    /// Host binding per immersed node (same order as `immersed`'s cells).
     hosts: Vec<HostBinding>,
-    /// Constrained components (at least one).
-    components: Vec<Component>,
+    /// The constrained `(primal, dual)` pairs (at least one).
+    components: Vec<(String, String)>,
     /// Nature of the physics it constrains, read from the target at
     /// construction.
     target_physics: Option<Physics>,
@@ -218,19 +211,10 @@ impl Embedded {
         tol: f64,
     ) -> Result<Self> {
         let target_physics = constrained_physics(target, variables.iter().map(String::as_str));
-        // The target's own names: each variable must be one of its primals,
-        // and the dual row its reaction lands in is read from it.
-        let mut components: Vec<(String, String)> = Vec::with_capacity(variables.len());
-        for v in &variables {
-            let dual = target.dual_of(v).ok_or_else(|| {
-                PyrucastError::Message(format!(
-                    "Embedded: `{v}` is not a primal of the model it constrains — it declares \
-                     {:?}",
-                    target.primal_vars()
-                ))
-            })?;
-            components.push((v.clone(), dual));
-        }
+        let components = variables
+            .iter()
+            .map(|v| component_of("Embedded", target, v))
+            .collect::<Result<Vec<_>>>()?;
         if components.is_empty() {
             return Err(PyrucastError::Message(
                 "Embedded: at least one component is required".into(),
@@ -287,14 +271,12 @@ impl Embedded {
             )));
         }
 
-        // Fresh multiplier nodes, one per relation: a POI1 submesh per
-        // component, colocated with the immersed nodes.
-        let mut multiplier_mesh = Mesh::empty();
-        for _ in &components {
-            for sm in &barycenter(&immersed_mesh)? {
-                multiplier_mesh.add_sub(sm.clone())?;
-            }
-        }
+        // Fresh multiplier nodes, one per relation: a POI1 zone per component,
+        // colocated with the immersed nodes.
+        let multipliers = components
+            .iter()
+            .map(|_| barycenter(&immersed_mesh)?.unit())
+            .collect::<Result<Vec<_>>>()?;
 
         // The block support: immersed nodes ∪ every host node, deduplicated.
         let mut support_ids = immersed_ids.clone();
@@ -306,46 +288,16 @@ impl Embedded {
                 }
             }
         }
-        let constrained_mesh =
-            Mesh::from_submesh(SubMesh::poi1_from_node_ids(coords, &support_ids)?);
-
-        let components = components
-            .into_iter()
-            .map(|(variable, target_dual)| Component {
-                variable,
-                target_dual,
-            })
-            .collect();
+        let constrained = Handle::new(SubMesh::poi1_from_node_ids(coords, &support_ids)?);
 
         Ok(Self {
-            immersed_mesh,
-            multiplier_mesh,
-            constrained_mesh,
+            immersed: immersed_mesh.unit()?,
+            multipliers,
+            constrained,
             hosts,
             components,
             target_physics,
         })
-    }
-
-    /// The POI1 submesh of the multiplier nodes of component `c` (paired
-    /// cell-for-cell with the immersed nodes and the host bindings).
-    fn multiplier_sm(&self, c: usize) -> Result<Handle<SubMesh>> {
-        self.multiplier_mesh.get(c)
-    }
-
-    /// The single POI1 support submesh of the constraint blocks.
-    fn support_sm(&self) -> Result<Handle<SubMesh>> {
-        self.constrained_mesh.get(0)
-    }
-
-    /// Immersed node of relation-group `r`.
-    fn immersed_node(&self, r: usize) -> Result<NodeId> {
-        Ok(self.immersed_mesh.get(0)?.read().connectivity()[r])
-    }
-
-    /// Multiplier node of the relation of component `c` at immersed node `r`.
-    fn multiplier_node(&self, c: usize, r: usize) -> Result<NodeId> {
-        Ok(self.multiplier_mesh.get(c)?.read().connectivity()[r])
     }
 }
 
@@ -384,54 +336,55 @@ impl SubModelKind for Embedded {
         if kind != MatrixKind::Stiffness {
             return Ok(Vec::new());
         }
-        let support_sm = self.support_sm()?;
-        let n = self.hosts.len();
-
         let mut blocks = Vec::with_capacity(self.components.len() * 2);
-        for (ci, comp) in self.components.iter().enumerate() {
-            let mult_sm = self.multiplier_sm(ci)?;
+        for ((primal, dual), multipliers) in self.components.iter().zip(&self.multipliers) {
             // Neither block is symmetric alone; the pair is. One component's
             // identity folds in both supports and its two names — a second
             // component differs by its multiplier nodes and its names.
             let (id_c, id_ct) = {
-                let (mult_g, sup_g) = (mult_sm.read(), support_sm.read());
+                let (mult_g, sup_g) = (multipliers.read(), self.constrained.read());
                 let mut h = FNV_SEED;
                 h = hash_nodes(h, mult_g.connectivity());
                 h = hash_nodes(h, sup_g.connectivity());
-                for name in [&comp.variable, &comp.target_dual] {
+                for name in [primal, dual] {
                     h = hash_name(h, name);
                 }
                 mint_pair(h)
             };
-            // C: rows (multiplier, IMPOSED), cols (constrained, variable).
+            // C: rows (multiplier, IMPOSED), cols (constrained, primal).
             let mut c = SubMatrix::new(
-                mult_sm.clone(),
-                support_sm.clone(),
+                multipliers.clone(),
+                self.constrained.clone(),
                 vec![IMPOSED.to_string()],
-                vec![comp.variable.clone()],
+                vec![primal.clone()],
                 DofOrdering::NodesThenVars,
                 Symmetry::Half(id_c),
             )?;
-            // Cᵀ: rows (constrained, target_dual), cols (multiplier, MULTIPLIER).
+            // Cᵀ: rows (constrained, dual), cols (multiplier, MULTIPLIER).
             let mut ct = SubMatrix::new(
-                support_sm.clone(),
-                mult_sm,
-                vec![comp.target_dual.clone()],
+                self.constrained.clone(),
+                multipliers.clone(),
+                vec![dual.clone()],
                 vec![MULTIPLIER.to_string()],
                 DofOrdering::NodesThenVars,
                 Symmetry::Half(id_ct),
             )?;
-            for r in 0..n {
-                let m = self.multiplier_node(ci, r)?;
-                let p = self.immersed_node(r)?;
+            // Both blocks are built, hence both supports sealed, the only
+            // writes: `add_entry` reads them.
+            let (mult_g, immersed) = (multipliers.read(), self.immersed.read());
+            for ((&m, &p), h) in mult_g
+                .connectivity()
+                .iter()
+                .zip(immersed.connectivity())
+                .zip(&self.hosts)
+            {
                 // +1 on the immersed node.
-                c.add_entry(m, IMPOSED, p, &comp.variable, 1.0)?;
-                ct.add_entry(p, &comp.target_dual, m, MULTIPLIER, 1.0)?;
+                c.add_entry(m, IMPOSED, p, primal, 1.0)?;
+                ct.add_entry(p, dual, m, MULTIPLIER, 1.0)?;
                 // −Nᵢ on each host node.
-                let h = &self.hosts[r];
                 for (node, w) in h.nodes.iter().zip(h.weights.iter()) {
-                    c.add_entry(m, IMPOSED, *node, &comp.variable, -w)?;
-                    ct.add_entry(*node, &comp.target_dual, m, MULTIPLIER, -w)?;
+                    c.add_entry(m, IMPOSED, *node, primal, -w)?;
+                    ct.add_entry(*node, dual, m, MULTIPLIER, -w)?;
                 }
             }
             blocks.push(c);
@@ -466,41 +419,44 @@ impl SubModelKind for Embedded {
             "SubModel<Embedded>\n  immersed nodes: {}\n  components:",
             self.hosts.len()
         );
-        for c in &self.components {
-            out.push_str(&format!("\n    {} (dual {})", c.variable, c.target_dual));
+        for (primal, dual) in &self.components {
+            out.push_str(&format!("\n    {primal} (dual {dual})"));
         }
         out
     }
 }
 
 impl Constraint for Embedded {
-    fn multiplier_mesh(&self) -> &Mesh {
-        &self.multiplier_mesh
+    fn multiplier_mesh(&self) -> Mesh {
+        Mesh::from_zones(self.multipliers.clone())
     }
 
     /// One [`Relation`] per (immersed node × component): the immersed term with
     /// coefficient `+1`, then one host term per host node with coefficient
     /// `−Nᵢ`. This is the method-neutral view an elimination path consumes.
     fn relations(&self) -> Result<Vec<Relation>> {
-        let n = self.hosts.len();
-        let mut relations = Vec::with_capacity(n * self.components.len());
-        for (ci, comp) in self.components.iter().enumerate() {
-            for r in 0..n {
-                let m = self.multiplier_node(ci, r)?;
-                let p = self.immersed_node(r)?;
-                let mut terms = Vec::with_capacity(1 + self.hosts[r].nodes.len());
+        let mut relations = Vec::with_capacity(self.hosts.len() * self.components.len());
+        let immersed = self.immersed.read();
+        for ((primal, dual), multipliers) in self.components.iter().zip(&self.multipliers) {
+            for ((&m, &p), h) in multipliers
+                .read()
+                .connectivity()
+                .iter()
+                .zip(immersed.connectivity())
+                .zip(&self.hosts)
+            {
+                let mut terms = Vec::with_capacity(1 + h.nodes.len());
                 terms.push(ConstraintTerm {
                     node: p,
-                    variable: comp.variable.clone(),
-                    target_dual: comp.target_dual.clone(),
+                    variable: primal.clone(),
+                    target_dual: dual.clone(),
                     coefficient: 1.0,
                 });
-                let h = &self.hosts[r];
                 for (node, w) in h.nodes.iter().zip(h.weights.iter()) {
                     terms.push(ConstraintTerm {
                         node: *node,
-                        variable: comp.variable.clone(),
-                        target_dual: comp.target_dual.clone(),
+                        variable: primal.clone(),
+                        target_dual: dual.clone(),
                         coefficient: -w,
                     });
                 }

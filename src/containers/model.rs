@@ -1294,7 +1294,7 @@ impl SubModel {
     pub fn multiplier_nodes(&self) -> Vec<NodeId> {
         let mut out = Vec::new();
         if let Some(constraint) = self.as_kind().as_constraint() {
-            for sm in constraint.multiplier_mesh() {
+            for sm in &constraint.multiplier_mesh() {
                 out.extend(sm.read().connectivity().iter().copied());
             }
         }
@@ -1340,7 +1340,7 @@ impl SubModel {
     pub fn multiplier_mesh(&self) -> Result<Mesh> {
         let mut mesh = Mesh::empty();
         if let Some(constraint) = self.as_kind().as_constraint() {
-            for sm in constraint.multiplier_mesh() {
+            for sm in &constraint.multiplier_mesh() {
                 mesh.add_sub(sm.clone())?;
             }
         }
@@ -2111,7 +2111,7 @@ impl Model {
         let mut mesh = Mesh::empty();
         for h in self {
             if let Some(constraint) = h.read().as_kind().as_constraint() {
-                for sm in constraint.multiplier_mesh() {
+                for sm in &constraint.multiplier_mesh() {
                     mesh.add_sub(sm.clone())?;
                 }
             }

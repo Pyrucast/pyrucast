@@ -551,7 +551,7 @@ pub fn eigen_cancellable(
         x.iter_mut().for_each(|e| *e *= s);
         modes.push(Mode {
             node: nodes[rank].clone(),
-            support: support_mesh(&zone)?,
+            support: Mesh::from_zones(vec![zone.clone()]),
             eigenvalue: lambda,
             eigenvalue_imag: None,
             shape: c
@@ -859,7 +859,7 @@ pub fn quadratic_eigen_cancellable(
         }
         modes.push(Mode {
             node: nodes[rank].clone(),
-            support: support_mesh(&zone)?,
+            support: Mesh::from_zones(vec![zone.clone()]),
             eigenvalue: omega_re,
             eigenvalue_imag: Some(omega_im),
             shape: d.field_from_col_values(&x_re)?,
@@ -1278,14 +1278,6 @@ fn new_support(matrix: &Matrix, count: usize) -> Result<(Vec<Node>, Handle<SubMe
         .collect::<Result<Vec<Node>>>()?;
     let zone = crate::ops::mesh::poi1_from_nodes(&nodes)?.unit()?;
     Ok((nodes, zone))
-}
-
-/// A mesh of the one zone `zone`: what each mode of a list holds, the zone's
-/// handle shared.
-fn support_mesh(zone: &Handle<SubMesh>) -> Result<Mesh> {
-    let mut mesh = Mesh::default();
-    mesh.add_sub(zone.clone())?;
-    Ok(mesh)
 }
 
 #[cfg(test)]

@@ -1274,6 +1274,12 @@ impl Mesh {
         mesh
     }
 
+    /// The mesh of `zones`: the handles are shared, nothing is copied. The
+    /// zones come from one valid mesh, so they go together.
+    pub(crate) fn from_zones(zones: Vec<Handle<SubMesh>>) -> Self {
+        Self { subs: zones }
+    }
+
     /// Deep-copy the whole mesh: every submesh is [`SubMesh::duplicate`]d
     /// into a fresh, unsealed submesh under a new handle. The copy is fully
     /// editable even when the source's submeshes have been sealed by their
