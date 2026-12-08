@@ -32,6 +32,7 @@ use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::{
     ComputedRecipe, DofOrdering, KernelInputs, Matrix, SubMatrix, Symmetry,
 };
+use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
 use crate::error::PyrucastError;
 use crate::error::Result;
@@ -393,6 +394,7 @@ fn build_contribution(
 ) -> Result<Vec<SubMatrix>> {
     let mut blocks = match contribution {
         Contribution::Computed(layout) => {
+            let support = SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
             let recipe = ComputedRecipe {
                 submodel: sub_h.clone(),
                 fespaces: layout.fespaces,
@@ -402,8 +404,8 @@ fn build_contribution(
                 col_fespaces: Vec::new(),
             };
             vec![SubMatrix::computed(
-                layout.support.clone(),
-                layout.support,
+                support.clone(),
+                support,
                 layout.dual_vars,
                 layout.primal_vars,
                 layout.ordering,
@@ -416,6 +418,8 @@ fn build_contribution(
         // two off-diagonal blocks a pair, exactly as Dirichlet does for C / Cᵀ,
         // and the aggregate checks both are present.
         Contribution::Coupling(layout) => {
+            let row_support = SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
+            let col_support = SubMesh::to_poi1(&layout.col_fespaces[0].read().submesh());
             let recipe = ComputedRecipe {
                 submodel: sub_h.clone(),
                 fespaces: layout.fespaces,
@@ -425,8 +429,8 @@ fn build_contribution(
                 col_fespaces: layout.col_fespaces,
             };
             vec![SubMatrix::computed(
-                layout.row_support,
-                layout.col_support,
+                row_support,
+                col_support,
                 layout.dual_vars,
                 layout.primal_vars,
                 layout.ordering,

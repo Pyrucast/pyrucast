@@ -54,7 +54,6 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::DofOrdering;
 use crate::containers::matrix::Symmetry;
-use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
 use crate::dump::DumpOptions;
 use crate::error::Result;
@@ -101,10 +100,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BoundaryTransfer {
     pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    /// POI1 SubMesh covering the unique nodes of `fespace`'s submesh, built
-    /// once at construction. Reused as the row/col support of every assembled
-    /// film block — no per-assembly rebuild.
-    pub(crate) support: Handle<SubMesh>,
     /// The transferred quantities, as `(primal, dual)` pairs — the duals read
     /// from the target at construction.
     pub(crate) components: Vec<(String, String)>,
@@ -170,11 +165,8 @@ impl BoundaryTransfer {
     ) -> Result<Self> {
         material_contract("BoundaryTransfer", &variables)?;
         let (components, physics) = target_pairs("BoundaryTransfer", target, &variables)?;
-        let submesh = fespace.read().submesh();
-        let support = SubMesh::to_poi1(&submesh);
         Ok(Self {
             fespace,
-            support,
             components,
             physics,
         })
@@ -218,7 +210,6 @@ impl SubModelKind for BoundaryTransfer {
     fn stiffness_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
             fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -286,7 +277,7 @@ impl SubModelKind for BoundaryTransfer {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.support.read().cell_count();
+        let n = self.fespace.read().submesh().read().node_index().len();
         format!(
             "SubModel<BoundaryTransfer>\n  primal var(s): {primal}\n  \
              dual var(s):   {dual}\n  support: {n} node(s)"

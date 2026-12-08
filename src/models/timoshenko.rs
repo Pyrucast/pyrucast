@@ -49,7 +49,6 @@ use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::DofOrdering;
 use crate::containers::matrix::Symmetry;
-use crate::containers::mesh::SubMesh;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -120,8 +119,6 @@ fn shear_ratios_of(model: BeamModel) -> &'static [&'static str] {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Timoshenko {
     pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    /// POI1 support over the unique nodes (row/col support of the block).
-    pub(crate) support: Handle<SubMesh>,
     pub(crate) model: BeamModel,
 }
 
@@ -153,10 +150,9 @@ impl Timoshenko {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(fespace: Handle<SubFiniteElementSpace>) -> Result<Self> {
-        let (submesh, space_dim, et, axisymmetric, interpolation) = {
+        let (space_dim, et, axisymmetric, interpolation) = {
             let s = fespace.read();
             (
-                s.submesh(),
                 s.space_dim(),
                 s.element_type(),
                 s.is_axisymmetric(),
@@ -184,19 +180,13 @@ impl Timoshenko {
         }
         let model = BeamModel::from_space_dim(space_dim)
             .map_err(|e| PyrucastError::Message(format!("Timoshenko: {e}")))?;
-        let support = SubMesh::to_poi1(&submesh);
-        Ok(Self {
-            fespace,
-            support,
-            model,
-        })
+        Ok(Self { fespace, model })
     }
 
     /// The layout every block of this physics shares.
     fn layout(&self) -> MatrixLayout {
         MatrixLayout {
             fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -289,7 +279,7 @@ impl SubModelKind for Timoshenko {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.support.read().cell_count();
+        let n = self.fespace.read().submesh().read().node_index().len();
         format!(
             "SubModel<Timoshenko({})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)",
@@ -591,7 +581,7 @@ mod tests {
     use crate::atoms::{Interpolation, Node, NodeId};
     use crate::containers::field::SubField;
     use crate::containers::finite_element_space::FiniteElementSpace;
-    use crate::containers::mesh::Mesh;
+    use crate::containers::mesh::{Mesh, SubMesh};
     use crate::coords::Coords;
     use crate::handle::Handle;
 

@@ -101,8 +101,6 @@ pub const FLUID_DENSITY: &str = "rho_fluid";
 pub struct FluidStructure {
     /// One zone of Σ, the wetted surface: where `ρ_f ∫ N n N` is integrated.
     pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    /// The nodes of Σ (POI1 companion): rows and columns of the block.
-    pub(crate) support: Handle<SubMesh>,
     /// `u_x…u_d` with their duals read on the structure, then `phi` with its
     /// dual read on the fluid.
     components: Vec<(String, String)>,
@@ -189,10 +187,8 @@ impl FluidStructure {
                 node.0
             )));
         }
-        let support = SubMesh::to_poi1(&submesh);
         Ok(Self {
             fespace,
-            support,
             components,
             reversed,
         })
@@ -284,7 +280,6 @@ impl SubModelKind for FluidStructure {
     fn mass_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
             fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -321,7 +316,7 @@ impl SubModelKind for FluidStructure {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.support.read().cell_count();
+        let n = self.fespace.read().submesh().read().node_index().len();
         format!(
             "SubModel<FluidStructure>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)"

@@ -11,13 +11,14 @@ use pyrucast::aggregate::Aggregate;
 use pyrucast::archive::{self, ArchiveRoot};
 use pyrucast::atoms::element_type::ElementType;
 use pyrucast::atoms::node::Node;
+use pyrucast::containers::finite_element_space::FiniteElementSpace;
 use pyrucast::containers::mesh::{Mesh, SubMesh};
 use pyrucast::containers::node_field::{NodeField, SubNodeField};
 use pyrucast::coords::Coords;
 use pyrucast::error::Result;
 use pyrucast::handle::Handle;
 use pyrucast::models::symmetry::MaterialSymmetry;
-use pyrucast::ops::model;
+use pyrucast::ops::{element_field, matrix, model};
 
 /// A path named `name` in a directory of its own, removed with the file when
 /// the value is dropped.
@@ -105,6 +106,50 @@ fn sharing_survives_the_round_trip() -> Result<()> {
         sf.read().face_color(),
         pyrucast::atoms::RgbColor::new(7, 8, 9)
     );
+    Ok(())
+}
+
+/// A reloaded zone keeps its POI1 companion: a field reloaded on it, a block
+/// assembled from the reloaded model and a field built on the reloaded mesh all
+/// stand on one support, so they combine.
+#[test]
+fn a_zone_keeps_its_poi1_companion() -> Result<()> {
+    let coords = Handle::new(Coords::new(2)?);
+    let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
+        .iter()
+        .map(|p| Node::create_in(coords.clone(), p))
+        .collect::<Result<_>>()?;
+    let mut sm = SubMesh::new(coords, ElementType::TRI3);
+    sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
+    sm.add_cell(&[n[1].id(), n[3].id(), n[2].id()])?;
+    let mesh = Mesh::from_submesh(sm);
+    let fes = FiniteElementSpace::lagrange1(&mesh)?;
+    let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+    let t = NodeField::from_submesh(&SubMesh::to_poi1(&mesh.get(0)?), vec!["T".into()])?;
+
+    let path = tmp("companion.pyr");
+    archive::save(
+        &path,
+        &[
+            ("mesh", &mesh as &dyn ArchiveRoot),
+            ("model", &conduction),
+            ("T", &t),
+        ],
+    )?;
+    let mut back = archive::load(&path)?;
+    let (mesh, conduction, t) = (
+        back.mesh("mesh")?,
+        back.model("model")?,
+        back.node_field("T")?,
+    );
+
+    let support = t.get(0)?.read().support();
+    assert!(SubMesh::to_poi1(&mesh.get(0)?).same_object(&support));
+    let k = matrix::stiffness(
+        &conduction,
+        &element_field::material_field(&conduction, &[("k", 1.0)])?,
+    )?;
+    assert!(k[0].read().row_support().same_object(&support));
     Ok(())
 }
 
@@ -360,7 +405,6 @@ fn a_handle_alone_cannot_be_serialized() -> Result<()> {
 /// bit: what came back is the same problem, not a lookalike.
 #[test]
 fn a_whole_study_makes_the_round_trip() -> Result<()> {
-    use pyrucast::containers::finite_element_space::FiniteElementSpace;
     use pyrucast::ops::solver::solve;
 
     const K: f64 = 1.0;

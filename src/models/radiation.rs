@@ -62,7 +62,6 @@ use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::DofOrdering;
 use crate::containers::matrix::Symmetry;
-use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
 use crate::dump::DumpOptions;
 use crate::error::Result;
@@ -160,8 +159,6 @@ const OUTPUT_FLUX: &str = "flux";
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Radiation {
     pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    /// POI1 support over the boundary's unique nodes (row/col support).
-    pub(crate) support: Handle<SubMesh>,
 }
 
 impl Radiation {
@@ -207,15 +204,12 @@ impl Radiation {
         // The kind is fixed (`[Thermal, Radiation]`); the target only serves to prove
         // that the `q` row the radiation writes into is assembled.
         target_physics("Radiation", target, &[(PRIMAL_VAR.into(), DUAL_VAR.into())])?;
-        let submesh = fespace.read().submesh();
-        let support = SubMesh::to_poi1(&submesh);
-        Ok(Self { fespace, support })
+        Ok(Self { fespace })
     }
 
     fn layout(&self) -> MatrixLayout {
         MatrixLayout {
             fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -290,7 +284,7 @@ impl SubModelKind for Radiation {
     }
 
     fn render(&self, _opts: &DumpOptions) -> String {
-        let n = self.support.read().cell_count();
+        let n = self.fespace.read().submesh().read().node_index().len();
         format!(
             "SubModel<Radiation>\n  primal var(s): {PRIMAL_VAR}\n  \
              dual var(s):   {DUAL_VAR}\n  support: {n} node(s)"

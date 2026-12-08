@@ -160,7 +160,6 @@ impl SubModelKind for Elasticity {
     fn stiffness_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
             fespaces: vec![self.continuum.fespace()],
-            support: self.continuum.support(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -195,7 +194,14 @@ impl SubModelKind for Elasticity {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.continuum.support().read().cell_count();
+        let n = self
+            .continuum
+            .fespace
+            .read()
+            .submesh()
+            .read()
+            .node_index()
+            .len();
         format!(
             "SubModel<Elasticity({:?}, {})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)",
@@ -507,7 +513,8 @@ mod tests {
         let mat = Handle::new(mat);
         let blocks = el.build_stiffness_blocks(&mat).unwrap();
         let k = &blocks[0];
-        let nodes: Vec<NodeId> = el.continuum.support().read().connectivity().to_vec();
+        let support = SubMesh::to_poi1(&el.continuum.fespace.read().submesh());
+        let nodes: Vec<NodeId> = support.read().connectivity().to_vec();
         let tol = 1e-9;
         // Symmetry K[(i,f_a),(j,u_b)] == K[(j,f_b),(i,u_a)].
         for &ni in &nodes {

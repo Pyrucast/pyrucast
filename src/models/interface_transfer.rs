@@ -131,9 +131,6 @@ pub const DEFAULT_TOL: f64 = 1e-9;
 pub struct InterfaceTransfer {
     pub(crate) side_a: Handle<SubFiniteElementSpace>,
     pub(crate) side_b: Handle<SubFiniteElementSpace>,
-    /// POI1 supports over each side's unique nodes.
-    pub(crate) support_a: Handle<SubMesh>,
-    pub(crate) support_b: Handle<SubMesh>,
     /// The transferred quantities, as `(primal, dual)` pairs — the duals read
     /// from the target at construction.
     pub(crate) components: Vec<(String, String)>,
@@ -197,27 +194,18 @@ impl InterfaceTransfer {
         let (components, physics) = target_pairs("InterfaceTransfer", target, &variables)?;
         let (mesh_a, mesh_b) = (side_a.read().submesh(), side_b.read().submesh());
         check_conforming_geometry(&mesh_a, &mesh_b, tol)?;
-        let support_a = SubMesh::to_poi1(&mesh_a);
-        let support_b = SubMesh::to_poi1(&mesh_b);
         Ok(Self {
             side_a,
             side_b,
-            support_a,
-            support_b,
             components,
             physics,
         })
     }
 
     /// The layout of a diagonal block, on one side of the interface.
-    fn diagonal_layout(
-        &self,
-        subfespace: &Handle<SubFiniteElementSpace>,
-        support: &Handle<SubMesh>,
-    ) -> MatrixLayout {
+    fn diagonal_layout(&self, subfespace: &Handle<SubFiniteElementSpace>) -> MatrixLayout {
         MatrixLayout {
             fespaces: vec![subfespace.clone()],
-            support: support.clone(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -225,7 +213,6 @@ impl InterfaceTransfer {
         }
     }
 
-    /// The layout of an off-diagonal block, rows on one side, columns on the other.
     /// One interpolation of the primal at one side's points.
     fn interp_side(
         subfespace: &Handle<SubFiniteElementSpace>,
@@ -236,19 +223,16 @@ impl InterfaceTransfer {
         crate::ops::element_field::interp_to_gauss(solution, &one)?.get(0)
     }
 
+    /// The layout of an off-diagonal block, rows on one side, columns on the other.
     fn coupling_layout(
         &self,
         row_subfespace: &Handle<SubFiniteElementSpace>,
-        row_support: &Handle<SubMesh>,
         col_subfespace: &Handle<SubFiniteElementSpace>,
-        col_support: &Handle<SubMesh>,
         symmetry: Symmetry,
     ) -> CouplingLayout {
         CouplingLayout {
             fespaces: vec![row_subfespace.clone()],
             col_fespaces: vec![col_subfespace.clone()],
-            row_support: row_support.clone(),
-            col_support: col_support.clone(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -261,13 +245,13 @@ impl InterfaceTransfer {
     /// They are exact transposes of one another because the measure is taken
     /// from the row side and the two sides carry the same surface — which
     /// `check_conforming_geometry` makes a precondition, refused at
-    /// construction. The identity folds both supports in the **same order**
+    /// construction. The identity folds both sides' cells in the **same order**
     /// whichever block asks, so the two halves agree.
     fn coupling_pair(&self) -> (PairId, PairId) {
-        let (a, b) = (self.support_a.read(), self.support_b.read());
         let mut h = FNV_SEED;
-        h = hash_nodes(h, a.connectivity());
-        h = hash_nodes(h, b.connectivity());
+        for side in [&self.side_a, &self.side_b] {
+            h = hash_nodes(h, side.read().submesh().read().connectivity());
+        }
         for name in self.dual_vars().iter().chain(&self.primal_vars()) {
             h = hash_name(h, name);
         }
@@ -312,20 +296,16 @@ impl SubModelKind for InterfaceTransfer {
         // transpose, hence one pair.
         let (id_ab, id_ba) = self.coupling_pair();
         Ok(vec![
-            Contribution::Computed(self.diagonal_layout(&self.side_a, &self.support_a)),
-            Contribution::Computed(self.diagonal_layout(&self.side_b, &self.support_b)),
+            Contribution::Computed(self.diagonal_layout(&self.side_a)),
+            Contribution::Computed(self.diagonal_layout(&self.side_b)),
             Contribution::Coupling(self.coupling_layout(
                 &self.side_a,
-                &self.support_a,
                 &self.side_b,
-                &self.support_b,
                 Symmetry::Half(id_ab),
             )),
             Contribution::Coupling(self.coupling_layout(
                 &self.side_b,
-                &self.support_b,
                 &self.side_a,
-                &self.support_a,
                 Symmetry::Half(id_ba),
             )),
         ])
@@ -341,22 +321,10 @@ impl SubModelKind for InterfaceTransfer {
     /// on A, columns on B — not the vector: a residual produces only one number
     /// per node.
     fn internal_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
-        [
-            (&self.side_a, &self.support_a),
-            (&self.side_b, &self.support_b),
-        ]
-        .into_iter()
-        .map(|(fes, support)| {
-            crate::models::ResidualContribution::Computed(MatrixLayout {
-                fespaces: vec![fes.clone()],
-                support: support.clone(),
-                dual_vars: self.dual_vars(),
-                primal_vars: self.primal_vars(),
-                ordering: DofOrdering::NodesThenVars,
-                symmetry: Symmetry::Full,
-            })
-        })
-        .collect()
+        [&self.side_a, &self.side_b]
+            .into_iter()
+            .map(|side| crate::models::ResidualContribution::Computed(self.diagonal_layout(side)))
+            .collect()
     }
 
     /// The jump `a₁ − a₂` at the points, seen from the `subfespace` side: positive on

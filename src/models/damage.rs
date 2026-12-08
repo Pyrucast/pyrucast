@@ -173,7 +173,6 @@ impl SubModelKind for Damage {
     fn stiffness_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
             fespaces: vec![self.continuum.fespace()],
-            support: self.continuum.support(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -204,7 +203,14 @@ impl SubModelKind for Damage {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.continuum.support().read().cell_count();
+        let n = self
+            .continuum
+            .fespace
+            .read()
+            .submesh()
+            .read()
+            .node_index()
+            .len();
         format!(
             "SubModel<Damage({:?}, {})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)",

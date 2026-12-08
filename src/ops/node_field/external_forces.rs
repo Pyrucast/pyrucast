@@ -21,6 +21,7 @@
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::ElementField;
 use crate::containers::field::add_partials;
+use crate::containers::mesh::SubMesh;
 use crate::containers::model::Model;
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
@@ -105,7 +106,7 @@ pub fn external_forces(model: &Model, materials: &ElementField) -> Result<NodeFi
                         let lay = domain.element_layout(MatrixKind::Stiffness, &guard, None)?;
                         zones.push(Handle::new(kernel::scatter_to_nodes(
                             &layout.fespaces,
-                            &layout.support,
+                            &SubMesh::to_poi1(&layout.fespaces[0].read().submesh()),
                             layout.dual_vars,
                             |geoms, fe| kind.external_force_element(geoms, &guard, &lay, fe),
                         )?));

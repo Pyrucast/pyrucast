@@ -70,7 +70,6 @@ use crate::containers::finite_element_space::{
 };
 use crate::containers::matrix::DofOrdering;
 use crate::containers::matrix::Symmetry;
-use crate::containers::mesh::SubMesh;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -296,8 +295,6 @@ pub struct Shell {
     /// shear, whose full integration is what locks a thin shell. `None` for a
     /// formulation that has no transverse shear to integrate.
     pub(crate) shear: Option<Handle<SubFiniteElementSpace>>,
-    /// POI1 support over the unique nodes (row/col support).
-    pub(crate) support: Handle<SubMesh>,
     pub(crate) formulation: ShellFormulation,
     /// The material the section reads: isotropic, or orthotropic about a fibre
     /// projected on each facet.
@@ -380,22 +377,16 @@ impl Shell {
         // it declares none: a second subspace would be an integration the
         // formulation never does.
         let shear = formulation.has_transverse_shear().then(|| {
-            SubFiniteElementSpace::new(
-                submesh.clone(),
-                Interpolation::Lagrange1,
-                QuadratureRule::Reduced,
-            )
-            .map(Handle::new)
+            SubFiniteElementSpace::new(submesh, Interpolation::Lagrange1, QuadratureRule::Reduced)
+                .map(Handle::new)
         });
         let shear = match shear {
             Some(r) => Some(r?),
             None => None,
         };
-        let support = SubMesh::to_poi1(&submesh);
         Ok(Self {
             fespace,
             shear,
-            support,
             formulation,
             symmetry,
         })
@@ -432,7 +423,6 @@ impl SubModelKind for Shell {
         fespaces.extend(self.shear.clone());
         Some(MatrixLayout {
             fespaces,
-            support: self.support.clone(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -447,7 +437,6 @@ impl SubModelKind for Shell {
     fn mass_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
             fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
             dual_vars: owned_components(&DUAL[..TRANSLATIONS]),
             primal_vars: owned_components(&PRIMAL[..TRANSLATIONS]),
             ordering: DofOrdering::NodesThenVars,
@@ -544,7 +533,7 @@ impl SubModelKind for Shell {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.support.read().cell_count();
+        let n = self.fespace.read().submesh().read().node_index().len();
         format!(
             "SubModel<Shell({}, {})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)",

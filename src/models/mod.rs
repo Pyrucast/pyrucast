@@ -274,10 +274,9 @@ pub struct MatrixLayout {
     /// submesh, differing only by quadrature — for a multi-quadrature element
     /// (a shear-deformable beam, a shell). The primary (index 0) drives the cell
     /// loop and the DOF numbering; [`element_matrix`](Domain::element_matrix)
-    /// receives one [`CellGeom`] per subspace, in this order.
+    /// receives one [`CellGeom`] per subspace, in this order. The POI1 companion
+    /// of the primary's zone gives the block's row **and** column node sequence.
     pub fespaces: Vec<Handle<SubFiniteElementSpace>>,
-    /// POI1 sub-mesh giving the block's row **and** column node sequence.
-    pub support: Handle<SubMesh>,
     /// Row variable names (dual).
     pub dual_vars: Vec<String>,
     /// Column variable names (primal).
@@ -457,8 +456,6 @@ pub enum ResidualContribution {
 /// let l = CouplingLayout {
 ///     fespaces: vec![zone.clone()],
 ///     col_fespaces: vec![zone.clone()],
-///     row_support: pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh()),
-///     col_support: pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh()),
 ///     dual_vars: vec!["q".into()],
 ///     primal_vars: vec!["T".into()],
 ///     ordering: DofOrdering::NodesThenVars,
@@ -470,14 +467,12 @@ pub enum ResidualContribution {
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub struct CouplingLayout {
-    /// FE subspaces carrying the **rows** (the primary drives the cell loop).
+    /// FE subspaces carrying the **rows** (the primary drives the cell loop, and
+    /// the POI1 companion of its zone gives the row node sequence).
     pub fespaces: Vec<Handle<SubFiniteElementSpace>>,
-    /// FE subspaces carrying the **columns**, on the facing mesh.
+    /// FE subspaces carrying the **columns**, on the facing mesh; the POI1
+    /// companion of the primary's zone gives the column node sequence.
     pub col_fespaces: Vec<Handle<SubFiniteElementSpace>>,
-    /// POI1 sub-mesh giving the block's row node sequence.
-    pub row_support: Handle<SubMesh>,
-    /// POI1 sub-mesh giving the block's column node sequence.
-    pub col_support: Handle<SubMesh>,
     /// Row variable names (dual).
     pub dual_vars: Vec<String>,
     /// Column variable names (primal).
@@ -851,10 +846,11 @@ pub trait SubModelKind: Sync {
         // Resolved once for the zone, before the parallel region: the closure
         // below captures the table, so no cell ever matches a component name.
         let lay = domain.element_layout(MatrixKind::Stiffness, &material.read(), None)?;
+        let support = SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
         let block = kernel::assemble_block(
             &layout.fespaces,
-            &layout.support,
-            &layout.support,
+            &support,
+            &support,
             layout.dual_vars,
             layout.primal_vars,
             layout.ordering,

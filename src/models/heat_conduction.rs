@@ -10,7 +10,6 @@ use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::DofOrdering;
 use crate::containers::matrix::Symmetry;
-use crate::containers::mesh::SubMesh;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::Result;
@@ -192,10 +191,6 @@ fn flux_components(space_dim: usize) -> Vec<String> {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct HeatConduction {
     pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    /// POI1 SubMesh covering the unique nodes of `fespace`'s submesh,
-    /// built once at construction. Reused as the row/col support of every
-    /// assembled stiffness block — no per-assembly rebuild.
-    pub(crate) support: Handle<SubMesh>,
     pub(crate) space_dim: usize,
     pub(crate) symmetry: MaterialSymmetry,
 }
@@ -233,15 +228,9 @@ impl HeatConduction {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(fespace: Handle<SubFiniteElementSpace>, symmetry: MaterialSymmetry) -> Self {
-        let (submesh, space_dim) = {
-            let s = fespace.read();
-            (s.submesh(), s.space_dim())
-        };
-        let support = SubMesh::to_poi1(&submesh);
         Self {
+            space_dim: fespace.read().space_dim(),
             fespace,
-            support,
-            space_dim,
             symmetry,
         }
     }
@@ -267,7 +256,6 @@ impl SubModelKind for HeatConduction {
     fn stiffness_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
             fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -336,7 +324,7 @@ impl SubModelKind for HeatConduction {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.support.read().cell_count();
+        let n = self.fespace.read().submesh().read().node_index().len();
         format!(
             "SubModel<HeatConduction({})>\n  primal var(s): {primal}\n  \
              dual var(s):   {dual}\n  support: {n} node(s)",
@@ -637,7 +625,7 @@ mod tests {
     use crate::atoms::{ElementType, Node};
     use crate::containers::field::SubField;
     use crate::containers::finite_element_space::FiniteElementSpace;
-    use crate::containers::mesh::Mesh;
+    use crate::containers::mesh::{Mesh, SubMesh};
     use crate::coords::Coords;
     use crate::handle::Handle;
 

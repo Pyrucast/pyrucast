@@ -27,7 +27,6 @@ use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::DofOrdering;
 use crate::containers::matrix::Symmetry;
-use crate::containers::mesh::SubMesh;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -103,9 +102,6 @@ fn strain_names(prefix: &str, space_dim: usize) -> Vec<String> {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Truss {
     pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    /// POI1 support covering the subspace's unique nodes (row/col support of
-    /// every assembled block).
-    pub(crate) support: Handle<SubMesh>,
     /// Spatial dimension (number of displacement components per node).
     pub(crate) space_dim: usize,
     /// The strain measure the law reads — `linear`, or `green_lagrange` in
@@ -183,14 +179,9 @@ impl Truss {
                 )))
             }
         }
-        let (submesh, space_dim, axisymmetric, et) = {
+        let (space_dim, axisymmetric, et) = {
             let s = fespace.read();
-            (
-                s.submesh(),
-                s.space_dim(),
-                s.is_axisymmetric(),
-                s.element_type(),
-            )
+            (s.space_dim(), s.is_axisymmetric(), s.element_type())
         };
         if et != ElementType::SEG2 {
             return Err(PyrucastError::Message(format!(
@@ -206,10 +197,8 @@ impl Truss {
                     .into(),
             ));
         }
-        let support = SubMesh::to_poi1(&submesh);
         Ok(Self {
             fespace,
-            support,
             space_dim,
             measure: strain_measure,
         })
@@ -241,7 +230,6 @@ impl SubModelKind for Truss {
     fn stiffness_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
             fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -324,7 +312,7 @@ impl SubModelKind for Truss {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.support.read().cell_count();
+        let n = self.fespace.read().submesh().read().node_index().len();
         format!(
             "SubModel<Truss>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)"
@@ -710,7 +698,7 @@ mod tests {
     use crate::atoms::{Interpolation, Node, NodeId};
     use crate::containers::field::SubField;
     use crate::containers::finite_element_space::FiniteElementSpace;
-    use crate::containers::mesh::Mesh;
+    use crate::containers::mesh::{Mesh, SubMesh};
     use crate::coords::Coords;
     use crate::handle::Handle;
 

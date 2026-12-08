@@ -33,7 +33,6 @@ pub mod voigt;
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::mesh::SubMesh;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::MAX_CELL_DOFS;
@@ -97,8 +96,6 @@ fn check_continuum_dimensions(label: &str, space_dim: usize, ref_dim: usize) -> 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Continuum {
     pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    /// POI1 support over the subspace's unique nodes (row/col support).
-    pub(crate) support: Handle<SubMesh>,
     pub(crate) space_dim: usize,
     pub(crate) kinematics: Kinematics,
     /// The strain measure the law reads — `linear` unless the modelling was
@@ -149,9 +146,9 @@ impl Continuum {
         kinematics: Kinematics,
         label: &str,
     ) -> Result<Self> {
-        let (submesh, space_dim, ref_dim, axisymmetric) = {
+        let (space_dim, ref_dim, axisymmetric) = {
             let s = fespace.read();
-            (s.submesh(), s.space_dim(), s.ref_dim(), s.is_axisymmetric())
+            (s.space_dim(), s.ref_dim(), s.is_axisymmetric())
         };
         check_continuum_dimensions(label, space_dim, ref_dim)?;
         #[allow(clippy::match_like_matches_macro)]
@@ -181,10 +178,8 @@ impl Continuum {
                 )
             }));
         }
-        let support = SubMesh::to_poi1(&submesh);
         Ok(Self {
             fespace,
-            support,
             space_dim,
             kinematics,
             measure: StrainMeasure::Linear,
@@ -318,32 +313,6 @@ impl Continuum {
     /// ```
     pub fn fespace(&self) -> Handle<SubFiniteElementSpace> {
         self.fespace.clone()
-    }
-
-    /// POI1 support over the subspace's unique nodes.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::continuum::Continuum;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
-    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, "Elasticity")?;
-    /// // The POI1 support carries the subspace's unique nodes.
-    /// assert_eq!(c.support().read().cell_count(), 3);
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn support(&self) -> Handle<SubMesh> {
-        self.support.clone()
     }
 
     /// Dimension of the ambient space.

@@ -256,7 +256,6 @@ impl SubModelKind for Plasticity {
     fn stiffness_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
             fespaces: vec![self.continuum.fespace()],
-            support: self.continuum.support(),
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: crate::containers::matrix::DofOrdering::NodesThenVars,
@@ -294,7 +293,14 @@ impl SubModelKind for Plasticity {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.continuum.support().read().cell_count();
+        let n = self
+            .continuum
+            .fespace
+            .read()
+            .submesh()
+            .read()
+            .node_index()
+            .len();
         format!(
             "SubModel<Plasticity({:?})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)",
@@ -943,7 +949,8 @@ mod tests {
         let mat = material(&pl, 200.0, 0.3, 250.0);
         let blocks = pl.build_stiffness_blocks(&mat).unwrap();
         let k = &blocks[0];
-        let nodes: Vec<NodeId> = pl.continuum.support().read().connectivity().to_vec();
+        let support = SubMesh::to_poi1(&pl.continuum.fespace.read().submesh());
+        let nodes: Vec<NodeId> = support.read().connectivity().to_vec();
         for &ni in &nodes {
             for &nj in &nodes {
                 for a in ["x", "y"] {

@@ -29,7 +29,6 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::DofOrdering;
 use crate::containers::matrix::Symmetry;
-use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -100,7 +99,6 @@ pub const NORMAL: &str = "n";
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Flux {
     fespace: Handle<SubFiniteElementSpace>,
-    support: Handle<SubMesh>,
     dual: String,
     physics: Physics,
     /// The rows a normal-mode load feeds — every displacement row of its space
@@ -204,11 +202,8 @@ impl Flux {
         // `ModelEmbedded` beam) must supply its consistent load itself.
 
         crate::models::kernel::require_field_basis(&fespace, "shape values")?;
-        let submesh = fespace.read().submesh();
-        let support = SubMesh::to_poi1(&submesh);
         Ok(Self {
             fespace,
-            support,
             dual: dual.to_string(),
             physics,
             normal_rows,
@@ -230,7 +225,6 @@ impl Flux {
     fn layout(&self) -> MatrixLayout {
         MatrixLayout {
             fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
             dual_vars: self.rows(),
             primal_vars: Vec::new(),
             ordering: DofOrdering::NodesThenVars,

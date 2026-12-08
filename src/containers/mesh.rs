@@ -106,13 +106,34 @@ pub struct SubMesh {
     /// [`same_support`](crate::containers::field::SubField::same_support) — a
     /// stiffness block's support, a `restrict` onto this mesh, and a
     /// `divergence`/`flux` output over it all land on one handle and combine
-    /// directly. Not serialized (derived from `connectivity`, rebuilt on
-    /// demand). Dropped by every connectivity mutation (see
-    /// `invalidate_caches`): the companion answers for **one** state of this
-    /// submesh, and the fields already sitting on it keep it alive on their
-    /// own — they stay valid, on that earlier companion.
-    #[serde(skip)]
+    /// directly. Serialized once built: its content follows from
+    /// `connectivity`, but not the object the fields stand on. Dropped by every
+    /// connectivity mutation (see `invalidate_caches`): the companion answers
+    /// for **one** state of this submesh, and the fields already sitting on it
+    /// keep it alive on their own — they stay valid, on that earlier companion.
+    #[serde(with = "companion_serde")]
     poi1_companion: OnceLock<Handle<SubMesh>>,
+}
+
+/// The POI1 companion travels as an `Option`: the object the zone's fields
+/// stand on, when it has been built.
+mod companion_serde {
+    use super::{Handle, OnceLock, SubMesh};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(
+        companion: &OnceLock<Handle<SubMesh>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        companion.get().serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<OnceLock<Handle<SubMesh>>, D::Error> {
+        let companion: Option<Handle<SubMesh>> = Option::deserialize(d)?;
+        Ok(companion.map_or_else(OnceLock::new, OnceLock::from))
+    }
 }
 
 impl SubMesh {
@@ -887,8 +908,7 @@ impl SubMesh {
     /// Everything that projects a zone to its nodes goes through here, so it
     /// all pairs under
     /// [`same_support`](crate::containers::field::SubField::same_support): a
-    /// stiffness block's support (built this way in every physics' `new`), a
-    /// node field on the zone, a [`restrict`](fn@crate::ops::node_field::restrict)
+    /// stiffness block's support, a node field on the zone, a [`restrict`](fn@crate::ops::node_field::restrict)
     /// onto it, a `divergence`/`flux`/`internal_forces` output over it, a
     /// Dirichlet constraint on it. They share one handle and combine directly by
     /// the field operators — what lets `solve(K, f) - restrict(g, mesh)` and
@@ -936,7 +956,7 @@ impl SubMesh {
         }
         // De-duplicate in **order of first appearance**. The membership test goes
         // through a hash set, not a linear scan of `seen`: this runs on every
-        // model construction, and a `Vec::contains` would make it quadratic.
+        // zone a model or a field stands on, and a `Vec::contains` would make it quadratic.
         let mut seen: Vec<NodeId> = Vec::with_capacity(sm.connectivity.len());
         let mut known: HashSet<NodeId> = HashSet::with_capacity(sm.connectivity.len());
         for &nid in &sm.connectivity {

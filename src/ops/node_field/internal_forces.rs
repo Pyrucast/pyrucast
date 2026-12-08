@@ -150,7 +150,7 @@ pub fn internal_forces(
                         let mat = mat_guard.resolve_components(&mat_refs, "material")?;
                         let zone = kernel::scatter_to_nodes(
                             &layout.fespaces,
-                            &layout.support,
+                            &SubMesh::to_poi1(&layout.fespaces[0].read().submesh()),
                             layout.dual_vars,
                             |geoms, fe| {
                                 kind.internal_force_element(

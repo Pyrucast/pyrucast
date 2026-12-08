@@ -37,7 +37,6 @@
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::{DofOrdering, Symmetry};
-use crate::containers::mesh::SubMesh;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -97,9 +96,6 @@ const SOUND_SPEED: usize = 1;
 #[derive(Clone, Serialize, Deserialize)]
 pub struct AcousticFluid {
     pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    /// The POI1 companion of the subspace's zone: rows and columns of every
-    /// block.
-    pub(crate) support: Handle<SubMesh>,
 }
 
 impl AcousticFluid {
@@ -126,9 +122,9 @@ impl AcousticFluid {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(fespace: Handle<SubFiniteElementSpace>) -> Result<Self> {
-        let (submesh, space_dim, ref_dim) = {
+        let (space_dim, ref_dim) = {
             let s = fespace.read();
-            (s.submesh(), s.space_dim(), s.ref_dim())
+            (s.space_dim(), s.ref_dim())
         };
         if ref_dim != space_dim {
             return Err(PyrucastError::Message(format!(
@@ -136,8 +132,7 @@ impl AcousticFluid {
                  {space_dim}-D configuration, got {ref_dim}-D cells"
             )));
         }
-        let support = SubMesh::to_poi1(&submesh);
-        Ok(Self { fespace, support })
+        Ok(Self { fespace })
     }
 
     /// The layout on the first `unknowns` of `p, phi` and their duals: the
@@ -145,7 +140,6 @@ impl AcousticFluid {
     fn layout(&self, unknowns: usize) -> MatrixLayout {
         MatrixLayout {
             fespaces: vec![self.fespace.clone()],
-            support: self.support.clone(),
             dual_vars: owned_components(&DUAL[..unknowns]),
             primal_vars: owned_components(&PRIMAL[..unknowns]),
             ordering: DofOrdering::NodesThenVars,
@@ -224,7 +218,7 @@ impl SubModelKind for AcousticFluid {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self.support.read().cell_count();
+        let n = self.fespace.read().submesh().read().node_index().len();
         format!(
             "SubModel<AcousticFluid>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)"
