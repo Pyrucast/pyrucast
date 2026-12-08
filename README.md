@@ -4,6 +4,13 @@ A finite-element library written in Rust, inspired by cast3m, used from
 Python on **Linux, Windows and macOS** with a single `pip install`. It also
 works as a **pure Rust** crate, with no Python involved.
 
+**pyrucast is a workshop for numerical methods, not an HPC code.** It aims to
+give you the tools to tinker with finite-element methods and develop them:
+write the algorithm in Python, inspect and change the intermediate objects,
+try a variant and compare. It tries to be reasonably fast, so that this stays
+comfortable on realistic problems, but large-scale high-performance computing
+is not its goal.
+
 [PyPI](https://pypi.org/project/pyrucast/) ·
 [crates.io](https://crates.io/crates/pyrucast) ·
 [Documentation (French)](https://pyrucast.github.io/pyrucast/) ·
