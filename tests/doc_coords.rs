@@ -9,6 +9,7 @@
 //! Voir `book/src/developper/documentation-et-tests.md`.
 
 // ANCHOR: repere
+use pyrucast::atoms::NodeId;
 use pyrucast::coords::Coords;
 
 #[test]
@@ -76,8 +77,9 @@ fn une_permutation_renumerote_pour_le_solveur() {
     coords.write().add_node(&[0.5, 1.0]).unwrap();
 
     // Permutation set by hand: one entry per node created.
-    coords.write().set_permutation(vec![2, 0, 1]).unwrap();
-    // permutation[0] = 2: the node with id 0 is at solver position 2.
+    let places = vec![NodeId(2), NodeId(0), NodeId(1)];
+    coords.write().set_permutation(places).unwrap();
+    // permutation[0] = 2: the node with id 0 is at solver place 2.
     println!("{:?}", coords.read().permutation());
 
     // Back to the identity.

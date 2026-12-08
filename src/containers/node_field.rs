@@ -119,6 +119,9 @@ pub struct SubNodeField {
     /// can never move under the values.
     support: Handle<SubMesh>,
     components: Vec<String>,
+    /// Node count of the support, captured at construction; the buffer is
+    /// never resized.
+    n_nodes: usize,
     /// Row-major: `values[i * components.len() + c]`.
     values: Vec<f64>,
 }
@@ -179,6 +182,7 @@ impl SubNodeField {
         Ok(SubNodeField {
             support,
             components,
+            n_nodes,
             values,
         })
     }
@@ -299,9 +303,7 @@ impl SubNodeField {
     /// assert_eq!(u.node_count(), 2);
     /// ```
     pub fn node_count(&self) -> usize {
-        // Read off the value buffer rather than the support: no lock, and
-        // `components` is never empty (checked at construction).
-        self.values.len() / self.components.len()
+        self.n_nodes
     }
 
     // `components`, `component_count`, `component_index`, … come from
@@ -557,11 +559,10 @@ impl SubNodeField {
     /// assert_eq!(u.node_values(0).unwrap(), &[1.0, 2.0]);
     /// ```
     pub fn node_values(&self, node_idx: usize) -> Result<&[f64]> {
-        if node_idx >= self.node_count() {
+        if node_idx >= self.n_nodes {
             return Err(PyrucastError::Message(format!(
                 "node index {} ≥ node_count {}",
-                node_idx,
-                self.node_count()
+                node_idx, self.n_nodes
             )));
         }
         let ncomp = self.components.len();
@@ -651,11 +652,10 @@ impl SubNodeField {
     // the [`crate::containers::field::SubField`] trait.
 
     fn check_indices(&self, ni: usize, ci: usize) -> Result<()> {
-        if ni >= self.node_count() {
+        if ni >= self.n_nodes {
             return Err(PyrucastError::Message(format!(
                 "node index {} ≥ node_count {}",
-                ni,
-                self.node_count()
+                ni, self.n_nodes
             )));
         }
         if ci >= self.components.len() {
@@ -785,6 +785,7 @@ impl Clone for SubNodeField {
         SubNodeField {
             support: self.support.clone(),
             components: self.components.clone(),
+            n_nodes: self.n_nodes,
             values: self.values.clone(),
         }
     }

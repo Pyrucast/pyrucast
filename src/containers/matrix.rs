@@ -2528,7 +2528,12 @@ impl AssembledData {
     /// conjugate pairs when the sum is `conjugate` (symmetric). A DOF and its
     /// conjugate are both new or both known, so each side keeps its
     /// rank-for-rank conjugacy.
-    fn sum(&self, other: &AssembledData, perm: Option<&[u32]>, conjugate: bool) -> AssembledData {
+    fn sum(
+        &self,
+        other: &AssembledData,
+        perm: Option<&[NodeId]>,
+        conjugate: bool,
+    ) -> AssembledData {
         use std::sync::Arc;
         if Arc::ptr_eq(&self.row_keys, &other.row_keys)
             && Arc::ptr_eq(&self.col_keys, &other.col_keys)
@@ -2573,7 +2578,7 @@ impl AssembledData {
         // Where each merged rank lands once sorted by the permutation (stable,
         // so a node's variables keep their order), for both sides at once on a
         // symmetric sum: the conjugate shares the row's node.
-        let sorted = |keys: &[DofKey], perm: &[u32]| -> Vec<usize> {
+        let sorted = |keys: &[DofKey], perm: &[NodeId]| -> Vec<usize> {
             let mut order: Vec<usize> = (0..keys.len()).collect();
             order.par_sort_by_key(|&i| perm[dof_node(keys[i]).0 as usize]);
             order
@@ -6731,7 +6736,7 @@ mod tests {
 
         // Transposition of the identity ⇒ nb sorts before na.
         let n_nodes = coords.read().node_count();
-        let mut perm: Vec<u32> = (0..n_nodes as u32).collect();
+        let mut perm: Vec<NodeId> = (0..n_nodes as u32).map(NodeId).collect();
         perm.swap(na.0 as usize, nb.0 as usize);
         coords.write().set_permutation(perm).unwrap();
 

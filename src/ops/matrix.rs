@@ -1589,7 +1589,7 @@ mod tests {
             if permuted {
                 let coords = model.multiplier_mesh().unwrap().coords().unwrap();
                 let n_nodes = coords.read().node_count();
-                let reversed: Vec<u32> = (0..n_nodes as u32).rev().collect();
+                let reversed = (0..n_nodes as u32).rev().map(NodeId).collect();
                 coords.write().set_permutation(reversed).unwrap();
             }
             sum_over_different_dofs(&model, &materials);

@@ -130,12 +130,14 @@ impl PyCoords {
 
     /// Current node permutation (a renumbering), or `None` if unset.
     fn permutation(&self) -> Option<Vec<u32>> {
-        self.handle.read().permutation().map(|s| s.to_vec())
+        let coords = self.handle.read();
+        Some(coords.permutation()?.iter().map(|place| place.0).collect())
     }
 
     /// Set a node permutation (a renumbering of the nodes).
     fn set_permutation(&self, perm: Vec<u32>) -> PyResult<()> {
-        self.handle.write().set_permutation(perm)?;
+        let places = perm.into_iter().map(NodeId).collect();
+        self.handle.write().set_permutation(places)?;
         Ok(())
     }
 

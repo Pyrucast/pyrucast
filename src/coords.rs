@@ -25,10 +25,11 @@
 //!
 //! # Identity vs solver ordering
 //!
-//! An optional permutation (`Vec<u32>`) separates the **solver order**
-//! from the **identity**: `permutation[node_id]` is the solver-order index
-//! assigned to `node_id`. It is set by the caller, and assembled matrices
-//! order their DOFs by it. The identity (`NodeId`) is never modified.
+//! An optional permutation (`Vec<NodeId>`) separates the **solver order**
+//! from the **identity**: `permutation[node_id]` is the place of `node_id` for
+//! the solver, places being numbered as the nodes are, from 0 to
+//! `node_count − 1`. It is set by the caller, and assembled matrices order
+//! their DOFs by it. The identity of a node is never modified.
 //!
 //! # Multiple configurations
 //!
@@ -166,8 +167,9 @@ pub struct Coords {
     /// it, then each reloaded `SubMesh` re-increments what it uses.
     #[serde(skip)]
     refcount: Vec<u32>,
-    /// Solver permutation (length == node count) or `None` for identity.
-    permutation: Option<Vec<u32>>,
+    /// Solver permutation (length == node count): the place of each node,
+    /// numbered as the nodes are. `None` for identity.
+    permutation: Option<Vec<NodeId>>,
 }
 
 /// Refuse two `Coords` that are not the same object (« mismatched Coords »).
@@ -361,7 +363,7 @@ impl Coords {
         }
         self.refcount.push(1);
         if let Some(perm) = &mut self.permutation {
-            perm.push(id);
+            perm.push(NodeId(id));
         }
         Ok(NodeId(id))
     }
@@ -408,7 +410,7 @@ impl Coords {
         }
         self.refcount.resize(self.refcount.len() + n, 1);
         if let Some(perm) = &mut self.permutation {
-            perm.extend(start..start + n as u32);
+            perm.extend((start..start + n as u32).map(NodeId));
         }
         Ok(start..start + n as u32)
     }
@@ -453,7 +455,7 @@ impl Coords {
         self.refcount.extend_from_slice(refcounts);
         let (start, end) = (start as u32, (start + n) as u32);
         if let Some(perm) = &mut self.permutation {
-            perm.extend(start..end);
+            perm.extend((start..end).map(NodeId));
         }
         Ok(start..end)
     }
@@ -925,30 +927,34 @@ impl Coords {
     /// Current permutation (length = node count), or `None` for identity.
     ///
     /// ```
+    /// # use pyrucast::atoms::NodeId;
     /// # use pyrucast::coords::Coords;
     /// let mut c = Coords::new(2).unwrap();
-    /// assert!(c.permutation().is_none()); // None = identité
+    /// assert!(c.permutation().is_none()); // None = identity
     /// for _ in 0..3 { c.add_node(&[0.0, 0.0]).unwrap(); }
-    /// c.set_permutation(vec![2, 0, 1]).unwrap();
-    /// assert_eq!(c.permutation(), Some(&[2, 0, 1][..]));
+    /// let places = vec![NodeId(2), NodeId(0), NodeId(1)];
+    /// c.set_permutation(places.clone()).unwrap();
+    /// assert_eq!(c.permutation(), Some(&places[..]));
     /// ```
-    pub fn permutation(&self) -> Option<&[u32]> {
+    pub fn permutation(&self) -> Option<&[NodeId]> {
         self.permutation.as_deref()
     }
 
-    /// Set the solver permutation. Its length must equal the node count; each
-    /// value must be unique and within `[0, node_count)`.
+    /// Set the solver permutation: the place of each node, numbered as the
+    /// nodes are. Its length must equal the node count; each place must be
+    /// unique and within `[0, node_count)`.
     ///
     /// ```
+    /// # use pyrucast::atoms::NodeId;
     /// # use pyrucast::coords::Coords;
     /// let mut c = Coords::new(2).unwrap();
     /// for _ in 0..3 { c.add_node(&[0.0, 0.0]).unwrap(); }
-    /// // permutation[0] = 2: the node with id 0 is at solver position 2.
-    /// c.set_permutation(vec![2, 0, 1]).unwrap();
-    /// // It must be a true permutation of the positions.
-    /// assert!(c.set_permutation(vec![0, 0, 1]).is_err());
+    /// // permutation[0] = 2: the node with id 0 is at solver place 2.
+    /// c.set_permutation(vec![NodeId(2), NodeId(0), NodeId(1)]).unwrap();
+    /// // It must be a true permutation of the places.
+    /// assert!(c.set_permutation(vec![NodeId(0), NodeId(0), NodeId(1)]).is_err());
     /// ```
-    pub fn set_permutation(&mut self, perm: Vec<u32>) -> Result<()> {
+    pub fn set_permutation(&mut self, perm: Vec<NodeId>) -> Result<()> {
         let n = self.node_count();
         if perm.len() != n {
             return Err(PyrucastError::Message(format!(
@@ -957,20 +963,17 @@ impl Coords {
                 n
             )));
         }
-        let n_u = n as u32;
         let mut seen = vec![false; n];
-        for &v in &perm {
-            if v >= n_u {
+        for place in &perm {
+            let i = place.0 as usize;
+            if i >= n {
                 return Err(PyrucastError::Message(format!(
-                    "set_permutation: value {} ≥ node count {}",
-                    v, n_u
+                    "set_permutation: value {place} ≥ node count {n}"
                 )));
             }
-            let i = v as usize;
             if seen[i] {
                 return Err(PyrucastError::Message(format!(
-                    "set_permutation: duplicate value {}",
-                    v
+                    "set_permutation: duplicate value {place}"
                 )));
             }
             seen[i] = true;
@@ -982,10 +985,11 @@ impl Coords {
     /// Clear the permutation (back to identity).
     ///
     /// ```
+    /// # use pyrucast::atoms::NodeId;
     /// # use pyrucast::coords::Coords;
     /// let mut c = Coords::new(2).unwrap();
     /// for _ in 0..3 { c.add_node(&[0.0, 0.0]).unwrap(); }
-    /// c.set_permutation(vec![2, 0, 1]).unwrap();
+    /// c.set_permutation(vec![NodeId(2), NodeId(0), NodeId(1)]).unwrap();
     /// c.clear_permutation();
     /// assert!(c.permutation().is_none());
     /// ```
@@ -1244,11 +1248,16 @@ mod tests {
         for k in 0..4 {
             c.add_node(&[k as f64]).unwrap();
         }
-        c.set_permutation(vec![3, 2, 1, 0]).unwrap();
-        assert_eq!(c.permutation(), Some(&[3u32, 2, 1, 0][..]));
-        assert!(c.set_permutation(vec![0, 0, 1, 2]).is_err());
-        assert!(c.set_permutation(vec![0, 1, 2, 99]).is_err());
-        assert!(c.set_permutation(vec![0, 1, 2]).is_err());
+        c.set_permutation([3, 2, 1, 0].map(NodeId).to_vec())
+            .unwrap();
+        assert_eq!(c.permutation(), Some(&[3, 2, 1, 0].map(NodeId)[..]));
+        assert!(c
+            .set_permutation([0, 0, 1, 2].map(NodeId).to_vec())
+            .is_err());
+        assert!(c
+            .set_permutation([0, 1, 2, 99].map(NodeId).to_vec())
+            .is_err());
+        assert!(c.set_permutation([0, 1, 2].map(NodeId).to_vec()).is_err());
         c.clear_permutation();
         assert!(c.permutation().is_none());
     }
@@ -1259,13 +1268,13 @@ mod tests {
         for k in 0..3 {
             c.add_node(&[k as f64]).unwrap();
         }
-        c.set_permutation(vec![2, 1, 0]).unwrap();
+        c.set_permutation([2, 1, 0].map(NodeId).to_vec()).unwrap();
         c.add_node(&[42.0]).unwrap();
         let perm = c.permutation().unwrap();
         assert_eq!(perm.len(), 4);
         let mut sorted = perm.to_vec();
         sorted.sort();
-        assert_eq!(sorted, vec![0, 1, 2, 3]);
+        assert_eq!(sorted, [0, 1, 2, 3].map(NodeId));
     }
 
     #[test]
