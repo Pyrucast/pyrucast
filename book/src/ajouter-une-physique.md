@@ -77,7 +77,7 @@ Ajouter une physique de forme courante — celle qui couvre un espace éléments
 finis — coûte **un fichier** et quelques lignes de raccordement :
 
 1. **`src/models/<ma_physique>.rs`** (nouveau) — une struct portant ses
-   supports, un `impl SubModelKind` (et des capacités qui la concernent), un
+   sous-espaces EF, un `impl SubModelKind` (et des capacités qui la concernent), un
    constructeur `new(...)`, ses tests, et une invocation de
    `physics_operator!` qui déclare l'opérateur public avec sa documentation
    (calque sur `truss.rs`, le cas le plus court).
@@ -323,7 +323,7 @@ pub trait Behavior: Domain {
 }
 
 pub trait Constraint {
-    fn multiplier_mesh(&self) -> &Mesh;
+    fn multiplier_mesh(&self) -> Mesh;   // partage les zones que la contrainte tient
     // Les relations linéaires imposées, sous forme neutre vis-à-vis de la méthode
     // d'imposition (Lagrange ou élimination) — cf. « Une contrainte » plus bas :
     fn relations(&self) -> Result<Vec<Relation>>;
@@ -380,7 +380,7 @@ sous-trait **et** redéfinir la méthode d'accès correspondante pour rendre
 
   **La modélisation, elle, ne s'écrit pas ici.** Une physique du continu tient
   un `Continuum` (`src/models/continuum/`) au lieu de redéclarer sa géométrie :
-  il porte le sous-espace EF, le support POI1, la dimension et la cinématique,
+  il porte le sous-espace EF, la dimension et la cinématique,
   valide les trois cohérences à la construction (élément solide et non variété
   plongée, cinématique possible dans cet espace, accord géométrie ↔
   axisymétrie), et fournit les noyaux `element_stiffness`, `element_mass`,
@@ -436,8 +436,8 @@ motif creux par genre — avec un noyau élémentaire différent :
 | `Tangent` | `∫ Bᵀ D_alg B` | `tangent_layout` | `element_tangent` |
 
 Ajouter un terme à une physique, c'est donc **deux méthodes** : le `*_layout`
-(souvent le même que celui de la raideur — mêmes espaces EF, même support,
-mêmes variables : seul le noyau diffère) et le `element_*`. Une physique sans
+(souvent le même que celui de la raideur — mêmes espaces EF, mêmes
+variables : seul le noyau diffère) et le `element_*`. Une physique sans
 terme d'un genre ne redéfinit rien : son layout reste `None`, elle ne contribue
 pas, et `ops::matrix::mass(...)` sur un modèle qui la contient l'ignore
 simplement. Côté opérateurs, un point d'entrée par genre —
@@ -462,7 +462,7 @@ douze retours radiaux par point de Gauss.
 `internal_force_contribution()` : par défaut un
 `ResidualContribution::Computed` sur le `stiffness_layout`, dont le noyau est
 `internal_force_element`, piloté en parallèle sur les espaces EF du layout et
-dispersé aux nœuds de son support. Le noyau élémentaire par défaut est celui de
+dispersé aux nœuds du premier. Le noyau élémentaire par défaut est celui de
 la mécanique des milieux continus — `f_{i,a} = Σ_g Σ_b (∂N_i/∂x_b) σ_ab`, lu en
 nommage Voigt (`sigma_xx`, `sigma_xy`, …), terme de cerceau compris en
 axisymétrie. Une physique dont le dual n'est **pas** un vecteur déplacement
@@ -496,7 +496,7 @@ voient ni rayon, ni un handle, ni un verrou. Les *drivers* de `models::kernel`
 portent la parallélisation et le zéro-copie au-dessus d'eux. Voir
 [Parallélisme](developper/parallelisme.md).
 
-Concrètement, une physique de continuum déclare son layout (espaces EF, support,
+Concrètement, une physique de continuum déclare son layout (espaces EF,
 variables, ordre des DDL) : le défaut de `contributions()` en tire une
 `Contribution::Computed`, et l'assembleur global bâtit un bloc **calculé** puis
 disperse le noyau élémentaire directement dans le CSR, en parallèle par
@@ -520,8 +520,9 @@ maillage et les colonnes sur un autre**. C'est la troisième variante,
 
 Sous cette variante, tout est déjà asymétrique lignes/colonnes :
 `SubMatrix::computed` prend deux supports, et la dispersion comme les drivers de
-noyau les passent séparément. Seul `MatrixLayout.support` est unique ; un layout
-séparé évite d'y ajouter un champ dont aucune autre physique n'a besoin :
+noyau les passent séparément. Seul un `MatrixLayout` prend ses lignes et ses
+colonnes sur les mêmes espaces EF ; un layout séparé évite d'y ajouter un membre
+dont aucune autre physique n'a besoin :
 
 ```rust,ignore
 {{#include ../../src/models/mod.rs:coupling_layout}}
@@ -552,7 +553,7 @@ ne rapporterait rien.
 Voir [`interface_transfer`](echanges.md#transfert-dinterface), son seul
 utilisateur.
 
-Le champ `fespaces` du `MatrixLayout` est un **`Vec`** : un seul espace EF
+Le membre `fespaces` du `MatrixLayout` est un **`Vec`** : un seul espace EF
 pour une physique de continuum, ou plusieurs — partageant un maillage, ne
 différant que par la quadrature — pour un élément **multi-quadrature**. C'est ce
 que fait la **coque de Reissner-Mindlin** (l'espace complet, puis l'espace de
@@ -562,6 +563,11 @@ quadrature réduite, contre le verrouillage) : `element_matrix` reçoit alors de
 cisaillement, et l'élément passe par le **même** chemin de dispersion parallèle
 que le reste — la sparsité ne dépendant que de la connectivité, pas de la
 quadrature.
+
+Les lignes et les colonnes du bloc sont les nœuds distincts de la zone du premier
+espace : l'assembleur prend son compagnon POI1
+(`SubMesh::to_poi1(&fespaces[0].read().submesh())`), la physique n'a pas à le
+tenir.
 
 Le second espace est construit par la physique, pas reçu en argument : il est
 entièrement déterminé par le premier, et les deux `CellGeom` doivent désigner

@@ -138,7 +138,7 @@ pub(crate) fn intern_handle<T: Archivable>(h: &Handle<T>) -> Result<u32> {
             return Err(PyrucastError::Message(format!(
                 "the object graph has a cycle: {h} refers back to itself \
                  through its own contents. Only recomputable caches may point \
-                 backwards, and caches are not written."
+                 backwards, and those are not written."
             )));
         }
         return Ok(id);

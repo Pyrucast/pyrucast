@@ -293,14 +293,8 @@ impl SubModelKind for Plasticity {
     fn render(&self, _opts: &DumpOptions) -> String {
         let primal = self.primal_vars().join(", ");
         let dual = self.dual_vars().join(", ");
-        let n = self
-            .continuum
-            .fespace
-            .read()
-            .submesh()
-            .read()
-            .node_index()
-            .len();
+        let submesh = self.continuum.fespace.read().submesh();
+        let n = submesh.read().node_index().len();
         format!(
             "SubModel<Plasticity({:?})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
              support: {n} node(s)",

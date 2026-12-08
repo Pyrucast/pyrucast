@@ -199,7 +199,8 @@ impl HeatConduction {
     /// Heat conduction on an FE subspace, with the given material symmetry. An
     /// orthotropic or anisotropic conductivity carries its material axes through
     /// the material field (see [`crate::models::symmetry`]). Its zone's POI1
-    /// companion ([`SubMesh::to_poi1`]) — the subspace's distinct nodes, shared
+    /// companion ([`SubMesh::to_poi1`](crate::containers::mesh::SubMesh::to_poi1))
+    /// — the subspace's distinct nodes, shared
     /// with the node fields on that zone — is the row/col support of every
     /// assembled block.
     ///

@@ -220,8 +220,8 @@ impl Flux {
         }
     }
 
-    /// Layout of the term: the subspace it integrates on, the node support it
-    /// scatters to, and the single row it feeds.
+    /// Layout of the term: the subspace it integrates on, whose nodes it
+    /// scatters to, and the rows it feeds.
     fn layout(&self) -> MatrixLayout {
         MatrixLayout {
             fespaces: vec![self.fespace.clone()],

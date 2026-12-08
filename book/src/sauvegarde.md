@@ -46,7 +46,7 @@ Les nœuds relus appartiennent donc au `Coords` relu. Un `Node` du script qui a 
 
 La règle est simple : **ce qui se recalcule ne s'écrit pas**.
 
-Sortent donc du fichier les caches — la factorisation du solveur, le coloriage des mailles, les tables d'index, le compagnon POI1 qu'une zone de maillage garde pour ses champs — et les valeurs assemblées d'une matrice. Les caches se rebâtissent à la première demande, comme sur un graphe construit à la main. Deux d'entre eux demandent un geste après relecture.
+Sortent donc du fichier les caches — la factorisation du solveur, le coloriage des mailles, les tables d'index — et les valeurs assemblées d'une matrice. Les caches se rebâtissent à la première demande, comme sur un graphe construit à la main. Seule une matrice demande un geste après relecture.
 
 ### Une matrice relue se réassemble
 
@@ -64,7 +64,7 @@ Une matrice sauvée telle quelle repasse par `assemble()` avant de servir ; sans
 
 ### Le compagnon POI1 d'une zone de maillage
 
-Une zone de maillage garde en cache son compagnon POI1, la zone POI1 de ses nœuds que `mesh.to_poi1` rend : les champs posés sur un même maillage reçoivent ainsi le même support. Ce compagnon n'est pas écrit : sur le maillage relu, `to_poi1` en fabrique un nouveau, distinct du support des champs relus avec lui. Les opérations entre champs ne les apparient alors pas : `|` en garde deux zones, aux mêmes nœuds. Une zone POI1 qui ne cite chaque nœud qu'une fois n'a pas ce cas, puisqu'elle est son propre compagnon : un champ relu posé sur elle partage son support avec les champs qu'on pose ensuite sur cette zone relue. Sur toute autre zone, `restrict(champ, maillage)` porte un champ relu sur le compagnon du maillage relu :
+Une zone de maillage garde son compagnon POI1, la zone POI1 de ses nœuds que `mesh.to_poi1` rend : les champs posés sur un même maillage reçoivent ainsi le même support. C'est la seule exception à la règle : ses nœuds se recalculent, mais un compagnon recalculé serait un autre objet que le support des champs relus, et les opérations entre champs ne les apparieraient pas. Il est donc écrit dès qu'il a été construit. Un champ relu partage son support avec un champ posé sur le maillage relu, et avec la solution d'un modèle relu :
 
 ```python
 {{#include ../../tests/python/test_doc_sauvegarde.py:compagnon}}

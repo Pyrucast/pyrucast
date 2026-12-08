@@ -246,7 +246,7 @@ Ces champs sont ensuite **consommés** :
 ## Ce qui est mis en cache
 
 Un champ aux nœuds ne garde **aucun cache** : une zone ne contient que ses
-valeurs, les noms de ses composantes et son support. Il s'appuie sur deux
+valeurs, les noms de ses composantes, son nombre de nœuds et son support. Il s'appuie sur deux
 caches des zones de maillage (détaillés dans
 [Maillage](mesh.md#ce-quune-zone-garde-en-cache)) :
 
@@ -288,26 +288,19 @@ relu avec le nœud relu de même identifiant, que `coords().acquire(id)` rend.
 {{#include ../../tests/python/test_doc_sauvegarde.py:noeud_relu}}
 ```
 
-Le compagnon POI1 d'une zone de maillage n'est pas écrit : c'est un cache. Le
-champ relu retrouve son support, mais la zone de maillage relue ne sait plus
-qu'il était son compagnon, et `to_poi1` lui en fabrique un nouveau. Un champ
-construit sur le maillage relu se pose sur ce nouveau compagnon et ne se
-combine pas nœud à nœud avec le champ relu : `|` les garde en deux zones, aux
-mêmes nœuds. `restrict(champ, maillage)` porte le champ relu sur le nouveau
-compagnon :
+Le compagnon POI1 d'une zone de maillage est écrit avec elle : un champ
+construit sur le maillage relu se pose sur le support du champ relu, et les deux
+se combinent nœud à nœud :
 
 ```python
 {{#include ../../tests/python/test_doc_sauvegarde.py:compagnon}}
 ```
 
-Une zone POI1 qui ne cite chaque nœud qu'une fois n'a pas de compagnon à
-recalculer, puisqu'elle est le sien : un champ relu posé sur elle partage son
-support avec les champs qu'on pose ensuite sur cette zone relue.
-
 ## Côté Rust
 
 `SubNodeField` porte le `Handle<SubMesh>` de son support, ses noms de
-composantes et un `Vec<f64>` à plat, rangé **ligne → composante** :
+composantes, son nombre de nœuds `n_nodes` et un `Vec<f64>` à plat, rangé
+**ligne → composante** :
 
 ```text
 values[ligne * component_count + c]

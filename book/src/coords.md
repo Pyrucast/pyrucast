@@ -92,7 +92,8 @@ le bloc la voit aussi.
 ## Permutation pour le solveur
 
 Une permutation optionnelle fixe l'**ordre des nœuds pour le solveur** sans
-toucher à leur identité : `permutation[id]` est la place du nœud `id`, et les
+toucher à leur identité : `permutation[id]` est la place du nœud `id`, numérotée
+comme les nœuds, de 0 à `node_count − 1` (en Rust, un `NodeId`), et les
 matrices assemblées rangent leurs degrés de liberté dans cet ordre. Elle se
 pose à la main par `set_permutation`, avec une entrée par nœud créé
 (`node_count`) et aucune valeur en double ; `clear_permutation` revient à

@@ -118,7 +118,8 @@ impl BoundaryTransfer {
     /// dual `target` pairs it with, and all must belong to one nature, which
     /// the exchange then carries.
     ///
-    /// Its zone's POI1 companion ([`SubMesh::to_poi1`]), the subspace's distinct
+    /// Its zone's POI1 companion
+    /// ([`SubMesh::to_poi1`](crate::containers::mesh::SubMesh::to_poi1)), the subspace's distinct
     /// nodes, is the row/col support of every assembled block. Errors on an
     /// empty `variables`, on a variable `target` does not declare, and on
     /// variables of two natures.

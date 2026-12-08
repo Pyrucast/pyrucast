@@ -25,11 +25,13 @@
 //!
 //! The rule is **recomputable ⇒ not written**. Every cache and every memoised
 //! table stays out: the assembled CSR, the solver's factorization, the cell
-//! colouring, the lazy index maps, a submesh's POI1 companion. What comes
-//! back rebuilds the caches on demand, exactly as a freshly-built graph would;
-//! a reloaded matrix is assembled again (`Matrix::assemble`) before it solves,
-//! and a field built on a reloaded mesh lands on a fresh POI1 companion, not on
-//! the support of the fields reloaded with it.
+//! colouring, the lazy index maps. What comes back rebuilds the caches on
+//! demand, exactly as a freshly-built graph would; a reloaded matrix is
+//! assembled again (`Matrix::assemble`) before it solves.
+//!
+//! One cache is written: a submesh's POI1 companion, once built. Its nodes are
+//! recomputable, the object the fields stand on is not — a field built on a
+//! reloaded mesh lands on the support of the fields reloaded with it.
 //!
 //! Reference counts are not written either. Object lifetimes are counted by the
 //! `Arc` inside each [`Handle`], which counts itself as

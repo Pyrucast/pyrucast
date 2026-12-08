@@ -160,18 +160,14 @@ except RuntimeError as erreur:
     assert "belongs to another Coords" in str(erreur)
 
 
-# ── The POI1 companion of a mesh is not saved ───────────────────────────────
+# ── The POI1 companion of a mesh is saved with it ───────────────────────────
 
 # ANCHOR: compagnon
 f = pyrucast.NodeField(pyrucast.mesh.to_poi1(relu["ligne"]), ["f"])
-print(len(relu["T"] | f))  # 2 : deux supports, aux mêmes nœuds
-t_ramene = pyrucast.node_field.restrict(relu["T"], relu["ligne"])
-print(len(t_ramene | f))  # 1 : un seul support
+print(len(relu["T"] | f))  # 1 : un seul support
 # ANCHOR_END: compagnon
 
-assert len(relu["T"] | f) == 2
-assert len(t_ramene | f) == 1
-assert t_ramene.value(b_relu, "T") == 20.0
+assert len(relu["T"] | f) == 1
 
 
 # ── The node counters do not cross over ─────────────────────────────────────

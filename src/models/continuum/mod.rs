@@ -64,7 +64,7 @@ fn check_continuum_dimensions(label: &str, space_dim: usize, ref_dim: usize) -> 
     Ok(())
 }
 
-/// The continuum modelling of one FE subspace: its geometry, its support, the
+/// The continuum modelling of one FE subspace: its geometry, the
 /// kinematic hypothesis under which strains are measured, and the strain
 /// measure its law reads.
 ///

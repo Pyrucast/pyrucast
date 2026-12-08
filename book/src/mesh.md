@@ -204,13 +204,10 @@ support, et `restrict` le porte sur le nouveau compagnon :
 {{#include ../../tests/python/test_doc_conteneurs.py:caches}}
 ```
 
-Les caches ne sont pas écrits par [`pyrucast.save`](sauvegarde.md) : après une
-relecture, le compagnon POI1 se recalcule, et un champ relu ne partage donc plus son
-support avec les champs qu'on pose ensuite sur le maillage relu.
-`restrict(champ, mesh)` l'y ramène. Une zone POI1 qui ne cite chaque nœud
-qu'une fois n'a pas de compagnon à recalculer, puisqu'elle est le sien : un
-champ relu posé sur elle partage son support avec les champs qu'on pose
-ensuite sur cette zone relue.
+[`pyrucast.save`](sauvegarde.md) écrit le compagnon POI1 avec la zone, une fois
+qu'il a été construit : un champ relu partage son support avec les champs qu'on
+pose ensuite sur le maillage relu. L'index des nœuds, lui, n'est pas écrit et se
+recalcule.
 
 ## Visualisation
 
@@ -248,8 +245,9 @@ refuse une zone d'un autre `Coords`.
   d'autre accès public. `add_cell`, `add_cell_taking` et `remap_nodes`
   rendent alors `PyrucastError::MeshSealed`.
 - **Caches.** Deux `OnceLock`, lus par `node_index()` et
-  `SubMesh::to_poi1(&zone)`, vidés par chaque mutation de la connectivité et
-  marqués `#[serde(skip)]`.
+  `SubMesh::to_poi1(&zone)`, vidés par chaque mutation de la connectivité.
+  L'index est marqué `#[serde(skip)]` ; le compagnon s'écrit comme une
+  `Option<Handle<SubMesh>>`, par `#[serde(with = "companion_serde")]`.
 - **Compagnon POI1.** `SubMesh::to_poi1(&zone)` prend, comme `seal`, le
   `Handle` de la zone : pour une zone POI1 qui ne cite chaque nœud qu'une fois,
   il rend ce `Handle` même, ce qu'une méthode qui ne voit que le contenu de la

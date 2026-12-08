@@ -75,7 +75,8 @@ existe.
 
 Un cache est tiré d'un objet et gardé par lui. Il se calcule à la première
 demande, resert tant que l'objet ne change pas, et disparaît avec lui. Aucun
-n'est écrit dans une sauvegarde : après relecture, chacun se recalcule à la
+n'est écrit dans une sauvegarde, sauf le compagnon POI1 d'une zone de maillage,
+qui sert de support aux champs : après relecture, les autres se recalculent à la
 première demande. En Python, un cache ne se voit qu'au temps de calcul : le
 premier appel le construit, les suivants s'en servent.
 
@@ -95,8 +96,8 @@ ses valeurs.
 
 Une sauvegarde écrit les objets demandés et tout ce dont ils dépendent ; la
 relecture rend le même partage : deux champs posés sur un support restent,
-relus, deux champs sur un seul support. Les caches et les compteurs ne sont pas
-écrits, ils se recalculent. Le mode d'emploi est au chapitre [Sauvegarde et
+relus, deux champs sur un seul support. Les compteurs et les caches, hors le
+compagnon POI1 d'une zone de maillage, ne sont pas écrits, ils se recalculent. Le mode d'emploi est au chapitre [Sauvegarde et
 relecture](sauvegarde.md), la mécanique [plus bas](#sauvegarde--un-handle-devient-un-numéro).
 
 ## Calculs plus gros que la RAM
@@ -256,7 +257,8 @@ accès en écriture : c'est ce que font les opérations qui modifient l'objet.
 
 La factorisation est dans un `Mutex`, un verrou simple, plutôt que dans un
 `OnceLock` : le solveur peut la remplacer. Tous ces membres portent
-`#[serde(skip)]`, ce qui les exclut de la sauvegarde.
+`#[serde(skip)]`, ce qui les exclut de la sauvegarde, sauf `poi1_companion` :
+ses nœuds se recalculent, pas l'objet sur lequel les champs relus sont posés.
 
 Ce qui ne change plus se partage sans verrou, par un `Arc` seul : le motif
 d'un modèle, et la structure des matrices assemblées sur lui (numérotation,
