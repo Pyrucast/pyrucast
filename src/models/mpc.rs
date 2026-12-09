@@ -32,7 +32,7 @@
 //!
 //! - [`MULTIPLIER`] — this sub-model's **primal**: the Lagrange multiplier `λ`,
 //!   an unknown of the augmented system, whose solved value is the
-//!   **reaction**;
+//!   opposite of the **reaction**;
 //! - [`IMPOSED`] — this sub-model's **dual**: the constraint-equation row, and
 //!   the **slot** at which the right-hand side `g` is written in the load
 //!   `SubNodeField` (on the multiplier node).
@@ -65,7 +65,7 @@ struct Term {
     /// holds the node of relation `r`.
     zones: Vec<Handle<SubMesh>>,
     /// The constrained primal (a *column* of the target's stiffness, e.g.
-    /// `"u_x"`) and its dual, the *row* where the reaction `coefficient·λ`
+    /// `"u_x"`) and its dual, the *row* where the force `coefficient·λ`
     /// lands (e.g. `"f_x"`).
     component: (String, String),
     coefficient: f64,
@@ -97,10 +97,10 @@ struct Term {
 /// # use pyrucast::models::mpc::Mpc;
 /// # let a = mesh::poi1_from_nodes(&n[..1])?;
 /// # let b = mesh::poi1_from_nodes(&n[1..2])?;
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
 /// // "Both nodes have the same temperature": Σ aₖ·uₖ = g, with one λ per
 /// // relation.
-/// let m = Mpc::new(&[(&a, "T", 1.0), (&b, "T", -1.0)], &cible, RelationSense::Equality)?;
+/// let m = Mpc::new(&[(&a, "T", 1.0), (&b, "T", -1.0)], &target, RelationSense::Equality)?;
 /// assert_eq!(m.relations().len(), 1);
 /// assert_eq!(m.relations()[0].terms.len(), 2);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -155,12 +155,12 @@ impl Mpc {
     /// # use pyrucast::models::mpc::Mpc;
     /// # let a = mesh::poi1_from_nodes(&n[..1])?;
     /// # let b = mesh::poi1_from_nodes(&n[1..2])?;
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let m = Mpc::new(&[(&a, "T", 1.0), (&b, "T", -1.0)], &cible, RelationSense::Equality)?;
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+    /// let m = Mpc::new(&[(&a, "T", 1.0), (&b, "T", -1.0)], &target, RelationSense::Equality)?;
     /// // One multiplier node per relation, minted beside the first term's node.
     /// assert_eq!(m.multiplier_mesh().node(0, 0, 0)?.position()?, vec![0.0, 0.0]);
     /// // A variable the target does not assemble is refused.
-    /// assert!(Mpc::new(&[(&a, "u_x", 1.0)], &cible, RelationSense::Equality).is_err());
+    /// assert!(Mpc::new(&[(&a, "u_x", 1.0)], &target, RelationSense::Equality).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(terms: &[(&Mesh, &str, f64)], target: &Model, sense: RelationSense) -> Result<Self> {
@@ -335,8 +335,7 @@ impl Constraint for Mpc {
     }
 
     /// One [`Relation`] per multiplier node, each with one [`ConstraintTerm`] per
-    /// term. Flattens the mesh-per-term layout into the method-neutral view the
-    /// elimination path consumes.
+    /// term: the mesh-per-term layout, read relation by relation.
     fn relations(&self) -> Vec<Relation> {
         let mut relations = Vec::new();
         for (i, multipliers) in self.multipliers.iter().enumerate() {
@@ -383,7 +382,7 @@ mod tests {
     use crate::models::symmetry::MaterialSymmetry;
 
     /// A conduction on a segment: the target a relation constrains.
-    fn cible_conduction(coords: &Handle<Coords>, a: &Node) -> Model {
+    fn conduction_target(coords: &Handle<Coords>, a: &Node) -> Model {
         let b = Node::create_in(coords.clone(), &[2.0]).unwrap();
         let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
         sm.add_cell(&[a.id(), b.id()]).unwrap();
@@ -402,8 +401,8 @@ mod tests {
     fn empty_terms_rejected() {
         let coords = Handle::new(Coords::new(1).unwrap());
         let n = Node::create_in(coords.clone(), &[0.0]).unwrap();
-        let cible = cible_conduction(&coords, &n);
-        assert!(Mpc::new(&[], &cible, Default::default()).is_err());
+        let target = conduction_target(&coords, &n);
+        assert!(Mpc::new(&[], &target, Default::default()).is_err());
     }
 
     #[test]
@@ -417,10 +416,10 @@ mod tests {
         term_sm.add_cell(&[b.id()]).unwrap();
         let two = Mesh::from_submesh(term_sm);
         let one = poi1(&a);
-        let cible = cible_conduction(&coords, &a);
+        let target = conduction_target(&coords, &a);
         assert!(Mpc::new(
             &[(&one, "T", 1.0), (&two, "T", 1.0)],
-            &cible,
+            &target,
             Default::default()
         )
         .is_err());
@@ -433,10 +432,10 @@ mod tests {
         let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
         let mesh_a = poi1(&a);
         let mesh_b = poi1(&b);
-        let cible = cible_conduction(&coords, &a);
+        let target = conduction_target(&coords, &a);
         let mpc = Mpc::new(
             &[(&mesh_a, "T", 2.0), (&mesh_b, "T", -3.0)],
-            &cible,
+            &target,
             Default::default(),
         )
         .unwrap();

@@ -9,7 +9,7 @@
 //! u_c(p) − Σᵢ Nᵢ(ξ_p)·u_c(hostᵢ) = g_c   (default g_c = 0: a rigid tie)
 //! ```
 //!
-//! It is the archetype of a bar « baignée » in a volume: the bar nodes follow
+//! It is the archetype of a bar immersed in a volume: the bar nodes follow
 //! the volumic displacement field, without the two meshes sharing nodes. Like
 //! [`Dirichlet`](crate::models::dirichlet::Dirichlet) and
 //! [`Mpc`](crate::models::mpc::Mpc) it is a *constraint* — no material, no
@@ -33,13 +33,12 @@
 //! One relation per (immersed node × component), each on a multiplier node of
 //! its own:
 //!
-//! - `variable` (e.g. `"u_x"`) — the constrained primal, a column shared by the
-//!   immersed physics and the host physics;
-//! - `target_dual` (e.g. `"f_x"`) — the dual (residual) row of that variable,
-//!   where the reaction lands (find it with
-//!   [`Model::dual_of`](crate::containers::model::Model::dual_of));
+//! - the constrained primal (e.g. `"u_x"`), a column shared by the immersed
+//!   physics and the host physics;
+//! - its dual (e.g. `"f_x"`), the row where the reaction lands, read from the
+//!   target ([`Model::dual_of`](crate::containers::model::Model::dual_of));
 //! - [`MULTIPLIER`] — this sub-model's primal on the multiplier node (the
-//!   reaction);
+//!   opposite of the reaction);
 //! - [`IMPOSED`] — this sub-model's dual: the constraint row and the slot for
 //!   the right-hand side `g_c`.
 
@@ -106,23 +105,20 @@ struct HostBinding {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let body = Mesh::from_submesh(sm);
 /// # use pyrucast::models::embedded::Embedded;
 /// # let p: Vec<Node> = [[0.25, 0.25], [0.5, 0.25]].iter()
 /// #     .map(|q| Node::create_in(coords.clone(), q).unwrap()).collect();
-/// # let mut barre = SubMesh::new(coords.clone(), ElementType::SEG2);
-/// # barre.add_cell(&[p[0].id(), p[1].id()])?;
-/// # let immergee = Mesh::from_submesh(barre);
+/// # let mut bar = SubMesh::new(coords.clone(), ElementType::SEG2);
+/// # bar.add_cell(&[p[0].id(), p[1].id()])?;
+/// # let immersed = Mesh::from_submesh(bar);
 /// // A bar immersed in a volume: every immersed node is tied to the host's
 /// // interpolation, with Nᵢ weights **varying from one node to the next** —
 /// // one relation per node and per component.
-/// # let cible = pyrucast::ops::model::elasticity(
-/// #     &FiniteElementSpace::lagrange1(&maillage)?,
+/// # let target = pyrucast::ops::model::elasticity(
+/// #     &FiniteElementSpace::lagrange1(&body)?,
 /// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// let e = Embedded::new(&immergee, &maillage, &cible,
+/// let e = Embedded::new(&immersed, &body, &target,
 ///     vec!["u_x".into(), "u_y".into()], pyrucast::models::embedded::DEFAULT_TOL)?;
 /// assert_eq!(e.relations().len(), 4); // two nodes × two components
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -180,23 +176,20 @@ impl Embedded {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
     /// # use pyrucast::models::embedded::Embedded;
     /// # let p: Vec<Node> = [[0.25, 0.25], [0.5, 0.25]].iter()
     /// #     .map(|q| Node::create_in(coords.clone(), q).unwrap()).collect();
-    /// # let mut barre = SubMesh::new(coords.clone(), ElementType::SEG2);
-    /// # barre.add_cell(&[p[0].id(), p[1].id()])?;
-    /// # let immergee = Mesh::from_submesh(barre);
+    /// # let mut bar = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # bar.add_cell(&[p[0].id(), p[1].id()])?;
+    /// # let immersed = Mesh::from_submesh(bar);
     /// // A bar immersed in a volume: every immersed node is tied to the host's
     /// // interpolation, with Nᵢ weights **varying from one node to the next** —
     /// // one relation per node and per component.
-    /// # let cible = pyrucast::ops::model::elasticity(
-    /// #     &FiniteElementSpace::lagrange1(&maillage)?,
+    /// # let target = pyrucast::ops::model::elasticity(
+    /// #     &FiniteElementSpace::lagrange1(&body)?,
     /// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// let e = Embedded::new(&immergee, &maillage, &cible,
+    /// let e = Embedded::new(&immersed, &body, &target,
     ///     vec!["u_x".into(), "u_y".into()], pyrucast::models::embedded::DEFAULT_TOL)?;
     /// assert_eq!(e.relations().len(), 4); // two nodes × two components
     /// // A multiplier node per relation: one per immersed node and component.
@@ -432,7 +425,7 @@ impl Constraint for Embedded {
 
     /// One [`Relation`] per (immersed node × component): the immersed term with
     /// coefficient `+1`, then one host term per host node with coefficient
-    /// `−Nᵢ`. This is the method-neutral view an elimination path consumes.
+    /// `−Nᵢ`.
     fn relations(&self) -> Vec<Relation> {
         let mut relations = Vec::with_capacity(self.hosts.len() * self.components.len());
         let immersed = self.immersed.read();
@@ -475,7 +468,7 @@ mod tests {
 
     /// A 3-D elasticity on the host mesh: the target the immersed constraint
     /// constrains, and whose duals it reads.
-    fn cible_mecanique(host: &Mesh) -> crate::containers::model::Model {
+    fn mechanical_target(host: &Mesh) -> crate::containers::model::Model {
         let fes =
             crate::containers::finite_element_space::FiniteElementSpace::lagrange1(host).unwrap();
         crate::ops::model::elasticity(
@@ -535,7 +528,9 @@ mod tests {
     #[test]
     fn empty_components_rejected() {
         let (bar, host, _c) = hex_and_bar();
-        assert!(Embedded::new(&bar, &host, &cible_mecanique(&host), vec![], DEFAULT_TOL).is_err());
+        assert!(
+            Embedded::new(&bar, &host, &mechanical_target(&host), vec![], DEFAULT_TOL).is_err()
+        );
     }
 
     #[test]
@@ -567,7 +562,7 @@ mod tests {
         let emb = Embedded::new(
             &bar,
             &host,
-            &cible_mecanique(&host),
+            &mechanical_target(&host),
             vec!["u_x".into(), "u_y".into()],
             DEFAULT_TOL,
         )

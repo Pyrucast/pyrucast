@@ -482,7 +482,7 @@ fn build_contribution(
 ///     element_field::material_field(&model, &[("k", 1.0), ("rho", 2.0), ("cp", 1.0)]).unwrap();
 /// let m = matrix::mass(&model, &materials).unwrap();
 ///
-/// // Capacité totale d'un SEG2 de longueur 1, ρ = 2, c_p = 1 : 2.
+/// // Total capacity of a SEG2 of length 1, ρ = 2, c_p = 1: 2.
 /// let total: f64 = m.to_dmatrix().unwrap().sum();
 /// assert!((total - 2.0).abs() < 1e-12);
 /// ```

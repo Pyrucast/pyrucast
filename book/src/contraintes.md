@@ -81,8 +81,7 @@ post-traitement, `aₛ·λ = f − K·u` à la ligne de son esclave, puis rendu 
 nœud multiplicateur : la solution est celle de la voie Lagrange, mêmes
 inconnues sur les mêmes supports.
 
-Les deux voies lisent la **même** description méthode-neutre des contraintes
-(`Constraint::relations()`) et acceptent le **même** chargement (le second membre
+Les deux voies lisent les **mêmes** lignes `imposed` de la matrice et acceptent le **même** chargement (le second membre
 `g` au nœud-multiplicateur, ci-dessous) : passer de l'une à l'autre ne change que
 l'appel de résolution.
 

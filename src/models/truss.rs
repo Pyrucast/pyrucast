@@ -450,9 +450,7 @@ pub(crate) fn cell_cosine(geom: &CellGeom, space_dim: usize, out: &mut [f64; 3])
         out[a] = xb[a] - xa[a];
     }
     let len = out[..space_dim].iter().map(|v| v * v).sum::<f64>().sqrt();
-    // The `Result` guarded emptiness: we divided by `len` without ever testing
-    // it, and a degenerate cell returned `Ok(NaN)` — a wrong result that crossed
-    // the whole assembly. Now it guards something.
+    // The direction is divided by `len`: a cell of zero length would give `NaN`.
     if len <= f64::EPSILON {
         return Err(crate::error::PyrucastError::Message(format!(
             "Truss: cell {} has zero length",
@@ -493,7 +491,7 @@ pub(crate) fn cell_cosine(geom: &CellGeom, space_dim: usize, out: &mut [f64; 3])
 /// #     zone.clone(), vec!["E".into(), "A".into()], &[210000.0, 0.01]).unwrap());
 /// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
-/// // `E` puis `A` : le champ suit le contrat, la table est l'identité.
+/// // `E` then `A`: the field follows the declared order, the table is the identity.
 /// let lay = ElementLayout {
 ///     material: vec![0, 1], optional_material: vec![], state: vec![],
 /// };

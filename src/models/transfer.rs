@@ -49,9 +49,8 @@ use crate::models::{CellGeom, Physics};
 /// The material component carrying the exchange coefficient of one transferred
 /// quantity — `h_T`, `h_c_H2`, `h_u_x`.
 ///
-/// Derived rather than tabulated, which is what made
-/// [`Domain::material_components`](crate::models::Domain::material_components)
-/// owned: the name is not known until the caller says what is transferred.
+/// Derived, not tabulated: the name is not known until the caller says what is
+/// transferred.
 ///
 /// ```
 /// # use pyrucast::models::transfer;
@@ -68,7 +67,7 @@ pub fn coefficient_name(primal: &str) -> String {
 ///
 /// ```
 /// # use pyrucast::models::transfer;
-/// // La **sortie** de la loi : la densité de flux échangée.
+/// // The law's **output**: the exchanged flux density.
 /// assert_eq!(transfer::flux_name("T"), "flux_T");
 /// ```
 pub fn flux_name(primal: &str) -> String {

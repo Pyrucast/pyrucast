@@ -90,7 +90,7 @@ deux bouts.
 
 `Dirichlet` (`src/models/dirichlet.rs`) implémente `Constraint` : ses
 relations (`relations()`) et ses nœuds multiplicateurs. Ses blocs sortent de
-`constraint_block_pair`, partagé avec les autres contraintes, qui donne aux
+`constraint_block_pair`, partagé avec `Mpc`, qui donne aux
 deux blocs une même identité de paire (`Symmetry::Half`) : la matrice n'est
 symétrique que si elle les tient tous les deux. Ils entrent dans la raideur
 par `contributions`, comme blocs écrits.

@@ -71,9 +71,9 @@ use std::fmt;
 /// How the coordinates of a [`Coords`] are to be read — the geometric
 /// hypothesis every integral built on top of it obeys.
 ///
-/// This is the Cast3M `OPTI MODE` axis: it belongs to the **geometry**, not to
-/// any one physics, because it changes the integration measure `dΩ` itself —
-/// stiffness, mass, distributed flux, volumes and internal forces alike.
+/// It belongs to the **geometry**, not to any one physics, because it changes
+/// the integration measure `dΩ` itself — stiffness, mass, distributed flux,
+/// volumes and internal forces alike.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -194,7 +194,7 @@ impl Coords {
     /// # use pyrucast::coords::Coords;
     /// let plan = Coords::new(2).unwrap();
     /// assert_eq!(plan.dim(), 2);
-    /// assert!(Coords::new(0).is_err()); // la dimension doit être ≥ 1
+    /// assert!(Coords::new(0).is_err()); // the dimension must be ≥ 1
     /// ```
     pub fn new(dim: u8) -> Result<Self> {
         if dim == 0 {
@@ -344,8 +344,8 @@ impl Coords {
     /// let mut c = Coords::new(2).unwrap();
     /// let id = c.add_node(&[1.0, 2.0]).unwrap();
     /// assert_eq!(c.position(id).unwrap(), &[1.0, 2.0]);
-    /// assert_eq!(c.refcount(id), 1); // créé avec un ticket
-    /// // La longueur doit valoir la dimension.
+    /// assert_eq!(c.refcount(id), 1); // created with one unit
+    /// // The length must equal the dimension.
     /// assert!(c.add_node(&[0.0]).is_err());
     /// ```
     pub fn add_node(&mut self, coords: &[f64]) -> Result<NodeId> {
@@ -550,7 +550,7 @@ impl Coords {
     /// let mut c = Coords::new(2)?;
     /// let a = c.add_node(&[0.0, 0.0])?;
     /// let b = c.add_node(&[1.0, 0.0])?;
-    /// // `a` n'a qu'une unité : la liste est refusée, et `b` la garde.
+    /// // `a` has a single unit: the list is refused, and `b` keeps its own.
     /// assert!(c.decref_all(&[a, a, b]).is_err());
     /// assert_eq!((c.refcount(a), c.refcount(b)), (1, 1));
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -754,7 +754,7 @@ impl Coords {
     /// let id = c.add_node(&[0.0, 0.0]).unwrap();
     /// let deformee = c.add_config("deformed");
     /// c.select(deformee).unwrap();
-    /// c.set_position(id, &[0.1, 0.0]).unwrap(); // n'écrit que dans "deformed"
+    /// c.set_position(id, &[0.1, 0.0]).unwrap(); // writes in "deformed" only
     /// c.select(0).unwrap();
     /// assert_eq!(c.position(id).unwrap(), &[0.0, 0.0]);
     /// ```

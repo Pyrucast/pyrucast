@@ -8,7 +8,7 @@
 //!
 //! Each relation gets a multiplier node of its own, minted at construction by
 //! the [`barycenter`](crate::ops::mesh::barycenter()) mesher — colocated with
-//! its constrained node, in the same submesh structure. The user reaches them
+//! its constrained node, paired cell for cell. The user reaches them
 //! through [`Constraint::multiplier_mesh`], or never touches them at all:
 //! [`SubModel::constraint_rhs`](crate::containers::model::SubModel::constraint_rhs)
 //! writes `u_d` keyed by the constrained node.
@@ -25,7 +25,7 @@
 //!   the `T → q` map is target-specific);
 //! - [`MULTIPLIER`] — this sub-model's own **primal**: the Lagrange
 //!   multiplier, an unknown of the augmented system, whose solved value is the
-//!   **reaction**;
+//!   opposite of the **reaction**;
 //! - [`IMPOSED`] — this sub-model's own **dual**: the constraint-equation row,
 //!   and the **slot** at which the imposed value `u_d` is written in the load
 //!   `SubNodeField` (on the multiplier node).
@@ -68,13 +68,13 @@ use serde::{Deserialize, Serialize};
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// # use pyrucast::models::dirichlet::Dirichlet;
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// // A support: `u = u_d` at the imposed nodes, through a Lagrange multiplier.
-/// let d = Dirichlet::new(&impose, &cible, "T", RelationSense::Equality)?;
+/// let d = Dirichlet::new(&imposed, &target, "T", RelationSense::Equality)?;
 /// assert_eq!(d.relations().len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -138,12 +138,12 @@ impl Dirichlet {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # use pyrucast::models::dirichlet::Dirichlet;
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// let d = Dirichlet::new(&impose, &cible, "T", RelationSense::Equality)?;
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// let d = Dirichlet::new(&imposed, &target, "T", RelationSense::Equality)?;
     /// // The multiplier node is the constraint's own, minted beside the
     /// // imposed node.
     /// let m = d.multiplier_mesh();
@@ -151,9 +151,9 @@ impl Dirichlet {
     /// assert_ne!(m.node(0, 0, 0)?.id(), n[0].id());
     /// assert_eq!(m.node(0, 0, 0)?.position()?, vec![0.0, 0.0]);
     /// // A variable the target does not assemble is refused.
-    /// assert!(Dirichlet::new(&impose, &cible, "u_x", RelationSense::Equality).is_err());
+    /// assert!(Dirichlet::new(&imposed, &target, "u_x", RelationSense::Equality).is_err());
     /// // Any mesh will do: the triangle holds its three nodes.
-    /// let all = Dirichlet::new(&maillage, &cible, "T", RelationSense::Equality)?;
+    /// let all = Dirichlet::new(&body, &target, "T", RelationSense::Equality)?;
     /// assert_eq!(all.multiplier_mesh().cell_count(), 3);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -206,8 +206,6 @@ impl SubModelKind for Dirichlet {
     /// [`stiffness_layout`](SubModelKind::stiffness_layout) (nothing is
     /// integrated on a cell), so it bypasses the layout-driven default and
     /// returns a single [`Contribution::Literal`] carrying the filled blocks.
-    /// This is *the* seam that keeps the assembler free of any Dirichlet-specific
-    /// special case.
     fn contributions(
         &self,
         kind: MatrixKind,

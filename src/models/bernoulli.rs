@@ -102,7 +102,7 @@ fn behavior_of(model: BeamModel) -> &'static [&'static str] {
 /// # let fes = FiniteElementSpace::new(&maillage, Interpolation::Hermite3).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # use pyrucast::models::bernoulli::Bernoulli;
-/// // La poutre d'Euler-Bernoulli : flèche interpolée en Hermite cubique,
+/// // The Euler-Bernoulli beam: a cubic Hermite deflection,
 /// // hence two shape functions per node.
 /// let b = Bernoulli::new(zone.clone())?;
 /// assert!(b.material_components().contains(&"E".to_string()));
@@ -135,7 +135,7 @@ impl Bernoulli {
     /// # let fes = FiniteElementSpace::new(&maillage, Interpolation::Hermite3).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # use pyrucast::models::bernoulli::Bernoulli;
-    /// // La poutre d'Euler-Bernoulli : flèche interpolée en Hermite cubique,
+    /// // The Euler-Bernoulli beam: a cubic Hermite deflection,
     /// // hence two shape functions per node.
     /// let b = Bernoulli::new(zone.clone())?;
     /// assert!(b.material_components().contains(&"E".to_string()));
@@ -507,8 +507,8 @@ impl Behavior for Bernoulli {
 /// integrand is quadratic in ξ, so two Gauss points are exact — and
 /// `tests/hermite.rs` asserts it. Integrating is nevertheless the right choice:
 /// it leaves one source of truth, and it makes the declared interpolation
-/// **load-bearing**. A basis that was wrong would now produce a wrong stiffness
-/// and fail the beam tests, where before it could have been anything at all.
+/// **load-bearing**. A wrong basis gives a wrong stiffness and fails
+/// the beam tests.
 fn bending_4x4(geom: &CellGeom, ei: f64) -> [[f64; 4]; 4] {
     let mut k = [[0.0_f64; 4]; 4];
     let mut b_buf = [0.0_f64; MAX_CELL_DOFS];
@@ -658,7 +658,7 @@ fn congruent<const N: usize>(
 ) {
     // `local · T` first, then `Tᵀ · (…)`: two matrix products rather than a
     // triple loop, and the intermediate is what a reader can check by eye.
-    // It lives on the stack: a beam used to assemble one per cell.
+    // It lives on the stack: one per cell.
     let mut lt = [[0.0_f64; N]; N];
     for i in 0..side {
         for j in 0..side {

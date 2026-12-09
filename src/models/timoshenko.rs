@@ -510,9 +510,10 @@ impl Behavior for Timoshenko {
                 out[3] = m(5) * m(4) * e(3); // G·J·torsion
                 out[4] = m(5) * m(6) * e(4); // G·A_sy·γ_y
                 out[5] = m(5) * m(7) * e(5); // G·A_sz·γ_z
-                                             // One bending plane per `Φ`, each with its inertia and its pair — the pairing
-                                             // section réduite : x'-y' porte `I_z` et `A_sy`, x'-z' l'autre
-                                             // `b_into` expects.
+
+                // One `Φ` per bending plane, with its inertia and its reduced
+                // section, as `b_into` expects: x'-y' carries `I_z` and `A_sy`,
+                // x'-z' the other two.
                 out[6] = beam::phi(m(0) * m(3), Some(m(5) * m(6)), l);
                 out[7] = beam::phi(m(0) * m(2), Some(m(5) * m(7)), l);
             }

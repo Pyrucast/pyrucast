@@ -228,12 +228,10 @@ pub enum TangentSource {
 /// contribution as a *computed* [`SubMatrix`] — a recipe, no eagerly
 /// materialised values — and scatter it straight into the global CSR.
 ///
-/// Every field mirrors, one-for-one, what the physics'
-/// [`build_stiffness_blocks`](SubModelKind::build_stiffness_blocks) would pass to
-/// [`kernel::assemble_block`]. The
-/// literal `build_stiffness_blocks` is **kept** alongside it as the bit-for-bit
-/// equivalence reference. Volumetric blocks are square on a single support, so
-/// one [`SubMesh`] gives both the row and column node sequence.
+/// Every member is an argument
+/// [`build_stiffness_blocks`](SubModelKind::build_stiffness_blocks) passes to
+/// [`kernel::assemble_block`]: that literal path is the bit-for-bit reference of
+/// the computed one. The block is square, on one support that `fespaces` gives.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -259,8 +257,8 @@ pub enum TangentSource {
 /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
 /// // The **structural** declaration of a volumetric physics: enough to build
-/// // a *computed* block and pour it straight into the global CSR. Each field
-/// // mirrors one argument of `assemble_block`.
+/// // a *computed* block and pour it straight into the global CSR. Each member
+/// // is one argument of `assemble_block`.
 /// let l = volume.as_kind().matrix_layout(MatrixKind::Stiffness).unwrap();
 /// assert_eq!(l.dual_vars, vec!["q".to_string()]);
 /// assert_eq!(l.primal_vars, vec!["T".to_string()]);
@@ -296,8 +294,8 @@ pub struct MatrixLayout {
 /// A sub-model declares *how* each of its blocks is produced without the
 /// assembler needing to know its concrete type: it just iterates
 /// [`SubModelKind::contributions`] and folds each variant in. This is the seam that
-/// keeps `Dirichlet`, a volumetric physics, and (later) a coupling/contact
-/// sub-model on one uniform path — the discriminant is the variant, not a
+/// keeps a constraint, a volumetric physics and a coupling between two meshes
+/// on one uniform path — the discriminant is the variant, not a
 /// per-type `match` in the assembler.
 ///
 ///
@@ -492,7 +490,7 @@ pub struct CouplingLayout {
 /// where the capability seams answer "domain or constraint".
 ///
 /// A physics declares a **set** of natures (usually one): a plain physics is
-/// single-natured, a coupled physics (e.g. a future thermo-mechanical element)
+/// single-natured, a coupled one (a fluid-structure wall, a radiation)
 /// spans several, and a block that belongs to none is left **untagged** (an empty
 /// set — the "nothing" case for hand-built / other matrices). [`Other`](Self::Other)
 /// is the explicit odd-one-out nature, for a block one *wants* classified as
@@ -680,7 +678,7 @@ pub trait SubModelKind: Sync {
 
     /// Borrow this sub-model as a [`Constraint`] capability, or `None`
     /// (default) if it imposes no Lagrange constraint (every plain volumetric
-    /// physics). A constraint (`Dirichlet`, later MPC / strong contact)
+    /// physics). A constraint (`Dirichlet`, `Mpc`, `Embedded`, `Contact`)
     /// overrides this to return `Some(self)`. This is the seam the multiplier
     /// forwarders on [`SubModel`](crate::containers::model::SubModel) use — they
     /// never assume every sub-model carries multipliers.
@@ -692,10 +690,9 @@ pub trait SubModelKind: Sync {
     /// if it integrates no constitutive law. A physics with a law overrides this
     /// to return `Some(self)`.
     ///
-    /// This is the second half of what [`as_domain`](Self::as_domain) used to
-    /// lock in one gesture. A physics can now say *I integrate on a subspace,
-    /// with material* without also claiming *and I have a law* — which is what
-    /// a boundary transfer needed, and what it had to fake.
+    /// Apart from [`as_domain`](Self::as_domain): a physics may say *I integrate
+    /// on a subspace, with material* without claiming *and I have a law* — a
+    /// boundary transfer does.
     fn as_behavior(&self) -> Option<&dyn Behavior> {
         None
     }
@@ -877,7 +874,7 @@ pub trait SubModelKind: Sync {
 
     /// Structural layout of this physics' **mass / capacity** block, or `None`
     /// (default: no mass term). A continuum physics returns the same layout as
-    /// its stiffness (same fespaces / support / vars) — only the kernel differs.
+    /// its stiffness (same fespaces and variables) — only the kernel differs.
     fn mass_layout(&self) -> Option<MatrixLayout> {
         None
     }
@@ -1177,9 +1174,7 @@ pub trait SubModelKind: Sync {
 /// *and* returns `Some(self)` from [`SubModelKind::as_constraint`]; a plain
 /// volumetric physics implements neither, so it simply has no multipliers.
 ///
-/// This is the seam of the constraint family — `Dirichlet` today, MPC and strong
-/// contact later — and the natural home for the multiplier-driven logic they
-/// share (e.g. the future condensation of the multiplier DOFs).
+/// Four sub-models implement it: `Dirichlet`, `Mpc`, `Embedded` and `Contact`.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -1219,11 +1214,11 @@ pub trait Constraint {
 
     /// The linear relations this constraint imposes, in a **method-neutral**
     /// form: one [`Relation`] per multiplier node, each carrying its terms
-    /// `(node, variable, target_dual, coefficient)`. It is the single source of
-    /// truth the imposition methods consume — the Lagrange path
-    /// ([`SubModelKind::contributions`]) builds its `C` / `Cᵀ` blocks from the
-    /// same relations a future master/slave *elimination* will read, so neither
-    /// re-parses the user's mesh-per-term input.
+    /// `(node, variable, target_dual, coefficient)`. The internal forces
+    /// (`Cᵀλ`, `C·u`) and
+    /// [`SubModel::constraint_rhs`](crate::containers::model::SubModel::constraint_rhs)
+    /// read them; the solver reads the same relations in the `C` / `Cᵀ` blocks
+    /// of [`SubModelKind::contributions`].
     fn relations(&self) -> Vec<Relation>;
 }
 
@@ -1282,8 +1277,8 @@ pub struct ConstraintTerm {
 /// The KKT conditions follow the sign convention of the existing Lagrange
 /// blocks (`Cᵀ·λ` is *added* to the target's dual row):
 ///
-/// - [`GreaterEqual`](Self::GreaterEqual): `C·u ≥ g`, `λ ≥ 0`, `λ·(C·u − g) = 0`;
-/// - [`LessEqual`](Self::LessEqual): `C·u ≤ g`, `λ ≤ 0`, `λ·(C·u − g) = 0`.
+/// - [`GreaterEqual`](Self::GreaterEqual): `C·u ≥ g`, `λ ≤ 0`, `λ·(C·u − g) = 0`;
+/// - [`LessEqual`](Self::LessEqual): `C·u ≤ g`, `λ ≥ 0`, `λ·(C·u − g) = 0`.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -1364,7 +1359,7 @@ impl std::fmt::Display for RelationSense {
 }
 
 /// The primal every constraint relation owns: its Lagrange multiplier, on a
-/// node of its own, whose solved value is the reaction.
+/// node of its own, whose solved value is the opposite of the reaction.
 ///
 /// One name for every constraint: once in the matrix, a relation is a
 /// relation, whatever built it. Two relations never meet on one degree of
@@ -1599,7 +1594,7 @@ pub struct ZoneLayout {
 /// What a **matrix** kernel reads, resolved once per zone — the counterpart of
 /// [`ZoneLayout`] on the element side.
 ///
-/// The two paths of a physics now hold the same shape: the point kernel gets a
+/// The two paths of a physics hold the same shape: the point kernel gets a
 /// [`ZoneLayout`] from [`Behavior::zone_layout`], the element kernel gets an
 /// `ElementLayout` from [`Domain::element_layout`], and neither looks a
 /// component up by name. A name search is a string comparison; done inside a
@@ -1662,23 +1657,15 @@ pub enum KernelState<'a> {
 
 /// A **domain** sub-model — an optional capability, not part of the base
 /// [`SubModelKind`] contract. A domain is a physics defined *over a region*: it
-/// reads material data **and** integrates a constitutive law over its cells. A
-/// domain implements this trait *and* returns `Some(self)` from
-/// [`SubModelKind::as_domain`]; a constraint such as `Dirichlet` implements
-/// neither, so its absence of material and behaviour is a compile-time fact, not
-/// a runtime error.
+/// integrates on an FE subspace, with material data. A domain implements this
+/// trait *and* returns `Some(self)` from [`SubModelKind::as_domain`]; a
+/// constraint such as `Dirichlet` does neither, so its absence of material and
+/// behaviour is a compile-time fact, not a runtime error.
 ///
-/// Material and behaviour used to be **one** capability here, and that was the
-/// mistake: this trait asked for six methods, of which four served only those
-/// that really have a law. A boundary transfer needs the integration and the
-/// material — its `h` lives on a subspace, its `∫ h NᵀN` is integrated cell by
-/// cell — and has no law at all; the price of admission was a kernel that
-/// recomputed, point by point, what the matrix already knew.
-///
-/// So the law now lives next door, in [`Behavior`], which has `Domain` for
-/// supertrait: every behaviour integrates, not every integration has a law.
-/// What remains here is one fact — *I integrate on an FE subspace, with
-/// material*.
+/// The constitutive law is a capability apart, [`Behavior`], which has `Domain`
+/// for supertrait: every behaviour integrates, not every integration has a law.
+/// A boundary transfer needs the integration and the material — its `h` lives
+/// on a subspace, its `∫ h NᵀN` is integrated cell by cell — and has no law.
 ///
 /// An implementer writes the material declaration
 /// ([`material_fespace`](Self::material_fespace)) and whichever matrix kernels
@@ -1965,17 +1952,15 @@ fn reads_finite_strain<K: SubModelKind + ?Sized>(kind: &K) -> bool {
 /// The **law** capability: a pointwise constitutive evaluation producing a
 /// state, on top of a [`Domain`]'s integration.
 ///
-/// This is the second of the two facts `Domain` used to lock together. A domain
-/// says *I integrate on an FE subspace, with material*; a behaviour says *and I
-/// have a law evaluated at each point*. The two are not orthogonal — a law is
+/// A domain says *I integrate on an FE subspace, with material*; a behaviour says
+/// *and I have a law evaluated at each point*. The two are not orthogonal — a law is
 /// evaluated on a subspace and reads material — hence the supertrait: every
 /// behaviour is a domain, not every domain is a behaviour.
 ///
 /// The distinction is not academic. A boundary transfer integrates `∫ h NᵀN`
 /// and needs the first; its `h·a` is not a law but the coefficient of that same
 /// operator applied at a point, and the residual `A·u` follows from the
-/// operator itself. Requiring it to declare a law was the price of admission,
-/// and it paid it with a kernel that recomputed what the matrix already knew.
+/// operator itself.
 ///
 /// A physics with a law implements both traits and returns `Some(self)` from
 /// [`SubModelKind::as_behavior`]; one without implements `Domain` alone.

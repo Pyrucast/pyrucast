@@ -111,23 +111,20 @@ struct Pairing {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let body = Mesh::from_submesh(sm);
 /// # use pyrucast::models::contact::Contact;
-/// # let mut maitre = SubMesh::new(coords.clone(), ElementType::SEG2);
-/// # maitre.add_cell(&[n[0].id(), n[1].id()])?;
-/// # let master = Mesh::from_submesh(maitre);
+/// # let mut facet = SubMesh::new(coords.clone(), ElementType::SEG2);
+/// # facet.add_cell(&[n[0].id(), n[1].id()])?;
+/// # let master = Mesh::from_submesh(facet);
 /// # let slave = mesh::poi1_from_nodes(&n[2..3])?;
 /// // One **unilateral** relation per slave node, paired at construction with
 /// // its nearest master facet.
-/// # let cible = pyrucast::ops::model::elasticity(
-/// #     &FiniteElementSpace::lagrange1(&maillage)?,
+/// # let target = pyrucast::ops::model::elasticity(
+/// #     &FiniteElementSpace::lagrange1(&body)?,
 /// #     pyrucast::models::tensor::Kinematics::PlaneStress,
 /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
 /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
-/// let c = Contact::new(&slave, &master, &cible, false)?;
+/// let c = Contact::new(&slave, &master, &target, false)?;
 /// assert_eq!(c.relations().len(), 1);
 /// assert_eq!(c.gaps().len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -192,23 +189,20 @@ impl Contact {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
     /// # use pyrucast::models::contact::Contact;
-    /// # let mut maitre = SubMesh::new(coords.clone(), ElementType::SEG2);
-    /// # maitre.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let master = Mesh::from_submesh(maitre);
+    /// # let mut facet = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # facet.add_cell(&[n[0].id(), n[1].id()])?;
+    /// # let master = Mesh::from_submesh(facet);
     /// # let slave = mesh::poi1_from_nodes(&n[2..3])?;
     /// // One **unilateral** relation per slave node, paired at construction with
     /// // its nearest master facet.
-    /// # let cible = pyrucast::ops::model::elasticity(
-    /// #     &FiniteElementSpace::lagrange1(&maillage)?,
+    /// # let target = pyrucast::ops::model::elasticity(
+    /// #     &FiniteElementSpace::lagrange1(&body)?,
     /// #     pyrucast::models::tensor::Kinematics::PlaneStress,
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
-    /// let c = Contact::new(&slave, &master, &cible, false)?;
+    /// let c = Contact::new(&slave, &master, &target, false)?;
     /// assert_eq!(c.relations().len(), 1);
     /// assert_eq!(c.gaps().len(), 1);
     /// // A constraint on the mechanics, which `filter(Physics::Contact)` finds.
@@ -284,8 +278,8 @@ impl Contact {
     /// linearised at `X + u`, written in total displacement. At `u = 0`, the
     /// construction again.
     ///
-    /// The meshes were paired at construction: what could fail then cannot
-    /// now. A master facet collapsed by the displacement is not this
+    /// The meshes were paired at construction, so nothing can fail here. A
+    /// master facet collapsed by the displacement is not this
     /// function's to detect; its normal is non-finite.
     pub(crate) fn updated(&self, displacement: &NodeField) -> Self {
         // The guard is released before the pairing, which writes nothing but
@@ -355,23 +349,20 @@ impl Contact {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
     /// # use pyrucast::models::contact::Contact;
-    /// # let mut maitre = SubMesh::new(coords.clone(), ElementType::SEG2);
-    /// # maitre.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let master = Mesh::from_submesh(maitre);
+    /// # let mut facet = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # facet.add_cell(&[n[0].id(), n[1].id()])?;
+    /// # let master = Mesh::from_submesh(facet);
     /// # let slave = mesh::poi1_from_nodes(&n[2..3])?;
     /// // One **unilateral** relation per slave node, paired at construction with
     /// // its nearest master facet.
-    /// # let cible = pyrucast::ops::model::elasticity(
-    /// #     &FiniteElementSpace::lagrange1(&maillage)?,
+    /// # let target = pyrucast::ops::model::elasticity(
+    /// #     &FiniteElementSpace::lagrange1(&body)?,
     /// #     pyrucast::models::tensor::Kinematics::PlaneStress,
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
-    /// let c = Contact::new(&slave, &master, &cible, false)?;
+    /// let c = Contact::new(&slave, &master, &target, false)?;
     /// assert_eq!(c.relations().len(), 1);
     /// assert_eq!(c.gaps().len(), 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -670,7 +661,7 @@ mod tests {
     /// A bar on the master mesh: the target the contact constrains, whose duals it
     /// reads. A SEG2 in a plane is a manifold, not a solid — a structural physics
     /// is what lives there.
-    fn cible_mecanique(master: &Mesh) -> crate::containers::model::Model {
+    fn mechanical_target(master: &Mesh) -> crate::containers::model::Model {
         let fes =
             crate::containers::finite_element_space::FiniteElementSpace::lagrange1(master).unwrap();
         crate::ops::model::truss(&fes, crate::ops::element_field::StrainMeasure::Linear).unwrap()
@@ -701,7 +692,7 @@ mod tests {
     #[test]
     fn relations_couple_all_components_through_the_normal() {
         let (slave, master) = seg_and_node(0.25);
-        let contact = Contact::new(&slave, &master, &cible_mecanique(&master), false).unwrap();
+        let contact = Contact::new(&slave, &master, &mechanical_target(&master), false).unwrap();
 
         let rels = contact.relations();
         assert_eq!(rels.len(), 1);

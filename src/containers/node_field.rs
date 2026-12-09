@@ -569,7 +569,7 @@ impl SubNodeField {
         Ok(&self.values[node_idx * ncomp..(node_idx + 1) * ncomp])
     }
 
-    // ── Helpers privés ──────────────────────────────────────────────────────
+    // ── Private helpers ──────────────────────────────────────────────────────
 
     pub(crate) fn component_value_opt(&self, nid: NodeId, comp: &str) -> Option<f64> {
         let ni = self.index_of(nid)?;
@@ -591,7 +591,7 @@ impl SubNodeField {
         self.values[node_idx * self.components.len() + ci]
     }
 
-    // ── Accès idiomatique ───────────────────────────────────────────────────
+    // ── Idiomatic access ───────────────────────────────────────────────────
 
     /// Read a value by `(NodeId, component name)`.
     ///
@@ -607,7 +607,7 @@ impl SubNodeField {
     /// # let b = Node::create_in(coords.clone(), &[1.0, 0.0]).unwrap();
     /// # let poi1 = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
     /// # let mut u = SubNodeField::from_poi1(&poi1, vec!["UX".into(), "UY".into()]).unwrap();
-    /// // La forme nommée : id de nœud et nom de composante.
+    /// // The named form: node id and component name.
     /// u.set_value(a.id(), "UY", 4.0).unwrap();
     /// assert_eq!(u.value(a.id(), "UY").unwrap(), 4.0);
     /// ```
@@ -791,7 +791,7 @@ impl Clone for SubNodeField {
     }
 }
 
-// ─── Opérateurs field OP f64 ────────────────────────────────────────────────
+// ─── Operators field OP f64 ────────────────────────────────────────────────
 //
 // Consuming versions (modify in place, return self) are zero-copy.
 // Reference versions clone first.
@@ -1487,7 +1487,7 @@ impl NodeField {
     /// let dofs = vec![(n[0].id(), "T".to_string()), (n[1].id(), "T".to_string())];
     /// let f = NodeField::from_dof_values(coords.clone(), &dofs, &[10.0, 50.0])?;
     /// assert_eq!(f.gather(&dofs), vec![10.0, 50.0]);
-    /// // Longueurs inégales : refusé.
+    /// // Unequal lengths: refused.
     /// assert!(NodeField::from_dof_values(coords.clone(), &dofs, &[10.0]).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1977,7 +1977,7 @@ mod tests {
         let _ = f[(nodes[0].id(), "X")];
     }
 
-    // ── Accès idiomatique ────────────────────────────────────────────────────
+    // ── Idiomatic access ────────────────────────────────────────────────────
 
     #[test]
     fn value_and_set_value() {
@@ -2020,7 +2020,7 @@ mod tests {
         assert!(!dbg.contains("1.25"), "Debug must not leak values: {dbg}");
     }
 
-    // ── NodeField (agrégat) ─────────────────────────────────────────────────
+    // ── NodeField (aggregate) ─────────────────────────────────────────────────
 
     /// Two TRI3 zones sharing an interface edge (nodes n1, n2).
     fn make_two_zone_mesh() -> (Handle<Coords>, Vec<Node>, Mesh) {

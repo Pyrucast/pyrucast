@@ -113,9 +113,10 @@ qu'il charge ou refroidit : pour y vérifier que ses lignes sont assemblées, y
 lire la duale de chaque variable et, quand ses noms de variables sont libres, en
 hériter la nature. La macro fait suivre la cible au constructeur de chaque zone
 et l'ajoute à la face Python ; l'auteur appelle `transfer::target_pairs` (des
-variables, dont la cible donne les duales), `transfer::target_physics` (un
-couple primale/duale fixé, comme le rayonnement) ou `transfer::owner_physics`
-(une ligne seule) dans son `new`, une fois, à la construction.
+variables, dont la cible donne les duales et la nature),
+`transfer::component_of` (une variable fixée, comme la température du
+rayonnement) ou `transfer::owner_physics` (une ligne seule) dans son `new`, une
+fois, à la construction.
 
 **Deux blocs de documentation, et c'est voulu** : le Rust porte son `///` et son
 doctest, le Python un littéral qui atterrit dans le `.pyi`. Les partager
@@ -324,9 +325,8 @@ pub trait Behavior: Domain {
 
 pub trait Constraint {
     fn multiplier_mesh(&self) -> Mesh;   // partage les zones que la contrainte tient
-    // Les relations linéaires imposées, sous forme neutre vis-à-vis de la méthode
-    // d'imposition (Lagrange ou élimination) — cf. « Une contrainte » plus bas :
-    fn relations(&self) -> Result<Vec<Relation>>;
+    // Les relations linéaires imposées — cf. « Une contrainte » plus bas :
+    fn relations(&self) -> Vec<Relation>;
 }
 ```
 
@@ -584,14 +584,15 @@ cisaillement à intégrer.
 (`RelationSense::Equality` par défaut, `GreaterEqual` / `LessEqual` pour
 l'unilatéral, cf. [Contact](contraintes/contact.md)).
 
-C'est la **source unique de vérité** : `contributions()` en tire les blocs
-C / Cᵀ — via `constraint_block_pair`, qui pose aussi le sens des relations sur
-le bloc C (`SubMatrix::set_row_sense`) — et les forces internes (`Cᵀλ`, `C·u`)
-les appliquent. La **résolution**, elle, ne lit que la matrice : la ligne
+Les forces internes (`Cᵀλ`, `C·u`) et `constraint_rhs` les lisent.
+`contributions()` écrit les mêmes relations en blocs C / Cᵀ : `Dirichlet` et
+`Mpc` par `constraint_block_pair`, qui pose aussi le sens des relations sur le
+bloc C (`SubMatrix::set_row_sense`), `Embedded` et `Contact` directement. La
+**résolution**, elle, ne lit que la matrice : la ligne
 `imposed` est la relation, ses coefficients sont la ligne, son sens est celui
 du bloc ; multiplicateurs, ensemble actif ou élimination s'en servent tous
-trois. Une nouvelle contrainte n'a donc à décrire ses relations **qu'une
-fois**, et à poser leur sens sur son bloc C si elles sont unilatérales.
+trois. Une nouvelle contrainte écrit donc ses relations **sous ces deux
+formes**, et pose leur sens sur son bloc C si elles sont unilatérales.
 
 ### Le comportement : le montage incrémental A → B
 

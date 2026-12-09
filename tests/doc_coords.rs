@@ -1,12 +1,11 @@
 //! Source of the Rust examples of `book/src/coords.md`.
 //!
-//! The page pulls these functions through `{{#include …:anchor}}` and
-//! exécute. L'ancre couvre la **fonction entière**, signature comprise : en
-//! Rust all code lives in a `fn`, and mdbook does not strip an included
-//! excerpt's indentation — showing the function is therefore more honest than
-//! corps décalé de quatre espaces.
+//! The page pulls these functions through `{{#include …:anchor}}`, and
+//! `cargo test` runs them. An anchor covers the **whole function**, signature
+//! included: in Rust all code lives in a `fn`, and mdbook does not strip an
+//! included excerpt's indentation.
 //!
-//! Voir `book/src/developper/documentation-et-tests.md`.
+//! See `book/src/developper/documentation-et-tests.md`.
 
 // ANCHOR: repere
 use pyrucast::atoms::NodeId;
@@ -56,8 +55,8 @@ fn calculer_dans_une_autre_configuration() -> pyrucast::Result<()> {
     let n = Node::create_in(coords.clone(), &[1.0, 0.0])?;
     let deformee = coords.write().add_config("deformed");
 
-    // Le bloc voit `deformee` ; la configuration d'avant revient à la sortie,
-    // même si le bloc échoue ou panique.
+    // The block sees `deformee`; the configuration active before comes back on
+    // exit, even if the block fails or panics.
     ops_coords::in_config(&coords, deformee, || n.set_position(&[1.5, 0.0]))?;
     let x = ops_coords::in_config(&coords, deformee, || n.position())?;
 
@@ -71,7 +70,7 @@ fn calculer_dans_une_autre_configuration() -> pyrucast::Result<()> {
 #[test]
 fn une_permutation_renumerote_pour_le_solveur() {
     let coords = Handle::new(Coords::new(2).unwrap());
-    // Trois nœuds créés ; ids = 0, 1, 2.
+    // Three nodes created; ids = 0, 1, 2.
     coords.write().add_node(&[0.0, 0.0]).unwrap();
     coords.write().add_node(&[1.0, 0.0]).unwrap();
     coords.write().add_node(&[0.5, 1.0]).unwrap();

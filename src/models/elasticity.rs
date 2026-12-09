@@ -300,7 +300,7 @@ impl Behavior for Elasticity {
         let strain = voigt::read_voigt_strain(deformation, &lay.deformation);
         let mat = MatRead::new(material, &lay.material, &lay.optional_material);
         // **Static** dispatch: a `match` on a `Copy` enumeration costs
-        // rien et laisse le noyau s'inliner. Ce qu'on a mesuré, et non supposé :
+        // nothing and lets the kernel inline. Measured, not assumed:
         // replacing `as_law()` with this `match` changed **nothing** (p = 0.86) —
         // the overhead came from the module boundary the kernel must cross, and
         // `#[inline]` on `Linear::stress` is what gave it back.

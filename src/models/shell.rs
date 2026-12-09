@@ -242,7 +242,7 @@ impl ShellFormulation {
     /// # use pyrucast::models::shell::{self, ShellFormulation};
     /// assert_eq!(ShellFormulation::Thick.strains().len(), 9);
     /// // Discrete Kirchhoff has no transverse shear: its list stops where the
-    /// // reduced quadrature used to begin.
+    /// // reduced quadrature begins.
     /// assert_eq!(ShellFormulation::Kirchhoff.strains().len(), 7);
     /// assert_eq!(ShellFormulation::Kirchhoff.strains()[6], "drill");
     /// ```
@@ -415,8 +415,7 @@ impl SubModelKind for Shell {
 
     /// **Two** FE subspaces where there is a shear to integrate: the full
     /// quadrature drives the cell loop and the membrane/bending terms, the
-    /// reduced one the transverse shear. That is the whole of the
-    /// multi-quadrature layout, and this is currently its only user.
+    /// reduced one the transverse shear.
     ///
     /// A discrete Kirchhoff element declares **one**, having no second
     /// integration to do — which is the layout saying what the formulation is,
@@ -1289,7 +1288,7 @@ mod tests {
         assert_eq!(local[1], 0.0);
     }
 
-    /// `ke += Tᵀ K_loc T` : un repère identité recopie la matrice locale.
+    /// `ke += Tᵀ K_loc T`: an identity frame copies the local matrix.
     #[test]
     fn to_global_on_the_identity_frame_copies() {
         let identite = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];

@@ -58,7 +58,7 @@
 //! its kernel from its own contribution variant, the assembler needs to know
 //! nothing about interfaces.
 //!
-//! ## Conformité
+//! ## Conforming sides
 //!
 //! The two sides must be **conforming**: same element type, same cell count,
 //! cell `i` facing cell `i`, and node `k` of a cell facing node `k` of its

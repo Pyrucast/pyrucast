@@ -1,4 +1,4 @@
-//! Internal nodal forces `f = ∫ Bᵀ σ dΩ` of a `Model` (Cast3m `BSIG`) — the
+//! Internal nodal forces `f = ∫ Bᵀ σ dΩ` of a `Model` — the
 //! transpose of the deformation operator `B`, applied to the stress.
 //!
 //! This is the mechanical generalisation of
@@ -37,8 +37,7 @@ use crate::handle::Handle;
 use crate::models::kernel;
 use crate::models::{ResidualContribution, IMPOSED, MULTIPLIER};
 
-/// Internal nodal forces of `model` — the left side of `Σ f_int = Σ f_ext`
-/// (Cast3m `BSIG` for a continuum).
+/// Internal nodal forces of `model` — the left side of `Σ f_int = Σ f_ext`.
 ///
 /// The nodal mirror of [`crate::ops::matrix::stiffness`](fn@crate::ops::matrix::stiffness):
 /// where that one asks every sub-model for its blocks of `∂r/∂u`, this asks
@@ -182,9 +181,8 @@ pub fn internal_forces(
 /// its **reaction**, the force it exerts on the part: term `k` of a relation
 /// carries `aₖ · λ` into the dual row of its own variable.
 ///
-/// This is the thing the multiplier alone does not give. For a Dirichlet with a
-/// single term of coefficient 1, λ *is* the nodal force — which is why nothing
-/// ever seemed to be missing. For a relation with several terms, λ is **one
+/// The multiplier alone does not give it. For a Dirichlet, a single term of
+/// coefficient 1, λ *is* the nodal force. For a relation with several terms, λ is **one
 /// scalar** and the force is `aₖ·λ`, node by node.
 fn constraint_force(
     kind: &dyn crate::models::SubModelKind,
@@ -395,8 +393,8 @@ mod tests {
         }
     }
 
-    /// A solid's internal forces **are** the divergence of its stress tensor
-    /// contraintes : l'opérateur de modèle et l'opérateur purement géométrique
+    /// A solid's internal forces **are** the divergence of its stress tensor:
+    /// the model operator and the purely geometric one
     /// give the same numbers, node by node. That is what justifies only one of the
     /// two knowing the mechanics.
     #[test]

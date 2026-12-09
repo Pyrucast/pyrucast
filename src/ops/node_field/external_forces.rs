@@ -80,8 +80,8 @@ pub fn external_forces(model: &Model, materials: &ElementField) -> Result<NodeFi
                     }
                     ResidualContribution::Relations => {
                         return Err(PyrucastError::Message(format!(
-                            "{}: a constraint's imposed value `g` is not an external term yet \
-                             — it still travels through the load field",
+                            "{}: a constraint's imposed value `g` is not an external term \
+                             — it is written in the load field",
                             kind.label()
                         )));
                     }

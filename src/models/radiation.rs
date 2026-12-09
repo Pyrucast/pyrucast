@@ -82,8 +82,8 @@ use serde::{Deserialize, Serialize};
 /// // `q·n = σε(T⁴ − T_∞⁴)`, on the conduction's DOFs — hence a direct
 /// // coupling in its stiffness.
 /// assert_eq!((radiation::PRIMAL_VAR, radiation::DUAL_VAR), ("T", "q"));
-/// // La constante de Stefan-Boltzmann, en W·m⁻²·K⁻⁴ ; un matériau peut la
-/// // given again to work in another unit system.
+/// // The Stefan-Boltzmann constant, in W·m⁻²·K⁻⁴; a material may give it
+/// // again to work in another unit system.
 /// assert!((radiation::STEFAN_BOLTZMANN - 5.670_374_419e-8).abs() < 1e-20);
 /// ```
 pub const PRIMAL_VAR: &str = "T";
@@ -94,8 +94,8 @@ pub const PRIMAL_VAR: &str = "T";
 /// // `q·n = σε(T⁴ − T_∞⁴)`, on the conduction's DOFs — hence a direct
 /// // coupling in its stiffness.
 /// assert_eq!((radiation::PRIMAL_VAR, radiation::DUAL_VAR), ("T", "q"));
-/// // La constante de Stefan-Boltzmann, en W·m⁻²·K⁻⁴ ; un matériau peut la
-/// // given again to work in another unit system.
+/// // The Stefan-Boltzmann constant, in W·m⁻²·K⁻⁴; a material may give it
+/// // again to work in another unit system.
 /// assert!((radiation::STEFAN_BOLTZMANN - 5.670_374_419e-8).abs() < 1e-20);
 /// ```
 pub const DUAL_VAR: &str = "q";
@@ -114,8 +114,8 @@ const OPTIONAL_COMPONENTS: &[&str] = &["sigma"];
 /// // `q·n = σε(T⁴ − T_∞⁴)`, on the conduction's DOFs — hence a direct
 /// // coupling in its stiffness.
 /// assert_eq!((radiation::PRIMAL_VAR, radiation::DUAL_VAR), ("T", "q"));
-/// // La constante de Stefan-Boltzmann, en W·m⁻²·K⁻⁴ ; un matériau peut la
-/// // given again to work in another unit system.
+/// // The Stefan-Boltzmann constant, in W·m⁻²·K⁻⁴; a material may give it
+/// // again to work in another unit system.
 /// assert!((radiation::STEFAN_BOLTZMANN - 5.670_374_419e-8).abs() < 1e-20);
 /// ```
 pub const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
@@ -378,8 +378,8 @@ impl Behavior for Radiation {
         Ok(())
     }
 
-    /// `4σεT³` at the point — the real nonlinearity, evaluated at the temperature
-    /// courante. `element_matrix` en donne la **linéarisation** autour de `T_∞`,
+    /// `4σεT³` at the point — the real nonlinearity, evaluated at the current
+    /// temperature. `element_matrix` gives its **linearisation** around `T_∞`,
     /// which stays a constant operator; see the module's documentation.
     fn tangent_point(
         &self,

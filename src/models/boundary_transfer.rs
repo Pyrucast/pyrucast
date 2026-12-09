@@ -30,8 +30,7 @@
 //! the flux `flux_<primal>` it reports. Passing `["T"]` reproduces the
 //! classical thermal film; passing the displacements gives an elastic
 //! foundation, with a stiffness per direction. The names being those of the bulk
-//! physics is what makes the boundary term **couple straight into** it, exactly
-//! as it always did for conduction.
+//! physics is what makes the boundary term **couple straight into** it.
 //!
 //! ## The dual and the nature come from the target
 //!
@@ -39,9 +38,9 @@
 //! exchange is built **against** it: the model it couples into is passed as
 //! `target`, every variable must be one of its unknowns, and the row each one
 //! couples into is the dual that model pairs it with. That is the proof the
-//! term lands somewhere — a mistyped name used to build an exchange coupled to
-//! nothing — and it gives the nature for free: `"T"` does not say it is
-//! thermal, the conduction that declares it does.
+//! term lands somewhere — a mistyped name is refused — and it gives the nature
+//! for free: `"T"` does not say it is thermal, the conduction that declares it
+//! does.
 //!
 //! **No normal is needed.** The normal is already consumed in passing from `q·n`
 //! to `h·(a − a_ext)`; what remains under the integral is a scalar times the
@@ -155,7 +154,7 @@ impl BoundaryTransfer {
     /// // An exchange carries one kind: thermal and mechanical mixed, refused.
     /// let deux = conduction.union(&model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?)?;
     /// assert!(BoundaryTransfer::new(zone.clone(), &deux, vec!["T".into(), "u_x".into()]).is_err());
-    /// // Une liste vide n'a ni matrice ni coefficient : refusée.
+    /// // An empty list has neither matrix nor coefficient: refused.
     /// assert!(BoundaryTransfer::new(zone, &conduction, vec![]).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -187,8 +186,6 @@ impl SubModelKind for BoundaryTransfer {
     }
 
     /// The ambient, integrated on the same boundary as the film it belongs to.
-    /// This is the term that used to be written by hand through the free `flux`
-    /// operator, where forgetting it read as an ambient of zero.
     fn external_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
         self.stiffness_layout()
             .map(crate::models::ResidualContribution::Computed)
@@ -222,10 +219,7 @@ impl SubModelKind for BoundaryTransfer {
     ///
     /// A boundary transfer has no constitutive law: its `h·a` is the
     /// coefficient of its own operator applied at a point, and `h` is the very
-    /// coefficient that built `∫ h NᵀN`. It used to declare a behaviour whose
-    /// kernel was `out[v] = h * deformation[v]` — recomputing, point by point,
-    /// what the matrix already knew — because `Domain` demanded one. It no
-    /// longer does.
+    /// coefficient that built `∫ h NᵀN`.
     fn internal_force_reads(&self) -> Vec<String> {
         self.components.iter().map(|(p, _)| p.clone()).collect()
     }

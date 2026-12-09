@@ -1290,7 +1290,7 @@ impl SubMatrix {
     /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
     /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
     /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.dual_vars(), &["q".to_string()]); // côté lignes
+    /// assert_eq!(bloc.dual_vars(), &["q".to_string()]); // the rows
     /// ```
     pub fn dual_vars(&self) -> &[String] {
         &self.dual_vars
@@ -1316,7 +1316,7 @@ impl SubMatrix {
     /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
     /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
     /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.primal_vars(), &["T".to_string()]); // côté colonnes
+    /// assert_eq!(bloc.primal_vars(), &["T".to_string()]); // the columns
     /// ```
     pub fn primal_vars(&self) -> &[String] {
         &self.primal_vars
@@ -3280,7 +3280,7 @@ impl AssemblyPattern {
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// # let motif = scatter::build_pattern(&k)?;
-    /// // Côté colonne, la variable primale.
+    /// // On the columns, the primal variable.
     /// assert_eq!(motif.col_dofs()[0], (a.id(), "T".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -5041,7 +5041,7 @@ impl Matrix {
     /// let mut k = Matrix::empty();
     /// k.add_sub(Handle::new(bloc()))?;
     /// k.assemble()?;
-    /// // Le jumeau côté lignes : la disposition dans laquelle arrive `A · x`,
+    /// // Its twin for the rows: the layout `A · x` comes in,
     /// // and whose components are the **dual** variables.
     /// let f = k.field_from_row_values(&[1.0, 2.0])?;
     /// assert_eq!(f.get(0)?.read().value(b.id(), "q")?, 2.0);

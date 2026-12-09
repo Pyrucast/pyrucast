@@ -272,7 +272,7 @@ impl SubMesh {
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
     /// let mesh = Mesh::from_submesh(sm);
     /// assert!(!mesh.get(0)?.read().is_sealed());
-    /// // Le premier consommateur non-maillage scelle la zone.
+    /// // The first consumer other than a mesh seals the zone.
     /// let _fes = FiniteElementSpace::lagrange1(&mesh)?;
     /// assert!(mesh.get(0)?.read().is_sealed());
     /// # Ok::<(), pyrucast::PyrucastError>(())

@@ -3,14 +3,12 @@
 //! Same kinematics and DOFs as [`crate::models::elasticity`] (displacement
 //! `u_x, u_y(, u_z)`, nodal force `f_x, …`), and the **same elastic stiffness**
 //! as iteration operator: the non-linearity lives entirely in the behaviour
-//! integration (`COMP`).
+//! integration.
 //!
 //! The **yield law** is an attribute, [`PlasticLaw`], not a physics of its own —
 //! von Mises (perfect or isotropically hardening), Drucker-Prager, Ottosen all
 //! share these DOFs, this state and this incremental montage, differing only in
-//! their surface and flow rule. That mirrors Cast3M, where `PLASTIQUE PARFAIT`,
-//! `PLASTIQUE ISOTROPE`, `PLASTIQUE DRUCKER_PRAGER` and `PLASTIQUE OTTOSEN` are
-//! variants of one formulation. Each law's return map lives in
+//! their surface and flow rule. Each law's return map lives in
 //! [`crate::models::plasticity::law`]; the material components it needs are declared
 //! there too, so this file never grows when a law is added.
 //!

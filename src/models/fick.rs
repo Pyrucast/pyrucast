@@ -21,8 +21,7 @@
 //!
 //! Two `Fick` sub-models with different species then live on the **same mesh**
 //! without colliding — their DOFs are distinct names, so the assembler puts them
-//! side by side with no special case. It also removes the older ambiguity with
-//! heat conduction, whose `T`/`q` no longer risk meeting a bare `c`/`j`.
+//! side by side with no special case.
 //!
 //! What is **not** suffixed is what belongs to the medium rather than to the
 //! species: the storage coefficient `poro` and the material axes `V1X`, `V1Y`, …
@@ -316,7 +315,7 @@ impl SubModelKind for Fick {
             geom.dn_dx(g, dn)?;
             let w = geom.det_j_w(g);
             // The flux row, sliced once: its bounds were settled with the zone,
-            // so a node no longer re-proves them component by component.
+            // so no node proves them again component by component.
             let row = stress.row(geom.cell, g);
             for i in 0..geom.n_nodes {
                 let mut s = 0.0;
@@ -494,7 +493,7 @@ impl Behavior for Fick {
 ///         &geoms[0], m, &lay, MaterialSymmetry::Isotropic, ke),
 /// )?;
 /// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
-/// assert!(total.abs() < 1e-9); // une concentration uniforme ne diffuse pas
+/// assert!(total.abs() < 1e-9); // a uniform concentration does not diffuse
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn element_stiffness(
@@ -508,8 +507,7 @@ pub fn element_stiffness(
     let space_dim = geom.space_dim;
     // Everything is read at the Gauss point, the axes of an oriented
     // diffusivity included: a material field may vary inside a cell. The
-    // species no longer travels down here: naming `D_<species>` is the zone's
-    // business, and it did it once — this reads `lay.material` and never a name.
+    // zone resolved `D_<species>` once: this reads `lay.material`, never a name.
     let oriented = symmetry.has_frame();
     let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
     for g in 0..geom.n_gauss {
@@ -588,7 +586,7 @@ pub fn element_stiffness(
 /// let lay = ElementLayout {
 ///     material: vec![], optional_material: vec![0], state: vec![],
 /// };
-/// // Le pendant de la capacité thermique, côté transport de masse.
+/// // The counterpart of the thermal capacity, for mass transport.
 /// let bloc = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support,
 ///     vec!["j_H2".into()], vec!["c_H2".into()], DofOrdering::NodesThenVars, Symmetry::Full,

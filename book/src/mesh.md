@@ -126,7 +126,9 @@ bon, `add_cell` lève une `RuntimeError` (« submesh is sealed »), et
 - la construction d'un **espace éléments finis** scelle ses zones ;
 - une **matrice** scelle les zones POI1 qui portent ses lignes et ses
   colonnes ;
-- un **champ aux nœuds** scelle sa zone **support**, une zone POI1.
+- un **champ aux nœuds** scelle sa zone **support**, une zone POI1 ;
+- une contrainte `embedded` ou `contact` scelle la zone POI1 de ses nœuds
+  immergés ou esclaves.
 
 Contenir une zone ne la scelle pas : un maillage, une union `|`, une tranche
 la partagent sans la figer, et la zone peut grossir tant qu'aucun de ces objets

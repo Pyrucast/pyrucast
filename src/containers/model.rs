@@ -57,7 +57,7 @@
 //! - the **primal** of the constraint sub-model is `lambda`
 //!   ([`MULTIPLIER`](crate::models::MULTIPLIER)) at the multiplier nodes — the
 //!   Lagrange multiplier itself, an unknown of the augmented system whose
-//!   solved value is the reaction;
+//!   solved value is the opposite of the reaction;
 //! - the **dual** of the constraint sub-model is `imposed`
 //!   ([`IMPOSED`](crate::models::IMPOSED)) at the multiplier nodes — the
 //!   constraint equation row, and the slot at which the user writes the
@@ -1732,9 +1732,9 @@ impl SubModel {
     }
 
     /// This sub-model's set of [`Physics`] natures — a per-variant constant
-    /// slice, determined entirely by the variant (a single nature today; several
-    /// for a future coupled physics). Feeds [`Model::filter`] and travels with
-    /// each assembled block onto the
+    /// slice, or the nature read from its target at construction (one for most;
+    /// several for a constraint or a coupled physics). Feeds [`Model::filter`]
+    /// and travels with each assembled block onto the
     /// [`SubMatrix`](crate::containers::matrix::SubMatrix).
     ///
     /// ```
@@ -1953,9 +1953,8 @@ impl fmt::Display for SubModel {
 
 impl crate::dump::Dump for SubModel {
     fn render(&self, opts: &crate::dump::DumpOptions) -> String {
-        // The natures covered, which only the struct (`Debug`) used to give.
-        // Placed here rather than in each physics: a single place, and none of
-        // them can forget it.
+        // The natures covered, written here rather than in each physics: a
+        // single place, and none of them can forget it.
         format!(
             "{}\n  physics: {:?}",
             self.as_kind().render(opts).trim_end(),
@@ -2628,7 +2627,7 @@ mod tests {
             vec!["T".to_string(), "lambda".to_string()]
         );
         // Dual side: "q" from heat conduction + "imposed" (the Dirichlet
-        // dual — a distinct name, no longer colliding with the primal "T").
+        // dual — a name distinct from the primal "T").
         assert_eq!(
             model.dual_vars(),
             vec!["q".to_string(), "imposed".to_string()]

@@ -107,7 +107,7 @@ pub const DUAL_VAR: &str = "q";
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["k".into()], &[2.0]).unwrap());
 /// # use pyrucast::models::heat_conduction;
-/// // La conductivité isotrope. L'orthotropie en demande davantage.
+/// // The isotropic conductivity. An orthotropic one needs more.
 /// assert_eq!(heat_conduction::MATERIAL_COMPONENT, "k");
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -296,7 +296,7 @@ impl SubModelKind for HeatConduction {
             geom.dn_dx(g, dn)?; // [i * d + a]
             let w = geom.det_j_w(g);
             // The flux row, sliced once: its bounds were settled with the zone,
-            // so a node no longer re-proves them component by component.
+            // so no node proves them again component by component.
             let row = stress.row(geom.cell, g);
             for i in 0..geom.n_nodes {
                 let mut s = 0.0;
@@ -567,7 +567,7 @@ pub fn element_stiffness(
 ///     material: vec![], optional_material: vec![0, 1], state: vec![],
 /// };
 /// // ∫ ρ c_p Nᵀ N: the thermal capacity. Its sum is ρ·c_p × area —
-/// // la capacité de la maille entière.
+/// // the capacity of the whole cell.
 /// let bloc = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support,
 ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,

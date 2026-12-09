@@ -1,18 +1,15 @@
 //! Distributed load — the consistent nodal forces of a given density,
-//! `f_i = ∫_Γ φ N_i dΓ` (Cast3M `FLUX` / `SOUR` / `PRES` on a fixed geometry).
+//! `f_i = ∫_Γ φ N_i dΓ`.
 //!
-//! The first sub-model whose whole term sits on the **right** of
+//! Its whole term sits on the **right** of
 //! `Σ f_int = Σ f_ext`: its derivative with respect to `u` is zero, so it
 //! contributes to no matrix at all. It is a [`Domain`] — it integrates on an FE
 //! subspace and reads its density there — without being a
 //! [`Behavior`](crate::models::Behavior): there is no law to evaluate, only a
 //! given value to weight by the shape functions.
 //!
-//! That shape is exactly what the old free operator could not express. As
-//! `ops::node_field::flux` it produced the same numbers, but from outside the
-//! model: nothing recorded that the term existed, nothing archived it with the
-//! problem, and forgetting to union it into the load was silent. As a
-//! sub-model it enters `r = Σ rᵢ` like every other term.
+//! As a sub-model it enters `r = Σ rᵢ` like every other term, and is archived
+//! with the problem.
 //!
 //! The density lives in the material, named after the row it feeds — `phi_q`
 //! for a heat source, `phi_f_x` for a traction. Uniform or varying per Gauss
@@ -22,8 +19,8 @@
 //! density `phi_n` acts along the normal of the cell, `f_ia = ∫ φ n_a N_i dΓ`,
 //! and feeds every displacement row of the target at once (`f_x`, `f_y`,
 //! `f_z`). The normal is that of the **active** configuration: evaluated on a
-//! configuration laid at `X + u`, the load follows the wall (Cast3M `PRES` on
-//! the current geometry), with no stiffness of its own, as in Cast3M.
+//! configuration laid at `X + u`, the load follows the wall, with no stiffness
+//! of its own.
 
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
@@ -87,8 +84,8 @@ pub const NORMAL: &str = "n";
 /// // The target: the model being loaded. It is the one that owns the "q" row.
 /// let cible = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
 /// let charge = Flux::new(zone, &cible, "q")?;
-/// // A load has no primal: it writes into the dual row of another
-/// // autre physique, et n'introduit aucune inconnue.
+/// // A load has no primal: it writes into the dual row of another physics
+/// // and introduces no unknown.
 /// assert!(charge.primal_vars().is_empty());
 /// assert_eq!(charge.dual_vars(), vec!["q".to_string()]);
 /// // Its derivative is zero: no matrix, of any kind.
@@ -138,7 +135,7 @@ impl Flux {
     /// // An empty dual row designates nothing: refused at construction.
     /// assert!(Flux::new(zone.clone(), &cible, "").is_err());
     /// // A row the target does not assemble either: that is the whole point
-    /// // de recevoir le modèle chargé.
+    /// // of receiving the loaded model.
     /// assert!(Flux::new(zone.clone(), &cible, "f_x").is_err());
     /// // A formulation owning its own interpolation (a beam) cannot receive a
     /// // consistent load from here: it alone knows its shape functions. Settled
@@ -179,8 +176,7 @@ impl Flux {
         // The load's kind is that of the term it loads. The row's name does not give
         // it — the user picks it freely — but the loaded model does: we look for the
         // sub-model that owns that dual.
-        // A row nobody assembles used to build a mute load; it is now a construction
-        // error.
+        // A row nobody assembles is an error.
         let feeds: Vec<String> = if normal_rows.is_empty() {
             vec![dual.to_string()]
         } else {
@@ -200,7 +196,6 @@ impl Flux {
         // one, and that is a fact of the zone, settled here once and for all rather
         // than at every Gauss point. A formulation owning its own interpolation (a
         // `ModelEmbedded` beam) must supply its consistent load itself.
-
         crate::models::kernel::require_field_basis(&fespace, "shape values")?;
         Ok(Self {
             fespace,
