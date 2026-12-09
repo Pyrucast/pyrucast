@@ -123,7 +123,7 @@ fn released_bounds_push_nothing_and_both_methods_agree() {
         solid = solid.union(&blocked).unwrap();
     }
     let bound = model::dirichlet(&tip, &solid, "u_z", RelationSense::GreaterEqual).unwrap();
-    let bound_multipliers = bound.multiplier_mesh().unwrap();
+    let bound_multipliers = bound.multiplier_mesh();
     solid = solid.union(&bound).unwrap();
     let materials = material_field(&solid, &[("E", young), ("nu", 0.3)]).unwrap();
     let k = matrix::stiffness(&solid, &materials).unwrap();

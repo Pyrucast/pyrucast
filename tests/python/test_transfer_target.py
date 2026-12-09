@@ -87,5 +87,5 @@ def test_radiation_needs_a_conduction_beneath_it():
     assert radiation[0].physics() == ["thermal", "radiation"]
     _raises(
         lambda: pyrucast.model.radiation(edge, pyrucast.model.fick(plate, "H2")),
-        "assembles no `T` paired with `q`",
+        "`T` is not an unknown",
     )

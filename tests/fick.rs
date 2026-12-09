@@ -69,7 +69,7 @@ fn fick_line_recovers_the_linear_profile() -> Result<()> {
         &primal_var(SPECIES),
         Default::default(),
     )?;
-    let mult = dirichlet.multiplier_mesh()?.node(0, 0, 0)?.id();
+    let mult = dirichlet.multiplier_mesh().node(0, 0, 0)?.id();
     let model = diffusion.union(&dirichlet)?;
 
     // ── Matériau : diffusivité uniforme ────────────────────────────────────

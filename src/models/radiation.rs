@@ -67,7 +67,7 @@ use crate::dump::DumpOptions;
 use crate::error::Result;
 use crate::handle::Handle;
 use crate::models::owned_components;
-use crate::models::transfer::target_physics;
+use crate::models::transfer::component_of;
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
 use crate::models::{
@@ -201,9 +201,9 @@ impl Radiation {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(fespace: Handle<SubFiniteElementSpace>, target: &Model) -> Result<Self> {
-        // The kind is fixed (`[Thermal, Radiation]`); the target only serves to prove
-        // that the `q` row the radiation writes into is assembled.
-        target_physics("Radiation", target, &[(PRIMAL_VAR.into(), DUAL_VAR.into())])?;
+        // The nature and the names are fixed: the target only proves that the
+        // row the radiation writes into is assembled.
+        component_of("Radiation", target, PRIMAL_VAR)?;
         Ok(Self { fespace })
     }
 

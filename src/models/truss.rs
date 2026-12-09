@@ -704,7 +704,7 @@ mod tests {
     use crate::handle::Handle;
 
     /// Truss on a single inclined SEG2 in 2-D, returns `(model, a_id, b_id)`.
-    fn inclined_bar(e: f64, area: f64, dx: f64, dy: f64) -> (Truss, NodeId, NodeId, f64, [f64; 2]) {
+    fn inclined_bar(dx: f64, dy: f64) -> (Truss, NodeId, NodeId, f64, [f64; 2]) {
         let coords = Handle::new(Coords::new(2).unwrap());
         let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
         let b = Node::create_in(coords.clone(), &[dx, dy]).unwrap();
@@ -713,7 +713,6 @@ mod tests {
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
         let truss = Truss::new(fes.get(0).unwrap(), StrainMeasure::Linear).unwrap();
         let len = (dx * dx + dy * dy).sqrt();
-        let _ = (e, area);
         (truss, a.id(), b.id(), len, [dx / len, dy / len])
     }
 
@@ -759,7 +758,7 @@ mod tests {
 
     #[test]
     fn vars_follow_space_dim() {
-        let (truss, ..) = inclined_bar(1.0, 1.0, 3.0, 4.0);
+        let (truss, ..) = inclined_bar(3.0, 4.0);
         assert_eq!(truss.primal_vars(), vec!["u_x", "u_y"]);
         assert_eq!(truss.dual_vars(), vec!["f_x", "f_y"]);
     }
@@ -768,7 +767,7 @@ mod tests {
     #[test]
     fn inclined_bar_stiffness_matches_direction_cosines() {
         let (e, area) = (210.0, 2.0);
-        let (truss, a, b, len, c) = inclined_bar(e, area, 3.0, 4.0);
+        let (truss, a, b, len, c) = inclined_bar(3.0, 4.0);
         let mat = material(&truss, e, area);
         let blocks = truss.build_stiffness_blocks(&mat).unwrap();
         let k = &blocks[0];
@@ -788,7 +787,7 @@ mod tests {
     #[test]
     fn integrate_behavior_returns_axial_force() {
         let (e, area) = (100.0, 3.0);
-        let (truss, _a, _b, _len, c) = inclined_bar(e, area, 3.0, 4.0);
+        let (truss, _a, _b, _len, c) = inclined_bar(3.0, 4.0);
         let mat = material(&truss, e, area);
         let eps0 = 0.01;
 

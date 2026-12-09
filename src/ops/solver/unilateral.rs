@@ -94,7 +94,7 @@ type NamedDof = (NodeId, String);
 /// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::GreaterEqual)?)?;
 /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
 /// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh()?.get(0)?,
+/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
 /// assert_eq!(ActiveSetMethod::parse("refactorize")?, ActiveSetMethod::Refactorize);

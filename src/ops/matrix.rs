@@ -1591,7 +1591,7 @@ mod tests {
         for permuted in [false, true] {
             let (model, materials) = chain_heat_with_dirichlet(4);
             if permuted {
-                let coords = model.multiplier_mesh().unwrap().coords().unwrap();
+                let coords = model.multiplier_mesh().coords().unwrap();
                 let n_nodes = coords.read().node_count();
                 let reversed = (0..n_nodes as u32).rev().map(NodeId).collect();
                 coords.write().set_permutation(reversed).unwrap();

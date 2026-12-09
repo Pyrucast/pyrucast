@@ -124,7 +124,7 @@ struct HostBinding {
 /// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
 /// let e = Embedded::new(&immergee, &maillage, &cible,
 ///     vec!["u_x".into(), "u_y".into()], pyrucast::models::embedded::DEFAULT_TOL)?;
-/// assert_eq!(e.relations()?.len(), 4); // two nodes × two components
+/// assert_eq!(e.relations().len(), 4); // two nodes × two components
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize)]
@@ -198,7 +198,7 @@ impl Embedded {
     /// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
     /// let e = Embedded::new(&immergee, &maillage, &cible,
     ///     vec!["u_x".into(), "u_y".into()], pyrucast::models::embedded::DEFAULT_TOL)?;
-    /// assert_eq!(e.relations()?.len(), 4); // two nodes × two components
+    /// assert_eq!(e.relations().len(), 4); // two nodes × two components
     /// // A multiplier node per relation: one per immersed node and component.
     /// assert_eq!(e.multiplier_mesh().cell_count(), 4);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -223,22 +223,21 @@ impl Embedded {
 
         // Immersed and host must live in the same Coords (node ids are relative).
         let coords = immersed.coords()?;
-        let host_coords = host.coords()?;
-        if !coords.same_object(&host_coords) {
+        if !coords.same_object(&host.coords()?) {
             return Err(PyrucastError::Message(
                 "Embedded: immersed and host meshes must share a Coords".into(),
             ));
         }
 
-        // The immersed support: one POI1 cell per unique immersed node.
-        let immersed_ids = unique_nodes(immersed);
-        if immersed_ids.is_empty() {
+        if immersed.cell_count() == 0 {
             return Err(PyrucastError::Message(
                 "Embedded: immersed mesh carries no node".into(),
             ));
         }
-        let immersed_mesh =
-            Mesh::from_submesh(SubMesh::poi1_from_node_ids(coords.clone(), &immersed_ids)?);
+        // Its distinct nodes, all zones together: one relation-group per node.
+        let immersed_mesh = immersed.to_poi1().consolidate();
+        let immersed = SubMesh::seal(&immersed_mesh.unit()?);
+        let immersed_ids = immersed.read().connectivity().to_vec();
 
         // Physical coordinates of the immersed nodes, then locate them.
         let points: Vec<Vec<f64>> = {
@@ -279,7 +278,7 @@ impl Embedded {
             .collect::<Result<Vec<_>>>()?;
 
         // The block support: immersed nodes ∪ every host node, deduplicated.
-        let mut support_ids = immersed_ids.clone();
+        let mut support_ids = immersed_ids;
         let mut seen: HashSet<NodeId> = support_ids.iter().copied().collect();
         for h in &hosts {
             for &n in &h.nodes {
@@ -291,7 +290,7 @@ impl Embedded {
         let constrained = Handle::new(SubMesh::poi1_from_node_ids(coords, &support_ids)?);
 
         Ok(Self {
-            immersed: immersed_mesh.unit()?,
+            immersed,
             multipliers,
             constrained,
             hosts,
@@ -434,7 +433,7 @@ impl Constraint for Embedded {
     /// One [`Relation`] per (immersed node × component): the immersed term with
     /// coefficient `+1`, then one host term per host node with coefficient
     /// `−Nᵢ`. This is the method-neutral view an elimination path consumes.
-    fn relations(&self) -> Result<Vec<Relation>> {
+    fn relations(&self) -> Vec<Relation> {
         let mut relations = Vec::with_capacity(self.hosts.len() * self.components.len());
         let immersed = self.immersed.read();
         for ((primal, dual), multipliers) in self.components.iter().zip(&self.multipliers) {
@@ -467,22 +466,8 @@ impl Constraint for Embedded {
                 });
             }
         }
-        Ok(relations)
+        relations
     }
-}
-
-/// Unique node ids of a mesh, in order of first appearance across submeshes.
-fn unique_nodes(mesh: &Mesh) -> Vec<NodeId> {
-    let mut seen: HashSet<NodeId> = HashSet::new();
-    let mut out: Vec<NodeId> = Vec::new();
-    for sm in mesh {
-        for &nid in sm.read().connectivity() {
-            if seen.insert(nid) {
-                out.push(nid);
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -591,7 +576,7 @@ mod tests {
         // Two components × two immersed nodes = four relations.
         assert_eq!(emb.primal_vars(), vec![MULTIPLIER]);
         assert_eq!(emb.dual_vars(), vec![IMPOSED]);
-        let rels = emb.relations().unwrap();
+        let rels = emb.relations();
         assert_eq!(rels.len(), 4);
         // Every relation on a multiplier node of its own.
         let nodes: HashSet<NodeId> = rels.iter().map(|r| r.multiplier_node).collect();

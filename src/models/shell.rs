@@ -376,14 +376,17 @@ impl Shell {
         // validating. A discrete Kirchhoff element has no shear term at all, so
         // it declares none: a second subspace would be an integration the
         // formulation never does.
-        let shear = formulation.has_transverse_shear().then(|| {
-            SubFiniteElementSpace::new(submesh, Interpolation::Lagrange1, QuadratureRule::Reduced)
+        let shear = formulation
+            .has_transverse_shear()
+            .then(|| {
+                SubFiniteElementSpace::new(
+                    submesh,
+                    Interpolation::Lagrange1,
+                    QuadratureRule::Reduced,
+                )
                 .map(Handle::new)
-        });
-        let shear = match shear {
-            Some(r) => Some(r?),
-            None => None,
-        };
+            })
+            .transpose()?;
         Ok(Self {
             fespace,
             shear,

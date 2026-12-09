@@ -110,12 +110,12 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool
 /// #     StrainMeasure::Linear)?;
 /// let contact = model::contact(&slave, &master, &cible, false)?;
 /// # let gap = |m: &pyrucast::containers::model::Model| -> f64 {
-/// #     let mult = m.multiplier_mesh().unwrap().node(0, 0, 0).unwrap().id();
+/// #     let mult = m.multiplier_mesh().node(0, 0, 0).unwrap().id();
 /// #     node_field::external_forces(m, &pyrucast::containers::element_field::ElementField::empty())
 /// #         .unwrap().value(mult, IMPOSED).unwrap()
 /// # };
 /// # let terms = |m: &pyrucast::containers::model::Model| -> Vec<_> {
-/// #     m.get(0).unwrap().read().as_kind().as_constraint().unwrap().relations().unwrap()[0]
+/// #     m.get(0).unwrap().read().as_kind().as_constraint().unwrap().relations()[0]
 /// #         .terms.iter().filter(|t| t.coefficient != 0.0).map(|t| t.node).collect()
 /// # };
 /// // At u = 0, the contact as it was built: the gap is 1, on A–B.
@@ -131,8 +131,8 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool
 /// assert!(terms(&moved).contains(&c.id()) && !terms(&moved).contains(&a.id()));
 /// assert!((gap(&moved) + 1.0).abs() < 1e-12);
 /// // The same multiplier: the same unknown.
-/// assert_eq!(moved.multiplier_mesh()?.node(0, 0, 0)?.id(),
-///            contact.multiplier_mesh()?.node(0, 0, 0)?.id());
+/// assert_eq!(moved.multiplier_mesh().node(0, 0, 0)?.id(),
+///            contact.multiplier_mesh().node(0, 0, 0)?.id());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn update_contact(model: &Model, displacement: &NodeField) -> Model {

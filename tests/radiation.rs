@@ -164,10 +164,7 @@ fn radiation_without_a_conduction_is_rejected() -> Result<()> {
     let err = model::radiation(&fixture.boundary_fes, &diffusion)
         .unwrap_err()
         .to_string();
-    assert!(
-        err.contains("assembles no `T` paired with `q`"),
-        "unexpected: {err}"
-    );
+    assert!(err.contains("`T` is not an unknown"), "unexpected: {err}");
     // The target may be the already united model: it still assembles `T`/`q`.
     let coupled = fixture.bulk.union(&diffusion)?;
     assert!(model::radiation(&fixture.boundary_fes, &coupled).is_ok());
@@ -217,7 +214,7 @@ fn a_slab_settles_at_the_imposed_temperature() -> Result<()> {
     // every DOF of the boundary, so the linearised operator suffices to solve.
     let imposed = Mesh::from_submesh(SubMesh::poi1_from_nodes(&fixture.edge)?);
     let dirichlet = model::dirichlet(&imposed, &fixture.radiation, "T", Default::default())?;
-    let multiplier = dirichlet.multiplier_mesh()?;
+    let multiplier = dirichlet.multiplier_mesh();
     let model = fixture.radiation.union(&dirichlet)?;
     let materials = element_field::material_field(&model, &[("emis", EMIS), ("T_inf", T_INF)])?;
 

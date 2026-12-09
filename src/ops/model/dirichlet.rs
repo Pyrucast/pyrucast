@@ -49,7 +49,7 @@ use crate::models::RelationSense;
 /// // An edge mesh, given as it is: its three SEG2 cells hold three nodes.
 /// let edge = mesh::border(&maillage, None)?;
 /// let held = model::dirichlet(&edge, &cible, "T", RelationSense::Equality)?;
-/// assert_eq!(held.multiplier_mesh()?.cell_count(), 3);
+/// assert_eq!(held.multiplier_mesh().cell_count(), 3);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn dirichlet(

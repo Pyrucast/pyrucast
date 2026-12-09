@@ -59,7 +59,7 @@ use crate::dump::DumpOptions;
 use crate::error::Result;
 use crate::handle::Handle;
 use crate::models::transfer::{
-    ambient_name, coefficient_name, exchange_matrix, material_contract, physics_slice, target_pairs,
+    ambient_name, coefficient_name, exchange_matrix, physics_slice, target_pairs,
 };
 use crate::models::ElementLayout;
 use crate::models::{CellGeom, Domain, MatrixLayout, Physics, SubModelKind};
@@ -164,7 +164,6 @@ impl BoundaryTransfer {
         target: &Model,
         variables: Vec<String>,
     ) -> Result<Self> {
-        material_contract("BoundaryTransfer", &variables)?;
         let (components, physics) = target_pairs("BoundaryTransfer", target, &variables)?;
         Ok(Self {
             fespace,

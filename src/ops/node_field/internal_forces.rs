@@ -197,11 +197,10 @@ fn constraint_force(
         ))
     })?;
     let view = solution.view();
-    let relations = constraint.relations()?;
     let mut values: std::collections::HashMap<(NodeId, String), f64> =
         std::collections::HashMap::new();
     let mut nodes: Vec<NodeId> = Vec::new();
-    for rel in &relations {
+    for rel in &constraint.relations() {
         // The multiplier is an unknown of the augmented system, so it is read
         // where every other unknown is: in the solution.
         let lambda = view

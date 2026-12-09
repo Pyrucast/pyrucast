@@ -1292,13 +1292,10 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn multiplier_nodes(&self) -> Vec<NodeId> {
-        let mut out = Vec::new();
-        if let Some(constraint) = self.as_kind().as_constraint() {
-            for sm in &constraint.multiplier_mesh() {
-                out.extend(sm.read().connectivity().iter().copied());
-            }
-        }
-        out
+        self.multiplier_mesh()
+            .into_iter()
+            .flat_map(|sm| sm.read().connectivity().to_vec())
+            .collect()
     }
 
     /// POI1 [`Mesh`] of the multiplier nodes (shares the multiplier submeshes
@@ -1334,17 +1331,13 @@ impl SubModel {
     ///     &impose, &cible, "T", RelationSense::Equality)?;
     /// // The **shared** POI1 mesh — not a copy: it is the handle on which to
     /// // build the load field.
-    /// assert!(d.multiplier_mesh()?.node(0, 0, 0).is_ok());
+    /// assert!(d.multiplier_mesh().node(0, 0, 0).is_ok());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn multiplier_mesh(&self) -> Result<Mesh> {
-        let mut mesh = Mesh::empty();
-        if let Some(constraint) = self.as_kind().as_constraint() {
-            for sm in &constraint.multiplier_mesh() {
-                mesh.add_sub(sm.clone())?;
-            }
-        }
-        Ok(mesh)
+    pub fn multiplier_mesh(&self) -> Mesh {
+        self.as_kind()
+            .as_constraint()
+            .map_or_else(Mesh::empty, |c| c.multiplier_mesh())
     }
 
     /// Build the constraint load (right-hand side) for this sub-model from a set
@@ -1404,7 +1397,7 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn constraint_rhs(&self, imposed: &[(NodeId, f64)]) -> Result<NodeField> {
-        let relations = self.constraint()?.relations()?;
+        let relations = self.constraint()?.relations();
 
         // Map each constrained term node → the index of its relation, marking
         // `None` as soon as a node keys two *distinct* relations (a
@@ -1496,7 +1489,7 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn constraint_rhs_by_index(&self, imposed: &[(usize, f64)]) -> Result<NodeField> {
-        let relations = self.constraint()?.relations()?;
+        let relations = self.constraint()?.relations();
 
         let mut values: std::collections::HashMap<NodeId, f64> = std::collections::HashMap::new();
         for &(idx, g) in imposed {
@@ -1542,7 +1535,7 @@ impl SubModel {
     ) -> Result<NodeField> {
         use crate::containers::field::SubField;
         let mut field = NodeField::default();
-        for sm in &self.multiplier_mesh()? {
+        for sm in &self.multiplier_mesh() {
             // `from_poi1` seals, which writes — so it runs before the guard.
             let mut sub = SubNodeField::from_poi1(sm, vec![crate::models::IMPOSED.to_string()])?;
             // One pass over the supplied values rather than one over the nodes:
@@ -1880,14 +1873,15 @@ impl SubModel {
 
     /// The `Coords` this sub-model's nodes live in: its FE subspace's for a
     /// domain, its multipliers' for a constraint (they are minted beside the
-    /// nodes they constrain). `None` for a constraint with no multiplier yet.
-    pub(crate) fn coords(&self) -> Option<Handle<Coords>> {
-        let kind = self.as_kind();
-        if let Some(d) = kind.as_domain() {
-            return Some(d.material_fespace().read().coords());
+    /// nodes they constrain).
+    pub(crate) fn coords(&self) -> Handle<Coords> {
+        match self.as_kind().as_domain() {
+            Some(d) => d.material_fespace().read().coords(),
+            None => self
+                .multiplier_mesh()
+                .coords()
+                .expect("a sub-model is a domain, or a constraint with a multiplier per relation"),
         }
-        kind.as_constraint()
-            .and_then(|c| c.multiplier_mesh().coords().ok())
     }
 
     /// Integrate this sub-model's constitutive law, stepping
@@ -2031,11 +2025,10 @@ crate::impl_aggregate!(Model, SubModel, sub_model, "sub-model(s)", {
     /// there: the model's degrees of freedom are node ids, which only mean
     /// something inside one `Coords`.
     fn check_push(&self, h: &Handle<SubModel>) -> Result<()> {
-        let Some(b) = h.read().coords() else {
-            return Ok(());
-        };
-        match self.subs.iter().find_map(|s| s.read().coords()) {
-            Some(a) => crate::coords::ensure_same_coords(&a, &b),
+        match self.subs.first() {
+            Some(first) => {
+                crate::coords::ensure_same_coords(&first.read().coords(), &h.read().coords())
+            }
             None => Ok(()),
         }
     }
@@ -2104,19 +2097,17 @@ impl Model {
     ///     &model::dirichlet(&impose, &cible, "T",
     ///                       RelationSense::Equality)?)?;
     /// // The multipliers of **all** the model's constraints, shared.
-    /// assert!(m.multiplier_mesh()?.node(0, 0, 0).is_ok());
+    /// assert!(m.multiplier_mesh().node(0, 0, 0).is_ok());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn multiplier_mesh(&self) -> Result<Mesh> {
-        let mut mesh = Mesh::empty();
-        for h in self {
-            if let Some(constraint) = h.read().as_kind().as_constraint() {
-                for sm in &constraint.multiplier_mesh() {
-                    mesh.add_sub(sm.clone())?;
-                }
-            }
-        }
-        Ok(mesh)
+    pub fn multiplier_mesh(&self) -> Mesh {
+        // The sub-models of a model share one `Coords`, so their zones go
+        // together.
+        Mesh::from_zones(
+            self.into_iter()
+                .flat_map(|h| h.read().multiplier_mesh().items().to_vec())
+                .collect(),
+        )
     }
 
     /// The dual (residual) variable conjugate to a primal `variable`, searched
@@ -3076,12 +3067,7 @@ mod tests {
         let dirichlet = model::dirichlet(&imposed, &cible, "T", Default::default()).unwrap();
 
         let rhs = dirichlet.constraint_rhs(&[(a.id(), 3.0)]).unwrap();
-        let mult_id = dirichlet
-            .multiplier_mesh()
-            .unwrap()
-            .node(0, 0, 0)
-            .unwrap()
-            .id();
+        let mult_id = dirichlet.multiplier_mesh().node(0, 0, 0).unwrap().id();
         assert_eq!(rhs.value(mult_id, "imposed").unwrap(), 3.0);
         // Written on the multiplier node, not the constrained one.
         assert!(rhs.value(a.id(), "imposed").is_err());
@@ -3105,7 +3091,7 @@ mod tests {
             Default::default(),
         )
         .unwrap();
-        let mult_id = model.multiplier_mesh().unwrap().node(0, 0, 0).unwrap().id();
+        let mult_id = model.multiplier_mesh().node(0, 0, 0).unwrap().id();
 
         let rhs = model.constraint_rhs(&[(b.id(), 2.5)]).unwrap();
         assert_eq!(rhs.value(mult_id, IMPOSED).unwrap(), 2.5);
@@ -3149,7 +3135,7 @@ mod tests {
         .unwrap();
         // One multiplier node per relation, though `a` is the first term's node
         // in both: they are minted one per cell.
-        let mults = model.multiplier_mesh().unwrap();
+        let mults = model.multiplier_mesh();
         let (m0, m1) = (
             mults.node(0, 0, 0).unwrap().id(),
             mults.node(0, 1, 0).unwrap().id(),
@@ -3180,12 +3166,7 @@ mod tests {
         let cible = target_conduction(&coords, &a);
         let dirichlet = model::dirichlet(&imposed, &cible, "T", Default::default()).unwrap();
 
-        let mult_id = dirichlet
-            .multiplier_mesh()
-            .unwrap()
-            .node(0, 0, 0)
-            .unwrap()
-            .id();
+        let mult_id = dirichlet.multiplier_mesh().node(0, 0, 0).unwrap().id();
         let rhs = dirichlet.constraint_rhs_by_index(&[(0, 2.0)]).unwrap();
         assert_eq!(rhs.value(mult_id, "imposed").unwrap(), 2.0);
         // Only one relation (index 0) → index 1 is out of range.

@@ -524,7 +524,7 @@ fn heat_conduction_through_a_hollow_cylinder_is_logarithmic() -> Result<()> {
     ] {
         let m = Mesh::from_submesh(SubMesh::poi1_from_nodes(&nodes)?);
         let dirichlet = model::dirichlet(&m, &model, "T", Default::default())?;
-        let multiplier = dirichlet.multiplier_mesh()?;
+        let multiplier = dirichlet.multiplier_mesh();
         for k in 0..nodes.len() {
             mult_nodes.push((multiplier.node(0, k, 0)?, value));
         }

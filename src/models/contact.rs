@@ -128,7 +128,7 @@ struct Pairing {
 /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
 /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
 /// let c = Contact::new(&slave, &master, &cible, false)?;
-/// assert_eq!(c.relations()?.len(), 1);
+/// assert_eq!(c.relations().len(), 1);
 /// assert_eq!(c.gaps().len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -209,7 +209,7 @@ impl Contact {
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
     /// let c = Contact::new(&slave, &master, &cible, false)?;
-    /// assert_eq!(c.relations()?.len(), 1);
+    /// assert_eq!(c.relations().len(), 1);
     /// assert_eq!(c.gaps().len(), 1);
     /// // A constraint on the mechanics, which `filter(Physics::Contact)` finds.
     /// assert_eq!(c.physics(), &[Physics::Constraint, Physics::Mechanical, Physics::Contact]);
@@ -223,8 +223,7 @@ impl Contact {
     ) -> Result<Self> {
         // Slave and master must live in the same Coords (node ids are relative).
         let coords = slave.coords()?;
-        let master_coords = master.coords()?;
-        if !coords.same_object(&master_coords) {
+        if !coords.same_object(&master.coords()?) {
             return Err(PyrucastError::Message(
                 "Contact: slave and master meshes must share a Coords".into(),
             ));
@@ -238,15 +237,15 @@ impl Contact {
             .map(|axis| component_of("Contact", target, &primal_name(axis)))
             .collect::<Result<Vec<_>>>()?;
 
-        // The slave support: one POI1 cell per unique slave node.
-        let slave_ids = unique_nodes(slave);
-        if slave_ids.is_empty() {
+        if slave.cell_count() == 0 {
             return Err(PyrucastError::Message(
                 "Contact: slave mesh carries no node".into(),
             ));
         }
-        let slave_mesh =
-            Mesh::from_submesh(SubMesh::poi1_from_node_ids(coords.clone(), &slave_ids)?);
+        // Its distinct nodes, all zones together: one relation per node.
+        let slave_mesh = slave.to_poi1().consolidate();
+        let slaves = SubMesh::seal(&slave_mesh.unit()?);
+        let slave_ids = slaves.read().connectivity().to_vec();
 
         // Each slave node paired with its closest master facet, on the
         // positions as they are. A collapsed facet is the caller's mesh, and an
@@ -266,7 +265,7 @@ impl Contact {
         Ok(Self {
             // Fresh multiplier nodes, colocated with the slave nodes.
             multipliers: barycenter(&slave_mesh)?.unit()?,
-            slaves: slave_mesh.unit()?,
+            slaves,
             masters: master.items().to_vec(),
             constrained: block_support(coords, &slave_ids, &pairings)?,
             pairings,
@@ -373,7 +372,7 @@ impl Contact {
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
     /// let c = Contact::new(&slave, &master, &cible, false)?;
-    /// assert_eq!(c.relations()?.len(), 1);
+    /// assert_eq!(c.relations().len(), 1);
     /// assert_eq!(c.gaps().len(), 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -539,7 +538,7 @@ impl Constraint for Contact {
     /// One **unilateral** [`Relation`] (`≥`) per slave node: the slave terms
     /// with coefficients `+n_c` (one per component), then one term per
     /// (master node × component) with coefficient `−Nᵢ·n_c`.
-    fn relations(&self) -> Result<Vec<Relation>> {
+    fn relations(&self) -> Vec<Relation> {
         let mut relations = Vec::with_capacity(self.pairings.len());
         let (multipliers, slaves) = (self.multipliers.read(), self.slaves.read());
         for ((&m, &s), p) in multipliers
@@ -571,7 +570,7 @@ impl Constraint for Contact {
                 sense: RelationSense::GreaterEqual,
             });
         }
-        Ok(relations)
+        relations
     }
 }
 
@@ -665,20 +664,6 @@ fn block_support(
     )?))
 }
 
-/// Unique node ids of a mesh, in order of first appearance across submeshes.
-fn unique_nodes(mesh: &Mesh) -> Vec<NodeId> {
-    let mut seen: HashSet<NodeId> = HashSet::new();
-    let mut out: Vec<NodeId> = Vec::new();
-    for sm in mesh {
-        for &nid in sm.read().connectivity() {
-            if seen.insert(nid) {
-                out.push(nid);
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -718,7 +703,7 @@ mod tests {
         let (slave, master) = seg_and_node(0.25);
         let contact = Contact::new(&slave, &master, &cible_mecanique(&master), false).unwrap();
 
-        let rels = contact.relations().unwrap();
+        let rels = contact.relations();
         assert_eq!(rels.len(), 1);
         let rel = &rels[0];
         assert_eq!(rel.sense, RelationSense::GreaterEqual);

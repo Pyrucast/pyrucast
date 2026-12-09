@@ -101,8 +101,8 @@ struct Term {
 /// // "Both nodes have the same temperature": Σ aₖ·uₖ = g, with one λ per
 /// // relation.
 /// let m = Mpc::new(&[(&a, "T", 1.0), (&b, "T", -1.0)], &cible, RelationSense::Equality)?;
-/// assert_eq!(m.relations()?.len(), 1);
-/// assert_eq!(m.relations()?[0].terms.len(), 2);
+/// assert_eq!(m.relations().len(), 1);
+/// assert_eq!(m.relations()[0].terms.len(), 2);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize)]
@@ -337,7 +337,7 @@ impl Constraint for Mpc {
     /// One [`Relation`] per multiplier node, each with one [`ConstraintTerm`] per
     /// term. Flattens the mesh-per-term layout into the method-neutral view the
     /// elimination path consumes.
-    fn relations(&self) -> Result<Vec<Relation>> {
+    fn relations(&self) -> Vec<Relation> {
         let mut relations = Vec::new();
         for (i, multipliers) in self.multipliers.iter().enumerate() {
             let mult = multipliers.read();
@@ -369,7 +369,7 @@ impl Constraint for Mpc {
                 });
             }
         }
-        Ok(relations)
+        relations
     }
 }
 
@@ -447,7 +447,7 @@ mod tests {
 
         // One relation carrying both terms, in order, with their coefficients,
         // and a multiplier node of its own.
-        let rels = mpc.relations().unwrap();
+        let rels = mpc.relations();
         assert_eq!(rels.len(), 1);
         assert_ne!(rels[0].multiplier_node, a.id());
         assert_ne!(rels[0].multiplier_node, b.id());

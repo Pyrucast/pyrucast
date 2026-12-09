@@ -44,26 +44,6 @@ use crate::ops::element_field::StrainMeasure;
 use elastic::RHO_SLOT;
 use voigt::{b_matrix_into, voigt_size, VoigtRows};
 
-/// Reject an FE subspace whose elements are a **manifold** in their space
-/// (`ref_dim < space_dim`) for a continuum-mechanics physics named `label`.
-///
-/// The continuum kernels build `B` from `∂N_i/∂x_a`, which on a manifold is the
-/// *tangent* gradient: the resulting `Bᵀ D B` would be rank-deficient in the
-/// normal direction and silently meaningless. A boundary sub-mesh (`SEG2` in
-/// 2-D, `TRI3` in 3-D) is a support for loads
-/// ([`flux`](crate::models::flux)) or convection, not a solid — and a
-/// structural element (bar, beam) is a different physics with its own kernel.
-fn check_continuum_dimensions(label: &str, space_dim: usize, ref_dim: usize) -> Result<()> {
-    if ref_dim != space_dim {
-        return Err(PyrucastError::Message(format!(
-            "{label}: a {ref_dim}-D element in a {space_dim}-D space is a manifold, not a \
-             solid — a boundary mesh carries loads (flux, convection), and a bar or beam \
-             is a structural physics of its own (truss, frame, timoshenko)"
-        )));
-    }
-    Ok(())
-}
-
 /// The continuum modelling of one FE subspace: its geometry, the
 /// kinematic hypothesis under which strains are measured, and the strain
 /// measure its law reads.
@@ -106,9 +86,7 @@ pub struct Continuum {
 impl Continuum {
     /// The continuum modelling of `fespace` under `kinematics`, validated.
     ///
-    /// `label` names the physics in the error messages — the three checks it
-    /// runs used to be copied verbatim into every continuum constructor, and
-    /// only the label differed:
+    /// `label` names the physics in the error messages of the three checks:
     ///
     /// 1. the elements are solids, not a manifold in their space;
     /// 2. the kinematics is possible in that space dimension;
@@ -150,15 +128,22 @@ impl Continuum {
             let s = fespace.read();
             (s.space_dim(), s.ref_dim(), s.is_axisymmetric())
         };
-        check_continuum_dimensions(label, space_dim, ref_dim)?;
-        #[allow(clippy::match_like_matches_macro)]
-        let ok = match (space_dim, kinematics) {
-            (2, Kinematics::PlaneStress | Kinematics::PlaneStrain) => true,
-            (2, Kinematics::Axisymmetric) => true,
-            (3, Kinematics::Full3D) => true,
-            _ => false,
-        };
-        if !ok {
+        // On a manifold, `∂N_i/∂x_a` is the *tangent* gradient: `Bᵀ D B` would be
+        // rank-deficient in the normal direction and silently meaningless.
+        if ref_dim != space_dim {
+            return Err(PyrucastError::Message(format!(
+                "{label}: a {ref_dim}-D element in a {space_dim}-D space is a manifold, not a \
+                 solid — a boundary mesh carries loads (flux, convection), and a bar or beam \
+                 is a structural physics of its own (truss, frame, timoshenko)"
+            )));
+        }
+        if !matches!(
+            (space_dim, kinematics),
+            (
+                2,
+                Kinematics::PlaneStress | Kinematics::PlaneStrain | Kinematics::Axisymmetric
+            ) | (3, Kinematics::Full3D)
+        ) {
             return Err(PyrucastError::Message(format!(
                 "{label}: kinematics {kinematics:?} is incompatible with a {space_dim}-D space \
                  (2-D ⇒ plane_stress|plane_strain|axisymmetric, 3-D ⇒ full_3d)"

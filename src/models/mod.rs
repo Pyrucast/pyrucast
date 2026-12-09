@@ -1206,7 +1206,7 @@ pub trait SubModelKind: Sync {
 /// // The **constraint** capability: relations, each with its multiplier node
 /// // and the component its right-hand side is written into.
 /// let c = appui.as_kind().as_constraint().unwrap();
-/// let r = c.relations()?;
+/// let r = c.relations();
 /// assert_eq!(r.len(), 1);
 /// assert_eq!(r[0].terms.len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1224,7 +1224,7 @@ pub trait Constraint {
     /// ([`SubModelKind::contributions`]) builds its `C` / `Cᵀ` blocks from the
     /// same relations a future master/slave *elimination* will read, so neither
     /// re-parses the user's mesh-per-term input.
-    fn relations(&self) -> Result<Vec<Relation>>;
+    fn relations(&self) -> Vec<Relation>;
 }
 
 /// One term of a linear constraint relation, carried **method-neutrally**:
@@ -1257,7 +1257,7 @@ pub trait Constraint {
 /// // One relation term: a node, its variable, and the dual of the targeted
 /// // physics — the latter is what hooks the constraint onto the physics it
 /// // constrains.
-/// let r = appui.as_kind().as_constraint().unwrap().relations()?;
+/// let r = appui.as_kind().as_constraint().unwrap().relations();
 /// assert_eq!(r[0].terms[0].node, n[0].id());
 /// assert_eq!(r[0].terms[0].variable, "T");
 /// assert_eq!(r[0].terms[0].target_dual, "q");
@@ -1416,8 +1416,8 @@ pub const IMPOSED: &str = "imposed";
 /// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
 /// // One relation: its multiplier node, minted by the constraint, and its
 /// // terms. It is the seam shared by every constraint.
-/// let r = appui.as_kind().as_constraint().unwrap().relations()?;
-/// assert_eq!(r[0].multiplier_node, appui.multiplier_mesh()?.node(0, 0, 0)?.id());
+/// let r = appui.as_kind().as_constraint().unwrap().relations();
+/// assert_eq!(r[0].multiplier_node, appui.multiplier_mesh().node(0, 0, 0)?.id());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Debug)]

@@ -374,7 +374,7 @@ fn the_contact_carries_its_gap() -> Result<()> {
     let materials =
         pyrucast::ops::element_field::material_field(&tb.model, &[("E", E), ("nu", 0.0)])?;
     let gaps = pyrucast::ops::node_field::external_forces(&tb.contact, &materials)?;
-    let mult = tb.contact.multiplier_mesh()?;
+    let mult = tb.contact.multiplier_mesh();
     for r in 0..=N {
         let m = mult.node(0, r, 0)?.id();
         assert!((gaps.value(m, "imposed")? + G0).abs() < TOL);
@@ -422,7 +422,7 @@ fn relations_and_gaps(m: &Model) -> Result<(Vec<pyrucast::models::Relation>, Vec
     let pyrucast::containers::model::SubModel::Contact(c) = &*sub else {
         panic!("a contact sub-model");
     };
-    Ok((c.relations()?, c.gaps()))
+    Ok((c.relations(), c.gaps()))
 }
 
 /// At `u = 0`, updating gives back the contact as it was built: same terms,
@@ -445,8 +445,8 @@ fn updating_at_rest_gives_the_contact_back() -> Result<()> {
         assert_eq!(coefficients(a), coefficients(b));
     }
     assert!(Handle::same_object(
-        &contact.multiplier_mesh()?.get(0)?,
-        &rest.multiplier_mesh()?.get(0)?
+        &contact.multiplier_mesh().get(0)?,
+        &rest.multiplier_mesh().get(0)?
     ));
     Ok(())
 }

@@ -70,7 +70,7 @@ fn thermal_square_recovers_analytical_solution() -> Result<()> {
     let imposed = Mesh::from_submesh(SubMesh::poi1_from_nodes(&right_nodes)?);
     let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
     let dirichlet = model::dirichlet(&imposed, &conduction, "T", Default::default())?;
-    let multiplier = dirichlet.multiplier_mesh()?;
+    let multiplier = dirichlet.multiplier_mesh();
     let mults: Vec<Node> = (0..=N)
         .map(|j| multiplier.node(0, j, 0))
         .collect::<Result<_>>()?;

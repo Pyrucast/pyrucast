@@ -53,7 +53,7 @@
 //! let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
 //! # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
 //! let k = matrix::stiffness(&modele, &materiaux)?;
-//! # let charge = NodeField::from_submesh(&modele.multiplier_mesh()?.get(0)?,
+//! # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 //! #                                      vec!["imposed".into()])?;
 //! # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
 //! // A bar held at 100 °C on its left end, with no other load: 100 °C
@@ -115,7 +115,7 @@ pub use unilateral::ActiveSetMethod;
 /// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
 /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
 /// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh()?.get(0)?,
+/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
 /// assert_eq!(RelationMethod::default(), RelationMethod::Lagrange);
@@ -125,7 +125,7 @@ pub use unilateral::ActiveSetMethod;
 /// let lagrange = solver::solve(&k, &charge)?;
 /// let elimine = solver::solve_with_options(&k, &charge, &SolveOptions {
 ///     relations: RelationMethod::Eliminate, ..Default::default() })?;
-/// let m = modele.multiplier_mesh()?.get(0)?.read().connectivity()[0];
+/// let m = modele.multiplier_mesh().get(0)?.read().connectivity()[0];
 /// assert!((elimine.value(m, "lambda")? - lagrange.value(m, "lambda")?).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -250,7 +250,7 @@ impl Default for SolveOptions {
 /// let modele = barre.union(&plancher)?;
 /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
 /// let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh()?.get(0)?,
+/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
 /// // The matrix knows the relation is an inequality: the active set finds it
@@ -290,7 +290,7 @@ pub fn solve(matrix: &Matrix, rhs: &NodeField) -> Result<NodeField> {
 /// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
 /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
 /// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh()?.get(0)?,
+/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
 /// // A Lagrange saddle-point is symmetric but indefinite: Cholesky refuses it,
@@ -341,7 +341,7 @@ pub fn solve_with_options(
 /// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
 /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
 /// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh()?.get(0)?,
+/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// let stop = AtomicBool::new(false);
 /// assert!(solver::solve_cancellable(&k, &charge, &stop).is_ok());
@@ -387,7 +387,7 @@ pub fn solve_cancellable(
 /// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::GreaterEqual)?)?;
 /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
 /// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh()?.get(0)?,
+/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
 /// let stop = AtomicBool::new(false);

@@ -72,7 +72,7 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, PairId, Symmetry, FNV_SEED};
+use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, Symmetry, FNV_SEED};
 use crate::containers::mesh::SubMesh;
 use crate::containers::model::Model;
 use crate::coords::Coords;
@@ -80,7 +80,7 @@ use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::transfer::{
-    coefficient_name, exchange_matrix, jump_name, material_contract, physics_slice, target_pairs,
+    coefficient_name, exchange_matrix, jump_name, physics_slice, target_pairs,
 };
 use crate::models::ElementLayout;
 use crate::models::{
@@ -190,7 +190,6 @@ impl InterfaceTransfer {
         variables: Vec<String>,
         tol: f64,
     ) -> Result<Self> {
-        material_contract("InterfaceTransfer", &variables)?;
         let (components, physics) = target_pairs("InterfaceTransfer", target, &variables)?;
         let (mesh_a, mesh_b) = (side_a.read().submesh(), side_b.read().submesh());
         check_conforming_geometry(&mesh_a, &mesh_b, tol)?;
@@ -221,41 +220,6 @@ impl InterfaceTransfer {
         let mut one = crate::containers::finite_element_space::FiniteElementSpace::empty();
         one.add_sub(subfespace.clone())?;
         crate::ops::element_field::interp_to_gauss(solution, &one)?.get(0)
-    }
-
-    /// The layout of an off-diagonal block, rows on one side, columns on the other.
-    fn coupling_layout(
-        &self,
-        row_subfespace: &Handle<SubFiniteElementSpace>,
-        col_subfespace: &Handle<SubFiniteElementSpace>,
-        symmetry: Symmetry,
-    ) -> CouplingLayout {
-        CouplingLayout {
-            fespaces: vec![row_subfespace.clone()],
-            col_fespaces: vec![col_subfespace.clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry,
-        }
-    }
-
-    /// The identities of this interface's off-diagonal pair.
-    ///
-    /// They are exact transposes of one another because the measure is taken
-    /// from the row side and the two sides carry the same surface — which
-    /// `check_conforming_geometry` makes a precondition, refused at
-    /// construction. The identity folds both sides' cells in the **same order**
-    /// whichever block asks, so the two halves agree.
-    fn coupling_pair(&self) -> (PairId, PairId) {
-        let mut h = FNV_SEED;
-        for side in [&self.side_a, &self.side_b] {
-            h = hash_nodes(h, side.read().submesh().read().connectivity());
-        }
-        for name in self.dual_vars().iter().chain(&self.primal_vars()) {
-            h = hash_name(h, name);
-        }
-        mint_pair(h)
     }
 }
 
@@ -292,28 +256,41 @@ impl SubModelKind for InterfaceTransfer {
             return Ok(Vec::new());
         }
         // The two diagonal blocks integrate `∫ NᵢNⱼ` on one support, so each is
-        // symmetric on its own; the two off-diagonal ones are each other's
-        // transpose, hence one pair.
-        let (id_ab, id_ba) = self.coupling_pair();
+        // symmetric on its own. The two off-diagonal ones are each other's
+        // transpose, hence one pair: the measure is taken from the row side and
+        // the two sides carry the same surface, which `new` checks.
+        let mut h = FNV_SEED;
+        for side in [&self.side_a, &self.side_b] {
+            h = hash_nodes(h, side.read().submesh().read().connectivity());
+        }
+        for name in self.dual_vars().iter().chain(&self.primal_vars()) {
+            h = hash_name(h, name);
+        }
+        let (id_ab, id_ba) = mint_pair(h);
+        // Rows on one side, columns on the other.
+        let coupling =
+            |rows: &Handle<SubFiniteElementSpace>, cols: &Handle<SubFiniteElementSpace>, id| {
+                Contribution::Coupling(CouplingLayout {
+                    fespaces: vec![rows.clone()],
+                    col_fespaces: vec![cols.clone()],
+                    dual_vars: self.dual_vars(),
+                    primal_vars: self.primal_vars(),
+                    ordering: DofOrdering::NodesThenVars,
+                    symmetry: Symmetry::Half(id),
+                })
+            };
         Ok(vec![
             Contribution::Computed(self.diagonal_layout(&self.side_a)),
             Contribution::Computed(self.diagonal_layout(&self.side_b)),
-            Contribution::Coupling(self.coupling_layout(
-                &self.side_a,
-                &self.side_b,
-                Symmetry::Half(id_ab),
-            )),
-            Contribution::Coupling(self.coupling_layout(
-                &self.side_b,
-                &self.side_a,
-                Symmetry::Half(id_ba),
-            )),
+            coupling(&self.side_a, &self.side_b, id_ab),
+            coupling(&self.side_b, &self.side_a, id_ba),
         ])
     }
 
     /// Internal fluxes `q_i = ∫ N_i · flux dΓ` — weighted by `N`, not by `Bᵀ`,
     /// exactly as for convection: the interface integrand is a flux **density**,
     /// not a gradient-conjugate quantity.
+    ///
     /// Two terms, one per side: `∫ h·(a₁−a₂)·N` on A and its opposite on B.
     ///
     /// The integral of a difference is the difference of the integrals, and each

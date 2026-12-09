@@ -409,7 +409,7 @@ pub(crate) fn lu_solve_vec(lu: &SparseLu, b: &[f64]) -> Vec<f64> {
 /// #                              RelationSense::Equality).unwrap()).unwrap();
 /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)]).unwrap();
 /// # let k = matrix::stiffness(&modele, &materiaux).unwrap();
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().unwrap().get(0).unwrap(),
+/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0).unwrap(),
 /// #                                      vec!["imposed".into()]).unwrap();
 /// # charge.get(0).unwrap().write().add_to_component("imposed", 100.0).unwrap();
 /// # use pyrucast::ops::solver::{SolveMethod, SolveOptions};

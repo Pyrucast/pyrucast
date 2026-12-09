@@ -410,7 +410,7 @@ fn solve_two_squares(h: f64) -> Result<(Geometry, NodeField)> {
     let influx = pyrucast::ops::node_field::external_forces(&model, &materials)?;
 
     // The imposed concentration, on the Dirichlet multiplier nodes.
-    let mult_mesh = model.multiplier_mesh()?;
+    let mult_mesh = model.multiplier_mesh();
     let mut imposed_sm = SubMesh::new(coords, ElementType::POI1);
     let mut mults = Vec::new();
     for i in 0..mult_mesh.len() {

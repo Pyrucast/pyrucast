@@ -204,7 +204,7 @@ fn patch_model(
                 Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&node))?);
             let dirichlet = model::dirichlet(&imposed, &model, "T", Default::default())?;
             multipliers.push((
-                dirichlet.multiplier_mesh()?.node(0, 0, 0)?.id(),
+                dirichlet.multiplier_mesh().node(0, 0, 0)?.id(),
                 i as f64 * h,
             ));
             model = model.union(&dirichlet)?;

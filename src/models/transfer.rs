@@ -108,29 +108,6 @@ pub fn jump_name(primal: &str) -> String {
     format!("jump_{primal}")
 }
 
-/// Check a caller's transferred variables, and return the material contract
-/// they imply. An empty list is a caller error: a law that transfers nothing has
-/// no matrix to assemble and no coefficient to read.
-///
-/// ```
-/// # use pyrucast::models::transfer;
-/// assert_eq!(transfer::material_contract("BoundaryTransfer", &["T".to_string()])?,
-///            vec!["h_T".to_string()]);
-/// // A law that transports nothing has neither matrix nor coefficient: that
-/// // is a call error, not a degenerate case to let through.
-/// assert!(transfer::material_contract("BoundaryTransfer", &[]).is_err());
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn material_contract(label: &str, variables: &[String]) -> Result<Vec<String>> {
-    if variables.is_empty() {
-        return Err(PyrucastError::Message(format!(
-            "{label}: nothing to transfer — give at least one variable, e.g. [\"T\"] for a \
-             thermal exchange or [\"u_x\", \"u_y\"] for an elastic one"
-        )));
-    }
-    Ok(variables.iter().map(|v| coefficient_name(v)).collect())
-}
-
 /// The `'static` singleton slice of one nature, so a physics whose nature is
 /// **stored** can still answer [`SubModelKind::physics`](crate::models::SubModelKind::physics)
 /// without the trait
@@ -138,7 +115,7 @@ pub fn material_contract(label: &str, variables: &[String]) -> Result<Vec<String
 ///
 /// A transfer law's nature cannot be deduced from its variable names, which the
 /// caller chooses freely; it is read once from the model it couples into (see
-/// `target_physics`) and kept. There are finitely many natures, and each has
+/// `target_pairs`) and kept. There are finitely many natures, and each has
 /// exactly one slice.
 ///
 /// ```
@@ -195,13 +172,13 @@ pub fn constraint_physics(target: Option<Physics>) -> &'static [Physics] {
     }
 }
 
-/// The single nature of the physics a constraint acts on, read from the model
-/// it constrains: the owner of each constrained primal, which must all agree.
+/// The single nature of the physics a term acts on, read from its `target`: the
+/// owner of each of the `primals`, which must all agree.
 ///
 /// `None` when the primals belong to several physics, or to none of `target`'s
-/// sub-models — the constraint then carries no nature beyond
-/// [`Constraint`](Physics::Constraint) (see [`constraint_physics`]). Read once,
-/// at construction.
+/// sub-models — a constraint then carries no nature beyond
+/// [`Constraint`](Physics::Constraint) (see [`constraint_physics`]), and a
+/// transfer is refused ([`target_pairs`]). Read once, at construction.
 pub(crate) fn constrained_physics<'a>(
     target: &Model,
     primals: impl IntoIterator<Item = &'a str>,
@@ -232,83 +209,6 @@ pub(crate) fn owner_physics(target: &Model, owns: impl Fn(&SubModel) -> bool) ->
     })
 }
 
-/// The nature of a term acting on `(primal, dual)` pairs, read from the model
-/// it couples into, which must assemble every one of them.
-///
-/// A pair is assembled when a sub-model of `target` counts `primal` among its
-/// unknowns **and** pairs it with `dual`, the positional pairing of
-/// [`SubModel::dual_of`]. Every pair must belong to one nature: a term carries
-/// a single one, and `model.filter(…)` selects it by it.
-///
-/// ```
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::ops::element_field::StrainMeasure;
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::boundary_transfer::BoundaryTransfer;
-/// # use pyrucast::models::tensor::Kinematics;
-/// # use pyrucast::models::{Physics, SubModelKind};
-/// # use pyrucast::ops::model;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// // Le constructeur d'un échange s'en sert : la nature sort de la cible.
-/// let deux = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?
-///     .union(&model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?)?;
-/// let film = BoundaryTransfer::new(zone.clone(), &deux, vec!["T".into()])?;
-/// assert_eq!(film.physics(), &[Physics::Thermal]);
-/// let appui = BoundaryTransfer::new(zone.clone(), &deux, vec!["u_x".into()])?;
-/// assert_eq!(appui.physics(), &[Physics::Mechanical]);
-/// // Two kinds in a single term: refused.
-/// assert!(BoundaryTransfer::new(zone, &deux, vec!["T".into(), "u_x".into()]).is_err());
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub(crate) fn target_physics(
-    label: &str,
-    target: &Model,
-    components: &[(String, String)],
-) -> Result<Physics> {
-    let mut nature: Option<Physics> = None;
-    for (primal, dual) in components {
-        let found = owner_physics(target, |sub| {
-            sub.dual_of(primal).as_deref() == Some(dual.as_str())
-        })
-        .ok_or_else(|| {
-            PyrucastError::Message(format!(
-                "{label}: the model it couples into assembles no `{primal}` paired with \
-                 `{dual}` — its unknowns are {:?}, paired with the rows {:?}",
-                target.primal_vars(),
-                target.dual_vars()
-            ))
-        })?;
-        match nature {
-            Some(first) if first != found => {
-                return Err(PyrucastError::Message(format!(
-                    "{label}: `({primal}, {dual})` belongs to a {} physics and the pairs \
-                     before it to a {} one — a term carries a single nature, build one per \
-                     physics",
-                    found.name(),
-                    first.name()
-                )))
-            }
-            _ => nature = Some(found),
-        }
-    }
-    nature.ok_or_else(|| {
-        PyrucastError::Message(format!(
-            "{label}: nothing to transfer — give at least one (primal, dual) pair"
-        ))
-    })
-}
-
 /// The `(primal, dual)` pair of `variable`, its dual read from `target`, the
 /// model a term acts on ([`Model::dual_of`]).
 ///
@@ -330,18 +230,35 @@ pub(crate) fn component_of(
     Ok((variable.to_string(), dual))
 }
 
-/// The pairs of the `variables` a term acts on ([`component_of`]), with the
-/// nature of `target` for them ([`target_physics`]).
+/// The pairs of the `variables` a term transfers ([`component_of`]), and the one
+/// physics of `target` they all belong to ([`constrained_physics`]): a term
+/// carries a single nature, which `model.filter(…)` selects it by.
+///
+/// Errors on an empty list — a law that transfers nothing has no matrix to
+/// assemble and no coefficient to read —, on a variable `target` does not
+/// declare, and on variables of several physics.
 pub(crate) fn target_pairs(
     label: &str,
     target: &Model,
     variables: &[String],
 ) -> Result<(Vec<(String, String)>, Physics)> {
+    if variables.is_empty() {
+        return Err(PyrucastError::Message(format!(
+            "{label}: nothing to transfer — give at least one variable, e.g. [\"T\"] for a \
+             thermal exchange or [\"u_x\", \"u_y\"] for an elastic one"
+        )));
+    }
     let pairs = variables
         .iter()
         .map(|v| component_of(label, target, v))
         .collect::<Result<Vec<_>>>()?;
-    let physics = target_physics(label, target, &pairs)?;
+    let physics =
+        constrained_physics(target, variables.iter().map(String::as_str)).ok_or_else(|| {
+            PyrucastError::Message(format!(
+                "{label}: {variables:?} belong to several physics — a term carries a single \
+                 nature, build one per physics"
+            ))
+        })?;
     Ok((pairs, physics))
 }
 

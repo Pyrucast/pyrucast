@@ -75,7 +75,7 @@ use serde::{Deserialize, Serialize};
 /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// // A support: `u = u_d` at the imposed nodes, through a Lagrange multiplier.
 /// let d = Dirichlet::new(&impose, &cible, "T", RelationSense::Equality)?;
-/// assert_eq!(d.relations()?.len(), 1);
+/// assert_eq!(d.relations().len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize)]
@@ -274,12 +274,12 @@ impl Constraint for Dirichlet {
 
     /// Dirichlet is a single-term relation `1·u ⋈ u_d` per constrained node
     /// (`⋈` is the sub-model's sense, `=` by default).
-    fn relations(&self) -> Result<Vec<Relation>> {
+    fn relations(&self) -> Vec<Relation> {
         let (primal, dual) = &self.component;
         // Read in place: the loop only copies ids out and clones names, it
         // never locks either zone again.
         let (imposed, multipliers) = (self.imposed.read(), self.multipliers.read());
-        Ok(imposed
+        imposed
             .connectivity()
             .iter()
             .zip(multipliers.connectivity())
@@ -293,7 +293,7 @@ impl Constraint for Dirichlet {
                 }],
                 sense: self.sense,
             })
-            .collect())
+            .collect()
     }
 }
 

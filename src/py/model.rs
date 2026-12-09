@@ -70,9 +70,10 @@ impl PySubModel {
     /// POI1 `Mesh` of the multiplier nodes (Lagrange physics only — empty
     /// otherwise). Build a load `SubNodeField` on `mesh[0]` to impose the
     /// constrained values, or read the nodes via `mesh.node(0, i, 0)`.
-    fn multiplier_mesh(&self) -> PyResult<PyMesh> {
-        let mesh = self.handle.read().multiplier_mesh()?;
-        Ok(PyMesh { inner: mesh })
+    fn multiplier_mesh(&self) -> PyMesh {
+        PyMesh {
+            inner: self.handle.read().multiplier_mesh(),
+        }
     }
 
     /// Names of the material components this sub-model expects, or
@@ -168,10 +169,10 @@ impl PyModel {
     /// nodes across the model (empty for a model with no constraint). Each
     /// constraint mints its own, one per relation: read them via
     /// `mesh.node(0, i, 0)` or build a load `SubNodeField` on `mesh[0]`.
-    fn multiplier_mesh(&self) -> PyResult<PyMesh> {
-        Ok(PyMesh {
-            inner: self.inner.multiplier_mesh()?,
-        })
+    fn multiplier_mesh(&self) -> PyMesh {
+        PyMesh {
+            inner: self.inner.multiplier_mesh(),
+        }
     }
 
     /// `Model.constraint_rhs(imposed)` — build the constraint load (right-hand
@@ -194,7 +195,7 @@ impl PyModel {
     ) -> PyResult<PyNodeField> {
         // The relations' nodes live in the multipliers' `Coords`; a model with
         // no constraint has none, and `constraint_rhs` says so itself.
-        let coords = self.inner.multiplier_mesh()?.coords().ok();
+        let coords = self.inner.multiplier_mesh().coords().ok();
         let pairs = imposed
             .iter()
             .map(|(node, g)| Ok((node.borrow(py).id_in(coords.as_ref())?, *g)))
