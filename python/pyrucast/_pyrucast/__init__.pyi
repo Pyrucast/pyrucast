@@ -103,6 +103,7 @@ __all__ = [
     "material_field",
     "material_field_per_sub_model",
     "mazars",
+    "mean_value",
     "merge",
     "merge_nodes",
     "merge_triangles",
@@ -8739,6 +8740,41 @@ def mazars(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
       if `"axisymmetric"` meets a geometry that is not, or for a measure that is
       not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+    """
+
+def mean_value(nodes: Mesh, target: Model, variable: builtins.str, sense: builtins.str = '=') -> Model:
+    r"""
+    Impose the mean value of `variable` over the nodes of `nodes`.
+    
+    One relation, `(1/N) Σᵢ u(nodeᵢ) = g` over the `N` distinct nodes, through
+    one Lagrange multiplier, on a node of its own at their mean position
+    (`Model.multiplier_mesh()` gives it back). It imposes, say, the mean
+    displacement of a face without holding its shape: the force `λ/N` lands on
+    every node alike. The value `g` is written in the load field at the
+    multiplier node's `imposed` component — `Model.constraint_rhs` does it from
+    any node of the set, `Model.constraint_rhs_by_index` from index 0.
+    
+    # Parameters
+    
+    - `nodes`: the mesh of the nodes, of any element type — an edge, a face, a
+      selection of points. Its distinct nodes, all zones together, each weigh
+      the same. The relation copies the node ids: the mesh stays free to change.
+    - `target`: the model being constrained; the dual row of `variable` is read
+      from it.
+    - `variable`: the unknown of `target` whose mean is imposed, one of its
+      primals.
+    - `sense`: `"="` (the default), `">="` or `"<="`. The last two make the
+      relation unilateral, and `pyrucast.solver.solve` runs its active-set loop.
+    
+    # Returns
+    
+    A `Model` of one constraint sub-model.
+    
+    # Raises
+    
+    - `ValueError` for an unknown `sense`.
+    - `RuntimeError` if `nodes` holds no node, or if `variable` is not a primal
+      of `target`.
     """
 
 def merge(a: NodeField, b: NodeField) -> NodeField:

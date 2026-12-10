@@ -15,8 +15,9 @@
 //!   and their named shorthands;
 //! - *structural elements* — [`truss()`], [`bernoulli()`], [`timoshenko()`],
 //!   [`shell()`];
-//! - *constraints* — [`dirichlet()`], [`mpc()`], [`embedded()`], [`contact()`],
-//!   and [`update_contact()`] to pair a contact again on a displaced configuration.
+//! - *constraints* — [`dirichlet()`], [`mpc()`], [`embedded()`],
+//!   [`mean_value()`], [`contact()`], and [`update_contact()`] to pair a
+//!   contact again on a displaced configuration.
 //!
 //! None of these is exposed as a method: their first argument is the
 //! **support** the model spans, not a subject being transformed (see
@@ -64,6 +65,7 @@ pub mod damage;
 pub mod dirichlet;
 pub mod embedded;
 pub mod interface_transfer;
+pub mod mean_value;
 pub mod mpc;
 pub mod plasticity;
 
@@ -97,5 +99,6 @@ pub use damage::damage;
 pub use dirichlet::dirichlet;
 pub use embedded::embedded;
 pub use interface_transfer::interface_transfer;
+pub use mean_value::mean_value;
 pub use mpc::mpc;
 pub use plasticity::plasticity;

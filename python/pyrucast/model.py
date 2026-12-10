@@ -2,7 +2,8 @@
 
 The **physics declarations**: conduction, diffusion, radiation,
 transfers, elasticity, plasticity, damage, structural elements
-(bar, beam, shell) and constraints (Dirichlet, MPC, embedding, contact).
+(bar, beam, shell) and constraints (Dirichlet, MPC, embedding, mean value,
+contact).
 
 Every operator consumes the **parent support** — a ``FiniteElementSpace``, or
 the meshes a constraint relates — and returns a ``Model`` covering it in full:
@@ -39,6 +40,7 @@ from ._pyrucast import (
     heat_conduction,
     interface_transfer,
     mazars,
+    mean_value,
     mpc,
     ottosen,
     plasticity_isotropic,
@@ -73,6 +75,7 @@ __all__ = [
     "heat_conduction",
     "interface_transfer",
     "mazars",
+    "mean_value",
     "mpc",
     "ottosen",
     "plasticity_isotropic",

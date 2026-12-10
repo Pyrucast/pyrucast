@@ -104,6 +104,50 @@ pub fn dirichlet(
     Ok(PyModel { inner })
 }
 
+/// Impose the mean value of `variable` over the nodes of `nodes`.
+///
+/// One relation, `(1/N) Σᵢ u(nodeᵢ) = g` over the `N` distinct nodes, through
+/// one Lagrange multiplier, on a node of its own at their mean position
+/// (`Model.multiplier_mesh()` gives it back). It imposes, say, the mean
+/// displacement of a face without holding its shape: the force `λ/N` lands on
+/// every node alike. The value `g` is written in the load field at the
+/// multiplier node's `imposed` component — `Model.constraint_rhs` does it from
+/// any node of the set, `Model.constraint_rhs_by_index` from index 0.
+///
+/// # Parameters
+///
+/// - `nodes`: the mesh of the nodes, of any element type — an edge, a face, a
+///   selection of points. Its distinct nodes, all zones together, each weigh
+///   the same. The relation copies the node ids: the mesh stays free to change.
+/// - `target`: the model being constrained; the dual row of `variable` is read
+///   from it.
+/// - `variable`: the unknown of `target` whose mean is imposed, one of its
+///   primals.
+/// - `sense`: `"="` (the default), `">="` or `"<="`. The last two make the
+///   relation unilateral, and `pyrucast.solver.solve` runs its active-set loop.
+///
+/// # Returns
+///
+/// A `Model` of one constraint sub-model.
+///
+/// # Raises
+///
+/// - `ValueError` for an unknown `sense`.
+/// - `RuntimeError` if `nodes` holds no node, or if `variable` is not a primal
+///   of `target`.
+#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
+#[pyfunction]
+#[pyo3(signature = (nodes, target, variable, sense = RelationSense::Equality))]
+pub fn mean_value(
+    nodes: PyRef<'_, PyMesh>,
+    target: PyRef<'_, PyModel>,
+    variable: &str,
+    sense: RelationSense,
+) -> PyResult<PyModel> {
+    let inner = model::mean_value(&nodes.inner, &target.inner, variable, sense)?;
+    Ok(PyModel { inner })
+}
+
 /// Impose a linear relation `Σₖ aₖ·u(nodeₖ, varₖ) = g` between nodes, per relation.
 ///
 /// A multi-point constraint, a single sub-model, through Lagrange multipliers.

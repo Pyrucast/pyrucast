@@ -1149,6 +1149,45 @@ impl SubModel {
         )?))
     }
 
+    /// Mean-value sub-model: impose the mean of `variable` over the distinct
+    /// nodes of `nodes`, `(1/N) Σᵢ u(nodeᵢ) = g`, through one Lagrange
+    /// multiplier. `variable` is a primal of `target`; `sense` (default
+    /// equality) turns the relation unilateral. See [`Relations::mean_value`].
+    ///
+    /// ```
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::containers::model::SubModel;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::{Physics, RelationSense};
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// // The mean temperature of the triangle: one relation, one multiplier.
+    /// let m = SubModel::mean_value(&maillage, &cible, "T", RelationSense::Equality)?;
+    /// assert_eq!(m.multiplier_nodes().len(), 1);
+    /// assert_eq!(m.physics(), &[Physics::Constraint, Physics::Thermal]);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn mean_value(
+        nodes: &Mesh,
+        target: &Model,
+        variable: &str,
+        sense: RelationSense,
+    ) -> Result<Self> {
+        Ok(SubModel::Relations(Relations::mean_value(
+            nodes, target, variable, sense,
+        )?))
+    }
+
     /// Node-to-surface contact sub-model: prevent the nodes of `slave` from
     /// penetrating the oriented `master` surface mesh — one **unilateral**
     /// relation (`≥`) per slave node, paired at build with its closest master
