@@ -267,7 +267,7 @@ impl SubModelKind for Dirichlet {
 
 impl Constraint for Dirichlet {
     fn multiplier_mesh(&self) -> Mesh {
-        Mesh::from_zones(vec![self.multipliers.clone()])
+        Mesh::from_zone(self.multipliers.clone())
     }
 
     /// Dirichlet is a single-term relation `1·u ⋈ u_d` per constrained node

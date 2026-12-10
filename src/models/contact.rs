@@ -523,7 +523,7 @@ impl SubModelKind for Contact {
 
 impl Constraint for Contact {
     fn multiplier_mesh(&self) -> Mesh {
-        Mesh::from_zones(vec![self.multipliers.clone()])
+        Mesh::from_zone(self.multipliers.clone())
     }
 
     /// One **unilateral** [`Relation`] (`≥`) per slave node: the slave terms

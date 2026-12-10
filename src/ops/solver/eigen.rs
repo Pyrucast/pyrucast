@@ -551,7 +551,7 @@ pub fn eigen_cancellable(
         x.iter_mut().for_each(|e| *e *= s);
         modes.push(Mode {
             node: nodes[rank].clone(),
-            support: Mesh::from_zones(vec![zone.clone()]),
+            support: Mesh::from_zone(zone.clone()),
             eigenvalue: lambda,
             eigenvalue_imag: None,
             shape: c
@@ -859,7 +859,7 @@ pub fn quadratic_eigen_cancellable(
         }
         modes.push(Mode {
             node: nodes[rank].clone(),
-            support: Mesh::from_zones(vec![zone.clone()]),
+            support: Mesh::from_zone(zone.clone()),
             eigenvalue: omega_re,
             eigenvalue_imag: Some(omega_im),
             shape: d.field_from_col_values(&x_re)?,

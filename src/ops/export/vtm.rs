@@ -954,13 +954,8 @@ mod tests {
             Handle::new(sm)
         };
         let (a, b) = (half([0, 1, 2]), half([0, 2, 3]));
-        let alone = |h: &Handle<SubMesh>| {
-            let mut m = Mesh::default();
-            m.add_sub(h.clone()).unwrap();
-            m
-        };
-        let (mesh_a, mesh_b) = (alone(&a), alone(&b));
-        let mut both = alone(&a);
+        let (mesh_a, mesh_b) = (Mesh::from_zone(a.clone()), Mesh::from_zone(b.clone()));
+        let mut both = Mesh::from_zone(a.clone());
         both.add_sub(b.clone()).unwrap();
         // `T` from two fields: 1 on the first half, 2 on the second.
         let on = |mesh: &Mesh, value: f64| {

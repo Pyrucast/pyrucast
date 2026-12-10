@@ -1289,9 +1289,25 @@ impl Mesh {
     /// assert_eq!(mesh.len(), 1);
     /// ```
     pub fn from_submesh(sub: SubMesh) -> Self {
-        let mut mesh = Self::default();
-        mesh.subs.push(Handle::new(sub));
-        mesh
+        Self::from_zone(Handle::new(sub))
+    }
+
+    /// The mesh of the single zone `zone`: the handle is shared, nothing is
+    /// copied. [`Mesh::from_submesh`] takes a zone of its own instead.
+    ///
+    /// ```
+    /// # use pyrucast::atoms::ElementType;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// let zone = Handle::new(SubMesh::new(coords, ElementType::TRI3));
+    /// let mesh = Mesh::from_zone(zone.clone());
+    /// assert!(mesh.get(0).unwrap().same_object(&zone));
+    /// ```
+    pub fn from_zone(zone: Handle<SubMesh>) -> Self {
+        Self { subs: vec![zone] }
     }
 
     /// The mesh of `zones`: the handles are shared, nothing is copied. The
@@ -1316,10 +1332,10 @@ impl Mesh {
     /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::TRI3));
     /// # mesh.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// FiniteElementSpace::lagrange1(&mesh).unwrap(); // scelle la zone
-    /// let mut copie = mesh.duplicate().unwrap(); // neuve, modifiable
-    /// copie.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// assert_eq!(copie.cell_count(), 2);
+    /// FiniteElementSpace::lagrange1(&mesh).unwrap(); // seals the zone
+    /// let mut copy = mesh.duplicate().unwrap(); // fresh, editable
+    /// copy.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// assert_eq!(copy.cell_count(), 2);
     /// ```
     pub fn duplicate(&self) -> Result<Mesh> {
         let mut copy = Self::default();

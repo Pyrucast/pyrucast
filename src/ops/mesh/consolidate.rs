@@ -239,8 +239,7 @@ mod tests {
         seg.add_cell(&[a.id(), b.id()]).unwrap();
         seg.add_cell(&[a.id(), b.id()]).unwrap(); // the same cell again
         let seg = Handle::new(seg);
-        let mut mesh = Mesh::empty();
-        mesh.add_sub(seg.clone()).unwrap();
+        let mesh = Mesh::from_zone(seg.clone());
 
         let c2 = consolidate(&mesh);
         // Something to drop: a new zone, without the duplicate.

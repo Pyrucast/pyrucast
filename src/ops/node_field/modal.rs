@@ -237,11 +237,9 @@ mod tests {
 
     /// `mode` again, on the support `zone`: its handles shared.
     fn moved(mode: &Mode, zone: &Handle<SubMesh>) -> Mode {
-        let mut support = Mesh::default();
-        support.add_sub(zone.clone()).unwrap();
         Mode {
             node: mode.node.clone(),
-            support,
+            support: Mesh::from_zone(zone.clone()),
             eigenvalue: mode.eigenvalue,
             eigenvalue_imag: mode.eigenvalue_imag,
             shape: mode.shape.union(&NodeField::default()).unwrap(),

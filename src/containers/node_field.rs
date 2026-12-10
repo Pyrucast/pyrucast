@@ -2118,8 +2118,7 @@ mod tests {
 
         // A field *on* the zone lands on its POI1 companion, as on any zone:
         // one row per distinct node, `b` at row 1 — the zone stays unsealed.
-        let mut mesh = Mesh::empty();
-        mesh.add_sub(repeated.clone()).unwrap();
+        let mesh = Mesh::from_zone(repeated.clone());
         let field = NodeField::new(&mesh, vec!["T".into()]).unwrap();
         let zone = field.get(0).unwrap();
         assert!(zone

@@ -318,9 +318,7 @@ mod tests {
         let mut field = NodeField::from_sub(u);
         field.add_sub(Handle::new(lam)).unwrap();
 
-        let mut m = Mesh::empty();
-        m.add_sub(only_b).unwrap();
-        let r = restrict(&field, &m).unwrap();
+        let r = restrict(&field, &Mesh::from_zone(only_b)).unwrap();
         for component in ["lambda", "u_x"] {
             assert_eq!(
                 r.value(b.id(), component).unwrap(),

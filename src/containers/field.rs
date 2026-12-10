@@ -3679,14 +3679,9 @@ mod tests {
         let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
         let b = Node::create_in(coords.clone(), &[1.0, 0.0]).unwrap();
         let c = Node::create_in(coords.clone(), &[0.0, 1.0]).unwrap();
-        let mut mesh = Mesh::empty();
-        let sm = {
-            let mut sm = SubMesh::new(coords, ElementType::TRI3);
-            sm.add_cell(&[a.id(), b.id(), c.id()]).unwrap();
-            Handle::new(sm)
-        };
-        mesh.add_sub(sm).unwrap();
-        FiniteElementSpace::lagrange1(&mesh).unwrap()
+        let mut sm = SubMesh::new(coords, ElementType::TRI3);
+        sm.add_cell(&[a.id(), b.id(), c.id()]).unwrap();
+        FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap()
     }
 
     #[test]

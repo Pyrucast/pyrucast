@@ -248,9 +248,7 @@ fn mesh_plot_with_field_export_svg_contains_overlay_label() {
 
     let mut tri = SubMesh::new(coords.clone(), ElementType::TRI3);
     tri.add_cell(&[a.id(), b.id(), c.id()]).unwrap();
-    let tri_h = Handle::new(tri);
-    let mut mesh = Mesh::empty();
-    mesh.add_sub(tri_h).unwrap();
+    let mesh = Mesh::from_submesh(tri);
 
     // Field defined on (a, b, c) with component "T".
     let mut poi1 = SubMesh::new(coords.clone(), ElementType::POI1);
@@ -297,9 +295,7 @@ fn plot_with_field_colorbar_uses_explicit_bounds() {
 
     let mut tri = SubMesh::new(coords.clone(), ElementType::TRI3);
     tri.add_cell(&[a.id(), b.id(), c.id()]).unwrap();
-    let tri_h = Handle::new(tri);
-    let mut mesh = Mesh::empty();
-    mesh.add_sub(tri_h).unwrap();
+    let mesh = Mesh::from_submesh(tri);
 
     let mut poi1 = SubMesh::new(coords.clone(), ElementType::POI1);
     poi1.add_cell(&[a.id()]).unwrap();

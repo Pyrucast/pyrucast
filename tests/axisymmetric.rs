@@ -294,10 +294,8 @@ fn lame_case(nr: usize, quadratic: bool) -> Result<(f64, f64)> {
     } else {
         (mesh, Interpolation::Lagrange1)
     };
-    let mut solid_mesh = Mesh::empty();
-    solid_mesh.add_sub(mesh.get(0)?)?;
-    let mut edge_mesh = Mesh::empty();
-    edge_mesh.add_sub(mesh.get(1)?)?;
+    let solid_mesh = Mesh::from_zone(mesh.get(0)?);
+    let edge_mesh = Mesh::from_zone(mesh.get(1)?);
     let fes = FiniteElementSpace::new(&solid_mesh, interp)?;
     let edge_fes = FiniteElementSpace::new(&edge_mesh, interp)?;
 
