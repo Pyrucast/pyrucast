@@ -35,11 +35,14 @@ use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::MAX_CELL_DOFS;
+use crate::models::kernel::{
+    gradient_matrix, value_matrix, GradientCoefficient, MAX_CELL_DOFS, MAX_CELL_NODES,
+};
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::tensor::{voigt_names, Kinematics};
 use crate::models::{CellGeom, ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
+use nalgebra::Matrix3;
 
 use elastic::RHO_SLOT;
 use voigt::{b_matrix_into, voigt_size, VoigtRows};
@@ -612,17 +615,14 @@ impl Continuum {
                 "Continuum mass matrix: material component `rho` (density) is required".into(),
             ));
         }
-        for g in 0..geom.n_gauss {
-            let n = geom.n_at_g(g);
-            let w = geom.det_j_w(g) * material.row(geom.cell, g)[i_rho as usize];
-            for i in 0..n_nodes {
-                for j in 0..n_nodes {
-                    let m = n[i] * n[j] * w;
-                    for a in 0..space_dim {
-                        let r = i * space_dim + a;
-                        let c = j * space_dim + a;
-                        ke[r * dofs + c] += m;
-                    }
+        // `∫ ρ Nᵢ Nⱼ`, the same scalar block on every component's diagonal.
+        let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
+        let block = &mut block[..n_nodes * n_nodes];
+        value_matrix(geom, |g| material.row(geom.cell, g)[i_rho as usize], block);
+        for i in 0..n_nodes {
+            for j in 0..n_nodes {
+                for a in 0..space_dim {
+                    ke[(i * space_dim + a) * dofs + j * space_dim + a] += block[i * n_nodes + j];
                 }
             }
         }
@@ -704,41 +704,50 @@ impl Continuum {
         // `lay.state` is the Voigt stress in `voigt_matrix_reads` order, closed
         // by the hoop `σ_θθ` on a body of revolution — resolved once for the zone.
         let lay = &lay.state;
-        let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
-        for g in 0..geom.n_gauss {
-            let dn = &mut dn_buf[..n_nodes * d]; // [i * d + c]
-            geom.dn_dx(g, dn)?;
-            let w = geom.det_j_w(g);
-            let row = stress.row(geom.cell, g);
-            let mut sig = [0.0_f64; 9]; // [c * d + e]
-            internal_force::voigt_stress_matrix(row, lay, d, &mut sig);
-            // On a body of revolution the hoop strain's own non-linear part,
-            // ½(u_r/r)², contributes `σ_θθ N_i N_j / r²` on the radial diagonal —
-            // the initial-stress counterpart of the `N_i / r` row of `B`.
-            let hoop = if geom.axisymmetric {
-                let r = geom.radius(g);
-                // The hoop closes the read list, exactly as it does for `Bᵀσ`.
-                Some((geom.n_at_g(g), row[lay[lay.len() - 1] as usize] / (r * r)))
-            } else {
-                None
-            };
+        // `gᵢⱼ = ∫ ∇Nᵢᵀ σ ∇Nⱼ`, the same scalar block on every component's
+        // diagonal (δ_ab).
+        let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
+        let block = &mut block[..n_nodes * n_nodes];
+        gradient_matrix(
+            geom,
+            |g| {
+                let mut sig = [0.0_f64; 9]; // [c * d + e]
+                internal_force::voigt_stress_matrix(stress.row(geom.cell, g), lay, d, &mut sig);
+                Ok(GradientCoefficient::Tensor(Matrix3::from_fn(|c, e| {
+                    if c < d && e < d {
+                        sig[c * d + e]
+                    } else {
+                        0.0
+                    }
+                })))
+            },
+            block,
+        )?;
+        for i in 0..n_nodes {
+            for j in 0..n_nodes {
+                for a in 0..d {
+                    ke[(i * d + a) * dofs + (j * d + a)] += block[i * n_nodes + j];
+                }
+            }
+        }
+        // On a body of revolution the hoop strain's own non-linear part,
+        // ½(u_r/r)², contributes `∫ σ_θθ Nᵢ Nⱼ / r²` on the radial diagonal —
+        // the initial-stress counterpart of the `Nᵢ / r` row of `B`. The hoop
+        // closes the read list, exactly as it does for `Bᵀσ`.
+        if geom.axisymmetric {
+            block.fill(0.0);
+            let hoop = lay[lay.len() - 1] as usize;
+            value_matrix(
+                geom,
+                |g| {
+                    let r = geom.radius(g);
+                    stress.row(geom.cell, g)[hoop] / (r * r)
+                },
+                block,
+            );
             for i in 0..n_nodes {
                 for j in 0..n_nodes {
-                    // Scalar gᵢⱼ = Σ_{c,e} (∂N_i/∂x_c) σ_ce (∂N_j/∂x_e).
-                    let mut gij = 0.0;
-                    for c in 0..d {
-                        for e in 0..d {
-                            gij += dn[i * d + c] * sig[c * d + e] * dn[j * d + e];
-                        }
-                    }
-                    gij *= w;
-                    // Same scalar on every component's diagonal block (δ_ab).
-                    for a in 0..d {
-                        ke[(i * d + a) * dofs + (j * d + a)] += gij;
-                    }
-                    if let Some((n, s_hoop)) = hoop {
-                        ke[(i * d) * dofs + (j * d)] += s_hoop * n[i] * n[j] * w;
-                    }
+                    ke[(i * d) * dofs + (j * d)] += block[i * n_nodes + j];
                 }
             }
         }

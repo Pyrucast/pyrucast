@@ -74,7 +74,7 @@ use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::MAX_CELL_DOFS;
+use crate::models::kernel::{value_matrix, MAX_CELL_DOFS, MAX_CELL_NODES};
 use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
@@ -615,16 +615,22 @@ impl Domain for Shell {
         }
         let h = lay.material[thickness_slot(self.symmetry, self.formulation)] as usize;
         let rho = i_rho as usize;
-        for g in 0..geom.n_gauss {
-            let n = geom.n_at_g(g);
-            let row = material.row(geom.cell, g);
-            let w = geom.det_j_w(g) * row[rho] * row[h];
-            for i in 0..n_nodes {
-                for j in 0..n_nodes {
-                    let m = n[i] * n[j] * w;
-                    for a in 0..TRANSLATIONS {
-                        ke[(i * TRANSLATIONS + a) * side + j * TRANSLATIONS + a] += m;
-                    }
+        // `∫ ρh Nᵢ Nⱼ`, the same scalar block on each translation's diagonal.
+        let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
+        let block = &mut block[..n_nodes * n_nodes];
+        value_matrix(
+            geom,
+            |g| {
+                let row = material.row(geom.cell, g);
+                row[rho] * row[h]
+            },
+            block,
+        );
+        for i in 0..n_nodes {
+            for j in 0..n_nodes {
+                for a in 0..TRANSLATIONS {
+                    ke[(i * TRANSLATIONS + a) * side + j * TRANSLATIONS + a] +=
+                        block[i * n_nodes + j];
                 }
             }
         }
