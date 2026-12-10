@@ -51,8 +51,6 @@
 
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::Symmetry;
 use crate::containers::model::{Model, SubModel};
 use crate::dump::DumpOptions;
 use crate::error::Result;
@@ -62,7 +60,8 @@ use crate::models::transfer::{
     ambient_name, coefficient_name, exchange_matrix, physics_slice, target_pairs,
 };
 use crate::models::ElementLayout;
-use crate::models::{CellGeom, MatrixLayout, Physics, SubModelKind};
+use crate::models::{no_kernel, KernelState, MatrixKind};
+use crate::models::{CellGeom, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// Surface exchange with an imposed ambient, on a boundary FE subspace.
@@ -184,7 +183,7 @@ impl SubModelKind for BoundaryTransfer {
 
     /// The ambient, integrated on the same boundary as the film it belongs to.
     fn external_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
-        self.stiffness_layout()
+        self.matrix_layout(MatrixKind::Stiffness)
             .map(crate::models::ResidualContribution::Computed)
             .into_iter()
             .collect()
@@ -199,16 +198,6 @@ impl SubModelKind for BoundaryTransfer {
     ) -> Result<()> {
         self.ambient_element(geoms, material, lay, fe);
         Ok(())
-    }
-
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        Some(MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        })
     }
 
     /// The **primal itself**, read at the Gauss points — not a stress, and not
@@ -284,18 +273,43 @@ impl SubModelKind for BoundaryTransfer {
         h.chain(a).collect()
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[MatrixKind::Stiffness]
+    }
+
+    fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => {
+                self.element_stiffness(geoms, material, lay, ke);
+                Ok(())
+            }
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl BoundaryTransfer {
     /// The film matrix — the exchange kernel with both sides on the same cell,
     /// which is exactly what an interface's diagonal block is.
-    fn element_matrix(
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
-    ) -> Result<()> {
+    ) {
         let coefficients = &lay.material[..self.components.len()];
         exchange_matrix(&geoms[0], material, coefficients, 1.0, ke);
-        Ok(())
     }
 }
 

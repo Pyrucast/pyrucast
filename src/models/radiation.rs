@@ -60,8 +60,6 @@
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::Symmetry;
 use crate::containers::model::{Model, SubModel};
 use crate::dump::DumpOptions;
 use crate::error::Result;
@@ -71,7 +69,8 @@ use crate::models::owned_components;
 use crate::models::transfer::component_of;
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
-use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
+use crate::models::{no_kernel, KernelState, MatrixKind};
+use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// Column DOF name (temperature) — shared with heat conduction.
@@ -123,7 +122,7 @@ pub const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
 /// points (via [`crate::ops::element_field::interp_to_gauss`]).
 const INPUT_COMPONENT: &str = PRIMAL_VAR;
 /// Behaviour-**output**: the radiated flux density, and the tangent coefficient
-/// `4σεT³` that [`Behavior::element_tangent`] reads back.
+/// `4σεT³` that the tangent kernel reads back.
 const OUTPUT_FLUX: &str = "flux";
 
 /// Radiation to infinity on a boundary FE subspace.
@@ -205,16 +204,6 @@ impl Radiation {
         component_of("Radiation", target, PRIMAL_VAR)?;
         Ok(Self { fespace })
     }
-
-    fn layout(&self) -> MatrixLayout {
-        MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        }
-    }
 }
 
 impl SubModelKind for Radiation {
@@ -228,16 +217,6 @@ impl SubModelKind for Radiation {
 
     fn as_behavior(&self) -> Option<&dyn Behavior> {
         Some(self)
-    }
-
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        Some(self.layout())
-    }
-
-    /// The consistent tangent shares the layout — same boundary, same DOFs; only
-    /// the coefficient differs (`4σεT³` instead of `4σεT_∞³`).
-    fn tangent_layout(&self) -> Option<MatrixLayout> {
-        Some(self.layout())
     }
 
     /// Internal nodal fluxes `q_i = ∫ N_i · flux dΓ` — weighted by `N`, not by
@@ -291,17 +270,52 @@ impl SubModelKind for Radiation {
         OPTIONAL_COMPONENTS
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[MatrixKind::Stiffness, MatrixKind::Tangent]
+    }
+
+    fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => {
+                self.element_stiffness(geoms, material, lay, ke);
+                Ok(())
+            }
+            (
+                MatrixKind::Tangent,
+                KernelState::Behavior {
+                    lay: zone,
+                    deformation,
+                    prev,
+                    dt,
+                },
+            ) => self.element_tangent(geoms, zone, deformation, prev, material, *dt, ke),
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl Radiation {
     /// La tangente radiative lit le coefficient que le comportement a produit.
     /// The **linearised** radiative film, about the far-field temperature:
     /// `h_r = 4σεT_∞³`, a constant. See the module docs for why the
     /// linearisation is taken there rather than at the current state.
-    fn element_matrix(
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
-    ) -> Result<()> {
+    ) {
         let geom = &geoms[0];
         value_matrix(
             geom,
@@ -319,6 +333,45 @@ impl SubModelKind for Radiation {
             },
             ke,
         );
+    }
+
+    /// The consistent tangent `4σεT³ ∫ N_i N_j`, evaluated point by point.
+    // A tangent reads the geometry, both layouts, both states, the
+    // material and the step.
+    #[allow(clippy::too_many_arguments)]
+    fn element_tangent(
+        &self,
+        geoms: &[CellGeom],
+        lay: &ZoneLayout,
+        deformation: &SubElementField,
+        prev: &SubElementField,
+        material: &SubElementField,
+        dt: f64,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        let geom = &geoms[0];
+        let n_nodes = geom.n_nodes;
+        // The buffer lives **outside** the point loop, as everywhere else.
+        let mut d = [[0.0_f64; 6]; 6];
+        for g in 0..geom.n_gauss {
+            self.tangent_point(
+                geom,
+                g,
+                lay,
+                deformation.row(geom.cell, g),
+                prev.row(geom.cell, g),
+                material.row(geom.cell, g),
+                dt,
+                &mut d,
+            )?;
+            let shape = geom.n_at_g(g);
+            let w = geom.det_j_w(g) * d[0][0];
+            for i in 0..n_nodes {
+                for j in 0..n_nodes {
+                    ke[i * n_nodes + j] += shape[i] * shape[j] * w;
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -386,43 +439,6 @@ impl Behavior for Radiation {
         let t = deformation[lay.deformation[0] as usize];
         // A scalar transport: the "modulus" fits in a single slot.
         d[0][0] = 4.0 * sigma * emis * t.powi(3);
-        Ok(())
-    }
-
-    /// The consistent tangent `4σεT³ ∫ N_i N_j`, evaluated point by point.
-    fn element_tangent(
-        &self,
-        geoms: &[CellGeom],
-        lay: &ZoneLayout,
-        deformation: &SubElementField,
-        prev: &SubElementField,
-        material: &SubElementField,
-        dt: f64,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &geoms[0];
-        let n_nodes = geom.n_nodes;
-        // The buffer lives **outside** the point loop, as everywhere else.
-        let mut d = [[0.0_f64; 6]; 6];
-        for g in 0..geom.n_gauss {
-            self.tangent_point(
-                geom,
-                g,
-                lay,
-                deformation.row(geom.cell, g),
-                prev.row(geom.cell, g),
-                material.row(geom.cell, g),
-                dt,
-                &mut d,
-            )?;
-            let shape = geom.n_at_g(g);
-            let w = geom.det_j_w(g) * d[0][0];
-            for i in 0..n_nodes {
-                for j in 0..n_nodes {
-                    ke[i * n_nodes + j] += shape[i] * shape[j] * w;
-                }
-            }
-        }
         Ok(())
     }
 }

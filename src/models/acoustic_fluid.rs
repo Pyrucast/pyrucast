@@ -27,7 +27,7 @@
 //! fluid alone the two eliminate to `H φ = (ω²/c²) Q₀ φ`, the Helmholtz
 //! equation; on the same nodes, `P = ρω²Φ` holds node by node.
 //!
-//! The `φ` rows carry no stiffness: [`stiffness_layout`](SubModelKind::stiffness_layout)
+//! The `φ` rows carry no stiffness: the stiffness [`layout`](SubModelKind::layout)
 //! declares `p` alone, and the eigenvalue solver drops the share of the mass
 //! on the rows a stiffness leaves empty (see [`crate::ops::solver::eigen`]).
 //!
@@ -36,7 +36,6 @@
 
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::{DofOrdering, Symmetry};
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -45,6 +44,7 @@ use crate::models::kernel::{
     gradient_matrix, value_matrix, value_vector, GradientCoefficient, MAX_CELL_NODES,
 };
 use crate::models::owned_components;
+use crate::models::{no_kernel, KernelState, MatrixKind};
 use crate::models::{CellGeom, ElementLayout, MatrixLayout, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
@@ -136,18 +136,6 @@ impl AcousticFluid {
         }
         Ok(Self { fespace })
     }
-
-    /// The layout on the first `unknowns` of `p, phi` and their duals: the
-    /// stiffness reads `p` alone, the mass both.
-    fn layout(&self, unknowns: usize) -> MatrixLayout {
-        MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: owned_components(&DUAL[..unknowns]),
-            primal_vars: owned_components(&PRIMAL[..unknowns]),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        }
-    }
 }
 
 impl SubModelKind for AcousticFluid {
@@ -157,18 +145,6 @@ impl SubModelKind for AcousticFluid {
 
     fn dual_vars(&self) -> Vec<String> {
         owned_components(&DUAL)
-    }
-
-    /// `p` alone: the potential has no stiffness, and the layout says so
-    /// rather than assembling a block of zeros — which is what lets the
-    /// eigenvalue solver find its rows empty.
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        Some(self.layout(1))
-    }
-
-    /// Both unknowns: `Q₀/c²` between `p` and `φ`, `−ρH` on `φ`.
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        Some(self.layout(2))
     }
 
     /// The pressure itself, read at the Gauss points: the fluid has no law
@@ -231,14 +207,53 @@ impl SubModelKind for AcousticFluid {
         owned_components(&MATERIAL_COMPONENTS)
     }
 
-    /// `K_ij = Σ_g N_i N_j |J|_g w_g/(ρc²)` on `p` alone.
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[MatrixKind::Stiffness, MatrixKind::Mass]
+    }
+
+    /// The stiffness couples `p` alone; the mass couples `p` and `phi`.
+    fn layout(&self, kind: MatrixKind, galerkin: MatrixLayout) -> MatrixLayout {
+        match kind {
+            MatrixKind::Stiffness => MatrixLayout {
+                dual_vars: owned_components(&DUAL[..1]),
+                primal_vars: owned_components(&PRIMAL[..1]),
+                ..galerkin
+            },
+            _ => galerkin,
+        }
+    }
+
     fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => {
+                self.element_stiffness(geoms, material, lay, ke);
+                Ok(())
+            }
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl AcousticFluid {
+    /// `K_ij = Σ_g N_i N_j |J|_g w_g/(ρc²)` on `p` alone.
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
-    ) -> Result<()> {
+    ) {
         let geom = &geoms[0];
         let (rho, c) = (
             lay.material[RHO] as usize,
@@ -252,7 +267,6 @@ impl SubModelKind for AcousticFluid {
             },
             ke,
         );
-        Ok(())
     }
 
     /// `M = [[0, Q₀/c²], [Q₀/c², −ρH]]` on `(p, φ)`, node-major

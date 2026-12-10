@@ -17,8 +17,6 @@ mod linear;
 
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::Symmetry;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::Result;
@@ -28,7 +26,8 @@ use crate::models::continuum::{elastic, voigt, Continuum};
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::tensor::{dual_name, primal_name, Kinematics};
 use crate::models::ZoneLayout;
-use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
+use crate::models::{no_kernel, KernelState};
+use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
 use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
 use law::{ElasticLaw, StatelessLawKind};
@@ -151,32 +150,6 @@ impl SubModelKind for Elasticity {
         Some(self)
     }
 
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        Some(MatrixLayout {
-            fespaces: vec![self.continuum.fespace().clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        })
-    }
-
-    /// The consistent mass matrix shares the stiffness layout (same fespace,
-    /// support, DOF numbering) — only the kernel differs.
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
-    /// The geometric (initial-stress) stiffness shares the stiffness layout.
-    fn geometric_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
-    /// Linear elasticity: the consistent tangent **is** the elastic stiffness.
-    fn tangent_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
     fn physics(&self) -> &'static [Physics] {
         &[Physics::Mechanical]
     }
@@ -222,6 +195,47 @@ impl SubModelKind for Elasticity {
         self.continuum.element_state_reads(kind)
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[
+            MatrixKind::Stiffness,
+            MatrixKind::Mass,
+            MatrixKind::Geometric,
+            MatrixKind::Tangent,
+        ]
+    }
+
+    fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Geometric, KernelState::State(state)) => {
+                self.element_geometric(geoms, material, lay, state, ke)
+            }
+            (
+                MatrixKind::Tangent,
+                KernelState::Behavior {
+                    lay: zone,
+                    deformation,
+                    prev,
+                    dt,
+                },
+            ) => self.element_tangent(geoms, zone, deformation, prev, material, *dt, ke),
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl Elasticity {
     fn element_geometric(
         &self,
         geoms: &[CellGeom],
@@ -233,7 +247,7 @@ impl SubModelKind for Elasticity {
         self.continuum.element_geometric(&geoms[0], state, lay, ke)
     }
 
-    fn element_matrix(
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,
@@ -252,6 +266,23 @@ impl SubModelKind for Elasticity {
         ke: &mut [f64],
     ) -> Result<()> {
         self.continuum.element_mass(&geoms[0], material, lay, ke)
+    }
+
+    // A tangent reads the geometry, both layouts, both states, the
+    // material and the step.
+    #[allow(clippy::too_many_arguments)]
+    fn element_tangent(
+        &self,
+        geoms: &[CellGeom],
+        lay: &ZoneLayout,
+        deformation: &SubElementField,
+        prev: &SubElementField,
+        material: &SubElementField,
+        dt: f64,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        self.continuum
+            .element_tangent_of(self, geoms, lay, deformation, prev, material, dt, ke)
     }
 }
 
@@ -325,20 +356,6 @@ impl Behavior for Elasticity {
             d,
         )?;
         Ok(())
-    }
-
-    fn element_tangent(
-        &self,
-        geoms: &[CellGeom],
-        lay: &ZoneLayout,
-        deformation: &SubElementField,
-        prev: &SubElementField,
-        material: &SubElementField,
-        dt: f64,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        self.continuum
-            .element_tangent_of(self, geoms, lay, deformation, prev, material, dt, ke)
     }
 }
 

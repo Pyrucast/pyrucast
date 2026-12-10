@@ -84,6 +84,7 @@ use crate::models::transfer::{
     coefficient_name, exchange_matrix, jump_name, physics_slice, target_pairs,
 };
 use crate::models::ElementLayout;
+use crate::models::{no_kernel, KernelState};
 use crate::models::{
     CellGeom, Contribution, CouplingLayout, MatrixKind, MatrixLayout, Physics, SubModelKind,
 };
@@ -244,11 +245,7 @@ impl SubModelKind for InterfaceTransfer {
 
     /// The four blocks of the exchange law — two diagonal, two coupling. Nothing
     /// but the stiffness: an interface law adds no mass, no geometric stiffness.
-    fn contributions(
-        &self,
-        kind: MatrixKind,
-        _material: Option<&Handle<SubElementField>>,
-    ) -> Result<Vec<Contribution>> {
+    fn contributions(&self, kind: MatrixKind) -> Result<Vec<Contribution>> {
         if kind != MatrixKind::Stiffness {
             return Ok(Vec::new());
         }
@@ -409,16 +406,23 @@ impl SubModelKind for InterfaceTransfer {
             .collect()
     }
 
-    /// A diagonal block: `+h ∫_Γ N_i N_j dΓ`.
+    /// A diagonal block: `+h ∫_Γ N_i N_j dΓ`, the stiffness of one side.
     fn element_matrix(
         &self,
+        kind: MatrixKind,
         geoms: &[CellGeom],
         material: &SubElementField,
         lay: &ElementLayout,
+        _inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
-        exchange_matrix(&geoms[0], material, &lay.material, 1.0, ke);
-        Ok(())
+        match kind {
+            MatrixKind::Stiffness => {
+                exchange_matrix(&geoms[0], material, &lay.material, 1.0, ke);
+                Ok(())
+            }
+            kind => Err(no_kernel(self.label(), kind)),
+        }
     }
 
     /// An off-diagonal block: `−h ∫_Γ N_i^row N_j^col dΓ`. The sign lives here

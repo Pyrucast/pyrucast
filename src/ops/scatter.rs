@@ -559,7 +559,7 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                         blk.primal_vars().len(),
                         material,
                         |geoms, m, ke| {
-                            phys.matrix_element(recipe.kind, geoms, m, &lay, &inputs, ke)
+                            phys.element_matrix(recipe.kind, geoms, m, &lay, &inputs, ke)
                         },
                     )?
                 } else {
@@ -754,7 +754,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         blk.primal_vars().len(),
                         material,
                         |geoms, m, ke| {
-                            phys.matrix_element(recipe.kind, geoms, m, &lay, &inputs, ke)
+                            phys.element_matrix(recipe.kind, geoms, m, &lay, &inputs, ke)
                         },
                         |cell, ke| {
                             slots.each_entry(cell, ke, |slot, v| {

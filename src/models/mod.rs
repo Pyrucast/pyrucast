@@ -326,13 +326,13 @@ pub struct MatrixLayout {
 /// // The discriminant that puts a constraint, a volumetric physics and a
 /// // coupling on one single path: the variant decides, not a per-type
 /// // `match` in the assembler.
-/// let c = support.as_kind().contributions(MatrixKind::Stiffness, None)?;
+/// let c = support.as_kind().contributions(MatrixKind::Stiffness)?;
 /// assert!(!c.is_empty());
 /// // A support brings **literal** blocks; a volumetric physics, a computed
 /// // recipe.
 /// assert!(matches!(c[0], Contribution::Literal(_)));
 /// assert!(matches!(
-///     volume.as_kind().contributions(MatrixKind::Stiffness, None)?[0],
+///     volume.as_kind().contributions(MatrixKind::Stiffness)?[0],
 ///     Contribution::Computed(_)));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -619,7 +619,7 @@ impl std::fmt::Display for Physics {
 /// no logic. Most methods have sensible defaults so a physics overrides
 /// only what is specific to it (a plain physics on cells typically implements
 /// `primal_vars`, `dual_vars`, `fespace`, `material_components`,
-/// `element_matrix`, `stiffness_layout`, `label` and `render`).
+/// `matrices`, `element_matrix`, `label` and `render`).
 ///
 /// The matrix kernels ([`element_matrix`](Self::element_matrix) and the
 /// others) are provided and error by default, naming the physics: a physics
@@ -786,75 +786,43 @@ pub trait SubModelKind: Sync {
         })
     }
 
-    /// Local element stiffness matrix of one cell — the pure, sequential kernel
-    /// a physics author writes (the stiffness counterpart of
-    /// [`integrate_point`](Behavior::integrate_point)). Fills `ke` (row-major,
+    /// The matrix `kind` of one cell — the pure, sequential kernel a physics
+    /// author writes, the matrix counterpart of
+    /// [`integrate_point`](Behavior::integrate_point). Fills `ke` (row-major,
     /// node-major / variable-minor: `ke[(li*n_dual+di) * n_cols_loc + (lj*n_primal+pj)]`)
-    /// from the cell geometry and material.
+    /// from the cell geometry, the material and the `inputs` that go with
+    /// `kind`: [`KernelState::MaterialOnly`] for a stiffness or a mass,
+    /// [`KernelState::State`] (the current stress, read by `lay.state[k]`) for
+    /// a geometric stiffness, [`KernelState::Behavior`] (the two states of the
+    /// step) for a consistent tangent. A physics matches on `(kind, inputs)`
+    /// and calls its kernel for that matrix.
     ///
-    /// `geoms` holds one [`CellGeom`] per FE subspace declared in
-    /// [`stiffness_layout`](Self::stiffness_layout), in that order: a plain volumetric
-    /// physics reads `geoms[0]`, a multi-quadrature element (a shear-deformable
-    /// beam, a shell) reads each — e.g. `geoms[0]` full Gauss for bending,
-    /// `geoms[1]` reduced for shear.
+    /// `geoms` holds one [`CellGeom`] per FE subspace of the block's
+    /// [`layout`](Self::layout), in that order: a plain volumetric physics
+    /// reads `geoms[0]`, a multi-quadrature element (a shell) reads each —
+    /// e.g. `geoms[0]` full Gauss for bending, `geoms[1]` reduced for shear.
     ///
     /// `lay` is [`element_layout`](Self::element_layout)'s answer, resolved once
     /// for the zone: read the material by `lay.material[k]`, **never by name** —
     /// a name search inside a per-cell loop re-proves at every cell what is a
     /// property of the zone.
     ///
-    /// It **never sees rayon or a lock**: the assembler drives it in
-    /// parallel over all cells. Default errors, like its four siblings: a
-    /// physics may integrate on a subspace without producing a stiffness — a
-    /// distributed load has a support and a density, and a null derivative.
-    /// What decides is [`stiffness_layout`](SubModelKind::stiffness_layout),
-    /// which such a physics leaves at `None`; the kernel is then never reached.
+    /// It **never sees rayon or a lock**: the assembler drives it in parallel
+    /// over all cells, and asks it only for the kinds of
+    /// [`matrices`](Self::matrices). Default errors, naming the physics: a
+    /// physics that declares a matrix without writing its kernel is told so at
+    /// the first assembly, instead of assembling a zero block.
+    #[allow(clippy::too_many_arguments)]
     fn element_matrix(
         &self,
+        kind: MatrixKind,
         _geoms: &[CellGeom],
         _material: &SubElementField,
         _lay: &ElementLayout,
+        _inputs: &KernelState,
         _ke: &mut [f64],
     ) -> Result<()> {
-        Err(PyrucastError::Message(format!(
-            "{}: no stiffness kernel — element_matrix is undefined for this physics",
-            self.label()
-        )))
-    }
-
-    /// Local element **mass** matrix of one cell (`∫ ρ Nᵀ N` for mechanics,
-    /// `∫ ρ c Nᵀ N` for the thermal capacity) — the mass counterpart of
-    /// [`element_matrix`](Self::element_matrix). Default errors: a physics may
-    /// legitimately have no mass term.
-    fn element_mass(
-        &self,
-        _geoms: &[CellGeom],
-        _material: &SubElementField,
-        _lay: &ElementLayout,
-        _ke: &mut [f64],
-    ) -> Result<()> {
-        Err(PyrucastError::Message(format!(
-            "{}: no mass kernel — element_mass is undefined for this physics",
-            self.label()
-        )))
-    }
-
-    /// Local element **geometric (initial-stress) stiffness** of one cell
-    /// (`∫ Gᵀ σ̂ G`). `state` carries this physics' current stress field (the
-    /// [`integrate_behavior`](Behavior::integrate_behavior) output), read by
-    /// `lay.state[k]`. Default errors: not every physics buckles.
-    fn element_geometric(
-        &self,
-        _geoms: &[CellGeom],
-        _material: &SubElementField,
-        _lay: &ElementLayout,
-        _state: &SubElementField,
-        _ke: &mut [f64],
-    ) -> Result<()> {
-        Err(PyrucastError::Message(format!(
-            "{}: no geometric-stiffness kernel — element_geometric is undefined for this physics",
-            self.label()
-        )))
+        Err(no_kernel(self.label(), kind))
     }
 
     /// Local element **coupling** matrix of one facing cell pair — the kernel
@@ -882,88 +850,25 @@ pub trait SubModelKind: Sync {
         )))
     }
 
-    /// Dispatch the per-cell element kernel for `kind` — the single seam the
-    /// global assembler drives (via a [`ComputedRecipe`](crate::containers::matrix::ComputedRecipe)),
-    /// routing to [`element_matrix`](Self::element_matrix) /
-    /// [`element_mass`](Self::element_mass) /
-    /// [`element_geometric`](Self::element_geometric) /
-    /// [`element_tangent`](Behavior::element_tangent). `state` is `Some(_)` only for
-    /// the kinds that consume the current stress/tangent field (geometric,
-    /// tangent); the others ignore it.
-    #[allow(clippy::too_many_arguments)]
-    fn matrix_element(
-        &self,
-        kind: MatrixKind,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        inputs: &KernelState,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        // The kind and its inputs are **paired by construction**: a mismatch can
-        // only come from a hand-built recipe, and it is named here rather than
-        // in every kernel.
-        match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_matrix(geoms, material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
-            (MatrixKind::Geometric, KernelState::State(state)) => {
-                self.element_geometric(geoms, material, lay, state, ke)
-            }
-            (
-                MatrixKind::Tangent,
-                KernelState::Behavior {
-                    lay: zone,
-                    deformation,
-                    prev,
-                    dt,
-                },
-            ) => {
-                // The consistent tangent is the derivative of the law's step:
-                // a physics without a law has none, and its tangent *is* its
-                // stiffness.
-                let behavior = self.as_behavior().ok_or_else(|| {
-                    PyrucastError::Message(format!(
-                        "{}: no consistent tangent — this sub-model integrates no law",
-                        self.label()
-                    ))
-                })?;
-                behavior.element_tangent(geoms, zone, deformation, prev, material, *dt, ke)
-            }
-            (kind, _) => Err(PyrucastError::Message(format!(
-                "{}: the {kind:?} matrix was given the wrong inputs",
-                self.label()
-            ))),
-        }
-    }
-
     /// This sub-model's contributions of a given [`MatrixKind`], as the global
-    /// assembler consumes them. **Default**: derived from
-    /// [`matrix_layout`](Self::matrix_layout) — `Some(layout)` yields a single
-    /// [`Contribution::Computed`] (a volumetric physics, integrated straight
-    /// into the CSR); `None` falls back — **only for `Stiffness`** — to a
-    /// [`Contribution::Literal`] built from
-    /// [`build_stiffness_blocks`](Self::build_stiffness_blocks), errors for
-    /// `Tangent` (a physics with no tangent kernel that has not declared
-    /// [`tangent_is_stiffness`](Self::tangent_is_stiffness), which the
-    /// assembler resolves before asking), and yields nothing for the other
-    /// kinds (a physics with no term for that kind).
+    /// assembler consumes them. **Default**, the common rule, in this order:
+    /// - a sub-model with [`relations`](Self::relations) contributes their
+    ///   `C` / `Cᵀ` blocks to the stiffness, and nothing else;
+    /// - a `kind` among the [`matrices`](Self::matrices) is one
+    ///   [`Contribution::Computed`] block, integrated straight into the CSR on
+    ///   its [`matrix_layout`](Self::matrix_layout);
+    /// - a `Tangent` asked of a physics that has a stiffness, but neither a
+    ///   tangent kernel nor a tangent that *is* its stiffness
+    ///   ([`tangent_is_stiffness`](Self::tangent_is_stiffness), which the
+    ///   assembler resolves before asking), is an error: a silent zero block
+    ///   would make Newton fail far from the cause;
+    /// - any other kind yields nothing (a physics with no term for that kind).
     ///
-    /// A sub-model with [`relations`](Self::relations) contributes their
-    /// `C` / `Cᵀ` blocks to the stiffness, and nothing else.
-    ///
-    /// A volumetric physics writes only its per-kind `element_*` + `*_layout`
-    /// and takes the default. A sub-model whose blocks are *not* a single
-    /// layout-driven integral overrides **this** method — that override is
-    /// the extension seam, not a special case buried in the assembler.
-    ///
-    /// `material` is `Some(_)` iff [`fespace`](Self::fespace) is
-    /// (the assembler guarantees it); it is only consulted on the literal path —
-    /// the computed path resolves material itself from the layout.
-    fn contributions(
-        &self,
-        kind: MatrixKind,
-        material: Option<&Handle<SubElementField>>,
-    ) -> Result<Vec<Contribution>> {
+    /// A sub-model whose blocks are *not* single blocks on its own subspace
+    /// ([`InterfaceTransfer`](interface_transfer::InterfaceTransfer), with its
+    /// two sides and their coupling) overrides **this** method — that override
+    /// is the extension seam, not a special case buried in the assembler.
+    fn contributions(&self, kind: MatrixKind) -> Result<Vec<Contribution>> {
         // Relations enter the stiffness only: a tangent request reaches them as
         // a stiffness one (`tangent_is_stiffness`).
         if let Some(relations) = self.relations() {
@@ -972,50 +877,33 @@ pub trait SubModelKind: Sync {
                 _ => Vec::new(),
             });
         }
-        Ok(match self.matrix_layout(kind) {
-            Some(layout) => vec![Contribution::Computed(layout)],
-            // Here the `Option` earns its keep: a sub-model that reads no
-            // material has nothing to assemble cell by cell. Below this line
-            // the question is settled.
-            None if kind == MatrixKind::Stiffness => {
-                let material = material.ok_or_else(|| {
-                    PyrucastError::Message(format!(
-                        "{}: a stiffness assembled cell by cell needs material data",
-                        self.label()
-                    ))
-                })?;
-                vec![Contribution::Literal(
-                    self.build_stiffness_blocks(material)?,
-                )]
-            }
-            None if kind == MatrixKind::Tangent => {
-                return Err(PyrucastError::Message(format!(
-                    "{}: no consistent tangent — this physics has no tangent kernel \
-                     and does not declare its tangent to be its stiffness",
-                    self.label()
-                )))
-            }
-            None => Vec::new(),
-        })
+        if let Some(layout) = self.matrix_layout(kind) {
+            return Ok(vec![Contribution::Computed(layout)]);
+        }
+        if kind == MatrixKind::Tangent && self.matrices().contains(&MatrixKind::Stiffness) {
+            return Err(PyrucastError::Message(format!(
+                "{}: no consistent tangent — this physics has no tangent kernel \
+                 and does not declare its tangent to be its stiffness",
+                self.label()
+            )));
+        }
+        Ok(Vec::new())
     }
 
     /// Build and fill the stiffness [`SubMatrix`] block(s) of this physics.
     /// `material` is `Some(_)` iff [`fespace`](Self::fespace) is
     /// (the assembler guarantees it).
     ///
-    /// **Default**: derived from [`stiffness_layout`](Self::stiffness_layout) —
-    /// a single block on that layout, filled by
+    /// **Default**: a single block on the stiffness
+    /// [`matrix_layout`](Self::matrix_layout), filled by
     /// [`element_matrix`](Self::element_matrix) via [`kernel::assemble_block`].
-    /// A plain volumetric physics therefore writes only `element_matrix` +
-    /// `stiffness_layout` and gets this for free; this literal path serves as
-    /// the bit-for-bit reference of the computed (scatter) path. A sub-model
-    /// with **no** layout does not touch this method — it overrides
-    /// [`contributions`](Self::contributions) instead.
+    /// A plain volumetric physics therefore writes only `element_matrix` and
+    /// `matrices` and gets this for free; this literal path serves as the
+    /// bit-for-bit reference of the computed (scatter) path.
     fn build_stiffness_blocks(&self, material: &Handle<SubElementField>) -> Result<Vec<SubMatrix>> {
-        let Some(layout) = self.stiffness_layout() else {
+        let Some(layout) = self.matrix_layout(MatrixKind::Stiffness) else {
             return Err(PyrucastError::Message(format!(
-                "{}: build_stiffness_blocks has no default without a \
-                 stiffness_layout — override it (e.g. a multi-block physics)",
+                "{}: no stiffness among this sub-model's matrices",
                 self.label()
             )));
         };
@@ -1033,41 +921,36 @@ pub trait SubModelKind: Sync {
             layout.symmetry,
             material,
             None,
-            |geoms, m, _state, ke| self.element_matrix(geoms, m, &lay, ke),
+            |geoms, m, _state, ke| {
+                self.element_matrix(
+                    MatrixKind::Stiffness,
+                    geoms,
+                    m,
+                    &lay,
+                    &KernelState::MaterialOnly,
+                    ke,
+                )
+            },
         )?;
         Ok(vec![block])
     }
 
-    /// Structural layout of this physics' stiffness block, or `None` (default)
-    /// for a physics assembled the literal way (the relations, or any
-    /// multi-block physics). When `Some`, it drives **both** paths from a
-    /// single description: the global assembler
-    /// ([`crate::ops::matrix::stiffness`]) builds a *computed*
-    /// [`SubMatrix`] and scatters [`element_matrix`](Self::element_matrix)
-    /// straight into the CSR (never materialising values), and the default
-    /// [`build_stiffness_blocks`](Self::build_stiffness_blocks) produces the
-    /// *literal* equivalent from the same layout + kernel.
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        None
+    /// The matrices this term computes cell by cell, each one block on its
+    /// [`fespace`](Self::fespace), laid out by [`layout`](Self::layout).
+    /// Default: none. A sub-model whose blocks span other subspaces
+    /// ([`InterfaceTransfer`](interface_transfer::InterfaceTransfer)) describes
+    /// them in [`contributions`](Self::contributions) instead.
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[]
     }
 
-    /// Structural layout of this physics' **mass / capacity** block, or `None`
-    /// (default: no mass term). A continuum physics returns the same layout as
-    /// its stiffness (same fespaces and variables) — only the kernel differs.
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        None
-    }
-
-    /// Structural layout of this physics' **geometric-stiffness** block, or
-    /// `None` (default: none).
-    fn geometric_layout(&self) -> Option<MatrixLayout> {
-        None
-    }
-
-    /// Structural layout of this physics' **consistent-tangent** block, or
-    /// `None` (default: none).
-    fn tangent_layout(&self) -> Option<MatrixLayout> {
-        None
+    /// The layout of the `kind` block, given the Galerkin one: the
+    /// [`fespace`](Self::fespace), the [`dual_vars`](Self::dual_vars) in rows,
+    /// the [`primal_vars`](Self::primal_vars) in columns. Default: the
+    /// Galerkin layout itself. A physics whose block of one kind spans more
+    /// subspaces or fewer unknowns (a shell, an acoustic fluid) adjusts it.
+    fn layout(&self, _kind: MatrixKind, galerkin: MatrixLayout) -> MatrixLayout {
+        galerkin
     }
 
     /// Whether this sub-model's consistent tangent **is** its stiffness: true of
@@ -1078,27 +961,33 @@ pub trait SubModelKind: Sync {
     /// not an approximation.
     ///
     /// Default: whether the sub-model has [`relations`](Self::relations). A
-    /// physics that declares neither this nor a
-    /// [`tangent_layout`](Self::tangent_layout) makes the tangent an
-    /// **error**: a silent zero block would make Newton fail far from the cause.
+    /// physics with a stiffness that declares neither this nor a `Tangent`
+    /// among its [`matrices`](Self::matrices) makes the tangent an **error**: a
+    /// silent zero block would make Newton fail far from the cause.
     fn tangent_is_stiffness(&self) -> bool {
         // Relations are linear in the unknowns.
         self.relations().is_some()
     }
 
-    /// Dispatch to the per-kind layout ([`stiffness_layout`](Self::stiffness_layout)
-    /// / [`mass_layout`](Self::mass_layout) /
-    /// [`geometric_layout`](Self::geometric_layout) /
-    /// [`tangent_layout`](Self::tangent_layout)). This is the seam
-    /// [`contributions`](Self::contributions) and the global assembler drive; a
-    /// physics implements the per-kind primitives, not this dispatcher.
+    /// The layout of this term's `kind` block, or `None` if `kind` is not
+    /// among its [`matrices`](Self::matrices) — the seam
+    /// [`contributions`](Self::contributions) and the global assembler drive.
+    /// Built here from the Galerkin layout and the physics'
+    /// [`layout`](Self::layout); a physics answers those two, not this.
     fn matrix_layout(&self, kind: MatrixKind) -> Option<MatrixLayout> {
-        match kind {
-            MatrixKind::Stiffness => self.stiffness_layout(),
-            MatrixKind::Mass => self.mass_layout(),
-            MatrixKind::Geometric => self.geometric_layout(),
-            MatrixKind::Tangent => self.tangent_layout(),
+        if !self.matrices().contains(&kind) {
+            return None;
         }
+        // A term with no cells has no block to compute.
+        let fespace = self.fespace()?;
+        let galerkin = MatrixLayout {
+            fespaces: vec![fespace.clone()],
+            dual_vars: self.dual_vars(),
+            primal_vars: self.primal_vars(),
+            ordering: DofOrdering::NodesThenVars,
+            symmetry: Symmetry::Full,
+        };
+        Some(self.layout(kind, galerkin))
     }
 
     /// Local internal-force vector of one cell — the pure, sequential kernel
@@ -1112,7 +1001,7 @@ pub trait SubModelKind: Sync {
     /// (`fe[li * n_dual + di]`, `di` indexing [`dual_vars`](Self::dual_vars)) —
     /// from the cell geometry and the `stress` (the [`Behavior::integrate_point`]
     /// output) borrowed in place. `geoms` holds one [`CellGeom`] per FE subspace
-    /// of [`stiffness_layout`](Self::stiffness_layout), in that order.
+    /// of the stiffness [`layout`](Self::layout), in that order.
     ///
     /// **Default**: the continuum-mechanics `f_{i,a} = Σ_g Σ_b (∂N_i/∂x_b) σ_ab`
     /// — one [`crate::ops::node_field::divergence`](fn@crate::ops::node_field::divergence)
@@ -1132,7 +1021,7 @@ pub trait SubModelKind: Sync {
     /// [`stress_measure`](fn@crate::ops::element_field::stress_measure), since
     /// neither `S` nor `T` is what `Bᵀ` applies to there.
     fn internal_force_reads(&self) -> Vec<String> {
-        let Some(layout) = self.stiffness_layout() else {
+        let Some(layout) = self.matrix_layout(MatrixKind::Stiffness) else {
             return Vec::new();
         };
         let space_dim = layout.fespaces[0].read().space_dim();
@@ -1280,9 +1169,9 @@ pub trait SubModelKind: Sync {
         if self.relations().is_some() {
             return vec![ResidualContribution::Relations];
         }
-        match (self.fespace(), self.stiffness_layout()) {
-            (Some(_), Some(layout)) => vec![ResidualContribution::Computed(layout)],
-            _ => Vec::new(),
+        match self.matrix_layout(MatrixKind::Stiffness) {
+            Some(layout) => vec![ResidualContribution::Computed(layout)],
+            None => Vec::new(),
         }
     }
 
@@ -1607,6 +1496,15 @@ pub enum KernelState<'a> {
     },
 }
 
+/// The error of a cell kernel asked for a matrix it does not compute, or with
+/// inputs that do not go with that matrix. The rules ask a physics only for the
+/// kinds of its [`SubModelKind::matrices`], each with its own inputs: this
+/// names a physics that declares a matrix without its kernel, or a hand-built
+/// recipe.
+pub(crate) fn no_kernel(label: &str, kind: MatrixKind) -> PyrucastError {
+    PyrucastError::Message(format!("{label}: no {kind:?} kernel for these inputs"))
+}
+
 /// How a law's input is produced from the nodal solution — the `B` of
 /// `ε = B·u`, **named** by the law ([`Behavior::strain_operator`]) and **run**
 /// by [`crate::ops::element_field::strain`](fn@crate::ops::element_field::strain).
@@ -1795,26 +1693,6 @@ pub trait Behavior: SubModelKind {
             optional_material: material
                 .resolve_optional_components(self.optional_material_components()),
         })
-    }
-
-    /// Local element **consistent tangent** of one cell (`∫ Bᵀ D_alg B`).
-    /// `state` carries the algorithmic tangent moduli produced by
-    /// [`integrate_point`](Self::integrate_point), read by `lay.state[k]`.
-    /// Default errors: a linear law has no tangent of its own.
-    #[allow(clippy::too_many_arguments)]
-    fn element_tangent(
-        &self,
-        _geoms: &[CellGeom],
-        _lay: &ZoneLayout,
-        _deformation: &SubElementField,
-        _prev: &SubElementField,
-        _material: &SubElementField,
-        _dt: f64,
-        _ke: &mut [f64],
-    ) -> Result<()> {
-        Err(PyrucastError::Message(
-            "no tangent kernel — element_tangent is undefined for this physics".into(),
-        ))
     }
 
     /// The material state **at rest**, before any step — the `prev` of the first

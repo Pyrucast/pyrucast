@@ -408,7 +408,7 @@ pub struct ComputedRecipe {
     pub material: Option<Handle<SubElementField>>,
     /// Which element matrix this recipe produces — the discriminant the scatter
     /// dispatches on to pick the sub-model's kernel
-    /// ([`SubModelKind::matrix_element`](crate::models::SubModelKind::matrix_element)).
+    /// ([`SubModelKind::element_matrix`](crate::models::SubModelKind::element_matrix)).
     pub kind: MatrixKind,
     /// What this kind's kernel reads **besides** the material — see
     /// [`KernelInputs`].

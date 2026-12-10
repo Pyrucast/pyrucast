@@ -35,8 +35,7 @@ use crate::models::kernel::{value_vector, MAX_CELL_DOFS};
 use crate::models::tensor::dual_name;
 use crate::models::transfer::{owner_physics, physics_slice};
 use crate::models::{
-    CellGeom, Contribution, ElementLayout, MatrixKind, MatrixLayout, Physics, ResidualContribution,
-    SubModelKind,
+    CellGeom, ElementLayout, MatrixLayout, Physics, ResidualContribution, SubModelKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -243,17 +242,6 @@ impl SubModelKind for Flux {
 
     fn physics(&self) -> &'static [Physics] {
         physics_slice(self.physics)
-    }
-
-    /// Nothing, for any kind. `∂r/∂u = 0` is the whole point: a given density
-    /// does not move when the solution does. The default would fall back to
-    /// literal stiffness blocks, which is the constraint path, not this one.
-    fn contributions(
-        &self,
-        _kind: MatrixKind,
-        _material: Option<&Handle<SubElementField>>,
-    ) -> Result<Vec<Contribution>> {
-        Ok(Vec::new())
     }
 
     fn external_force_contribution(&self) -> Vec<ResidualContribution> {

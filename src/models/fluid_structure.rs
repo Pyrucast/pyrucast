@@ -39,7 +39,6 @@
 use crate::atoms::NodeId;
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::{DofOrdering, Symmetry};
 use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
 use crate::dump::DumpOptions;
@@ -49,9 +48,8 @@ use crate::models::acoustic_fluid::POTENTIAL;
 use crate::models::kernel::MAX_CELL_DOFS;
 use crate::models::tensor::primal_name;
 use crate::models::transfer::component_of;
-use crate::models::{
-    CellGeom, Contribution, ElementLayout, MatrixKind, MatrixLayout, Physics, SubModelKind,
-};
+use crate::models::{no_kernel, KernelState};
+use crate::models::{CellGeom, ElementLayout, MatrixKind, Physics, SubModelKind};
 use crate::ops::mesh::orient::{facet_sign, oriented_facets};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -272,32 +270,6 @@ impl SubModelKind for FluidStructure {
         self.components.iter().map(|(_, d)| d.clone()).collect()
     }
 
-    /// The block: rows the duals, columns the unknowns, on the nodes of Σ.
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        Some(MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        })
-    }
-
-    /// The mass alone: the wall adds no stiffness, nor any other matrix,
-    /// where the default would fall back to literal stiffness blocks — the
-    /// path of a constraint.
-    fn contributions(
-        &self,
-        kind: MatrixKind,
-        _material: Option<&Handle<SubElementField>>,
-    ) -> Result<Vec<Contribution>> {
-        Ok(self
-            .matrix_layout(kind)
-            .into_iter()
-            .map(Contribution::Computed)
-            .collect())
-    }
-
     /// Neither the structure's nor the fluid's: a term tying two physics
     /// belongs to neither, so that each can be taken out of the coupled model
     /// alone.
@@ -327,6 +299,29 @@ impl SubModelKind for FluidStructure {
         vec![FLUID_DENSITY.to_string()]
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[MatrixKind::Mass]
+    }
+
+    fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl FluidStructure {
     /// `ρ_f ∫ N_i n_a N_j` between `u_a(i)` and `φ(j)`, both ways, node-major
     /// over `(u_x…u_d, φ)`; `n` out of the fluid. Fails only on a degenerate
     /// cell, whose normal does not exist.

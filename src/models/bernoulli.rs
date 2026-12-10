@@ -45,8 +45,6 @@ use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::Symmetry;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -54,7 +52,8 @@ use crate::handle::Handle;
 use crate::models::kernel::MAX_CELL_DOFS;
 use crate::models::owned_components;
 use crate::models::ZoneLayout;
-use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
+use crate::models::{no_kernel, KernelState};
+use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
 use crate::models::{ElementLayout, MatrixKind};
 use serde::{Deserialize, Serialize};
 
@@ -210,30 +209,6 @@ impl SubModelKind for Bernoulli {
         Some(self)
     }
 
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        Some(MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        })
-    }
-
-    /// Mass and geometric stiffness share the stiffness layout.
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
-    /// The geometric stiffness needs an axial force to be stiffened by, which a
-    /// pure-bending configuration does not have.
-    fn geometric_layout(&self) -> Option<MatrixLayout> {
-        match self.model {
-            BeamModel::Planar1d => None,
-            _ => self.stiffness_layout(),
-        }
-    }
-
     /// Internal forces `f = ∫ Bᵀ σ dx` — the **transpose** of the very `B` this
     /// physics' deformation operator applies
     /// ([`crate::models::beam::b_into`]), integrated against the section
@@ -311,6 +286,42 @@ impl SubModelKind for Bernoulli {
         }
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        match self.model {
+            // The geometric stiffness needs an axial force to be stiffened by,
+            // which a pure-bending configuration does not have.
+            BeamModel::Planar1d => &[MatrixKind::Stiffness, MatrixKind::Mass],
+            _ => &[
+                MatrixKind::Stiffness,
+                MatrixKind::Mass,
+                MatrixKind::Geometric,
+            ],
+        }
+    }
+
+    fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Geometric, KernelState::State(state)) => {
+                self.element_geometric(geoms, material, lay, state, ke)
+            }
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl Bernoulli {
     fn element_mass(
         &self,
         geoms: &[CellGeom],
@@ -388,7 +399,7 @@ impl SubModelKind for Bernoulli {
         }
     }
 
-    fn element_matrix(
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,

@@ -341,7 +341,7 @@ mod tests {
         }
 
         // Two block pairs (one per component).
-        let contribs = emb.contributions(MatrixKind::Stiffness, None).unwrap();
+        let contribs = emb.contributions(MatrixKind::Stiffness).unwrap();
         match &contribs[0] {
             Contribution::Literal(blocks) => assert_eq!(blocks.len(), 4),
             _ => panic!("expected literal blocks"),

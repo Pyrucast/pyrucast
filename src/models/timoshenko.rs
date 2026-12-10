@@ -47,8 +47,6 @@ use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::Symmetry;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -56,9 +54,8 @@ use crate::handle::Handle;
 use crate::models::beam::{self, bending_4x4, mass_4x4, BeamModel};
 use crate::models::owned_components;
 use crate::models::ZoneLayout;
-use crate::models::{
-    frame, frame3d, Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind,
-};
+use crate::models::{frame, frame3d, Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
+use crate::models::{no_kernel, KernelState};
 use crate::models::{ElementLayout, MatrixKind};
 use serde::{Deserialize, Serialize};
 
@@ -182,17 +179,6 @@ impl Timoshenko {
             .map_err(|e| PyrucastError::Message(format!("Timoshenko: {e}")))?;
         Ok(Self { fespace, model })
     }
-
-    /// The layout every block of this physics shares.
-    fn layout(&self) -> MatrixLayout {
-        MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        }
-    }
 }
 
 impl SubModelKind for Timoshenko {
@@ -206,23 +192,6 @@ impl SubModelKind for Timoshenko {
 
     fn as_behavior(&self) -> Option<&dyn Behavior> {
         Some(self)
-    }
-
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        Some(self.layout())
-    }
-
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        Some(self.layout())
-    }
-
-    /// The geometric stiffness needs an axial force to be stiffened by, which a
-    /// pure-bending configuration does not have.
-    fn geometric_layout(&self) -> Option<MatrixLayout> {
-        match self.model {
-            BeamModel::Planar1d => None,
-            _ => Some(self.layout()),
-        }
     }
 
     /// Internal forces `f = ∫ Bᵀ σ dx` — the **transpose** of the very `B` this
@@ -308,7 +277,43 @@ impl SubModelKind for Timoshenko {
         }
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        match self.model {
+            // The geometric stiffness needs an axial force to be stiffened by,
+            // which a pure-bending configuration does not have.
+            BeamModel::Planar1d => &[MatrixKind::Stiffness, MatrixKind::Mass],
+            _ => &[
+                MatrixKind::Stiffness,
+                MatrixKind::Mass,
+                MatrixKind::Geometric,
+            ],
+        }
+    }
+
     fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Geometric, KernelState::State(state)) => {
+                self.element_geometric(geoms, material, lay, state, ke)
+            }
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl Timoshenko {
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,
@@ -676,9 +681,9 @@ mod tests {
     #[test]
     fn a_pure_bending_beam_declares_no_geometric_stiffness() {
         let (b1, _, _) = one_beam(&[0.0], &[2.0]);
-        assert!(b1.geometric_layout().is_none());
+        assert!(b1.matrix_layout(MatrixKind::Geometric).is_none());
         let (b2, _, _) = one_beam(&[0.0, 0.0], &[2.0, 0.0]);
-        assert!(b2.geometric_layout().is_some());
+        assert!(b2.matrix_layout(MatrixKind::Geometric).is_some());
     }
 }
 

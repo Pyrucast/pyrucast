@@ -8,8 +8,6 @@
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::Symmetry;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::Result;
@@ -19,7 +17,8 @@ use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
-use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
+use crate::models::{no_kernel, KernelState, MatrixKind};
+use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// Column DOF name (temperature).
@@ -248,22 +247,6 @@ impl SubModelKind for HeatConduction {
         Some(self)
     }
 
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        Some(MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        })
-    }
-
-    /// The heat-capacity (mass) matrix shares the conductivity layout (same
-    /// fespace, support, single `T` DOF per node) — only the kernel differs.
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
     /// Internal nodal fluxes `q_i = ∫ ∇N_i · flux dx` of one cell — `Bᵀ` applied
     /// to the weak-form flux, the scalar-transport counterpart of the
     /// continuum-mechanics default (and identical to
@@ -333,10 +316,34 @@ impl SubModelKind for HeatConduction {
         CAPACITY_COMPONENTS
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[MatrixKind::Stiffness, MatrixKind::Mass]
+    }
+
+    fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl HeatConduction {
     /// `∫ ∇Nᵀ K ∇N`, with `K` read at the Gauss point — the constants and the
     /// material axes of an oriented conductivity as much as an isotropic scalar:
     /// a material field may vary inside a cell, and the law reads it there.
-    fn element_matrix(
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,

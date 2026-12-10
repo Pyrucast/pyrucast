@@ -258,7 +258,7 @@ pub fn assemble_kind(
                 }
                 None => None,
             };
-            let contributions = sub.as_kind().contributions(sub_kind, material.as_ref())?;
+            let contributions = sub.as_kind().contributions(sub_kind)?;
             // Resolve the sub-model's own state sub-field (stress / tangent) the
             // same way, when a state aggregate is supplied and the physics reads
             // material on a cell fespace. A sub-model with no block of this kind
@@ -1023,7 +1023,7 @@ mod tests {
                 };
                 let phys = sub.as_kind();
                 let mut blocks = Vec::new();
-                for c in phys.contributions(MatrixKind::Stiffness, material.as_ref())? {
+                for c in phys.contributions(MatrixKind::Stiffness)? {
                     match c {
                         Contribution::Computed(_) => {
                             // A computed contribution comes from a physics with
@@ -1387,11 +1387,7 @@ mod tests {
                     .fespace()
                     .map(|fespace| materials.sub_for_fespace(fespace).unwrap());
                 let mut blocks = Vec::new();
-                for c in sub
-                    .as_kind()
-                    .contributions(MatrixKind::Stiffness, material.as_ref())
-                    .unwrap()
-                {
+                for c in sub.as_kind().contributions(MatrixKind::Stiffness).unwrap() {
                     blocks.extend(
                         build_contribution(
                             c,

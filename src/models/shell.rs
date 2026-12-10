@@ -68,8 +68,6 @@ use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::{
     Interpolation, QuadratureRule, SubFiniteElementSpace,
 };
-use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::Symmetry;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -79,6 +77,7 @@ use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
+use crate::models::{no_kernel, KernelState, MatrixKind};
 use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
 use serde::{Deserialize, Serialize};
 
@@ -407,39 +406,6 @@ impl SubModelKind for Shell {
         Some(self)
     }
 
-    /// **Two** FE subspaces where there is a shear to integrate: the full
-    /// quadrature drives the cell loop and the membrane/bending terms, the
-    /// reduced one the transverse shear.
-    ///
-    /// A discrete Kirchhoff element declares **one**, having no second
-    /// integration to do — which is the layout saying what the formulation is,
-    /// rather than a shape it has to fit.
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        let mut fespaces = vec![self.fespace.clone()];
-        fespaces.extend(self.shear.clone());
-        Some(MatrixLayout {
-            fespaces,
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        })
-    }
-
-    /// The mass of a thin shell: the three **translations** only, on the full
-    /// quadrature and the same support as the stiffness. The rotary inertia of
-    /// the fibre, `ρh³/12` against `ρh`, is left out, in both formulations: the
-    /// rotations carry no mass.
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        Some(MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: owned_components(&DUAL[..TRANSLATIONS]),
-            primal_vars: owned_components(&PRIMAL[..TRANSLATIONS]),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        })
-    }
-
     /// Internal forces `f = ∫ Bᵀ σ dA` — the **transpose** of the `B` this
     /// physics builds its stiffness from (`b_into`, `shear_b_into`),
     /// integrated against the generalised forces. The continuum default reads a
@@ -568,7 +534,52 @@ impl SubModelKind for Shell {
         }
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[MatrixKind::Stiffness, MatrixKind::Mass]
+    }
+
+    /// The stiffness integrates the shear on its own subspace, after the
+    /// membrane-bending one; the mass carries the three translations alone.
+    fn layout(&self, kind: MatrixKind, galerkin: MatrixLayout) -> MatrixLayout {
+        match kind {
+            MatrixKind::Stiffness => {
+                let mut fespaces = galerkin.fespaces;
+                fespaces.extend(self.shear.clone());
+                MatrixLayout {
+                    fespaces,
+                    ..galerkin
+                }
+            }
+            MatrixKind::Mass => MatrixLayout {
+                dual_vars: owned_components(&DUAL[..TRANSLATIONS]),
+                primal_vars: owned_components(&PRIMAL[..TRANSLATIONS]),
+                ..galerkin
+            },
+            _ => galerkin,
+        }
+    }
+
     fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl Shell {
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,
@@ -587,7 +598,7 @@ impl SubModelKind for Shell {
 
     /// `M[(i,a),(j,a)] = Σ_g ρ h N_i N_j |J|_g w_g` on each translation `a`,
     /// node-major over `u_x, u_y, u_z` (the layout of
-    /// [`mass_layout`](SubModelKind::mass_layout)). `rho` is optional in the
+    /// the mass [`layout`](SubModelKind::layout)). `rho` is optional in the
     /// contract — a stiffness never reads it — and required here.
     fn element_mass(
         &self,

@@ -25,8 +25,6 @@ use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::Symmetry;
 use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -34,7 +32,8 @@ use crate::handle::Handle;
 use crate::models::owned_components;
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::ZoneLayout;
-use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
+use crate::models::{no_kernel, KernelState};
+use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
 use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -222,26 +221,6 @@ impl SubModelKind for Truss {
         Some(self)
     }
 
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        Some(MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        })
-    }
-
-    /// Mass and geometric-stiffness blocks share the stiffness layout (same
-    /// SEG2 fespace, node support, translational DOFs).
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
-    fn geometric_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
     /// Internal forces `f = Bᵀ N` of one bar. `B` projects the nodal
     /// displacement onto the axis (`ε = (u_B − u_A)·c / L`), so its transpose
     /// spreads the axial force `N` back onto the two ends: `f_A = −N c`,
@@ -336,7 +315,38 @@ impl SubModelKind for Truss {
         }
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[
+            MatrixKind::Stiffness,
+            MatrixKind::Mass,
+            MatrixKind::Geometric,
+        ]
+    }
+
     fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Geometric, KernelState::State(state)) => {
+                self.element_geometric(geoms, material, lay, state, ke)
+            }
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl Truss {
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,

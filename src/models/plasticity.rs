@@ -63,13 +63,13 @@ use crate::models::tensor::Kinematics;
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::tensor::{stress_count, voigt_slots, voigt_stress};
 use crate::models::ZoneLayout;
-use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
+use crate::models::{no_kernel, KernelState};
+use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
 use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
 use law::{MatParams, PlasticLaw, PrevState, MAX_INTERNAL_VARS};
 use serde::{Deserialize, Serialize};
 
-use crate::containers::matrix::Symmetry;
 /// Full 3-D tensor component suffixes, in the internal state order
 /// `[xx, yy, zz, yz, xz, xy]` (off-diagonals are **tensor** strains, `ε_ij`).
 use crate::models::plasticity::law::TENSOR_SUFFIXES;
@@ -245,35 +245,6 @@ impl SubModelKind for Plasticity {
         Some(self)
     }
 
-    fn stiffness_layout(&self) -> Option<MatrixLayout> {
-        Some(MatrixLayout {
-            fespaces: vec![self.continuum.fespace().clone()],
-            dual_vars: self.dual_vars(),
-            primal_vars: self.primal_vars(),
-            ordering: crate::containers::matrix::DofOrdering::NodesThenVars,
-            symmetry: Symmetry::Full,
-        })
-    }
-
-    /// The consistent mass matrix shares the stiffness layout (mass is
-    /// law-independent).
-    fn mass_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
-    /// The geometric stiffness shares the stiffness layout (initial-stress term
-    /// is law-independent given the current stress).
-    fn geometric_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
-    /// The consistent tangent shares the stiffness layout; the algorithmic
-    /// modulus `D_alg` (emitted by [`Behavior::integrate_point`]) is read from the
-    /// behaviour state.
-    fn tangent_layout(&self) -> Option<MatrixLayout> {
-        self.stiffness_layout()
-    }
-
     fn physics(&self) -> &'static [Physics] {
         &[Physics::Mechanical]
     }
@@ -336,7 +307,48 @@ impl SubModelKind for Plasticity {
         self.continuum.element_state_reads(kind)
     }
 
+    fn matrices(&self) -> &'static [MatrixKind] {
+        &[
+            MatrixKind::Stiffness,
+            MatrixKind::Mass,
+            MatrixKind::Geometric,
+            MatrixKind::Tangent,
+        ]
+    }
+
     fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Geometric, KernelState::State(state)) => {
+                self.element_geometric(geoms, material, lay, state, ke)
+            }
+            (
+                MatrixKind::Tangent,
+                KernelState::Behavior {
+                    lay: zone,
+                    deformation,
+                    prev,
+                    dt,
+                },
+            ) => self.element_tangent(geoms, zone, deformation, prev, material, *dt, ke),
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
+/// per matrix kind.
+impl Plasticity {
+    fn element_stiffness(
         &self,
         geoms: &[CellGeom],
         material: &SubElementField,
@@ -382,6 +394,23 @@ impl SubModelKind for Plasticity {
         let geom = &geoms[0];
         let stress = state;
         self.continuum.element_geometric(geom, stress, lay, ke)
+    }
+
+    // A tangent reads the geometry, both layouts, both states, the
+    // material and the step.
+    #[allow(clippy::too_many_arguments)]
+    fn element_tangent(
+        &self,
+        geoms: &[CellGeom],
+        lay: &ZoneLayout,
+        deformation: &SubElementField,
+        prev: &SubElementField,
+        material: &SubElementField,
+        dt: f64,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        self.continuum
+            .element_tangent_of(self, geoms, lay, deformation, prev, material, dt, ke)
     }
 }
 
@@ -554,20 +583,6 @@ impl Behavior for Plasticity {
                 Ok(())
             },
         )
-    }
-
-    fn element_tangent(
-        &self,
-        geoms: &[CellGeom],
-        lay: &ZoneLayout,
-        deformation: &SubElementField,
-        prev: &SubElementField,
-        material: &SubElementField,
-        dt: f64,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        self.continuum
-            .element_tangent_of(self, geoms, lay, deformation, prev, material, dt, ke)
     }
 }
 
