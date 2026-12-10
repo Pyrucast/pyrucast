@@ -64,6 +64,7 @@ use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuard};
 use crate::ops::coloring;
 use crate::parallel::*;
+use nalgebra::Matrix3;
 use nalgebra_sparse::CooMatrix;
 use std::collections::HashMap;
 
@@ -168,16 +169,18 @@ impl RefData {
                 field_d2n_ref.push(fe.field_d2n_at_g(g)?.to_vec());
             }
         }
-        // Every kernel sizes its `dN/dx` scratch with `MAX_CELL_DOFS`. The bound is
-        // a property of the *zone*, so it is proved here, once, and named: a wider
-        // element would otherwise overflow a stack slice deep inside a kernel,
-        // where the panic says nothing about which mesh caused it.
+        // Every kernel sizes its `dN/dx` scratch with `MAX_CELL_DOFS`, and a scalar
+        // cell matrix integrated apart with `MAX_CELL_NODES`. The bounds are
+        // properties of the *zone*, so they are proved here, once, and named: a
+        // wider element would otherwise overflow a stack slice deep inside a
+        // kernel, where the panic says nothing about which mesh caused it.
         let n_nodes = fe.nodes_per_cell();
         let space_dim = fe.space_dim();
-        if n_nodes * space_dim > MAX_CELL_DOFS {
+        if n_nodes * space_dim > MAX_CELL_DOFS || n_nodes > MAX_CELL_NODES {
             return Err(PyrucastError::Message(format!(
                 "this FE subspace has {n_nodes} nodes per cell in {space_dim}-D, so a cell needs \
-                 {} values where a kernel's scratch holds {MAX_CELL_DOFS} — raise MAX_CELL_DOFS",
+                 {} values where a kernel's scratch holds {MAX_CELL_NODES} nodes and \
+                 {MAX_CELL_DOFS} values — raise MAX_CELL_NODES and MAX_CELL_DOFS",
                 n_nodes * space_dim
             )));
         }
@@ -1189,6 +1192,317 @@ impl<'a> CellGeom<'a> {
     }
 }
 
+// ─── Cell kernels, by operator `B` ───────────────────────────────────────────
+//
+// Every cell matrix has the form `∫ Bᵀ D B` and every residual the form
+// `∫ Bᵀ σ`. For `B = N` (the value) and `B = ∇N` (the gradient), the loop is the
+// same whatever the physics: only the coefficient changes. Each function below
+// receives it as a function of the Gauss point `g`, and is called from inside
+// a physics' element kernel.
+
+/// `ke[i·n + j] += ∫ Nᵢ c Nⱼ`, `c = c(g)`.
+///
+/// `n` is the cell's node count and `N` the field's basis
+/// ([`CellGeom::field_n_at_g`]), the geometric one on a Lagrange space.
+///
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::containers::element_field::SubElementField;
+/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+/// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
+/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::models::kernel::{self, assemble_block};
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+/// # let zone = fes.get(0).unwrap();
+/// # let support = SubMesh::to_poi1(&zone.read().submesh());
+/// # // This kernel reads no material; the assembler wants one.
+/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// // `c = 3` on a triangle of area ½: the shape functions sum to one, so the
+/// // entries sum to 3 × ½.
+/// let bloc = assemble_block(
+///     std::slice::from_ref(&zone), &support, &support,
+///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
+///     &mat, None,
+///     |geoms, _m, _s, ke| {
+///         kernel::value_matrix(&geoms[0], |_g| 3.0, ke);
+///         Ok(())
+///     },
+/// )?;
+/// let total: f64 = bloc.iter_entries()?.into_iter().map(|e| e.4).sum();
+/// assert!((total - 1.5).abs() < 1e-12);
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+pub fn value_matrix(geom: &CellGeom, c: impl Fn(usize) -> f64, ke: &mut [f64]) {
+    let n = geom.n_nodes;
+    let mut n_buf = [0.0_f64; MAX_CELL_DOFS];
+    for g in 0..geom.n_gauss {
+        let shape = geom.field_n_at_g(g, &mut n_buf);
+        let w = geom.det_j_w(g) * c(g);
+        for i in 0..n {
+            for j in 0..n {
+                ke[i * n + j] += shape[i] * shape[j] * w;
+            }
+        }
+    }
+}
+
+/// `fe[i·m + v] += ∫ s_v Nᵢ`, `s_v = s(g, v)`, for the `m = fe.len() / n`
+/// components `v`.
+///
+/// `n` is the cell's node count and `N` the field's basis
+/// ([`CellGeom::field_n_at_g`]), the geometric one on a Lagrange space.
+///
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::models::kernel;
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+/// # let zone = fes.get(0).unwrap();
+/// # let support = SubMesh::to_poi1(&zone.read().submesh());
+/// // Two components, `s = (1, 2)`, on a triangle of area ½: each corner
+/// // receives a third of the area, times `s_v`.
+/// let r = kernel::scatter_to_nodes(
+///     std::slice::from_ref(&zone), &support, vec!["a".into(), "b".into()],
+///     |geoms, fe| {
+///         kernel::value_vector(&geoms[0], |_g, v| [1.0, 2.0][v], fe);
+///         Ok(())
+///     },
+/// )?;
+/// assert!((r.value(n[0].id(), "a")? - 1.0 / 6.0).abs() < 1e-12);
+/// assert!((r.value(n[0].id(), "b")? - 2.0 / 6.0).abs() < 1e-12);
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+pub fn value_vector(geom: &CellGeom, s: impl Fn(usize, usize) -> f64, fe: &mut [f64]) {
+    let n = geom.n_nodes;
+    let m = fe.len() / n;
+    let mut n_buf = [0.0_f64; MAX_CELL_DOFS];
+    for g in 0..geom.n_gauss {
+        let shape = geom.field_n_at_g(g, &mut n_buf);
+        let w = geom.det_j_w(g);
+        for v in 0..m {
+            let sw = s(g, v) * w;
+            for i in 0..n {
+                fe[i * m + v] += shape[i] * sw;
+            }
+        }
+    }
+}
+
+/// What `K` is at one Gauss point of [`gradient_matrix`]: `k·I`, or a full
+/// tensor.
+///
+/// The scalar costs a dot product per pair of nodes, the tensor a full
+/// contraction: a physics passes the scalar when its material is isotropic.
+///
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::containers::element_field::SubElementField;
+/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+/// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
+/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::models::kernel::{self, assemble_block, GradientCoefficient};
+/// # use nalgebra::Matrix3;
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+/// # let zone = fes.get(0).unwrap();
+/// # let support = SubMesh::to_poi1(&zone.read().submesh());
+/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// let entries = |k: GradientCoefficient| -> pyrucast::Result<Vec<f64>> {
+///     let bloc = assemble_block(
+///         std::slice::from_ref(&zone), &support, &support,
+///         vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
+///         &mat, None,
+///         |geoms, _m, _s, ke| kernel::gradient_matrix(&geoms[0], |_g| Ok(k), ke),
+///     )?;
+///     Ok(bloc.iter_entries()?.into_iter().map(|e| e.4).collect())
+/// };
+/// // `Scalar(k)` is `Tensor(k·I)`.
+/// let scalar = entries(GradientCoefficient::Scalar(2.0))?;
+/// let tensor = entries(GradientCoefficient::Tensor(Matrix3::identity() * 2.0))?;
+/// for (a, b) in scalar.iter().zip(&tensor) {
+///     assert!((a - b).abs() < 1e-12);
+/// }
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub enum GradientCoefficient {
+    /// `K = k·I`.
+    Scalar(f64),
+    /// `K` in the global axes; its upper-left `d × d` block is read in `d`-D.
+    Tensor(Matrix3<f64>),
+}
+
+/// `ke[i·n + j] += ∫ ∇Nᵢᵀ K ∇Nⱼ`, `K = k(g)`.
+///
+/// `n` is the cell's node count.
+///
+/// # Errors
+///
+/// A degenerate cell (`dn_dx`), or whatever `k` refuses.
+///
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::containers::element_field::SubElementField;
+/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+/// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
+/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::models::kernel::{self, assemble_block, GradientCoefficient};
+/// # use nalgebra::{Matrix3, Vector3};
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+/// # let zone = fes.get(0).unwrap();
+/// # let support = SubMesh::to_poi1(&zone.read().submesh());
+/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// // A conductivity along x only. At (1, 0), `∇N₁ = (1, 0)`: its diagonal
+/// // entry is the area of the triangle, ½.
+/// let k = GradientCoefficient::Tensor(Matrix3::from_diagonal(&Vector3::new(1.0, 0.0, 0.0)));
+/// let bloc = assemble_block(
+///     std::slice::from_ref(&zone), &support, &support,
+///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
+///     &mat, None,
+///     |geoms, _m, _s, ke| kernel::gradient_matrix(&geoms[0], |_g| Ok(k), ke),
+/// )?;
+/// let k11 = bloc.iter_entries()?.into_iter()
+///     .find(|e| e.0 == n[1].id() && e.2 == n[1].id())
+///     .map(|e| e.4);
+/// assert_eq!(k11, Some(0.5));
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+pub fn gradient_matrix(
+    geom: &CellGeom,
+    k: impl Fn(usize) -> Result<GradientCoefficient>,
+    ke: &mut [f64],
+) -> Result<()> {
+    let (n, d) = (geom.n_nodes, geom.space_dim);
+    let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
+    for g in 0..geom.n_gauss {
+        let dn = &mut dn_buf[..n * d]; // [i * d + a]
+        geom.dn_dx(g, dn)?;
+        let w = geom.det_j_w(g);
+        match k(g)? {
+            GradientCoefficient::Scalar(k) => {
+                for i in 0..n {
+                    for j in 0..n {
+                        let mut grad_dot = 0.0;
+                        for a in 0..d {
+                            grad_dot += dn[i * d + a] * dn[j * d + a];
+                        }
+                        ke[i * n + j] += k * grad_dot * w;
+                    }
+                }
+            }
+            GradientCoefficient::Tensor(k) => {
+                for i in 0..n {
+                    for j in 0..n {
+                        let mut acc = 0.0;
+                        for a in 0..d {
+                            for b in 0..d {
+                                acc += dn[i * d + a] * k[(a, b)] * dn[j * d + b];
+                            }
+                        }
+                        ke[i * n + j] += acc * w;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `fe[i] += ∫ q · ∇Nᵢ`, `q_a = q(g, a)` on each axis `a`.
+///
+/// `q` is read once per point, before the loop on the nodes.
+///
+/// # Errors
+///
+/// A degenerate cell (`dn_dx`).
+///
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::models::kernel;
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+/// # let zone = fes.get(0).unwrap();
+/// # let support = SubMesh::to_poi1(&zone.read().submesh());
+/// // `q = (1, 0)`: each node receives the area times `∂Nᵢ/∂x`, which is −1
+/// // at the origin and +1 at (1, 0).
+/// let r = kernel::scatter_to_nodes(
+///     std::slice::from_ref(&zone), &support, vec!["q".into()],
+///     |geoms, fe| kernel::gradient_vector(&geoms[0], |_g, a| [1.0, 0.0][a], fe),
+/// )?;
+/// assert!((r.value(n[0].id(), "q")? + 0.5).abs() < 1e-12);
+/// assert!((r.value(n[1].id(), "q")? - 0.5).abs() < 1e-12);
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+pub fn gradient_vector(
+    geom: &CellGeom,
+    q: impl Fn(usize, usize) -> f64,
+    fe: &mut [f64],
+) -> Result<()> {
+    let (n, d) = (geom.n_nodes, geom.space_dim);
+    let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
+    let mut q_g = [0.0_f64; 3];
+    for g in 0..geom.n_gauss {
+        let dn = &mut dn_buf[..n * d]; // [i * d + a]
+        geom.dn_dx(g, dn)?;
+        let w = geom.det_j_w(g);
+        for (a, q_a) in q_g[..d].iter_mut().enumerate() {
+            *q_a = q(g, a);
+        }
+        for i in 0..n {
+            let mut s = 0.0;
+            for a in 0..d {
+                s += dn[i * d + a] * q_g[a];
+            }
+            fe[i] += s * w;
+        }
+    }
+    Ok(())
+}
+
 /// Integrate a point-local constitutive law over `subfespace`, in parallel.
 ///
 /// `point(geom, g, input, prev, material, out)` is a pure sequential kernel: for
@@ -1540,6 +1854,12 @@ pub(crate) fn nodal_pointwise(
 /// enforced once per zone by [`RefData::snapshot`], where a wider element is
 /// refused by name instead of overflowing a slice inside a kernel.
 pub(crate) const MAX_CELL_DOFS: usize = 96;
+
+/// The most nodes a cell carries: the side of the scalar cell matrix
+/// (`MAX_CELL_NODES²` values) a kernel integrates apart before placing it, one
+/// component among several. Twenty-seven for a HEX27, rounded up like
+/// [`MAX_CELL_DOFS`], and enforced with it by [`RefData::snapshot`].
+pub(crate) const MAX_CELL_NODES: usize = 32;
 
 /// Assemble one stiffness block by a per-cell element-matrix kernel, in
 /// parallel.

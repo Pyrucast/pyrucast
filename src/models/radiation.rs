@@ -66,6 +66,7 @@ use crate::containers::model::{Model, SubModel};
 use crate::dump::DumpOptions;
 use crate::error::Result;
 use crate::handle::Handle;
+use crate::models::kernel::{value_matrix, value_vector};
 use crate::models::owned_components;
 use crate::models::transfer::component_of;
 use crate::models::ElementLayout;
@@ -262,14 +263,7 @@ impl SubModelKind for Radiation {
         fe: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        for g in 0..geom.n_gauss {
-            let shape = geom.n_at_g(g);
-            let w = geom.det_j_w(g);
-            let flux = stress.row(geom.cell, g)[lay[0] as usize];
-            for i in 0..geom.n_nodes {
-                fe[i] += shape[i] * flux * w;
-            }
-        }
+        value_vector(geom, |g, _| stress.row(geom.cell, g)[lay[0] as usize], fe);
         Ok(())
     }
 
@@ -317,18 +311,22 @@ impl Domain for Radiation {
         ke: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        surface_mass(geom, ke, |g| {
-            // `emis`, `T_inf`, and the Stefan-Boltzmann constant when it was
-            // supplied — all by index, exactly as `integrate_point` reads them.
-            let row = material.row(geom.cell, g);
-            let sigma = match lay.optional_material[0] {
-                ABSENT_COMPONENT => STEFAN_BOLTZMANN,
-                i => row[i as usize],
-            };
-            let emis = row[lay.material[0] as usize];
-            let t_inf = row[lay.material[1] as usize];
-            4.0 * sigma * emis * t_inf.powi(3)
-        });
+        value_matrix(
+            geom,
+            |g| {
+                // `emis`, `T_inf`, and the Stefan-Boltzmann constant when it was
+                // supplied — all by index, exactly as `integrate_point` reads them.
+                let row = material.row(geom.cell, g);
+                let sigma = match lay.optional_material[0] {
+                    ABSENT_COMPONENT => STEFAN_BOLTZMANN,
+                    i => row[i as usize],
+                };
+                let emis = row[lay.material[0] as usize];
+                let t_inf = row[lay.material[1] as usize];
+                4.0 * sigma * emis * t_inf.powi(3)
+            },
+            ke,
+        );
         Ok(())
     }
 }
@@ -438,22 +436,6 @@ impl Behavior for Radiation {
             }
         }
         Ok(())
-    }
-}
-
-/// `∫_Γ coeff(g) · N_i N_j dΓ` over one boundary cell — the surface mass matrix
-/// weighted by a per-Gauss coefficient. Both radiative operators are this
-/// integral; only the coefficient differs, so they share it.
-fn surface_mass(geom: &CellGeom, ke: &mut [f64], coeff: impl Fn(usize) -> f64) {
-    let n_nodes = geom.n_nodes;
-    for g in 0..geom.n_gauss {
-        let shape = geom.n_at_g(g);
-        let w = geom.det_j_w(g) * coeff(g);
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                ke[i * n_nodes + j] += shape[i] * shape[j] * w;
-            }
-        }
     }
 }
 

@@ -41,7 +41,9 @@ use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::MAX_CELL_DOFS;
+use crate::models::kernel::{
+    gradient_matrix, value_matrix, value_vector, GradientCoefficient, MAX_CELL_NODES,
+};
 use crate::models::owned_components;
 use crate::models::{CellGeom, Domain, ElementLayout, MatrixLayout, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
@@ -190,15 +192,15 @@ impl SubModelKind for AcousticFluid {
         fe: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        for g in 0..geom.n_gauss {
-            let shape = geom.n_at_g(g);
-            let row = material.row(geom.cell, g);
-            let (rho, c) = (row[mat[RHO] as usize], row[mat[SOUND_SPEED] as usize]);
-            let w = primal.row(geom.cell, g)[lay[0] as usize] * geom.det_j_w(g) / (rho * c * c);
-            for i in 0..geom.n_nodes {
-                fe[i] += w * shape[i];
-            }
-        }
+        value_vector(
+            geom,
+            |g, _| {
+                let row = material.row(geom.cell, g);
+                let (rho, c) = (row[mat[RHO] as usize], row[mat[SOUND_SPEED] as usize]);
+                primal.row(geom.cell, g)[lay[0] as usize] / (rho * c * c)
+            },
+            fe,
+        );
         Ok(())
     }
 
@@ -244,21 +246,18 @@ impl Domain for AcousticFluid {
         ke: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        let n = geom.n_nodes;
         let (rho, c) = (
             lay.material[RHO] as usize,
             lay.material[SOUND_SPEED] as usize,
         );
-        for g in 0..geom.n_gauss {
-            let shape = geom.n_at_g(g);
-            let row = material.row(geom.cell, g);
-            let w = geom.det_j_w(g) / (row[rho] * row[c] * row[c]);
-            for i in 0..n {
-                for j in 0..n {
-                    ke[i * n + j] += shape[i] * shape[j] * w;
-                }
-            }
-        }
+        value_matrix(
+            geom,
+            |g| {
+                let row = material.row(geom.cell, g);
+                1.0 / (row[rho] * row[c] * row[c])
+            },
+            ke,
+        );
         Ok(())
     }
 
@@ -273,29 +272,45 @@ impl Domain for AcousticFluid {
         ke: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        let (n, d) = (geom.n_nodes, geom.space_dim);
+        let n = geom.n_nodes;
         let side = 2 * n;
         let (rho, c) = (
             lay.material[RHO] as usize,
             lay.material[SOUND_SPEED] as usize,
         );
-        let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
-        for g in 0..geom.n_gauss {
-            let dn = &mut dn_buf[..n * d];
-            geom.dn_dx(g, dn)?;
-            let shape = geom.n_at_g(g);
-            let row = material.row(geom.cell, g);
-            let w = geom.det_j_w(g);
-            let (q, h) = (w / (row[c] * row[c]), -w * row[rho]);
-            for i in 0..n {
-                for j in 0..n {
-                    let nn = shape[i] * shape[j] * q;
-                    let grad: f64 = (0..d).map(|a| dn[i * d + a] * dn[j * d + a]).sum();
-                    // p row, φ column; φ row, p column; φ row, φ column.
-                    ke[2 * i * side + 2 * j + 1] += nn;
-                    ke[(2 * i + 1) * side + 2 * j] += nn;
-                    ke[(2 * i + 1) * side + 2 * j + 1] += h * grad;
-                }
+        // The three sub-blocks are scalar cell matrices, integrated apart and
+        // then placed in `ke`, where `p` and `φ` interleave node by node.
+        let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
+        let block = &mut block[..n * n];
+        // `∫ Nᵢ Nⱼ / c²`: `p` row and `φ` column, and `φ` row and `p` column.
+        value_matrix(
+            geom,
+            |g| {
+                let row = material.row(geom.cell, g);
+                1.0 / (row[c] * row[c])
+            },
+            block,
+        );
+        for i in 0..n {
+            for j in 0..n {
+                ke[2 * i * side + 2 * j + 1] += block[i * n + j];
+                ke[(2 * i + 1) * side + 2 * j] += block[i * n + j];
+            }
+        }
+        // `−ρ ∫ ∇Nᵢ · ∇Nⱼ`: `φ` row and `φ` column.
+        block.fill(0.0);
+        gradient_matrix(
+            geom,
+            |g| {
+                Ok(GradientCoefficient::Scalar(
+                    -material.row(geom.cell, g)[rho],
+                ))
+            },
+            block,
+        )?;
+        for i in 0..n {
+            for j in 0..n {
+                ke[(2 * i + 1) * side + 2 * j + 1] += block[i * n + j];
             }
         }
         Ok(())

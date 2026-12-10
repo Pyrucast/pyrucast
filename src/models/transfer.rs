@@ -41,9 +41,9 @@
 //! constraint.**
 
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::SubField;
 use crate::containers::model::{Model, SubModel};
 use crate::error::{PyrucastError, Result};
+use crate::models::kernel::{value_matrix, MAX_CELL_NODES};
 use crate::models::{CellGeom, Physics};
 
 /// The material component carrying the exchange coefficient of one transferred
@@ -261,23 +261,22 @@ pub(crate) fn target_pairs(
     Ok((pairs, physics))
 }
 
-/// `sign · h ∫_Γ N_i^row N_j^col dΓ`, one uncoupled sub-block per transferred
-/// quantity.
+/// `ke += sign · ∫_Γ Nᵢ h_v Nⱼ dΓ` for each transferred pair `v`, one uncoupled
+/// sub-block per pair: [`value_matrix`] with `c = sign · h_v`.
 ///
 /// The four blocks of an interface come from this one function: the two diagonal
-/// ones with `row_geom == col_geom` and `sign = +1`, the two off-diagonal ones
-/// with the facing cell and `sign = −1`. A boundary term is the diagonal case
-/// alone.
+/// ones with `sign = +1`, the two off-diagonal ones with `sign = −1`. A boundary
+/// term is the diagonal case alone.
 ///
 /// `ke` is laid out [`NodesThenVars`](crate::containers::matrix::DofOrdering),
 /// so a node's variables are contiguous. Quantities do **not** couple to each
 /// other — heat crossing a joint does not drive hydrogen across it — which is
 /// why only the diagonal in the variable index is written.
 ///
-/// The measure comes from the **row** side: on a conforming interface the two
-/// carry the same surface, so either would do, and taking the row side keeps the
-/// four blocks integrated identically — which is what makes them sum to a
-/// consistent operator.
+/// An off-diagonal block of an interface integrates on its **row** cell: the
+/// facing cell has the same element type and its node `k` faces node `k`, so its
+/// shape values at a Gauss point are the row cell's. The four blocks are thus
+/// integrated identically, which is what makes them sum to a consistent operator.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -307,14 +306,13 @@ pub(crate) fn target_pairs(
 /// let lay = ElementLayout {
 ///     material: vec![0], optional_material: vec![], state: vec![],
 /// };
-/// // h ∫ N_i N_j dΓ: the measure comes from the **row** side, which is what
-/// // makes an interface's four blocks integrate identically.
+/// // h ∫ Nᵢ Nⱼ dΓ, on the segment.
 /// let bloc = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support,
 ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
 ///     &mat, None,
 ///     |geoms, m, _s, ke| {
-///         transfer::exchange_matrix(&geoms[0], &geoms[0], m, &lay.material, 1.0, ke);
+///         transfer::exchange_matrix(&geoms[0], m, &lay.material, 1.0, ke);
 ///         Ok(())
 ///     },
 /// )?;
@@ -324,8 +322,7 @@ pub(crate) fn target_pairs(
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn exchange_matrix(
-    row_geom: &CellGeom,
-    col_geom: &CellGeom,
+    geom: &CellGeom,
     material: &SubElementField,
     coefficients: &[u32],
     sign: f64,
@@ -335,89 +332,23 @@ pub fn exchange_matrix(
     // zone. Taken as a slice rather than read off the whole material layout: a
     // boundary transfer also declares its ambient there, and the exchange is
     // not the only term that reads material.
-    let n_vars = coefficients.len();
-    let row_stride = col_geom.n_nodes * n_vars;
-    for g in 0..row_geom.n_gauss {
-        let row_shape = row_geom.n_at_g(g);
-        let col_shape = col_geom.n_at_g(g);
-        let w = row_geom.det_j_w(g);
-        let row = material.row(row_geom.cell, g);
-        for (v, &comp) in coefficients.iter().enumerate() {
-            let hw = sign * row[comp as usize] * w;
-            if hw == 0.0 {
-                continue;
-            }
-            for i in 0..row_geom.n_nodes {
-                let row = (i * n_vars + v) * row_stride;
-                let hw_ni = hw * row_shape[i];
-                for j in 0..col_geom.n_nodes {
-                    ke[row + j * n_vars + v] += hw_ni * col_shape[j];
-                }
-            }
-        }
+    let h = |g: usize, comp: u32| sign * material.row(geom.cell, g)[comp as usize];
+    // A single pair, the common case, is laid out as `value_matrix` writes.
+    if let &[comp] = coefficients {
+        value_matrix(geom, |g| h(g, comp), ke);
+        return;
     }
-}
-
-/// `f_i = ∫ N_i · flux dΓ` — the internal nodal fluxes of an exchange law,
-/// weighted by `N` and not by `Bᵀ`.
-///
-/// A film integrand is a flux **density**, not a gradient-conjugate quantity, so
-/// the continuum default would be wrong here. For a linear law this equals
-/// `(K·u)_i`, which is the invariant the internal forces must satisfy.
-///
-/// It **cannot fail**: the zone settled the shape of every read before the
-/// parallel region, so this slices rows and adds. The `Result` is the trait's,
-/// not its own — [`crate::models::SubModelKind::internal_force_element`] returns
-/// one because other implementers need it.
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::SubElementField;
-/// # use pyrucast::containers::field::SubField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::matrix::DofOrdering;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel::assemble_block;
-/// # use pyrucast::models::transfer;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
-/// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["h_T".into()], &[2.0]).unwrap());
-/// # let flux = SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["flux_T".into()], &[1.0])?;
-/// # let fe = std::sync::Mutex::new(vec![0.0; 2]);
-/// // ∫ Nᵀ · flux dΓ — a transfer law's residual, on the nodal side. The
-/// // components read are resolved **once**, before the loop.
-/// let lay = flux.resolve_components(&["flux_T"], "flux")?;
-/// // A unit density on a segment of length 1 splits in two.
-/// pyrucast::models::kernel::reduce_cells(&zone, |geom| {
-///     transfer::internal_force(geom, &flux, &lay, &mut fe.lock().unwrap());
-///     Ok(0.0)
-/// })?;
-/// assert!((fe.lock().unwrap().iter().sum::<f64>() - 1.0).abs() < 1e-12);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn internal_force(geom: &CellGeom, stress: &SubElementField, lay: &[u32], fe: &mut [f64]) {
-    let n_vars = lay.len();
-    let stride = stress.component_count();
-    let values = stress.values();
-    for g in 0..geom.n_gauss {
-        let shape = geom.n_at_g(g);
-        let w = geom.det_j_w(g);
-        let start = (geom.cell * geom.n_gauss + g) * stride;
-        for (v, &comp) in lay.iter().enumerate() {
-            let flux_w = values[start + comp as usize] * w;
-            for i in 0..geom.n_nodes {
-                fe[i * n_vars + v] += shape[i] * flux_w;
+    // Several pairs interleave in `ke`: each sub-block is integrated apart, then
+    // placed on the diagonal of its variable.
+    let (n, m) = (geom.n_nodes, coefficients.len());
+    let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
+    let block = &mut block[..n * n];
+    for (v, &comp) in coefficients.iter().enumerate() {
+        block.fill(0.0);
+        value_matrix(geom, |g| h(g, comp), block);
+        for i in 0..n {
+            for j in 0..n {
+                ke[(i * m + v) * n * m + j * m + v] += block[i * n + j];
             }
         }
     }

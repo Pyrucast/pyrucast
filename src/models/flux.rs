@@ -30,7 +30,7 @@ use crate::containers::model::{Model, SubModel};
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::MAX_CELL_DOFS;
+use crate::models::kernel::{value_vector, MAX_CELL_DOFS};
 use crate::models::tensor::dual_name;
 use crate::models::transfer::{owner_physics, physics_slice};
 use crate::models::{
@@ -278,19 +278,9 @@ impl SubModelKind for Flux {
             return normal_load(geom, material, phi, fe);
         }
         // On a C¹ basis (a Bernoulli beam) the field's basis is not the geometric
-        // one: it is the basis that carries the nodal moments of a distributed load.
-        // The buffer is on the stack, outside the loop.
-        let mut n_buf = [0.0_f64; MAX_CELL_DOFS];
-        for g in 0..geom.n_gauss {
-            let shape = geom.field_n_at_g(g, &mut n_buf);
-            let w = geom.det_j_w(g) * material.row(geom.cell, g)[phi];
-            if w == 0.0 {
-                continue;
-            }
-            for i in 0..geom.n_nodes {
-                fe[i] += shape[i] * w;
-            }
-        }
+        // one: it is the basis that carries the nodal moments of a distributed
+        // load, and the one `value_vector` integrates against.
+        value_vector(geom, |g, _| material.row(geom.cell, g)[phi], fe);
         Ok(())
     }
 

@@ -14,7 +14,7 @@ use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::Result;
 use crate::handle::Handle;
-use crate::models::kernel::MAX_CELL_DOFS;
+use crate::models::kernel::{gradient_matrix, gradient_vector, value_matrix, GradientCoefficient};
 use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
@@ -289,24 +289,7 @@ impl SubModelKind for HeatConduction {
         fe: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        let d = geom.space_dim;
-        let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
-        for g in 0..geom.n_gauss {
-            let dn = &mut dn_buf[..geom.n_nodes * d];
-            geom.dn_dx(g, dn)?; // [i * d + a]
-            let w = geom.det_j_w(g);
-            // The flux row, sliced once: its bounds were settled with the zone,
-            // so no node proves them again component by component.
-            let row = stress.row(geom.cell, g);
-            for i in 0..geom.n_nodes {
-                let mut s = 0.0;
-                for a in 0..d {
-                    s += dn[i * d + a] * row[lay[a] as usize];
-                }
-                fe[i] += s * w;
-            }
-        }
-        Ok(())
+        gradient_vector(geom, |g, a| stress.row(geom.cell, g)[lay[a] as usize], fe)
     }
 
     /// Linear conduction: the consistent tangent **is** the conductivity.
@@ -358,6 +341,9 @@ impl Domain for HeatConduction {
         CAPACITY_COMPONENTS
     }
 
+    /// `∫ ∇Nᵀ K ∇N`, with `K` read at the Gauss point — the constants and the
+    /// material axes of an oriented conductivity as much as an isotropic scalar:
+    /// a material field may vary inside a cell, and the law reads it there.
     fn element_matrix(
         &self,
         geoms: &[CellGeom],
@@ -365,9 +351,27 @@ impl Domain for HeatConduction {
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        element_stiffness(&geoms[0], material, lay, self.symmetry, ke)
+        let geom = &geoms[0];
+        let oriented = self.symmetry.has_frame();
+        gradient_matrix(
+            geom,
+            |g| {
+                let row = material.row(geom.cell, g);
+                Ok(if oriented {
+                    GradientCoefficient::Tensor(symmetry::transport_tensor_from(
+                        |k| row[lay.material[k] as usize],
+                        self.symmetry,
+                        geom.space_dim,
+                    )?)
+                } else {
+                    GradientCoefficient::Scalar(row[lay.material[0] as usize])
+                })
+            },
+            ke,
+        )
     }
 
+    /// `∫ ρ c_p Nᵀ N`, the heat capacity, `rho` and `cp` read at the Gauss point.
     fn element_mass(
         &self,
         geoms: &[CellGeom],
@@ -375,7 +379,29 @@ impl Domain for HeatConduction {
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        element_capacity(&geoms[0], material, lay, ke)
+        // `rho` and `cp` are the two optional components of the conduction
+        // contract (`CAPACITY_COMPONENTS`): the conductivity assembly never asks
+        // for them, the capacity cannot do without.
+        let slot = |slot: usize, what: &str| -> Result<usize> {
+            match lay.optional_material[slot] {
+                ABSENT_COMPONENT => Err(crate::error::PyrucastError::Message(format!(
+                    "HeatConduction capacity matrix: material component `{}` ({what}) is required",
+                    CAPACITY_COMPONENTS[slot]
+                ))),
+                i => Ok(i as usize),
+            }
+        };
+        let (rho, cp) = (slot(0, "density")?, slot(1, "specific heat")?);
+        let geom = &geoms[0];
+        value_matrix(
+            geom,
+            |g| {
+                let row = material.row(geom.cell, g);
+                row[rho] * row[cp]
+            },
+            ke,
+        );
+        Ok(())
     }
 }
 
@@ -425,190 +451,6 @@ impl Behavior for HeatConduction {
         }
         Ok(())
     }
-}
-
-/// Element kernel: local conductivity matrix of one cell,
-///   `K_local[i, j] = Σ_g k(g) · (∇N_i · ∇N_j)|_g · |J|_g · w_g`,
-/// written into `ke` (flat row-major, side `n_nodes`, `ke[i * n_nodes + j]`).
-/// Pure and sequential — driven in parallel by
-/// [`crate::models::kernel::assemble_block`].
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::SubElementField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel::assemble_block;
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[2.0]).unwrap());
-/// # use pyrucast::models::heat_conduction;
-/// # use pyrucast::models::ElementLayout;
-/// // The field is laid out in the contract's order: the table is the identity.
-/// let lay = ElementLayout { material: vec![0], optional_material: vec![], state: vec![] };
-/// // ∫ ∇Nᵀ k ∇N. A constant conductivity gives a singular matrix: a uniform
-/// // temperature field conducts nothing.
-/// let bloc = assemble_block(
-///     std::slice::from_ref(&zone), &support, &support,
-///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
-///     &mat, None,
-///     |geoms, m, _s, ke| heat_conduction::element_stiffness(
-///         &geoms[0], m, &lay, MaterialSymmetry::Isotropic, ke),
-/// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
-/// assert!(total.abs() < 1e-9);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn element_stiffness(
-    geom: &CellGeom,
-    material: &SubElementField,
-    lay: &ElementLayout,
-    symmetry: MaterialSymmetry,
-    ke: &mut [f64],
-) -> Result<()> {
-    let n_nodes = geom.n_nodes;
-    let space_dim = geom.space_dim;
-    // Everything is read at the Gauss point — the constants and the material
-    // axes of an oriented conductivity as much as an isotropic scalar: a
-    // material field may vary inside a cell, and the law reads it there.
-    let oriented = symmetry.has_frame();
-    let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
-    for g in 0..geom.n_gauss {
-        let dn = &mut dn_buf[..n_nodes * geom.space_dim];
-        geom.dn_dx(g, dn)?;
-        let det_j_w = geom.det_j_w(g);
-        let row = material.row(geom.cell, g);
-        let tensor = if oriented {
-            Some(symmetry::transport_tensor_from(
-                |k| row[lay.material[k] as usize],
-                symmetry,
-                space_dim,
-            )?)
-        } else {
-            None
-        };
-        match &tensor {
-            None => {
-                // The scalar conductivity, by the index the zone resolved.
-                let k = row[lay.material[0] as usize];
-                for i in 0..n_nodes {
-                    for j in 0..n_nodes {
-                        let mut grad_dot = 0.0;
-                        for a in 0..space_dim {
-                            grad_dot += dn[i * space_dim + a] * dn[j * space_dim + a];
-                        }
-                        ke[i * n_nodes + j] += k * grad_dot * det_j_w;
-                    }
-                }
-            }
-            // `∇N_iᵀ · K · ∇N_j` — the isotropic dot product is its `K = k·I` case.
-            Some(k3) => {
-                for i in 0..n_nodes {
-                    for j in 0..n_nodes {
-                        let mut acc = 0.0;
-                        for a in 0..space_dim {
-                            for b in 0..space_dim {
-                                acc += dn[i * space_dim + a] * k3[(a, b)] * dn[j * space_dim + b];
-                            }
-                        }
-                        ke[i * n_nodes + j] += acc * det_j_w;
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Element kernel: local **heat-capacity** (mass) matrix of one cell,
-///   `C_local[i, j] = Σ_g ρ·cp · N_i N_j · |J|_g · w_g`,
-/// written into `ke` (flat row-major, side `n_nodes`, `ke[i * n_nodes + j]`).
-/// Density `rho` and specific heat `cp` are read at every Gauss point. Pure and
-/// sequential.
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::SubElementField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel::assemble_block;
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["rho".into(), "cp".into()], &[3.0, 4.0]).unwrap());
-/// # use pyrucast::models::heat_conduction;
-/// # use pyrucast::models::ElementLayout;
-/// // `rho` and `cp` are the conduction contract's two **optional**
-/// // components: the conductivity never asks for them, the capacity does.
-/// let lay = ElementLayout {
-///     material: vec![], optional_material: vec![0, 1], state: vec![],
-/// };
-/// // ∫ ρ c_p Nᵀ N: the thermal capacity. Its sum is ρ·c_p × area —
-/// // the capacity of the whole cell.
-/// let bloc = assemble_block(
-///     std::slice::from_ref(&zone), &support, &support,
-///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
-///     &mat, None,
-///     |geoms, m, _s, ke| heat_conduction::element_capacity(&geoms[0], m, &lay, ke),
-/// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
-/// assert!((total - 3.0 * 4.0 * 0.5).abs() < 1e-9);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn element_capacity(
-    geom: &CellGeom,
-    material: &SubElementField,
-    lay: &ElementLayout,
-    ke: &mut [f64],
-) -> Result<()> {
-    let n_nodes = geom.n_nodes;
-    // `rho` and `cp` are the two optional components of the conduction contract
-    // (`CAPACITY_COMPONENTS`): the conductivity assembly never asks for them,
-    // the capacity cannot do without.
-    let slot = |slot: usize, what: &str| -> Result<usize> {
-        match lay.optional_material[slot] {
-            ABSENT_COMPONENT => Err(crate::error::PyrucastError::Message(format!(
-                "HeatConduction capacity matrix: material component `{}` ({what}) is required",
-                CAPACITY_COMPONENTS[slot]
-            ))),
-            i => Ok(i as usize),
-        }
-    };
-    let (rho, cp) = (slot(0, "density")?, slot(1, "specific heat")?);
-    for g in 0..geom.n_gauss {
-        let n = geom.n_at_g(g);
-        let row = material.row(geom.cell, g);
-        let w = geom.det_j_w(g) * row[rho] * row[cp];
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                ke[i * n_nodes + j] += n[i] * n[j] * w;
-            }
-        }
-    }
-    Ok(())
 }
 
 // ─── Unit tests ────────────────────────────────────────────────────────────

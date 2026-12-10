@@ -119,10 +119,11 @@ Une conductivité orthotrope, d'axe principal `(0,6 ; 0,8)` :
 ## Côté Rust
 
 `HeatConduction` (`src/models/heat_conduction.rs`) garde son sous-espace et sa
-`MaterialSymmetry`. Les matrices élémentaires sont des fonctions pures,
-`element_stiffness` et `element_capacity`, qui lisent le matériau ligne par
-ligne aux points de Gauss par les indices résolus une fois par zone
-(`ElementLayout`). Le tenseur orienté est construit par
+`MaterialSymmetry`. Ses calculs par maille passent par les fonctions communes de
+`models::kernel` : `gradient_matrix` pour la conductivité, `value_matrix` pour
+la capacité et `gradient_vector` pour les forces internes. La conduction ne leur
+donne que son coefficient, lu au point de Gauss par les indices résolus une fois
+par zone (`ElementLayout`). Le tenseur orienté est construit par
 `src/models/symmetry.rs`, le même code que pour la diffusion et l'élasticité.
 
 Le même problème que l'exemple, en Rust :

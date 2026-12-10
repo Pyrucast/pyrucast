@@ -57,6 +57,7 @@ use crate::containers::model::{Model, SubModel};
 use crate::dump::DumpOptions;
 use crate::error::Result;
 use crate::handle::Handle;
+use crate::models::kernel::value_vector;
 use crate::models::transfer::{
     ambient_name, coefficient_name, exchange_matrix, physics_slice, target_pairs,
 };
@@ -236,22 +237,14 @@ impl SubModelKind for BoundaryTransfer {
         fe: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        let n = lay.len();
-        for g in 0..geom.n_gauss {
-            let shape = geom.n_at_g(g);
-            let w = geom.det_j_w(g);
-            let a = primal.row(geom.cell, g);
-            let h = material.row(geom.cell, g);
-            for v in 0..n {
-                let hw = h[mat[v] as usize] * a[lay[v] as usize] * w;
-                if hw == 0.0 {
-                    continue;
-                }
-                for i in 0..geom.n_nodes {
-                    fe[i * n + v] += hw * shape[i];
-                }
-            }
-        }
+        value_vector(
+            geom,
+            |g, v| {
+                let (a, h) = (primal.row(geom.cell, g), material.row(geom.cell, g));
+                h[mat[v] as usize] * a[lay[v] as usize]
+            },
+            fe,
+        );
         Ok(())
     }
 
@@ -306,16 +299,8 @@ impl Domain for BoundaryTransfer {
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
-        let mat = material;
-        exchange_matrix(
-            geom,
-            geom,
-            mat,
-            &lay.material[..self.components.len()],
-            1.0,
-            ke,
-        );
+        let coefficients = &lay.material[..self.components.len()];
+        exchange_matrix(&geoms[0], material, coefficients, 1.0, ke);
         Ok(())
     }
 }
@@ -337,20 +322,14 @@ impl BoundaryTransfer {
     ) {
         let geom = &geoms[0];
         let n = self.components.len();
-        for g in 0..geom.n_gauss {
-            let shape = geom.n_at_g(g);
-            let w = geom.det_j_w(g);
-            let row = material.row(geom.cell, g);
-            for v in 0..n {
-                let hw = row[lay.material[v] as usize] * row[lay.material[n + v] as usize] * w;
-                if hw == 0.0 {
-                    continue;
-                }
-                for i in 0..geom.n_nodes {
-                    fe[i * n + v] += hw * shape[i];
-                }
-            }
-        }
+        value_vector(
+            geom,
+            |g, v| {
+                let row = material.row(geom.cell, g);
+                row[lay.material[v] as usize] * row[lay.material[n + v] as usize]
+            },
+            fe,
+        );
     }
 }
 

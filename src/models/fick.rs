@@ -53,7 +53,7 @@ use crate::containers::model::SubModel;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::MAX_CELL_DOFS;
+use crate::models::kernel::{gradient_matrix, gradient_vector, value_matrix, GradientCoefficient};
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
@@ -308,24 +308,7 @@ impl SubModelKind for Fick {
         fe: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        let d = geom.space_dim;
-        let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
-        for g in 0..geom.n_gauss {
-            let dn = &mut dn_buf[..geom.n_nodes * d];
-            geom.dn_dx(g, dn)?;
-            let w = geom.det_j_w(g);
-            // The flux row, sliced once: its bounds were settled with the zone,
-            // so no node proves them again component by component.
-            let row = stress.row(geom.cell, g);
-            for i in 0..geom.n_nodes {
-                let mut s = 0.0;
-                for a in 0..d {
-                    s += dn[i * d + a] * row[lay[a] as usize];
-                }
-                fe[i] += s * w;
-            }
-        }
-        Ok(())
+        gradient_vector(geom, |g, a| stress.row(geom.cell, g)[lay[a] as usize], fe)
     }
 
     /// Linear diffusion: the consistent tangent **is** the diffusivity matrix.
@@ -387,6 +370,9 @@ impl Domain for Fick {
         STORAGE_COMPONENTS
     }
 
+    /// `∫ ∇Nᵀ D ∇N`, with `D` read at the Gauss point, the axes of an oriented
+    /// diffusivity included: a material field may vary inside a cell. The zone
+    /// resolved `D_<species>` once: this reads `lay.material`, never a name.
     fn element_matrix(
         &self,
         geoms: &[CellGeom],
@@ -394,9 +380,28 @@ impl Domain for Fick {
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        element_stiffness(&geoms[0], material, lay, self.symmetry, ke)
+        let geom = &geoms[0];
+        let oriented = self.symmetry.has_frame();
+        gradient_matrix(
+            geom,
+            |g| {
+                let row = material.row(geom.cell, g);
+                Ok(if oriented {
+                    GradientCoefficient::Tensor(symmetry::transport_tensor_from(
+                        |k| row[lay.material[k] as usize],
+                        self.symmetry,
+                        geom.space_dim,
+                    )?)
+                } else {
+                    GradientCoefficient::Scalar(row[lay.material[0] as usize])
+                })
+            },
+            ke,
+        )
     }
 
+    /// `∫ poro Nᵀ N`, the storage, `poro` read at the Gauss point: a storage
+    /// coefficient may vary inside a cell.
     fn element_mass(
         &self,
         geoms: &[CellGeom],
@@ -404,7 +409,21 @@ impl Domain for Fick {
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        element_storage(&geoms[0], material, lay, ke)
+        // `poro` is optional: the diffusion assembly never asks for it, the
+        // storage matrix cannot do without.
+        let poro = match lay.optional_material[0] {
+            ABSENT_COMPONENT => {
+                return Err(PyrucastError::Message(
+                    "Fick storage matrix: material component `poro` (storage coefficient) is \
+                     required"
+                        .into(),
+                ))
+            }
+            i => i as usize,
+        };
+        let geom = &geoms[0];
+        value_matrix(geom, |g| material.row(geom.cell, g)[poro], ke);
+        Ok(())
     }
 }
 
@@ -452,179 +471,6 @@ impl Behavior for Fick {
         }
         Ok(())
     }
-}
-
-/// Element kernel: local diffusion matrix of one cell,
-/// `K[i, j] = Σ_g ∇N_iᵀ · D · ∇N_j · |J|_g · w_g`, written into `ke` (flat
-/// row-major, side `n_nodes`). Pure and sequential — driven in parallel by
-/// [`crate::models::kernel::assemble_block`].
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::SubElementField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel::assemble_block;
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["D_H2".into()], &[2.0]).unwrap());
-/// # use pyrucast::models::fick;
-/// # use pyrucast::models::ElementLayout;
-/// // The field is laid out in the contract's order: the table is the identity.
-/// let lay = ElementLayout { material: vec![0], optional_material: vec![], state: vec![] };
-/// // The same Laplacian as the conduction, with the species' diffusivity.
-/// let bloc = assemble_block(
-///     std::slice::from_ref(&zone), &support, &support,
-///     vec!["j_H2".into()], vec!["c_H2".into()], DofOrdering::NodesThenVars, Symmetry::Full,
-///     &mat, None,
-///     |geoms, m, _s, ke| fick::element_stiffness(
-///         &geoms[0], m, &lay, MaterialSymmetry::Isotropic, ke),
-/// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
-/// assert!(total.abs() < 1e-9); // a uniform concentration does not diffuse
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn element_stiffness(
-    geom: &CellGeom,
-    material: &SubElementField,
-    lay: &ElementLayout,
-    symmetry: MaterialSymmetry,
-    ke: &mut [f64],
-) -> Result<()> {
-    let n_nodes = geom.n_nodes;
-    let space_dim = geom.space_dim;
-    // Everything is read at the Gauss point, the axes of an oriented
-    // diffusivity included: a material field may vary inside a cell. The
-    // zone resolved `D_<species>` once: this reads `lay.material`, never a name.
-    let oriented = symmetry.has_frame();
-    let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
-    for g in 0..geom.n_gauss {
-        let dn = &mut dn_buf[..n_nodes * geom.space_dim];
-        geom.dn_dx(g, dn)?;
-        let det_j_w = geom.det_j_w(g);
-        let row = material.row(geom.cell, g);
-        let tensor = if oriented {
-            Some(symmetry::transport_tensor_from(
-                |k| row[lay.material[k] as usize],
-                symmetry,
-                space_dim,
-            )?)
-        } else {
-            None
-        };
-        match &tensor {
-            None => {
-                let d = row[lay.material[0] as usize];
-                for i in 0..n_nodes {
-                    for j in 0..n_nodes {
-                        let mut grad_dot = 0.0;
-                        for a in 0..space_dim {
-                            grad_dot += dn[i * space_dim + a] * dn[j * space_dim + a];
-                        }
-                        ke[i * n_nodes + j] += d * grad_dot * det_j_w;
-                    }
-                }
-            }
-            Some(d3) => {
-                for i in 0..n_nodes {
-                    for j in 0..n_nodes {
-                        let mut acc = 0.0;
-                        for a in 0..space_dim {
-                            for b in 0..space_dim {
-                                acc += dn[i * space_dim + a] * d3[(a, b)] * dn[j * space_dim + b];
-                            }
-                        }
-                        ke[i * n_nodes + j] += acc * det_j_w;
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Element kernel: local **storage** (mass) matrix of one cell,
-/// `C[i, j] = Σ_g poro · N_i N_j · |J|_g · w_g`. Same `ke` layout as
-/// [`element_stiffness`].
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::SubElementField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel::assemble_block;
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["poro".into()], &[3.0]).unwrap());
-/// # use pyrucast::models::fick;
-/// # use pyrucast::models::ElementLayout;
-/// // `poro` is the Fick contract's only **optional** component.
-/// let lay = ElementLayout {
-///     material: vec![], optional_material: vec![0], state: vec![],
-/// };
-/// // The counterpart of the thermal capacity, for mass transport.
-/// let bloc = assemble_block(
-///     std::slice::from_ref(&zone), &support, &support,
-///     vec!["j_H2".into()], vec!["c_H2".into()], DofOrdering::NodesThenVars, Symmetry::Full,
-///     &mat, None,
-///     |geoms, m, _s, ke| fick::element_storage(&geoms[0], m, &lay, ke),
-/// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
-/// assert!((total - 3.0 * 0.5).abs() < 1e-9);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn element_storage(
-    geom: &CellGeom,
-    material: &SubElementField,
-    lay: &ElementLayout,
-    ke: &mut [f64],
-) -> Result<()> {
-    let n_nodes = geom.n_nodes;
-    // `poro` is optional: the diffusion assembly never asks for it, the storage
-    // matrix cannot do without.
-    let poro =
-        match lay.optional_material[0] {
-            ABSENT_COMPONENT => return Err(PyrucastError::Message(
-                "Fick storage matrix: material component `poro` (storage coefficient) is required"
-                    .into(),
-            )),
-            i => i as usize,
-        };
-    for g in 0..geom.n_gauss {
-        let n = geom.n_at_g(g);
-        // Read at the point: a storage coefficient may vary inside a cell.
-        let det_j_w = geom.det_j_w(g) * material.row(geom.cell, g)[poro];
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                ke[i * n_nodes + j] += n[i] * n[j] * det_j_w;
-            }
-        }
-    }
-    Ok(())
 }
 
 crate::physics_operator! {

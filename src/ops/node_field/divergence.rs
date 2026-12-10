@@ -34,8 +34,7 @@ use crate::models::continuum::internal_force::{
     continuum_internal_force_element, continuum_internal_force_element_full, full_matrix_reads,
     voigt_matrix_reads,
 };
-use crate::models::kernel::MAX_CELL_DOFS;
-use crate::models::kernel::{self, CellGeom};
+use crate::models::kernel;
 use crate::ops::element_field::gradient::AXES;
 
 /// Weak divergence `div A` of the quantity `prefix` carried by `field` (see
@@ -187,7 +186,10 @@ fn divergence_zone(field: &Handle<SubElementField>, prefix: &str) -> Result<SubN
         duals,
         |geoms, fe| {
             if is_vector {
-                divergence_element(geoms, &f, &lay, fe)
+                // The weak divergence of a vector, `∫ ∇Nᵢ · F`: the transpose of
+                // the gradient, one output component `div_<prefix>` per node.
+                let geom = &geoms[0];
+                kernel::gradient_vector(geom, |g, a| f.row(geom.cell, g)[lay[a] as usize], fe)
             } else if is_full {
                 continuum_internal_force_element_full(geoms, &f, &lay, fe)
             } else {
@@ -195,38 +197,6 @@ fn divergence_zone(field: &Handle<SubElementField>, prefix: &str) -> Result<SubN
             }
         },
     )
-}
-
-/// Element kernel of the weak divergence of a vector: `fe[i] = Σ_g (∇N_i · F_g)
-/// |J| w`, the single output component `div_<prefix>` per node (`n_dual = 1`). It is the transpose
-/// of the gradient, so it plugs into the
-/// [`crate::models::kernel::scatter_to_nodes`] driver exactly like a physics'
-/// `internal_force_element`.
-fn divergence_element(
-    geoms: &[CellGeom],
-    field: &SubElementField,
-    lay: &[u32],
-    fe: &mut [f64],
-) -> Result<()> {
-    let geom = &geoms[0];
-    let d = geom.space_dim;
-    let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
-    for g in 0..geom.n_gauss {
-        let dn = &mut dn_buf[..geom.n_nodes * d]; // [i * d + a]
-        geom.dn_dx(g, dn)?;
-        let det_j_w = geom.det_j_w(g);
-        // The point's row, settled once: it used to be read by name, and re-bounded,
-        // for every component of every node of every point.
-        let row = field.row(geom.cell, g);
-        for i in 0..geom.n_nodes {
-            let mut grad_dot_f = 0.0;
-            for a in 0..d {
-                grad_dot_f += dn[i * d + a] * row[lay[a] as usize];
-            }
-            fe[i] += grad_dot_f * det_j_w;
-        }
-    }
-    Ok(())
 }
 
 // ─── Unit tests ────────────────────────────────────────────────────────────

@@ -79,6 +79,7 @@ use crate::coords::Coords;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::kernel::value_vector;
 use crate::models::transfer::{
     coefficient_name, exchange_matrix, jump_name, physics_slice, target_pairs,
 };
@@ -374,22 +375,14 @@ impl SubModelKind for InterfaceTransfer {
         fe: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        let n = lay.len();
-        for g in 0..geom.n_gauss {
-            let shape = geom.n_at_g(g);
-            let w = geom.det_j_w(g);
-            let saut = jump.row(geom.cell, g);
-            let h = material.row(geom.cell, g);
-            for v in 0..n {
-                let hw = h[mat[v] as usize] * saut[lay[v] as usize] * w;
-                if hw == 0.0 {
-                    continue;
-                }
-                for i in 0..geom.n_nodes {
-                    fe[i * n + v] += hw * shape[i];
-                }
-            }
-        }
+        value_vector(
+            geom,
+            |g, v| {
+                let (jump, h) = (jump.row(geom.cell, g), material.row(geom.cell, g));
+                h[mat[v] as usize] * jump[lay[v] as usize]
+            },
+            fe,
+        );
         Ok(())
     }
 
@@ -430,9 +423,7 @@ impl Domain for InterfaceTransfer {
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
-        let mat = material;
-        exchange_matrix(geom, geom, mat, &lay.material, 1.0, ke);
+        exchange_matrix(&geoms[0], material, &lay.material, 1.0, ke);
         Ok(())
     }
 
@@ -442,13 +433,13 @@ impl Domain for InterfaceTransfer {
         &self,
         _kind: MatrixKind,
         row_geoms: &[CellGeom],
-        col_geoms: &[CellGeom],
+        _col_geoms: &[CellGeom],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        let mat = material;
-        exchange_matrix(&row_geoms[0], &col_geoms[0], mat, &lay.material, -1.0, ke);
+        // The facing cell's shape values are the row cell's: see `exchange_matrix`.
+        exchange_matrix(&row_geoms[0], material, &lay.material, -1.0, ke);
         Ok(())
     }
 }
