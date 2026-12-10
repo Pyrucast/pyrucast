@@ -68,7 +68,7 @@ use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuard};
+use crate::handle::Handle;
 use crate::models::relations::{Relations, Term};
 use crate::models::tensor::primal_name;
 use crate::models::transfer::component_of;
@@ -286,29 +286,24 @@ impl Contact {
             (slaves.coords(), slaves.connectivity().to_vec())
         };
         // `u` at every node a pairing may reach — the slaves and every master
-        // node — read once, before the projection, its components resolved
-        // once; a node at rest is left out.
+        // node — read once, before the projection.
         let components = self.relations.components();
-        let mut displaced: HashMap<NodeId, [f64; 3]> = HashMap::new();
-        {
-            let view = displacement.view();
-            let primals: Vec<String> = components.iter().map(|(p, _)| p.clone()).collect();
-            let reads = view.resolve_reads(&primals);
-            let masters: Vec<ReadGuard<SubMesh>> = self.masters.iter().map(|z| z.read()).collect();
-            let reached = slave_ids
+        let mut displaced: HashMap<NodeId, Vec<f64>> = HashMap::new();
+        let master_nodes: Vec<NodeId> = self
+            .masters
+            .iter()
+            .flat_map(|sm| sm.read().connectivity().to_vec())
+            .collect();
+        for &node in slave_ids.iter().chain(&master_nodes) {
+            if displaced.contains_key(&node) {
+                continue;
+            }
+            let u: Vec<f64> = components
                 .iter()
-                .chain(masters.iter().flat_map(|z| z.connectivity()));
-            for &node in reached {
-                if displaced.contains_key(&node) {
-                    continue;
-                }
-                let mut u = [0.0; 3];
-                for (k, ua) in u.iter_mut().enumerate().take(primals.len()) {
-                    *ua = view.value_at_slot(node, k, &reads).unwrap_or(0.0);
-                }
-                if u != [0.0; 3] {
-                    displaced.insert(node, u);
-                }
+                .map(|(primal, _)| displacement.value_opt(node, primal).unwrap_or(0.0))
+                .collect();
+            if u.iter().any(|&v| v != 0.0) {
+                displaced.insert(node, u);
             }
         }
         let (offsets, terms, gaps) = pair(
@@ -459,7 +454,7 @@ fn pair(
     slave_ids: &[NodeId],
     master: &Mesh,
     smooth_normals: bool,
-    displaced: &HashMap<NodeId, [f64; 3]>,
+    displaced: &HashMap<NodeId, Vec<f64>>,
 ) -> Result<(Vec<usize>, Vec<Term>, Vec<f64>)> {
     let at = |c: &crate::coords::Coords, n: NodeId| -> Result<Vec<f64>> {
         let mut x = c.position(n)?.to_vec();
@@ -479,16 +474,18 @@ fn pair(
             .collect::<Result<_>>()?
     };
     let projections = project_points_at(master, &points, smooth_normals, at)?;
-    // Sized first: per slave node and component, `+nₖ` on the slave node,
-    // then `−Nᵢ·nₖ` on each master node.
+    let mut offsets = Vec::with_capacity(projections.len() + 1);
+    offsets.push(0);
+    // Sized first, as the relations keep it: per slave node and component,
+    // `+nₖ` on the slave node, then `−Nᵢ·nₖ` on each master node.
     let n_terms = projections
         .iter()
         .map(|p| p.normal.len() * (1 + p.nodes.len()))
         .sum();
-    let mut offsets = Vec::with_capacity(projections.len() + 1);
-    offsets.push(0);
     let mut terms = Vec::with_capacity(n_terms);
-    for (p, &s) in projections.iter().zip(slave_ids) {
+    let mut gaps = Vec::with_capacity(projections.len());
+    let c = coords.read();
+    for (p, &s) in projections.into_iter().zip(slave_ids) {
         for (component, &n_k) in p.normal.iter().enumerate() {
             terms.push(Term {
                 node: s,
@@ -504,31 +501,22 @@ fn pair(
             }
         }
         offsets.push(terms.len());
-    }
-    let gaps = if displaced.is_empty() {
-        projections.iter().map(|p| p.gap).collect()
-    } else {
-        // The gap of each pairing, on `X`.
-        let c = coords.read();
-        let mut gaps = Vec::with_capacity(projections.len());
-        for (p, &s) in projections.iter().zip(slave_ids) {
-            let mut point = [0.0; 3];
+        gaps.push(if displaced.is_empty() {
+            p.gap
+        } else {
+            // The gap of this pairing, on `X`.
+            let x_s = c.position(s)?;
+            let mut point = vec![0.0; x_s.len()];
             for (&n, &w) in p.nodes.iter().zip(&p.weights) {
                 for (pa, xa) in point.iter_mut().zip(c.position(n)?) {
                     *pa += w * xa;
                 }
             }
-            gaps.push(
-                c.position(s)?
-                    .iter()
-                    .zip(&point)
-                    .zip(&p.normal)
-                    .map(|((x_s, x_p), n_a)| (x_s - x_p) * n_a)
-                    .sum(),
-            );
-        }
-        gaps
-    };
+            (0..x_s.len())
+                .map(|a| (x_s[a] - point[a]) * p.normal[a])
+                .sum()
+        });
+    }
     Ok((offsets, terms, gaps))
 }
 

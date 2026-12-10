@@ -168,18 +168,13 @@ impl Relations {
             );
             m.coords()
         };
-        // The nodes each component cites, in one pass over the terms, each
-        // list sized first.
-        let mut counts = vec![0; components.len()];
-        for t in &terms {
-            counts[t.component] += 1;
-        }
-        let mut cited: Vec<Vec<NodeId>> = counts.into_iter().map(Vec::with_capacity).collect();
-        for t in &terms {
-            cited[t.component].push(t.node);
-        }
         let mut columns: Vec<Handle<SubMesh>> = Vec::with_capacity(components.len());
-        for mut nodes in cited {
+        for k in 0..components.len() {
+            let mut nodes: Vec<NodeId> = terms
+                .iter()
+                .filter(|t| t.component == k)
+                .map(|t| t.node)
+                .collect();
             // A block support lists each node once.
             nodes.sort_unstable();
             nodes.dedup();
@@ -350,75 +345,35 @@ impl Relations {
     /// - **`Cᵀ`**: rows `(node, dual)`, columns `(multiplier, MULTIPLIER)`:
     ///   the force `aₖ · λ` in the dual row.
     pub(crate) fn blocks(&self) -> Vec<SubMatrix> {
-        let n_rows = self.relation_count();
-        // The triplets of every component in one pass over the terms, sized
-        // first: one variable per side, so the row is the relation's index and
-        // the column the node's rank in the component's zone.
-        let (triplets, shapes) = {
-            let m = self.multipliers.read();
-            // Two components may share a zone: two read guards on one object,
-            // which the lock allows (see `handle.rs`, Concurrency).
-            let columns: Vec<ReadGuard<SubMesh>> =
-                self.columns.iter().map(|zone| zone.read()).collect();
-            let ranks: Vec<&HashMap<NodeId, usize>> =
-                columns.iter().map(|s| s.node_index()).collect();
-            let mut counts = vec![0; self.components.len()];
-            for t in &self.terms {
-                counts[t.component] += 1;
-            }
-            let mut triplets: Vec<(Vec<usize>, Vec<usize>, Vec<f64>)> = counts
-                .into_iter()
-                .map(|n| {
-                    (
-                        Vec::with_capacity(n),
-                        Vec::with_capacity(n),
-                        Vec::with_capacity(n),
-                    )
-                })
-                .collect();
-            for r in 0..n_rows {
-                for t in self.relation(r) {
-                    let (rows, cols, values) = &mut triplets[t.component];
-                    rows.push(r);
-                    cols.push(ranks[t.component][&t.node]);
-                    values.push(t.coefficient);
-                }
-            }
-            // Neither block is symmetric alone; the pair is, under one
-            // identity. It folds in both zones and both names: another
-            // component differs by its names, another sub-model by its
-            // multiplier nodes.
-            let rows_hash = hash_nodes(FNV_SEED, m.connectivity());
-            let shapes: Vec<_> = self
-                .components
-                .iter()
-                .zip(&columns)
-                .map(|((primal, dual), s)| {
-                    let h = hash_nodes(rows_hash, s.connectivity());
-                    let (id_c, id_ct) = mint_pair(hash_name(hash_name(h, primal), dual));
-                    (s.connectivity().len(), id_c, id_ct)
-                })
-                .collect();
-            (triplets, shapes)
-        };
-        // The guards are released: `from_coo` reads the zones again.
         let mut blocks = Vec::with_capacity(2 * self.components.len());
-        for ((((primal, dual), columns), (rows, cols, values)), (n_cols, id_c, id_ct)) in self
-            .components
-            .iter()
-            .zip(&self.columns)
-            .zip(triplets)
-            .zip(shapes)
+        for (k, ((primal, dual), columns)) in self.components.iter().zip(&self.columns).enumerate()
         {
-            let c = CooMatrix::try_from_triplets(
-                n_rows,
-                n_cols,
-                rows.clone(),
-                cols.clone(),
-                values.clone(),
-            )
-            .expect(BLOCK);
-            let ct = CooMatrix::try_from_triplets(n_cols, n_rows, cols, rows, values).expect(BLOCK);
+            let (c, ct, id_c, id_ct) = {
+                let (m, s) = (self.multipliers.read(), columns.read());
+                let (n_rows, n_cols) = (m.connectivity().len(), s.connectivity().len());
+                let (mut c, mut ct) = (
+                    CooMatrix::new(n_rows, n_cols),
+                    CooMatrix::new(n_cols, n_rows),
+                );
+                // One variable per side: a local index is the node's rank in
+                // its zone, and the row is the relation's own index.
+                let index = s.node_index();
+                for r in 0..n_rows {
+                    for t in self.relation(r).iter().filter(|t| t.component == k) {
+                        let col = index[&t.node];
+                        c.push(r, col, t.coefficient);
+                        ct.push(col, r, t.coefficient);
+                    }
+                }
+                // Neither block is symmetric alone; the pair is, under one
+                // identity. It folds in both zones and both names: another
+                // component differs by its names, another sub-model by its
+                // multiplier nodes.
+                let h = hash_nodes(hash_nodes(FNV_SEED, m.connectivity()), s.connectivity());
+                let (id_c, id_ct) = mint_pair(hash_name(hash_name(h, primal), dual));
+                (c, ct, id_c, id_ct)
+            };
+            // The guards are released: `from_coo` reads the zones again.
             let mut c = SubMatrix::from_coo(
                 self.multipliers.clone(),
                 columns.clone(),
@@ -472,6 +427,8 @@ impl Relations {
             wanted.push(MULTIPLIER.into());
             let reads = view.resolve_reads(&wanted);
             let m = self.multipliers.read();
+            // Two components may share a zone: two read guards on one object,
+            // which the lock allows (see `handle.rs`, Concurrency).
             let columns: Vec<ReadGuard<SubMesh>> =
                 self.columns.iter().map(|zone| zone.read()).collect();
             let ranks: Vec<&HashMap<NodeId, usize>> =
