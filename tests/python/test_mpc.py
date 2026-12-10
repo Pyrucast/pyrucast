@@ -40,8 +40,8 @@ def test_mpc_difference_relation_recovers_linear_solution():
     c, nodes, fes, materials = _heat_bar()
 
     imposed0 = pyrucast.mesh.poi1_from_nodes([nodes[0]])
-    cible = pyrucast.model.heat_conduction(fes)
-    dirichlet = pyrucast.model.dirichlet(imposed0, cible, "T")
+    target = pyrucast.model.heat_conduction(fes)
+    dirichlet = pyrucast.model.dirichlet(imposed0, target, "T")
     dir_mult = dirichlet.multiplier_mesh().node(0, 0, 0)
 
     base = pyrucast.model.heat_conduction(fes)
@@ -78,10 +78,10 @@ def test_single_term_mpc_matches_dirichlet():
         _c, nodes, fes, materials = _heat_bar()
         left = pyrucast.mesh.poi1_from_nodes([nodes[0]])
         right = pyrucast.mesh.poi1_from_nodes([nodes[-1]])
-        cible = pyrucast.model.heat_conduction(fes)
-        at_left = pyrucast.model.dirichlet(left, cible, "T")
-        at_right = pyrucast.model.dirichlet(right, cible, "T")
-        model = cible | at_left | at_right
+        target = pyrucast.model.heat_conduction(fes)
+        at_left = pyrucast.model.dirichlet(left, target, "T")
+        at_right = pyrucast.model.dirichlet(right, target, "T")
+        model = target | at_left | at_right
         rhs = at_left.constraint_rhs([(nodes[0], 0.0)]) | at_right.constraint_rhs(
             [(nodes[-1], 1.0)]
         )
@@ -93,10 +93,10 @@ def test_single_term_mpc_matches_dirichlet():
         _c, nodes, fes, materials = _heat_bar()
         left = pyrucast.mesh.poi1_from_nodes([nodes[0]])
         right = pyrucast.mesh.poi1_from_nodes([nodes[-1]])
-        cible = pyrucast.model.heat_conduction(fes)
-        at_left = pyrucast.model.dirichlet(left, cible, "T")
-        relation = pyrucast.model.mpc([(right, "T", 1.0)], cible)
-        model = cible | at_left | relation
+        target = pyrucast.model.heat_conduction(fes)
+        at_left = pyrucast.model.dirichlet(left, target, "T")
+        relation = pyrucast.model.mpc([(right, "T", 1.0)], target)
+        model = target | at_left | relation
         rhs = at_left.constraint_rhs([(nodes[0], 0.0)]) | relation.constraint_rhs(
             [(nodes[-1], 1.0)]
         )
@@ -120,8 +120,8 @@ def test_constraint_rhs_helper_builds_second_member():
     _, nodes, fes, materials = _heat_bar()
 
     imposed0 = pyrucast.mesh.poi1_from_nodes([nodes[0]])
-    cible = pyrucast.model.heat_conduction(fes)
-    dirichlet = pyrucast.model.dirichlet(imposed0, cible, "T")
+    target = pyrucast.model.heat_conduction(fes)
+    dirichlet = pyrucast.model.dirichlet(imposed0, target, "T")
 
     base = pyrucast.model.heat_conduction(fes)
     mesh_last = pyrucast.mesh.poi1_from_nodes([nodes[-1]])
@@ -192,15 +192,15 @@ def test_mpc_elimination_matches_lagrange():
     c, nodes, fes, materials = _heat_bar()
 
     imposed0 = pyrucast.mesh.poi1_from_nodes([nodes[0]])
-    cible = pyrucast.model.heat_conduction(fes)
-    dirichlet = pyrucast.model.dirichlet(imposed0, cible, "T")
+    target = pyrucast.model.heat_conduction(fes)
+    dirichlet = pyrucast.model.dirichlet(imposed0, target, "T")
     dir_mult = dirichlet.multiplier_mesh().node(0, 0, 0)
 
     mesh4 = pyrucast.mesh.poi1_from_nodes([nodes[4]])
     mesh2 = pyrucast.mesh.poi1_from_nodes([nodes[2]])
     mpc = pyrucast.model.mpc(
         [(mesh4, "T", 2.0), (mesh2, "T", -1.0)],
-        cible,
+        target,
     )
     mpc_mult = mpc.multiplier_mesh().node(0, 0, 0)
 
@@ -231,16 +231,16 @@ def test_a_zone_given_to_a_constraint_stays_free(constraint):
     """The relations copy the node ids of the zone they are given: the zone
     may grow afterwards, and the assembled stiffness does not see it."""
     c, nodes, fes, materials = _heat_bar()
-    cible = pyrucast.model.heat_conduction(fes)
+    target = pyrucast.model.heat_conduction(fes)
     zone = pyrucast.mesh.poi1_from_nodes(nodes[:2])
     if constraint == "dirichlet":
-        held = pyrucast.model.dirichlet(zone, cible, "T")
+        held = pyrucast.model.dirichlet(zone, target, "T")
     else:
-        held = pyrucast.model.mpc([(zone, "T", 1.0)], cible)
+        held = pyrucast.model.mpc([(zone, "T", 1.0)], target)
 
     outside = c.add_node([2.0])  # a node of no cell of the bar
     zone.unit().add_cell([outside])
-    k = pyrucast.matrix.stiffness(cible | held, materials)
+    k = pyrucast.matrix.stiffness(target | held, materials)
     # The 5 temperatures of the bar and the 2 multipliers: nothing on `outside`.
     assert k.n_cols == N_ELEMS + 1 + 2
     assert all(node != outside.id for node, _ in k.col_dofs())
@@ -250,7 +250,7 @@ def test_the_multipliers_are_one_sealed_zone():
     """However many zones the terms span, the multipliers of a constraint
     are one zone of their own, sealed, one node per relation."""
     _, nodes, fes, _ = _heat_bar()
-    cible = pyrucast.model.heat_conduction(fes)
+    target = pyrucast.model.heat_conduction(fes)
     first = pyrucast.mesh.poi1_from_nodes(nodes[:1]) | pyrucast.mesh.poi1_from_nodes(
         nodes[1:2]
     )
@@ -258,7 +258,7 @@ def test_the_multipliers_are_one_sealed_zone():
         nodes[3:4]
     )
     assert len(first) == 2
-    held = pyrucast.model.mpc([(first, "T", 1.0), (second, "T", -1.0)], cible)
+    held = pyrucast.model.mpc([(first, "T", 1.0), (second, "T", -1.0)], target)
     multipliers = held.multiplier_mesh()
     assert len(multipliers) == 1
     assert multipliers.unit().cell_count == 2

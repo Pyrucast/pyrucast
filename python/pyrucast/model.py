@@ -11,7 +11,7 @@ one sub-model per subspace. A one-zone support gives the unit case, an N-zone
 support gives N zones. Heterogeneous physics are composed with ``|``:
 
 
-    modele = model.heat_conduction(fes) | model.dirichlet(...)
+    m = model.heat_conduction(fes) | model.dirichlet(...)
 
 None of the declarations is exposed as a method: their first argument is the
 support the model covers, not a subject being transformed. ``update_contact``

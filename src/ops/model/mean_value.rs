@@ -32,12 +32,12 @@ use crate::models::RelationSense;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// let cible = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+/// let target = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
 /// // The mean temperature of an edge, whatever its shape along it.
-/// let edge = mesh::border(&maillage, None)?;
-/// let mean = model::mean_value(&edge, &cible, "T", RelationSense::Equality)?;
+/// let edge = mesh::border(&body, None)?;
+/// let mean = model::mean_value(&edge, &target, "T", RelationSense::Equality)?;
 /// // Its value is keyed by any node of the edge.
 /// assert!(mean.constraint_rhs(&[(n[1].id(), 20.0)]).is_ok());
 /// # Ok::<(), pyrucast::PyrucastError>(())

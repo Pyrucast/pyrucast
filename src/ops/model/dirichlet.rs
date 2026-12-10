@@ -37,18 +37,17 @@ use crate::models::RelationSense;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// // The whole model of a thermal problem: the physics, then the support.
 /// let m = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?.union(
-///     &model::dirichlet(&impose, &cible, "T", RelationSense::Equality)?)?;
+///     &model::dirichlet(&imposed, &target, "T", RelationSense::Equality)?)?;
 /// assert_eq!(m.len(), 2);
 /// // An edge mesh, given as it is: its three SEG2 cells hold three nodes.
-/// let edge = mesh::border(&maillage, None)?;
-/// let held = model::dirichlet(&edge, &cible, "T", RelationSense::Equality)?;
+/// let edge = mesh::border(&body, None)?;
+/// let held = model::dirichlet(&edge, &target, "T", RelationSense::Equality)?;
 /// assert_eq!(held.multiplier_mesh().cell_count(), 3);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```

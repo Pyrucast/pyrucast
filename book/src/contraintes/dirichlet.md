@@ -23,7 +23,7 @@ et le changer ne change rien au modèle.
 `target` est le modèle contraint, `variable` l'une de ses inconnues ; une
 variable que la cible ne déclare pas est refusée à la construction. Une seule
 variable par contrainte : pour encastrer, on compose
-`dirichlet(noeuds, m, "u_x") | dirichlet(noeuds, m, "u_y")`.
+`dirichlet(nodes, m, "u_x") | dirichlet(nodes, m, "u_y")`.
 
 ## Théorie
 

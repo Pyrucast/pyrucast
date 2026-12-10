@@ -26,6 +26,12 @@
 //! [`project_points`](crate::ops::geom::project_points())): the initial gap `g₀`
 //! is then positive when separated, negative when penetrating.
 //!
+//! The relation's right-hand side is `−g₀`, geometry the sub-model knows: it
+//! carries it as a load, which
+//! [`external_forces`](crate::ops::node_field::external_forces()) returns with
+//! the other loads of the model, at each multiplier node's `imposed` slot.
+//! Nobody computes it by hand, and nobody can forget it.
+//!
 //! # Smoothed normals
 //!
 //! The normal is the master facet's own, unless the contact is built with
@@ -37,11 +43,7 @@
 //! normal tilts there by half the angle between two facets, and a slave node
 //! facing a vertex would take one facet or the other by the order of the
 //! cells. A true edge of the master, on the other hand, is rounded over a facet
-//! on each side: there, the facet normal is the right one. The relation's
-//! right-hand side is `−g₀`, geometry the sub-model knows: it carries it as a
-//! load, which [`external_forces`](crate::ops::node_field::external_forces())
-//! returns with the other loads of the model, at each multiplier node's
-//! `imposed` slot. Nobody computes it by hand, and nobody can forget it.
+//! on each side: there, the facet normal is the right one.
 //!
 //! # Variables
 //!
@@ -66,7 +68,7 @@ use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuard};
 use crate::models::relations::{Relations, Term};
 use crate::models::tensor::primal_name;
 use crate::models::transfer::component_of;
@@ -284,24 +286,29 @@ impl Contact {
             (slaves.coords(), slaves.connectivity().to_vec())
         };
         // `u` at every node a pairing may reach — the slaves and every master
-        // node — read once, before the projection.
+        // node — read once, before the projection, its components resolved
+        // once; a node at rest is left out.
         let components = self.relations.components();
-        let mut displaced: HashMap<NodeId, Vec<f64>> = HashMap::new();
-        let master_nodes: Vec<NodeId> = self
-            .masters
-            .iter()
-            .flat_map(|sm| sm.read().connectivity().to_vec())
-            .collect();
-        for &node in slave_ids.iter().chain(&master_nodes) {
-            if displaced.contains_key(&node) {
-                continue;
-            }
-            let u: Vec<f64> = components
+        let mut displaced: HashMap<NodeId, [f64; 3]> = HashMap::new();
+        {
+            let view = displacement.view();
+            let primals: Vec<String> = components.iter().map(|(p, _)| p.clone()).collect();
+            let reads = view.resolve_reads(&primals);
+            let masters: Vec<ReadGuard<SubMesh>> = self.masters.iter().map(|z| z.read()).collect();
+            let reached = slave_ids
                 .iter()
-                .map(|(primal, _)| displacement.value_opt(node, primal).unwrap_or(0.0))
-                .collect();
-            if u.iter().any(|&v| v != 0.0) {
-                displaced.insert(node, u);
+                .chain(masters.iter().flat_map(|z| z.connectivity()));
+            for &node in reached {
+                if displaced.contains_key(&node) {
+                    continue;
+                }
+                let mut u = [0.0; 3];
+                for (k, ua) in u.iter_mut().enumerate().take(primals.len()) {
+                    *ua = view.value_at_slot(node, k, &reads).unwrap_or(0.0);
+                }
+                if u != [0.0; 3] {
+                    displaced.insert(node, u);
+                }
             }
         }
         let (offsets, terms, gaps) = pair(
@@ -452,7 +459,7 @@ fn pair(
     slave_ids: &[NodeId],
     master: &Mesh,
     smooth_normals: bool,
-    displaced: &HashMap<NodeId, Vec<f64>>,
+    displaced: &HashMap<NodeId, [f64; 3]>,
 ) -> Result<(Vec<usize>, Vec<Term>, Vec<f64>)> {
     let at = |c: &crate::coords::Coords, n: NodeId| -> Result<Vec<f64>> {
         let mut x = c.position(n)?.to_vec();
@@ -472,12 +479,16 @@ fn pair(
             .collect::<Result<_>>()?
     };
     let projections = project_points_at(master, &points, smooth_normals, at)?;
+    // Sized first: per slave node and component, `+nₖ` on the slave node,
+    // then `−Nᵢ·nₖ` on each master node.
+    let n_terms = projections
+        .iter()
+        .map(|p| p.normal.len() * (1 + p.nodes.len()))
+        .sum();
     let mut offsets = Vec::with_capacity(projections.len() + 1);
     offsets.push(0);
-    let mut terms = Vec::new();
-    let mut gaps = Vec::with_capacity(projections.len());
-    let c = coords.read();
-    for (p, &s) in projections.into_iter().zip(slave_ids) {
+    let mut terms = Vec::with_capacity(n_terms);
+    for (p, &s) in projections.iter().zip(slave_ids) {
         for (component, &n_k) in p.normal.iter().enumerate() {
             terms.push(Term {
                 node: s,
@@ -493,67 +504,63 @@ fn pair(
             }
         }
         offsets.push(terms.len());
-        gaps.push(if displaced.is_empty() {
-            p.gap
-        } else {
-            // The gap of this pairing, on `X`.
-            let x_s = c.position(s)?;
-            let mut point = vec![0.0; x_s.len()];
+    }
+    let gaps = if displaced.is_empty() {
+        projections.iter().map(|p| p.gap).collect()
+    } else {
+        // The gap of each pairing, on `X`.
+        let c = coords.read();
+        let mut gaps = Vec::with_capacity(projections.len());
+        for (p, &s) in projections.iter().zip(slave_ids) {
+            let mut point = [0.0; 3];
             for (&n, &w) in p.nodes.iter().zip(&p.weights) {
                 for (pa, xa) in point.iter_mut().zip(c.position(n)?) {
                     *pa += w * xa;
                 }
             }
-            (0..x_s.len())
-                .map(|a| (x_s[a] - point[a]) * p.normal[a])
-                .sum()
-        });
-    }
+            gaps.push(
+                c.position(s)?
+                    .iter()
+                    .zip(&point)
+                    .zip(&p.normal)
+                    .map(|((x_s, x_p), n_a)| (x_s - x_p) * n_a)
+                    .sum(),
+            );
+        }
+        gaps
+    };
     Ok((offsets, terms, gaps))
 }
 
 #[cfg(test)]
 mod tests {
-
-    /// A bar on the master mesh: the target the contact constrains, whose duals it
-    /// reads. A SEG2 in a plane is a manifold, not a solid — a structural physics
-    /// is what lives there.
-    fn mechanical_target(master: &Mesh) -> crate::containers::model::Model {
-        let fes =
-            crate::containers::finite_element_space::FiniteElementSpace::lagrange1(master).unwrap();
-        crate::ops::model::truss(&fes, crate::ops::element_field::StrainMeasure::Linear).unwrap()
-    }
     use super::*;
     use crate::atoms::{ElementType, Node};
+    use crate::containers::finite_element_space::FiniteElementSpace;
     use crate::coords::Coords;
     use crate::handle::Handle;
-
-    /// A slave node above a single SEG2 master (2-D): pairing, relation
-    /// structure, sense and gap.
-    fn seg_and_node(height: f64) -> (Mesh, Mesh) {
-        let coords = Handle::new(Coords::new(2).unwrap());
-        // Master from (0,0) to (2,0), normal (0,−1) (tangent +x).
-        let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
-        let b = Node::create_in(coords.clone(), &[2.0, 0.0]).unwrap();
-        let mut msm = SubMesh::new(coords.clone(), ElementType::SEG2);
-        msm.add_cell(&[a.id(), b.id()]).unwrap();
-        let master = Mesh::from_submesh(msm);
-        // Slave node above the middle.
-        let s = Node::create_in(coords.clone(), &[0.5, height]).unwrap();
-        let mut ssm = SubMesh::new(coords, ElementType::POI1);
-        ssm.add_cell(&[s.id()]).unwrap();
-        let slave = Mesh::from_submesh(ssm);
-        (slave, master)
-    }
+    use crate::ops::element_field::StrainMeasure;
 
     #[test]
     fn relations_couple_all_components_through_the_normal() {
-        let (slave, master) = seg_and_node(0.25);
-        let contact = Contact::new(&slave, &master, &mechanical_target(&master), false).unwrap();
+        // A master SEG2 from (0,0) to (2,0), normal (0,−1) (tangent +x), and a
+        // slave node above its middle.
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[2.0, 0.0]).unwrap();
+        let mut facet = SubMesh::new(coords.clone(), ElementType::SEG2);
+        facet.add_cell(&[a.id(), b.id()]).unwrap();
+        let master = Mesh::from_submesh(facet);
+        let s = Node::create_in(coords, &[0.5, 0.25]).unwrap();
+        let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(&[s]).unwrap());
+        // A bar on the master: a SEG2 in a plane is a manifold, not a solid,
+        // and a structural physics is what lives there.
+        let fes = FiniteElementSpace::lagrange1(&master).unwrap();
+        let target = crate::ops::model::truss(&fes, StrainMeasure::Linear).unwrap();
+        let contact = Contact::new(&slave, &master, &target, false).unwrap();
 
         let relations = &contact.relations;
         assert_eq!(relations.relation_count(), 1);
-        assert_eq!(relations.sense(), RelationSense::GreaterEqual);
         // (1 slave + 2 master nodes) × 2 components.
         let rel = relations.relation(0);
         assert_eq!(rel.len(), 6);

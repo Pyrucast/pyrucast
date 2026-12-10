@@ -607,7 +607,11 @@ qui citent les mêmes nœuds) et scelle ses zones. Le reste en découle :
   la relation, la colonne celui du nœud dans sa zone. Les deux blocs d'une
   paire reçoivent une même identité (`Symmetry::Half`), et le bloc `C` porte le
   sens (`SubMatrix::set_row_sense`) ;
-- les forces internes (`Cᵀλ`, `C·u`) et `constraint_rhs` lisent `relation(r)` ;
+- `Relations::internal_forces` applique les relations à la solution : `Cᵀλ`
+  sur la zone de colonnes de chaque composante, `C·u` sur les nœuds
+  multiplicateurs — des zones que les relations tiennent déjà, plutôt
+  qu'une zone neuve à chaque résidu ; `constraint_rhs` écrit les valeurs
+  imposées sur ces mêmes nœuds multiplicateurs ;
 - la **résolution**, elle, ne lit que la matrice : la ligne `imposed` est la
   relation, ses coefficients sont la ligne, son sens est celui du bloc ;
   multiplicateurs, ensemble actif ou élimination s'en servent tous trois.

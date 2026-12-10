@@ -99,10 +99,10 @@ pub use kernel::CellGeom;
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// // Four matrix kinds and **one single** machinery: the per-element kernel
 /// // differs, everything else is shared. A physics with no term for a kind
 /// // contributes nothing to it.
@@ -111,7 +111,7 @@ pub use kernel::CellGeom;
 /// assert!(volume.as_kind().matrix_layout(MatrixKind::Stiffness).is_some());
 /// // A constraint has no matrix layout: it goes through `contributions`, not
 /// // through an element kernel.
-/// assert!(appui.as_kind().matrix_layout(MatrixKind::Stiffness).is_none());
+/// assert!(support.as_kind().matrix_layout(MatrixKind::Stiffness).is_none());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -148,10 +148,10 @@ impl MatrixKind {
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
     /// // Four matrix kinds and **one single** machinery: the per-element kernel
     /// // differs, everything else is shared. A physics with no term for a kind
     /// // contributes nothing to it.
@@ -160,7 +160,7 @@ impl MatrixKind {
     /// assert!(volume.as_kind().matrix_layout(MatrixKind::Stiffness).is_some());
     /// // A constraint has no matrix layout: it goes through `contributions`, not
     /// // through an element kernel.
-    /// assert!(appui.as_kind().matrix_layout(MatrixKind::Stiffness).is_none());
+    /// assert!(support.as_kind().matrix_layout(MatrixKind::Stiffness).is_none());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub const COUNT: usize = 4;
@@ -185,10 +185,10 @@ impl MatrixKind {
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
     /// // The index serves as the rank in the pattern cache, one per kind.
     /// assert!(MatrixKind::Stiffness.index() < MatrixKind::COUNT);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -253,10 +253,10 @@ pub enum TangentSource {
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// // The **structural** declaration of a volumetric physics: enough to build
 /// // a *computed* block and pour it straight into the global CSR. Each member
 /// // is one argument of `assemble_block`.
@@ -318,15 +318,15 @@ pub struct MatrixLayout {
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// # use pyrucast::models::Contribution;
 /// // The discriminant that puts a constraint, a volumetric physics and a
 /// // coupling on one single path: the variant decides, not a per-type
 /// // `match` in the assembler.
-/// let c = appui.as_kind().contributions(MatrixKind::Stiffness, None)?;
+/// let c = support.as_kind().contributions(MatrixKind::Stiffness, None)?;
 /// assert!(!c.is_empty());
 /// // A support brings **literal** blocks; a volumetric physics, a computed
 /// // recipe.
@@ -389,7 +389,7 @@ pub enum Contribution {
 /// # let zone = fes.get(0).unwrap();
 /// # let volume = SubModel::heat_conduction(zone, MaterialSymmetry::Isotropic).unwrap();
 /// // A physics that integrates a law declares a computed recipe, on its own
-/// // layout — never the field, which the operator will produce.
+/// // layout — never the field, which the operator produces.
 /// let declare = volume.as_kind().internal_force_contribution();
 /// assert!(matches!(declare[..], [ResidualContribution::Computed(_)]));
 /// ```
@@ -442,10 +442,10 @@ pub enum ResidualContribution {
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// # use pyrucast::containers::matrix::DofOrdering;
 /// # use pyrucast::models::CouplingLayout;
 /// // What an **interface** law describes: row *and* column subspaces, on
@@ -639,10 +639,10 @@ impl std::fmt::Display for Physics {
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// // The base contract, with defaults wherever possible: a physics writes
 /// // only what is its own. **All** of the model layer goes through it,
 /// // `as_kind` being the single `match`.
@@ -652,8 +652,8 @@ impl std::fmt::Display for Physics {
 /// assert!(k.relations().is_none());
 /// // And the other way round for a support: it is a **compile-time** fact,
 /// // not a run-time error.
-/// assert!(appui.as_kind().as_domain().is_none());
-/// assert!(appui.as_kind().relations().is_some());
+/// assert!(support.as_kind().as_domain().is_none());
+/// assert!(support.as_kind().relations().is_some());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub trait SubModelKind: Sync {
@@ -805,9 +805,9 @@ pub trait SubModelKind: Sync {
         }
         Ok(match self.matrix_layout(kind) {
             Some(layout) => vec![Contribution::Computed(layout)],
-            // Here the `Option` earns its keep: a **constraint** sub-model has
-            // no material at all, and that is what distinguishes it from a
-            // domain. Below this line the question is settled.
+            // Here the `Option` earns its keep: a sub-model that reads no
+            // material has nothing to assemble cell by cell. Below this line
+            // the question is settled.
             None if kind == MatrixKind::Stiffness => {
                 let material = material.ok_or_else(|| {
                     PyrucastError::Message(format!(
@@ -1042,11 +1042,11 @@ pub trait SubModelKind: Sync {
     /// # let mut u = NodeField::from_submesh(&support.get(0)?, vec!["T".into()])?;
     /// # u.get(0)?.write().set_uniform("T", 3.0)?;
     /// # let conduction = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// # let bord = SubModel::boundary_transfer(
+    /// # let boundary = SubModel::boundary_transfer(
     /// #     zone.clone(), &conduction, vec!["T".into()])?;
     /// // A boundary transfer reads the primal at the points, not a state: its
     /// // value there is the field's, interpolated.
-    /// let lu = bord.as_kind().residual_input(&zone, &u)?;
+    /// let lu = boundary.as_kind().residual_input(&zone, &u)?;
     /// assert_eq!(lu.read().components(), &["T".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1102,15 +1102,15 @@ pub trait SubModelKind: Sync {
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
     /// # let volume = SubModel::heat_conduction(zone, MaterialSymmetry::Isotropic).unwrap();
     /// // A volumetric physics declares its integral; a support declares its
     /// // relations, from which the operator draws the reaction.
     /// assert!(matches!(volume.as_kind().internal_force_contribution()[..],
     ///                  [ResidualContribution::Computed(_)]));
-    /// assert!(matches!(appui.as_kind().internal_force_contribution()[..],
+    /// assert!(matches!(support.as_kind().internal_force_contribution()[..],
     ///                  [ResidualContribution::Relations]));
     /// ```
     fn internal_force_contribution(&self) -> Vec<ResidualContribution> {
@@ -1151,7 +1151,7 @@ pub trait SubModelKind: Sync {
     ///
     /// **Default**: nothing. A physics whose term is entirely a response to `u`
     /// (elasticity, conduction, a bar) declares none; the ambient of a boundary
-    /// transfer and a distributed flux load will declare one.
+    /// transfer and a distributed flux load each declare one.
     ///
     /// ```
     /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -1219,10 +1219,10 @@ pub trait SubModelKind: Sync {
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// // Equality, or inequality — what moves the constraint from the direct
 /// // solver to the active set. The Python face takes the sense by its name,
 /// // `"="` (the default), `">="` or `"<="`, and reads `≥` and `≤` as well.
@@ -1322,10 +1322,10 @@ pub const IMPOSED: &str = "imposed";
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// # use pyrucast::models::owned_components;
 /// // The shortcut every physics uses to hand back its material contract
 /// // without retyping it.
@@ -1481,10 +1481,10 @@ pub enum KernelState<'a> {
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// // Matter and behaviour are **one single** capability: the material
 /// // parameterises the constitutive law, it has no meaning without it.
 /// let d = volume.as_kind().as_domain().unwrap();
@@ -1704,12 +1704,12 @@ pub trait Domain: Sync {
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// let solide = SubModel::elasticity(zone.clone(), Kinematics::PlaneStrain, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+/// let solid = SubModel::elasticity(zone.clone(), Kinematics::PlaneStrain, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
 /// let thermique = SubModel::heat_conduction(zone, MaterialSymmetry::Isotropic)?;
 /// let entree = |m: &SubModel| m.as_kind().as_behavior().unwrap().strain_operator();
 /// // A solid reads the small-strain tensor of its displacement, conduction the
 /// // gradient of its temperature: the same `B·u`, two operators.
-/// assert_eq!(entree(&solide), StrainOperator::Deformation(StrainMeasure::Linear));
+/// assert_eq!(entree(&solid), StrainOperator::Deformation(StrainMeasure::Linear));
 /// assert_eq!(entree(&thermique), StrainOperator::Gradient);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -1784,16 +1784,16 @@ fn reads_finite_strain<K: SubModelKind + ?Sized>(kind: &K) -> bool {
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// # let volume = SubModel::heat_conduction(zone, MaterialSymmetry::Isotropic).unwrap();
 /// // Conduction integrates **and** has a law; a support does neither. It is
 /// // a compile-time fact, not a run-time error.
 /// assert!(volume.as_kind().as_domain().is_some());
 /// assert!(volume.as_kind().as_behavior().is_some());
-/// assert!(appui.as_kind().as_domain().is_none());
-/// assert!(appui.as_kind().as_behavior().is_none());
+/// assert!(support.as_kind().as_domain().is_none());
+/// assert!(support.as_kind().as_behavior().is_none());
 /// ```
 pub trait Behavior: Domain {
     /// FE subspace this domain integrates its constitutive behaviour on. Its

@@ -173,11 +173,11 @@ fn a_multi_term_reaction_is_spread_by_its_coefficients() -> Result<()> {
 
     // The selector is the sub-model: point at the relation, get its
     // reaction — without crossing the conduction, which has nothing to say here.
-    let mut relation_seule = Model::empty();
-    relation_seule.add_sub(mpc_h)?;
+    let mut relation_only = Model::empty();
+    relation_only.add_sub(mpc_h)?;
     let state = ElementField::empty();
     let f_int =
-        pyrucast::ops::node_field::internal_forces(&relation_seule, &state, &solution, &materials)?;
+        pyrucast::ops::node_field::internal_forces(&relation_only, &state, &solution, &materials)?;
 
     // The names are asked of the sub-model rather than guessed.
     let (mult_name, imposed_name) = {
@@ -612,7 +612,6 @@ fn a_relation_across_two_physics_solves() -> Result<()> {
     .union(&model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?)?;
 
     // Held: u_y everywhere, u_x at a and b, T everywhere; then the tie.
-    let points = |nodes: &[Node]| mesh::poi1_from_nodes(nodes);
     let held_t = model::dirichlet(&body, &target, "T", Default::default())?;
     let whole = target
         .union(&model::dirichlet(
@@ -622,7 +621,7 @@ fn a_relation_across_two_physics_solves() -> Result<()> {
             Default::default(),
         )?)?
         .union(&model::dirichlet(
-            &points(&n[..2])?,
+            &mesh::poi1_from_nodes(&n[..2])?,
             &target,
             "u_x",
             Default::default(),
@@ -630,8 +629,8 @@ fn a_relation_across_two_physics_solves() -> Result<()> {
         .union(&held_t)?
         .union(&model::mpc(
             &[
-                (&points(&n[2..])?, "u_x", 1.0),
-                (&points(&n[1..2])?, "T", -1.0),
+                (&mesh::poi1_from_nodes(&n[2..])?, "u_x", 1.0),
+                (&mesh::poi1_from_nodes(&n[1..2])?, "T", -1.0),
             ],
             &target,
             Default::default(),

@@ -208,16 +208,13 @@ mod tests {
         let fes = FiniteElementSpace::lagrange1(&bar).unwrap();
         let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 
-        let held =
-            Relations::dirichlet(&halves, &conduction, "T", RelationSense::Equality).unwrap();
-        // One relation per distinct node: a, b, d.
+        let held = model::dirichlet(&halves, &conduction, "T", RelationSense::Equality).unwrap();
+        // One relation per distinct node, each with its multiplier: a, b, d.
         assert_eq!(distinct_nodes(&halves).len(), 3);
-        assert_eq!(held.relation_count(), 3);
+        assert_eq!(held.multiplier_mesh().cell_count(), 3);
 
         // `b` is held once, so the system solves.
-        let whole = conduction
-            .union(&model::dirichlet(&halves, &conduction, "T", RelationSense::Equality).unwrap())
-            .unwrap();
+        let whole = conduction.union(&held).unwrap();
         let materials = element_field::material_field(&whole, &[("k", 1.0)]).unwrap();
         let k = matrix::stiffness(&whole, &materials).unwrap();
         let rhs = node_field::external_forces(&whole, &materials).unwrap();

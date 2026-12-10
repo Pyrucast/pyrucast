@@ -150,26 +150,6 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-/// Record `g` at a relation's multiplier node in the `constraint_rhs*` helpers,
-/// erroring when two entries hit the **same** relation with different values.
-/// `caller` names the method for the message.
-fn insert_relation_value(
-    values: &mut std::collections::HashMap<NodeId, f64>,
-    multiplier_node: NodeId,
-    g: f64,
-    caller: &str,
-) -> Result<()> {
-    if let Some(prev) = values.insert(multiplier_node, g)
-        && prev != g
-    {
-        return Err(PyrucastError::Message(format!(
-            "{caller}: conflicting values ({prev} and {g}) for the same relation \
-                 (multiplier node {multiplier_node})"
-        )));
-    }
-    Ok(())
-}
-
 // ─── SubModel ──────────────────────────────────────────────────────────────
 
 /// One physics instance, bound to its supports (FE spaces, materials, node
@@ -201,11 +181,11 @@ fn insert_relation_value(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
 /// // One variant per physics; all the rest of the code goes through
 /// // `as_kind()` rather than redoing the `match`.
 /// let m = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?;
@@ -289,11 +269,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// // The model layer's only per-variant `match`: everything else
     /// // — variable names, material contract, assembly — goes through it.
     /// let m = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?;
@@ -413,8 +393,8 @@ impl SubModel {
     /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let cible = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let charge = SubModel::flux(zone, &cible, "q")?;
+    /// # let target = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+    /// let charge = SubModel::flux(zone, &target, "q")?;
     /// assert_eq!(charge.as_kind().label(), "Flux");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -453,11 +433,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?;
     /// // The material does not enter here: the model stays immutable and matterless.
     /// assert_eq!(m.material_components(), Some(vec!["k".to_string()]));
@@ -511,17 +491,17 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let mut bord = SubMesh::new(coords.clone(), ElementType::SEG2);
-    /// # bord.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let fes_bord = FiniteElementSpace::lagrange1(&Mesh::from_submesh(bord))?;
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let mut boundary = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # boundary.add_cell(&[n[0].id(), n[1].id()])?;
+    /// # let fes_bord = FiniteElementSpace::lagrange1(&Mesh::from_submesh(boundary))?;
     /// // Naming the volumetric physics' DOFs is what makes the boundary term
     /// // couple straight into it.
-    /// let m = SubModel::boundary_transfer(fes_bord.get(0)?, &cible, vec!["T".into()])?;
+    /// let m = SubModel::boundary_transfer(fes_bord.get(0)?, &target, vec!["T".into()])?;
     /// assert_eq!(m.primal_vars(), vec!["T".to_string()]);
     /// assert!(m.material_components().unwrap().contains(&"h_T".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -558,11 +538,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let mut b = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # b.add_cell(&[n[0].id(), n[1].id()])?;
     /// # let barres = FiniteElementSpace::lagrange1(&Mesh::from_submesh(b))?;
@@ -603,11 +583,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = SubModel::elasticity(
     ///     zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Isotropic,
     ///     StrainMeasure::Linear)?;
@@ -658,11 +638,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// // The species names the variables: one diffusion per transported species.
     /// let m = SubModel::fick(zone.clone(), "H2", MaterialSymmetry::Isotropic)?;
     /// assert_eq!(m.primal_vars(), vec!["c_H2".to_string()]);
@@ -703,13 +683,13 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// // Same DOFs as conduction: radiation couples straight into it.
-    /// let m = SubModel::radiation(zone.clone(), &cible)?;
+    /// let m = SubModel::radiation(zone.clone(), &target)?;
     /// assert_eq!(m.primal_vars(), vec!["T".to_string()]);
     /// assert_eq!(m.dual_vars(), vec!["q".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -740,11 +720,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let mut b = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # b.add_cell(&[n[0].id(), n[1].id()])?;
     /// # use pyrucast::atoms::Interpolation;
@@ -818,18 +798,18 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let mut bord = SubMesh::new(coords.clone(), ElementType::SEG2);
-    /// # bord.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let fes_bord = FiniteElementSpace::lagrange1(&Mesh::from_submesh(bord))?;
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let mut boundary = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # boundary.add_cell(&[n[0].id(), n[1].id()])?;
+    /// # let fes_bord = FiniteElementSpace::lagrange1(&Mesh::from_submesh(boundary))?;
     /// // Two **conforming** boundaries: here the same one, which is enough to
     /// // show the contract; in practice two facing faces.
     /// let m = SubModel::interface_transfer(
-    ///     fes_bord.get(0)?, fes_bord.get(0)?, &cible, vec!["T".into()], 1e-6)?;
+    ///     fes_bord.get(0)?, fes_bord.get(0)?, &target, vec!["T".into()], 1e-6)?;
     /// assert_eq!(m.primal_vars(), vec!["T".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -867,11 +847,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # use pyrucast::models::plasticity::law::PlasticLaw;
     /// // The hardening law **declares by itself** the material it requires.
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -916,11 +896,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # use pyrucast::models::damage::law::DamageLaw;
     /// # use pyrucast::ops::element_field::StrainMeasure;
     /// let m = SubModel::damage(
@@ -965,11 +945,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let mut b = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # b.add_cell(&[n[0].id(), n[1].id()])?;
     /// # use pyrucast::atoms::Interpolation;
@@ -1015,15 +995,14 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// // `u_d` is not here: it is written later, at the multiplier node, in
     /// // the `imposed` component.
     /// let m = SubModel::dirichlet(
-    ///     &impose, &cible, "T", RelationSense::Equality)?;
+    ///     &imposed, &target, "T", RelationSense::Equality)?;
     /// assert_eq!(m.multiplier_nodes().len(), 1);
     /// // A constraint, and a thermal one: the nature of what it pins.
     /// assert_eq!(m.physics(), &[Physics::Constraint, Physics::Thermal]);
@@ -1071,16 +1050,15 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let a = mesh::poi1_from_nodes(&n[..1])?;
     /// # let b = mesh::poi1_from_nodes(&n[1..2])?;
     /// // A "both nodes have the same temperature" relation: the weighted sum
     /// // of the terms equals `g`, written later at the multiplier.
-    /// let m = SubModel::mpc(&[(&a, "T", 1.0), (&b, "T", -1.0)], &cible, RelationSense::Equality)?;
+    /// let m = SubModel::mpc(&[(&a, "T", 1.0), (&b, "T", -1.0)], &target, RelationSense::Equality)?;
     /// assert_eq!(m.multiplier_nodes().len(), 1); // one λ per relation
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1118,22 +1096,20 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::elasticity(&fes, pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::elasticity(&fes, pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)
     ///     .unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let mut barre = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # let mut bar = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # let p: Vec<_> = [[0.25, 0.25], [0.5, 0.25]].iter()
     /// #     .map(|q| Node::create_in(coords.clone(), q).unwrap()).collect();
-    /// # barre.add_cell(&[p[0].id(), p[1].id()])?;
-    /// # let immergee = Mesh::from_submesh(barre);
+    /// # bar.add_cell(&[p[0].id(), p[1].id()])?;
+    /// # let immersed = Mesh::from_submesh(bar);
     /// // A bar "bathed" in the volume: each immersed node is tied to the
     /// // host's interpolation at that point — the weights are the N_i, hence
     /// // coefficients that **vary from one node to the next**.
     /// let m = SubModel::embedded(
-    ///     &immergee, &maillage, &cible,
+    ///     &immersed, &body, &target,
     ///     vec!["u_x".into(), "u_y".into()], pyrucast::models::embedded::DEFAULT_TOL)?;
     /// assert_eq!(m.physics(), &[Physics::Constraint, Physics::Mechanical]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1169,11 +1145,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// // The mean temperature of the triangle: one relation, one multiplier.
-    /// let m = SubModel::mean_value(&maillage, &cible, "T", RelationSense::Equality)?;
+    /// let m = SubModel::mean_value(&body, &target, "T", RelationSense::Equality)?;
     /// assert_eq!(m.multiplier_nodes().len(), 1);
     /// assert_eq!(m.physics(), &[Physics::Constraint, Physics::Thermal]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1220,19 +1196,17 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::elasticity(&fes, pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::elasticity(&fes, pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)
     ///     .unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let mut maitre = SubMesh::new(coords.clone(), ElementType::SEG2);
-    /// # maitre.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let master = Mesh::from_submesh(maitre);
+    /// # let mut facet = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # facet.add_cell(&[n[0].id(), n[1].id()])?;
+    /// # let master = Mesh::from_submesh(facet);
     /// # let slave = mesh::poi1_from_nodes(&n[2..3])?;
     /// // One **unilateral** relation per slave node, paired with its nearest
     /// // master facet as soon as it is built.
-    /// let m = SubModel::contact(&slave, &master, &cible, false)?;
+    /// let m = SubModel::contact(&slave, &master, &target, false)?;
     /// assert_eq!(m.multiplier_nodes().len(), 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1252,8 +1226,8 @@ impl SubModel {
 
     /// The dual (residual) variable conjugate to a primal `variable`, by the
     /// positional pairing `primal_vars[i] ↔ dual_vars[i]` this sub-model
-    /// declares, or `None` if it declares no such primal. A helper for the MPC
-    /// mise-en-donnée: `dual_of("u_x") == Some("f_x")`.
+    /// declares, or `None` if it declares no such primal. A helper for writing
+    /// an MPC: `dual_of("u_x") == Some("f_x")`.
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -1273,11 +1247,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = SubModel::elasticity(zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
     /// // The pairing is **positional**: primal_vars[i] ↔ dual_vars[i].
     /// assert_eq!(m.dual_of("u_x"), Some("f_x".into()));
@@ -1314,13 +1288,13 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// let d = SubModel::dirichlet(
-    ///     &impose, &cible, "T", RelationSense::Equality)?;
+    ///     &imposed, &target, "T", RelationSense::Equality)?;
     /// assert_eq!(d.multiplier_nodes().len(), 1);
     /// // Empty for a volumetric physics: it introduces no multiplier.
     /// assert!(SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?.multiplier_nodes().is_empty());
@@ -1333,8 +1307,8 @@ impl SubModel {
             .collect()
     }
 
-    /// POI1 [`Mesh`] of the multiplier nodes (shares the multiplier submeshes
-    /// — zero-copy). Empty for non-Lagrange physics.
+    /// POI1 [`Mesh`] of the multiplier nodes: the one zone of the relations,
+    /// shared, not copied. Empty for a sub-model with no relations.
     ///
     /// This is the user-facing handle to the multiplier nodes: build a load
     /// [`crate::containers::node_field::SubNodeField`] on it to impose the
@@ -1357,13 +1331,13 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// let d = SubModel::dirichlet(
-    ///     &impose, &cible, "T", RelationSense::Equality)?;
+    ///     &imposed, &target, "T", RelationSense::Equality)?;
     /// // The **shared** POI1 mesh — not a copy: it is the handle on which to
     /// // build the load field.
     /// assert!(d.multiplier_mesh().node(0, 0, 0).is_ok());
@@ -1376,9 +1350,9 @@ impl SubModel {
     }
 
     /// Build the constraint load (right-hand side) for this sub-model from a set
-    /// of `(constrained_node, g)` pairs — the mise-en-donnée helper that spares
-    /// the user from rebuilding the multiplier mesh and remembering the
-    /// imposed-value component name by hand.
+    /// of `(constrained_node, g)` pairs — the helper that spares the user from
+    /// rebuilding the multiplier mesh and remembering the imposed-value
+    /// component name by hand.
     ///
     /// Returns a fresh [`NodeField`] over **this constraint's multiplier nodes**,
     /// carrying the single component every constraint uses as its
@@ -1388,10 +1362,12 @@ impl SubModel {
     /// load with `|` (`load | constraint_rhs`).
     ///
     /// A node **keys the relation it belongs to**: for `dirichlet` the single
-    /// constrained node, for `mpc` any of the relation's term nodes. The method
-    /// looks up that relation's multiplier node and writes `g` there. When a node participates in several relations (so node keying
-    /// is ambiguous), key by index instead with
-    /// [`constraint_rhs_by_index`](Self::constraint_rhs_by_index).
+    /// constrained node, for `mpc` any of the relation's term nodes, for
+    /// `mean_value` any node of the set. The method looks up that relation's
+    /// index and writes `g` through
+    /// [`constraint_rhs_by_index`](Self::constraint_rhs_by_index), which is
+    /// also the way when a node is in several relations (node keying is
+    /// ambiguous there).
     ///
     /// Errors when `self` is not a constraint, when a cited node is constrained
     /// by none of its relations, when a node keys **several** relations (node
@@ -1415,14 +1391,13 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # use pyrucast::containers::field::SubField;
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// let d = SubModel::dirichlet(
-    ///     &impose, &cible, "T", RelationSense::Equality)?;
+    ///     &imposed, &target, "T", RelationSense::Equality)?;
     /// // One names the **constrained** node; the method finds its multiplier
     /// // and writes the value there, under the right component name.
     /// let rhs = d.constraint_rhs(&[(n[0].id(), 100.0)])?;
@@ -1431,11 +1406,10 @@ impl SubModel {
     /// ```
     pub fn constraint_rhs(&self, imposed: &[(NodeId, f64)]) -> Result<NodeField> {
         let relations = self.relations()?;
-
-        // Map each constrained term node → the index of its relation, marking
-        // `None` as soon as a node keys two *distinct* relations (a
-        // multi-component `embedded` node keys one relation per component, so it
-        // is ambiguous here — the message points to the by-index variant).
+        // Each term node → the index of its relation, `None` as soon as it is
+        // in two *distinct* relations (a multi-component `embedded` node is in
+        // one relation per component: ambiguous here, and the message points to
+        // the by-index variant).
         let mut node_to_rel: std::collections::HashMap<NodeId, Option<usize>> =
             std::collections::HashMap::new();
         for r in 0..relations.relation_count() {
@@ -1450,32 +1424,22 @@ impl SubModel {
                     .or_insert(Some(r));
             }
         }
-        // Relation `r` is held by the `r`-th multiplier node.
-        let multipliers = relations.multipliers().read().connectivity().to_vec();
-
-        // Resolve the requested (node, g) → (multiplier node, g).
-        let mut values: std::collections::HashMap<NodeId, f64> = std::collections::HashMap::new();
-        for &(node, g) in imposed {
-            let idx = match node_to_rel.get(&node) {
-                None => {
-                    return Err(PyrucastError::Message(format!(
-                        "constraint_rhs: node {node} is in no relation of the {} sub-model",
-                        self.as_kind().label()
-                    )))
-                }
-                Some(None) => {
-                    return Err(PyrucastError::Message(format!(
-                        "constraint_rhs: node {node} is in several relations of the {} sub-model — \
-                         node keying is ambiguous, use constraint_rhs_by_index",
-                        self.as_kind().label()
-                    )))
-                }
-                Some(Some(i)) => *i,
-            };
-            insert_relation_value(&mut values, multipliers[idx], g, "constraint_rhs")?;
-        }
-
-        self.multiplier_load(&values)
+        let by_index = imposed
+            .iter()
+            .map(|&(node, g)| match node_to_rel.get(&node) {
+                None => Err(PyrucastError::Message(format!(
+                    "constraint_rhs: node {node} is in no relation of the {} sub-model",
+                    self.as_kind().label()
+                ))),
+                Some(None) => Err(PyrucastError::Message(format!(
+                    "constraint_rhs: node {node} is in several relations of the {} sub-model — \
+                     node keying is ambiguous, use constraint_rhs_by_index",
+                    self.as_kind().label()
+                ))),
+                Some(&Some(r)) => Ok((r, g)),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.constraint_rhs_by_index(&by_index)
     }
 
     /// Like [`constraint_rhs`](Self::constraint_rhs) but each relation is keyed
@@ -1505,13 +1469,12 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// let d = SubModel::dirichlet(
-    ///     &impose, &cible, "T", RelationSense::Equality)?;
+    ///     &imposed, &target, "T", RelationSense::Equality)?;
     /// // By **relation index**: the way when one node keys several of them.
     /// let rhs = d.constraint_rhs_by_index(&[(0, 100.0)])?;
     /// assert_eq!(rhs.node_count(), 1);
@@ -1519,31 +1482,37 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn constraint_rhs_by_index(&self, imposed: &[(usize, f64)]) -> Result<NodeField> {
-        // Relation `r` is held by the `r`-th multiplier node.
-        let multipliers = self
-            .relations()?
-            .multipliers()
-            .read()
-            .connectivity()
-            .to_vec();
-
-        let mut values: std::collections::HashMap<NodeId, f64> = std::collections::HashMap::new();
-        for &(idx, g) in imposed {
-            let &multiplier = multipliers.get(idx).ok_or_else(|| {
-                PyrucastError::Message(format!(
-                    "constraint_rhs_by_index: relation index {idx} out of range (this \
+        use crate::containers::field::SubField;
+        let relations = self.relations()?;
+        let mut load =
+            SubNodeField::from_poi1(relations.multipliers(), vec![crate::models::IMPOSED.into()])
+                .expect("the multipliers are a POI1 zone");
+        // Relation `r` is held by the `r`-th node of the zone: a positional
+        // write, every relation not given left at 0.
+        let values = load.values_mut();
+        let mut given = vec![false; values.len()];
+        for &(r, g) in imposed {
+            if r >= values.len() {
+                return Err(PyrucastError::Message(format!(
+                    "constraint_rhs_by_index: relation index {r} out of range (this \
                      constraint has {} relation(s))",
-                    multipliers.len()
-                ))
-            })?;
-            insert_relation_value(&mut values, multiplier, g, "constraint_rhs_by_index")?;
+                    values.len()
+                )));
+            }
+            if given[r] && values[r] != g {
+                return Err(PyrucastError::Message(format!(
+                    "constraint_rhs: conflicting values ({} and {g}) for relation {r}",
+                    values[r]
+                )));
+            }
+            values[r] = g;
+            given[r] = true;
         }
-
-        self.multiplier_load(&values)
+        Ok(NodeField::from_sub(load))
     }
 
-    /// The relations of this sub-model — the shared entry check of the
-    /// `constraint_rhs*` helpers.
+    /// The relations of this sub-model, or an error for a sub-model with none:
+    /// the entry check of the `constraint_rhs*` helpers.
     fn relations(&self) -> Result<&Relations> {
         let kind = self.as_kind();
         kind.relations().ok_or_else(|| {
@@ -1552,39 +1521,6 @@ impl SubModel {
                 kind.label()
             ))
         })
-    }
-
-    /// Build the constraint load over **every** multiplier node: one
-    /// zero-initialised zone per multiplier submesh, carrying the
-    /// [`IMPOSED`](crate::models::IMPOSED) component (sharing the supports and
-    /// preserving the structure carried through `barycenter`), then drop each
-    /// resolved `multiplier node → g` in. Shared tail of the `constraint_rhs*`
-    /// helpers.
-    fn multiplier_load(
-        &self,
-        values: &std::collections::HashMap<NodeId, f64>,
-    ) -> Result<NodeField> {
-        use crate::containers::field::SubField;
-        let mut field = NodeField::default();
-        for sm in &self.multiplier_mesh() {
-            // `from_poi1` seals, which writes — so it runs before the guard.
-            let mut sub = SubNodeField::from_poi1(sm, vec![crate::models::IMPOSED.to_string()])?;
-            // One pass over the supplied values rather than one over the nodes:
-            // it visits only what was actually given. The zone's node order is
-            // the support's own, so the write is positional.
-            let support = sm.read();
-            let index = support.node_index();
-            let vals = sub.values_mut();
-            for (nid, &g) in values {
-                let Some(&ni) = index.get(nid) else {
-                    continue; // another zone's node
-                };
-                vals[ni] = g;
-            }
-            drop(support);
-            field.add_sub(Handle::new(sub))?;
-        }
-        Ok(field)
     }
 
     /// FE subspace on which this sub-model expects its material data, or
@@ -1607,15 +1543,15 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// assert!(SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?.material_fespace().is_some());
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// // A constraint has no matter.
     /// let d = SubModel::dirichlet(
-    ///     &impose, &cible, "T", RelationSense::Equality)?;
+    ///     &imposed, &target, "T", RelationSense::Equality)?;
     /// assert!(d.material_fespace().is_none());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1645,11 +1581,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = SubModel::elasticity(zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
     /// assert_eq!(m.material_components(), Some(vec!["E".to_string(), "nu".to_string()]));
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1680,11 +1616,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// // Thermal expansion is **optional**: without `alpha`, the model
     /// // assembles without it.
     /// let m = SubModel::elasticity(zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
@@ -1717,11 +1653,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// assert_eq!(SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?.primal_vars(),
     ///            vec!["T".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1749,11 +1685,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// assert_eq!(SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?.dual_vars(),
     ///            vec!["q".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1785,11 +1721,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// assert_eq!(SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?.physics(), &[Physics::Thermal]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1818,9 +1754,9 @@ impl SubModel {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// let d = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality)?;
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// let d = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality)?;
     /// assert_eq!(d.label(), "Relations");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1851,14 +1787,14 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// assert!(SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?.has_behavior());
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// let d = SubModel::dirichlet(
-    ///     &impose, &cible, "T", RelationSense::Equality)?;
+    ///     &imposed, &target, "T", RelationSense::Equality)?;
     /// assert!(!d.has_behavior()); // a constraint has no constitutive law
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1888,11 +1824,11 @@ impl SubModel {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # use pyrucast::handle::Handle as H;
     /// let m = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?;
     /// assert!(H::same_object(&m.behavior_fespace().unwrap(), &zone));
@@ -2022,16 +1958,16 @@ impl crate::dump::Dump for SubModel {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
 /// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// // A model is **composed**: the physics, then the supports. Each sub-model
 /// // keeps its nature, which is what lets them be found again later — the
 /// // support is thermal too, being what pins the temperature.
 /// let m = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?.union(
-///     &model::dirichlet(&impose, &cible, "T",
+///     &model::dirichlet(&imposed, &target, "T",
 ///                       RelationSense::Equality)?)?;
 /// assert_eq!(m.len(), 2);
 /// assert_eq!(m.filter(Physics::Thermal).len(), 2);
@@ -2118,13 +2054,12 @@ impl Model {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// let m = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?.union(
-    ///     &model::dirichlet(&impose, &cible, "T",
+    ///     &model::dirichlet(&imposed, &target, "T",
     ///                       RelationSense::Equality)?)?;
     /// // The multipliers of **all** the model's constraints, shared.
     /// assert!(m.multiplier_mesh().node(0, 0, 0).is_ok());
@@ -2164,11 +2099,11 @@ impl Model {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
     /// // The conjugate dual, looked up across all the sub-models.
     /// assert_eq!(m.dual_of("u_y"), Some("f_y".into()));
@@ -2185,7 +2120,7 @@ impl Model {
     }
 
     /// Build the constraint load (right-hand side) from `(constrained_node, g)`
-    /// pairs — the model-level entry point of the mise-en-donnée helper. The
+    /// pairs — the model-level entry point of the helper. The
     /// model must hold **exactly one** constraint sub-model (as returned by
     /// `model::dirichlet` / `model::mpc`); it delegates to
     /// [`SubModel::constraint_rhs`], whose doc describes the node keying and the
@@ -2208,15 +2143,14 @@ impl Model {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # use pyrucast::containers::field::SubField;
     /// # use pyrucast::ops::model;
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// let m = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?.union(
-    ///     &model::dirichlet(&impose, &cible, "T",
+    ///     &model::dirichlet(&imposed, &target, "T",
     ///                       RelationSense::Equality)?)?;
     /// // The whole model's constraint load, to be unioned into the load.
     /// let rhs = m.constraint_rhs(&[(n[0].id(), 100.0)])?;
@@ -2250,12 +2184,11 @@ impl Model {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// let m = model::dirichlet(&impose, &cible, "T",
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// let m = model::dirichlet(&imposed, &target, "T",
     ///                          RelationSense::Equality)?;
     /// // The indices run over the relations, constraint by constraint.
     /// assert!(m.constraint_rhs_by_index(&[(0, 100.0)]).is_ok());
@@ -2311,11 +2244,11 @@ impl Model {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// // The union of every sub-model's primals, deduplicated.
     /// let m = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?
     ///     .union(&model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?)?;
@@ -2354,11 +2287,11 @@ impl Model {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?
     ///     .union(&model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?)?;
     /// assert_eq!(m.dual_vars(),
@@ -2403,11 +2336,11 @@ impl Model {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// // The FE space is **deduced** from the model: that is what lets the
     /// // assembly operators receive nothing but the model.
     /// let m = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
@@ -2456,11 +2389,11 @@ impl Model {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let body = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?
     ///     .union(&model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?)?;
     /// // Extracting one physics from the multi-physics model — the sub-models
@@ -2501,9 +2434,9 @@ impl Model {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let appui = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// let solide = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// let bloque = solide.union(&model::dirichlet(&appui, &solide, "u_x", RelationSense::Equality)?)?;
+    /// # let support = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// let solid = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+    /// let bloque = solid.union(&model::dirichlet(&support, &solid, "u_x", RelationSense::Equality)?)?;
     /// // The support is mechanical too: it comes with the mechanics…
     /// assert_eq!(bloque.filter(Physics::Mechanical).len(), 2);
     /// // …and leaves it when constraints are excluded.
@@ -2846,8 +2779,8 @@ mod tests {
 
         let imposed =
             Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&a)).unwrap());
-        let cible = target_conduction(&coords, &a);
-        let sub = SubModel::dirichlet(&imposed, &cible, "T", Default::default()).unwrap();
+        let target = target_conduction(&coords, &a);
+        let sub = SubModel::dirichlet(&imposed, &target, "T", Default::default()).unwrap();
         // The multiplier node is minted by the sub-model, beside the imposed
         // node, and owned by its multiplier submesh alone.
         let mult_id = sub.multiplier_nodes()[0];
@@ -2864,9 +2797,9 @@ mod tests {
     fn dirichlet_empty_imposed_mesh_rejected() {
         let coords = Handle::new(Coords::new(1).unwrap());
         let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
-        let cible = target_conduction(&coords, &a);
+        let target = target_conduction(&coords, &a);
         let empty = Mesh::empty();
-        assert!(SubModel::dirichlet(&empty, &cible, "T", Default::default()).is_err());
+        assert!(SubModel::dirichlet(&empty, &target, "T", Default::default()).is_err());
     }
 
     #[test]
@@ -3053,8 +2986,8 @@ mod tests {
 
         let imposed =
             Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&a)).unwrap());
-        let cible = target_conduction(&coords, &a);
-        let dir = SubModel::dirichlet(&imposed, &cible, "T", Default::default()).unwrap();
+        let target = target_conduction(&coords, &a);
+        let dir = SubModel::dirichlet(&imposed, &target, "T", Default::default()).unwrap();
         assert!(dir.material_components().is_none());
     }
 
@@ -3082,7 +3015,7 @@ mod tests {
         assert!(format!("{}", err).contains("no SubElementField"));
     }
 
-    // ── constraint_rhs (mise-en-donnée helper) ──────────────────────────────
+    // ── constraint_rhs ──────────────────────────────────────────────────────
 
     /// Dirichlet: keying by the constrained node writes `g` at the multiplier
     /// node, on the constraint's dual component (`imposed`), and the field
@@ -3093,8 +3026,8 @@ mod tests {
         let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
         let imposed =
             Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&a)).unwrap());
-        let cible = target_conduction(&coords, &a);
-        let dirichlet = model::dirichlet(&imposed, &cible, "T", Default::default()).unwrap();
+        let target = target_conduction(&coords, &a);
+        let dirichlet = model::dirichlet(&imposed, &target, "T", Default::default()).unwrap();
 
         let rhs = dirichlet.constraint_rhs(&[(a.id(), 3.0)]).unwrap();
         let mult_id = dirichlet.multiplier_mesh().node(0, 0, 0).unwrap().id();
@@ -3114,10 +3047,10 @@ mod tests {
             Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&a)).unwrap());
         let mesh_b =
             Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&b)).unwrap());
-        let cible = target_conduction(&a.coords(), &a);
+        let target = target_conduction(&a.coords(), &a);
         let model = model::mpc(
             &[(&mesh_b, "T", 1.0), (&mesh_a, "T", -1.0)],
-            &cible,
+            &target,
             Default::default(),
         )
         .unwrap();
@@ -3156,10 +3089,10 @@ mod tests {
         t2.add_cell(&[c.id()]).unwrap();
         let t2_mesh = Mesh::from_submesh(t2);
 
-        let cible = target_conduction(&a.coords(), &a);
+        let target = target_conduction(&a.coords(), &a);
         let model = model::mpc(
             &[(&t1_mesh, "T", 1.0), (&t2_mesh, "T", -1.0)],
-            &cible,
+            &target,
             Default::default(),
         )
         .unwrap();
@@ -3193,8 +3126,8 @@ mod tests {
         let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
         let imposed =
             Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&a)).unwrap());
-        let cible = target_conduction(&coords, &a);
-        let dirichlet = model::dirichlet(&imposed, &cible, "T", Default::default()).unwrap();
+        let target = target_conduction(&coords, &a);
+        let dirichlet = model::dirichlet(&imposed, &target, "T", Default::default()).unwrap();
 
         let mult_id = dirichlet.multiplier_mesh().node(0, 0, 0).unwrap().id();
         let rhs = dirichlet.constraint_rhs_by_index(&[(0, 2.0)]).unwrap();

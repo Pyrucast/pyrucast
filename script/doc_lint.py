@@ -92,6 +92,7 @@ SYMBOLES_TOLERES = {
     "SubNodeField::nodes_with": "pub(crate): same page, the zero-copy twin of a public method",
     "Relations::new": "pub(crate): the guide to adding a constraint describes what its builder calls",
     "Relations::blocks": "pub(crate): the constraint pages say where every relation's blocks come from",
+    "Relations::internal_forces": "pub(crate): the guide to adding a constraint says what applies the relations to the solution",
     "Type::membre": "metavariable of the Documentation et tests page",
     "module::verbe": "metavariable: the marker of delegation methods",
 }

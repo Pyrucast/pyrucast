@@ -166,16 +166,11 @@ impl Relations {
                 .collect::<Result<_>>()?
         };
         let located = locate_points(host, &points, tol)?;
-        let missing: Vec<usize> = located
-            .iter()
-            .enumerate()
-            .filter_map(|(i, loc)| loc.is_none().then_some(i))
-            .collect();
-        if let Some(&first) = missing.first() {
+        if let Some(first) = located.iter().position(Option::is_none) {
             return Err(PyrucastError::Message(format!(
                 "Embedded: {} immersed node(s) lie outside the host mesh (first at \
                  index {first}); the immersed mesh must be contained in the host",
-                missing.len(),
+                located.iter().filter(|l| l.is_none()).count(),
             )));
         }
 
@@ -218,37 +213,30 @@ impl Relations {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::aggregate::Aggregate;
+    use crate::atoms::{ElementType, Node, NodeId};
+    use crate::containers::finite_element_space::FiniteElementSpace;
+    use crate::coords::Coords;
+    use crate::handle::Handle;
+    use crate::models::symmetry::MaterialSymmetry;
+    use crate::models::tensor::Kinematics;
+    use crate::models::{Contribution, MatrixKind, SubModelKind, IMPOSED, MULTIPLIER};
+    use crate::ops::element_field::StrainMeasure;
+    use std::collections::HashSet;
 
     /// A 3-D elasticity on the host mesh: the target the immersed constraint
     /// constrains, and whose duals it reads.
-    fn mechanical_target(host: &Mesh) -> crate::containers::model::Model {
-        let fes =
-            crate::containers::finite_element_space::FiniteElementSpace::lagrange1(host).unwrap();
+    fn mechanical_target(host: &Mesh) -> Model {
+        let fes = FiniteElementSpace::lagrange1(host).unwrap();
         crate::ops::model::elasticity(
             &fes,
-            crate::models::tensor::Kinematics::Full3D,
+            Kinematics::Full3D,
             MaterialSymmetry::Isotropic,
             StrainMeasure::Linear,
         )
         .unwrap()
     }
-
-    /// The target of a test whose host is a SEG2: a bar declares the same
-    /// displacement primals, and that is all the constraint reads there.
-    fn cible_barre(host: &Mesh) -> crate::containers::model::Model {
-        let fes =
-            crate::containers::finite_element_space::FiniteElementSpace::lagrange1(host).unwrap();
-        crate::ops::model::truss(&fes, crate::ops::element_field::StrainMeasure::Linear).unwrap()
-    }
-    use super::*;
-    use crate::aggregate::Aggregate;
-    use crate::atoms::{ElementType, Node, NodeId};
-    use crate::coords::Coords;
-    use crate::handle::Handle;
-    use crate::models::symmetry::MaterialSymmetry;
-    use crate::models::{Contribution, MatrixKind, SubModelKind, IMPOSED, MULTIPLIER};
-    use crate::ops::element_field::StrainMeasure;
-    use std::collections::HashSet;
 
     /// Build a unit HEX8 host and a two-node bar through its interior; check the
     /// weights and the relation structure.
@@ -303,14 +291,16 @@ mod tests {
         let mut bsm = SubMesh::new(coords, ElementType::POI1);
         bsm.add_cell(&[p.id()]).unwrap();
         let bar = Mesh::from_submesh(bsm);
-        assert!(Relations::embedded(
-            &bar,
-            &host,
-            &cible_barre(&host),
-            vec!["u_x".into()],
-            DEFAULT_TOL
+        // A bar on the SEG2 host declares the displacements, all the
+        // constraint reads there.
+        let target = crate::ops::model::truss(
+            &FiniteElementSpace::lagrange1(&host).unwrap(),
+            StrainMeasure::Linear,
         )
-        .is_err());
+        .unwrap();
+        assert!(
+            Relations::embedded(&bar, &host, &target, vec!["u_x".into()], DEFAULT_TOL).is_err()
+        );
     }
 
     #[test]

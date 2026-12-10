@@ -25,18 +25,16 @@
 //! for its term — a physics with none on this side simply declares none.
 
 use crate::aggregate::Aggregate;
-use crate::atoms::NodeId;
 use crate::containers::element_field::ElementField;
 use crate::containers::field::add_partials;
 use crate::containers::field::SubField;
 use crate::containers::mesh::SubMesh;
 use crate::containers::model::Model;
-use crate::containers::node_field::{NodeField, SubNodeField};
+use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel;
-use crate::models::{ResidualContribution, IMPOSED, MULTIPLIER};
-use std::collections::HashMap;
+use crate::models::ResidualContribution;
 
 /// Internal nodal forces of `model` — the left side of `Σ f_int = Σ f_ext`.
 ///
@@ -110,7 +108,13 @@ pub fn internal_forces(
                         zones.push(field);
                     }
                     ResidualContribution::Relations => {
-                        zones.push(constraint_force(kind, solution)?);
+                        let relations = kind.relations().ok_or_else(|| {
+                            PyrucastError::Message(format!(
+                                "{}: declares a constraint force but imposes no relation",
+                                kind.label()
+                            ))
+                        })?;
+                        zones.push(relations.internal_forces(solution));
                     }
                     ResidualContribution::Computed(layout) => {
                         // The operator resolves what the term reads, exactly as
@@ -176,70 +180,6 @@ pub fn internal_forces(
     // The rest is added node by node here, or a reader would see one partial
     // sum.
     out.summed()
-}
-
-/// A constraint's force on the constrained nodes, `Cᵀ λ` — the opposite of
-/// its **reaction**, the force it exerts on the part: term `k` of a relation
-/// carries `aₖ · λ` into the dual row of its own variable.
-///
-/// The multiplier alone does not give it. For a Dirichlet, a single term of
-/// coefficient 1, λ *is* the nodal force. For a relation with several terms, λ is **one
-/// scalar** and the force is `aₖ·λ`, node by node.
-fn constraint_force(
-    kind: &dyn crate::models::SubModelKind,
-    solution: &NodeField,
-) -> Result<NodeField> {
-    let relations = kind.relations().ok_or_else(|| {
-        PyrucastError::Message(format!(
-            "{}: declares a constraint force but imposes no relation",
-            kind.label()
-        ))
-    })?;
-    let components = relations.components();
-    let mut values: HashMap<(NodeId, &str), f64> = HashMap::new();
-    let coords = {
-        let view = solution.view();
-        let multipliers = relations.multipliers().read();
-        // Relation `r` is held by the `r`-th multiplier node.
-        for (r, &multiplier) in multipliers.connectivity().iter().enumerate() {
-            // The multiplier is an unknown of the augmented system, so it is
-            // read where every other unknown is: in the solution.
-            let lambda = view.value_opt(multiplier, MULTIPLIER).unwrap_or(0.0);
-            // `C·u` on the relation's own row: its half of `C·u = g`, whose
-            // other half is the imposed value, on the external side.
-            let mut cu = 0.0;
-            for t in relations.relation(r) {
-                let (primal, dual) = &components[t.component];
-                *values.entry((t.node, dual.as_str())).or_insert(0.0) += t.coefficient * lambda;
-                cu += t.coefficient * view.value_opt(t.node, primal).unwrap_or(0.0);
-            }
-            *values.entry((multiplier, IMPOSED)).or_insert(0.0) += cu;
-        }
-        // The coords come from the relations' own zone, not from the
-        // solution: a residual asked before anything is solved has an empty
-        // solution, and the reaction is then legitimately zero rather than an
-        // error.
-        multipliers.coords()
-    };
-    // One POI1 zone of the nodes reached, every name a component, filled in
-    // one go.
-    let mut nodes: Vec<NodeId> = values.keys().map(|&(node, _)| node).collect();
-    nodes.sort_unstable();
-    nodes.dedup();
-    let mut names: Vec<&str> = values.keys().map(|&(_, name)| name).collect();
-    names.sort_unstable();
-    names.dedup();
-    let mut flat = vec![0.0; nodes.len() * names.len()];
-    for (&(node, name), &v) in &values {
-        let row = nodes.binary_search(&node).expect("a node of the map");
-        let col = names.binary_search(&name).expect("a name of the map");
-        flat[row * names.len() + col] = v;
-    }
-    let support = Handle::new(SubMesh::poi1_from_node_ids(coords, &nodes)?);
-    let names = names.into_iter().map(String::from).collect();
-    Ok(NodeField::from_sub(SubNodeField::from_values(
-        &support, names, flat,
-    )?))
 }
 
 // ─── Unit tests ────────────────────────────────────────────────────────────

@@ -82,11 +82,11 @@ fn immersed_node_follows_host_interpolation() -> Result<()> {
     let mut bar_sm = SubMesh::new(coords.clone(), ElementType::POI1);
     bar_sm.add_cell(&[p.id()])?;
     let bar = Mesh::from_submesh(bar_sm);
-    let hote = model::heat_conduction(
+    let conduction = model::heat_conduction(
         &FiniteElementSpace::lagrange1(&host)?,
         MaterialSymmetry::Isotropic,
     )?;
-    let emb = SubModel::embedded(&bar, &host, &hote, vec!["T".into()], DEFAULT_TOL)?;
+    let emb = SubModel::embedded(&bar, &host, &conduction, vec!["T".into()], DEFAULT_TOL)?;
     let emb_mult = emb.multiplier_nodes()[0];
     model.add_sub(Handle::new(emb))?;
 
@@ -126,7 +126,7 @@ fn immersed_node_follows_host_interpolation() -> Result<()> {
     Ok(())
 }
 
-/// The motivating case: a bar node « baignée » in a 3-D **elasticity** volume,
+/// The motivating case: a bar node bathed in a 3-D **elasticity** volume,
 /// tied in all three displacement components. Uniaxial tension of a unit HEX8
 /// cube gives the linear field `u_x = (S/E)x`, `u_y = −(νS/E)y`,
 /// `u_z = −(νS/E)z`; the immersed node must follow that field at its location —

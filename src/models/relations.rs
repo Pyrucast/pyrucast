@@ -35,19 +35,20 @@
 //! `C`, and for each component the nodes its terms cite, the columns of that
 //! component's block. They are sealed from the start.
 
+use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, FNV_SEED};
 use crate::containers::matrix::{DofOrdering, SubMatrix, Symmetry};
 use crate::containers::mesh::{Mesh, SubMesh};
+use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::dump::DumpOptions;
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuard};
 use crate::models::transfer::constraint_physics;
 use crate::models::{Physics, RelationSense, SubModelKind, IMPOSED, MULTIPLIER};
 use nalgebra_sparse::CooMatrix;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
-/// The `expect` of a column zone: its nodes come from the terms.
-const SAME_COORDS: &str = "the terms cite nodes of the multipliers' Coords";
 /// The `expect` of a block: its zones are POI1 and size its triplets.
 const BLOCK: &str = "the zones of the relations are POI1 and size their triplets";
 
@@ -167,13 +168,18 @@ impl Relations {
             );
             m.coords()
         };
+        // The nodes each component cites, in one pass over the terms, each
+        // list sized first.
+        let mut counts = vec![0; components.len()];
+        for t in &terms {
+            counts[t.component] += 1;
+        }
+        let mut cited: Vec<Vec<NodeId>> = counts.into_iter().map(Vec::with_capacity).collect();
+        for t in &terms {
+            cited[t.component].push(t.node);
+        }
         let mut columns: Vec<Handle<SubMesh>> = Vec::with_capacity(components.len());
-        for k in 0..components.len() {
-            let mut nodes: Vec<NodeId> = terms
-                .iter()
-                .filter(|t| t.component == k)
-                .map(|t| t.node)
-                .collect();
+        for mut nodes in cited {
             // A block support lists each node once.
             nodes.sort_unstable();
             nodes.dedup();
@@ -182,7 +188,10 @@ impl Relations {
                 .find(|zone| zone.read().connectivity() == nodes.as_slice())
                 .cloned();
             columns.push(shared.unwrap_or_else(|| {
-                Handle::new(SubMesh::poi1_from_node_ids(coords.clone(), &nodes).expect(SAME_COORDS))
+                Handle::new(
+                    SubMesh::poi1_from_node_ids(coords.clone(), &nodes)
+                        .expect("the terms cite nodes of the multipliers' Coords"),
+                )
             }));
         }
         // Its own zones, indexed by its terms: sealed from the start.
@@ -294,36 +303,6 @@ impl Relations {
         &self.components
     }
 
-    /// `=`, `≥` or `≤`: the sense of every relation, which the solver reads
-    /// in the `C` blocks.
-    ///
-    /// ```
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::relations::Relations;
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # use pyrucast::models::RelationSense;
-    /// # use pyrucast::ops::{mesh, model};
-    /// # let coords = Handle::new(Coords::new(2)?);
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
-    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// # let target = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// // `T ≥ g` at the node: solved by the active set.
-    /// let floor = Relations::dirichlet(&mesh::poi1_from_nodes(&n[..1])?, &target, "T",
-    ///     RelationSense::GreaterEqual)?;
-    /// assert_eq!(floor.sense(), RelationSense::GreaterEqual);
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn sense(&self) -> RelationSense {
-        self.sense
-    }
-
     /// The POI1 mesh of the multiplier nodes, one per relation, in the order
     /// of the relations. Its single zone is shared, not copied: the load
     /// holding the right-hand sides is built on it.
@@ -367,39 +346,79 @@ impl Relations {
     /// local triplets, as the assembler builds its blocks.
     ///
     /// - **`C`**: rows `(multiplier, IMPOSED)`, columns `(node, primal)`. It
-    ///   carries the [`sense`](Self::sense), which the solver reads.
+    ///   carries the sense of the relations, which the solver reads.
     /// - **`Cᵀ`**: rows `(node, dual)`, columns `(multiplier, MULTIPLIER)`:
     ///   the force `aₖ · λ` in the dual row.
     pub(crate) fn blocks(&self) -> Vec<SubMatrix> {
-        let mut blocks = Vec::with_capacity(2 * self.components.len());
-        for (k, ((primal, dual), columns)) in self.components.iter().zip(&self.columns).enumerate()
-        {
-            let (c, ct, id_c, id_ct) = {
-                let (m, s) = (self.multipliers.read(), columns.read());
-                let (n_rows, n_cols) = (m.connectivity().len(), s.connectivity().len());
-                let (mut c, mut ct) = (
-                    CooMatrix::new(n_rows, n_cols),
-                    CooMatrix::new(n_cols, n_rows),
-                );
-                // One variable per side: a local index is the node's rank in
-                // its zone, and the row is the relation's own index.
-                let index = s.node_index();
-                for r in 0..n_rows {
-                    for t in self.relation(r).iter().filter(|t| t.component == k) {
-                        let col = index[&t.node];
-                        c.push(r, col, t.coefficient);
-                        ct.push(col, r, t.coefficient);
-                    }
+        let n_rows = self.relation_count();
+        // The triplets of every component in one pass over the terms, sized
+        // first: one variable per side, so the row is the relation's index and
+        // the column the node's rank in the component's zone.
+        let (triplets, shapes) = {
+            let m = self.multipliers.read();
+            // Two components may share a zone: two read guards on one object,
+            // which the lock allows (see `handle.rs`, Concurrency).
+            let columns: Vec<ReadGuard<SubMesh>> =
+                self.columns.iter().map(|zone| zone.read()).collect();
+            let ranks: Vec<&HashMap<NodeId, usize>> =
+                columns.iter().map(|s| s.node_index()).collect();
+            let mut counts = vec![0; self.components.len()];
+            for t in &self.terms {
+                counts[t.component] += 1;
+            }
+            let mut triplets: Vec<(Vec<usize>, Vec<usize>, Vec<f64>)> = counts
+                .into_iter()
+                .map(|n| {
+                    (
+                        Vec::with_capacity(n),
+                        Vec::with_capacity(n),
+                        Vec::with_capacity(n),
+                    )
+                })
+                .collect();
+            for r in 0..n_rows {
+                for t in self.relation(r) {
+                    let (rows, cols, values) = &mut triplets[t.component];
+                    rows.push(r);
+                    cols.push(ranks[t.component][&t.node]);
+                    values.push(t.coefficient);
                 }
-                // Neither block is symmetric alone; the pair is, under one
-                // identity. It folds in both zones and both names: another
-                // component differs by its names, another sub-model by its
-                // multiplier nodes.
-                let h = hash_nodes(hash_nodes(FNV_SEED, m.connectivity()), s.connectivity());
-                let (id_c, id_ct) = mint_pair(hash_name(hash_name(h, primal), dual));
-                (c, ct, id_c, id_ct)
-            };
-            // The guards are released: `from_coo` reads the zones again.
+            }
+            // Neither block is symmetric alone; the pair is, under one
+            // identity. It folds in both zones and both names: another
+            // component differs by its names, another sub-model by its
+            // multiplier nodes.
+            let rows_hash = hash_nodes(FNV_SEED, m.connectivity());
+            let shapes: Vec<_> = self
+                .components
+                .iter()
+                .zip(&columns)
+                .map(|((primal, dual), s)| {
+                    let h = hash_nodes(rows_hash, s.connectivity());
+                    let (id_c, id_ct) = mint_pair(hash_name(hash_name(h, primal), dual));
+                    (s.connectivity().len(), id_c, id_ct)
+                })
+                .collect();
+            (triplets, shapes)
+        };
+        // The guards are released: `from_coo` reads the zones again.
+        let mut blocks = Vec::with_capacity(2 * self.components.len());
+        for ((((primal, dual), columns), (rows, cols, values)), (n_cols, id_c, id_ct)) in self
+            .components
+            .iter()
+            .zip(&self.columns)
+            .zip(triplets)
+            .zip(shapes)
+        {
+            let c = CooMatrix::try_from_triplets(
+                n_rows,
+                n_cols,
+                rows.clone(),
+                cols.clone(),
+                values.clone(),
+            )
+            .expect(BLOCK);
+            let ct = CooMatrix::try_from_triplets(n_cols, n_rows, cols, rows, values).expect(BLOCK);
             let mut c = SubMatrix::from_coo(
                 self.multipliers.clone(),
                 columns.clone(),
@@ -424,6 +443,98 @@ impl Relations {
             blocks.extend([c, ct]);
         }
         blocks
+    }
+
+    /// The internal side of the relations at `solution`: the force `Cᵀ λ` on
+    /// the constrained nodes — the opposite of the **reaction**, term `k` of a
+    /// relation carrying `aₖ · λ` into the dual row of its own variable — and
+    /// `C·u` on each relation's own row, the half of `C·u = g` whose other
+    /// half, `g`, is on the external side.
+    ///
+    /// The multiplier alone does not give the force. For a Dirichlet, a single
+    /// term of coefficient 1, λ *is* the nodal force; for a relation with
+    /// several terms, λ is **one scalar** and the force is `aₖ·λ`, node by node.
+    ///
+    /// The field lies on the zones of the relations: the duals of the
+    /// components on their zones of columns, `imposed` on the multiplier
+    /// nodes. A value the solution lacks — a residual asked before anything is
+    /// solved — reads zero.
+    pub(crate) fn internal_forces(&self, solution: &NodeField) -> NodeField {
+        let n_components = self.components.len();
+        let (force, cu) = {
+            let view = solution.view();
+            // The names resolved once: each component's primal, then λ.
+            let mut wanted: Vec<String> = self
+                .components
+                .iter()
+                .map(|(primal, _)| primal.clone())
+                .collect();
+            wanted.push(MULTIPLIER.into());
+            let reads = view.resolve_reads(&wanted);
+            let m = self.multipliers.read();
+            let columns: Vec<ReadGuard<SubMesh>> =
+                self.columns.iter().map(|zone| zone.read()).collect();
+            let ranks: Vec<&HashMap<NodeId, usize>> =
+                columns.iter().map(|s| s.node_index()).collect();
+            // `u` read once per node of each zone, not once per term.
+            let u: Vec<Vec<f64>> = columns
+                .iter()
+                .enumerate()
+                .map(|(k, s)| {
+                    s.connectivity()
+                        .iter()
+                        .map(|&node| view.value_at_slot(node, k, &reads).unwrap_or(0.0))
+                        .collect()
+                })
+                .collect();
+            let mut force: Vec<Vec<f64>> = u.iter().map(|uk| vec![0.0; uk.len()]).collect();
+            let mut cu = Vec::with_capacity(m.connectivity().len());
+            for (r, &multiplier) in m.connectivity().iter().enumerate() {
+                let lambda = view
+                    .value_at_slot(multiplier, n_components, &reads)
+                    .unwrap_or(0.0);
+                let mut row = 0.0;
+                for t in self.relation(r) {
+                    let col = ranks[t.component][&t.node];
+                    force[t.component][col] += t.coefficient * lambda;
+                    row += t.coefficient * u[t.component][col];
+                }
+                cu.push(row);
+            }
+            (force, cu)
+        };
+        // The guards are released: a field on a zone reads its companion
+        // again. One field zone per zone of columns, holding the duals of the
+        // components that share it, node by node.
+        let mut field = NodeField::from_sub(
+            SubNodeField::from_values(&self.multipliers, vec![IMPOSED.into()], cu)
+                .expect("one value per multiplier node"),
+        );
+        for (k, zone) in self.columns.iter().enumerate() {
+            if self.columns[..k].iter().any(|z| z.same_object(zone)) {
+                continue;
+            }
+            let on_zone: Vec<usize> = (k..n_components)
+                .filter(|&j| self.columns[j].same_object(zone))
+                .collect();
+            let mut flat = vec![0.0; force[k].len() * on_zone.len()];
+            for (slot, &j) in on_zone.iter().enumerate() {
+                for (node, &f) in force[j].iter().enumerate() {
+                    flat[node * on_zone.len() + slot] = f;
+                }
+            }
+            let duals = on_zone
+                .iter()
+                .map(|&j| self.components[j].1.clone())
+                .collect();
+            field
+                .add_sub(Handle::new(
+                    SubNodeField::from_values(zone, duals, flat)
+                        .expect("one value per node and dual"),
+                ))
+                .expect("the zones of the relations share one Coords");
+        }
+        field
     }
 }
 

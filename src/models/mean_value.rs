@@ -122,6 +122,7 @@ impl Relations {
 mod tests {
     use super::*;
     use crate::atoms::{ElementType, Node, NodeId};
+    use crate::containers::finite_element_space::FiniteElementSpace;
     use crate::containers::node_field::NodeField;
     use crate::coords::Coords;
     use crate::models::symmetry::MaterialSymmetry;
@@ -153,8 +154,7 @@ mod tests {
         let b = Node::create_in(coords, &[4.0, 0.0]).unwrap();
         let bottom = mesh::line(&a, &b, 4, ElementType::SEG2).unwrap();
         let strip = mesh::extrude(&bottom, &[0.0, 1.0], 1, None).unwrap();
-        let fes =
-            crate::containers::finite_element_space::FiniteElementSpace::lagrange1(&strip).unwrap();
+        let fes = FiniteElementSpace::lagrange1(&strip).unwrap();
         let solid = model::elasticity(
             &fes,
             Kinematics::PlaneStress,

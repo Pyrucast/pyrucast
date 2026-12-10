@@ -95,13 +95,13 @@ fn two_blocks() -> Result<TwoBlocks> {
     let slave_nodes_v: Vec<Node> = (0..=N).map(|i| top[idx(i, 0)].clone()).collect();
     let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(&slave_nodes_v)?);
 
-    let elasticite = model::elasticity(
+    let solid = model::elasticity(
         &fes,
         Kinematics::PlaneStress,
         MaterialSymmetry::Isotropic,
         StrainMeasure::Linear,
     )?;
-    let contact = model::contact(&slave, &master, &elasticite, false)?;
+    let contact = model::contact(&slave, &master, &solid, false)?;
 
     // Uniaxial column: u_x = 0 everywhere, u_y = 0 on the bottom edge.
     let all_nodes: Vec<Node> = bottom.iter().chain(top.iter()).cloned().collect();
@@ -301,13 +301,13 @@ fn contact_3d_two_cubes() -> Result<()> {
     let slave_nodes: Vec<Node> = top[0..4].to_vec();
     let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(&slave_nodes)?);
 
-    let elasticite = model::elasticity(
+    let solid = model::elasticity(
         &fes,
         Kinematics::Full3D,
         MaterialSymmetry::Isotropic,
         StrainMeasure::Linear,
     )?;
-    let contact = model::contact(&slave, &master, &elasticite, false)?;
+    let contact = model::contact(&slave, &master, &solid, false)?;
 
     // Uniaxial column: u_x = u_y = 0 everywhere, u_z = 0 at the base.
     let all_nodes: Vec<Node> = bottom.iter().chain(top.iter()).cloned().collect();

@@ -37,19 +37,17 @@ use crate::error::Result;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let mut barre = SubMesh::new(coords.clone(), ElementType::SEG2);
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+/// # let mut bar = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # let p: Vec<_> = [[0.25, 0.25], [0.5, 0.25]].iter()
 /// #     .map(|q| Node::create_in(coords.clone(), q).unwrap()).collect();
-/// # barre.add_cell(&[p[0].id(), p[1].id()])?;
-/// # let immergee = Mesh::from_submesh(barre);
-/// # let cible = pyrucast::ops::model::elasticity(
-/// #     &FiniteElementSpace::lagrange1(&maillage)?,
+/// # bar.add_cell(&[p[0].id(), p[1].id()])?;
+/// # let immersed = Mesh::from_submesh(bar);
+/// # let target = pyrucast::ops::model::elasticity(
+/// #     &FiniteElementSpace::lagrange1(&body)?,
 /// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// let m = model::embedded(&immergee, &maillage, &cible,
+/// let m = model::embedded(&immersed, &body, &target,
 ///     vec!["u_x".into(), "u_y".into()], pyrucast::models::embedded::DEFAULT_TOL)?;
 /// assert_eq!(m.len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())

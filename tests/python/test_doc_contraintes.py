@@ -1,6 +1,6 @@
 """Source of the Python examples of the `book/src/contraintes*.md` pages.
 
-Voir `book/src/developper/documentation-et-tests.md`.
+See `book/src/developper/documentation-et-tests.md`.
 
 **The code lives at module level, not inside test functions**: mdbook does not
 strip the indentation of an included excerpt, so a block anchored inside a
@@ -14,17 +14,17 @@ import itertools
 import pyrucast
 
 
-def _barre_elastique(n=2, dim=2):
+def _elastic_bar(n=2, dim=2):
     """A SEG2 bar. In 1-D it has one DOF per node, which is what a
     unilateral system needs: in 2-D, `u_y` would stay free and the matrix
     singular as soon as the stop releases."""
     c = pyrucast.Coords(dim)
-    noeuds = [c.add_node([i / n] + [0.0] * (dim - 1)) for i in range(n + 1)]
+    nodes = [c.add_node([i / n] + [0.0] * (dim - 1)) for i in range(n + 1)]
     mesh = pyrucast.Mesh(c, "SEG2")
-    for a, b in itertools.pairwise(noeuds):
+    for a, b in itertools.pairwise(nodes):
         mesh.unit().add_cell([a, b])
     fes = pyrucast.FiniteElementSpace(mesh)
-    return c, mesh, fes, noeuds
+    return c, mesh, fes, nodes
 
 
 # ── A constraint's sense: the unilateral stop ───────────────────────────────
@@ -32,36 +32,34 @@ def _barre_elastique(n=2, dim=2):
 
 # ── butee ──────────────────────────────────────────────────
 
-_, _, fes, noeuds = _barre_elastique()
-imposed = pyrucast.mesh.poi1_from_nodes([noeuds[-1]])
+_, _, fes, nodes = _elastic_bar()
+imposed = pyrucast.mesh.poi1_from_nodes([nodes[-1]])
 # ANCHOR: butee
-barre = pyrucast.model.truss(fes)
-butee = pyrucast.model.dirichlet(imposed, barre, "u_x", sense=">=")
+bar = pyrucast.model.truss(fes)
+stop = pyrucast.model.dirichlet(imposed, bar, "u_x", sense=">=")
 # ANCHOR_END: butee
-assert len(butee) == 1
+assert len(stop) == 1
 
 # ── solve unilateral ───────────────────────────────────────
 
-_, _, fes, noeuds = _barre_elastique(dim=1)
+_, _, fes, nodes = _elastic_bar(dim=1)
 # Bar clamped on the left (equality) and stopped on the right (u_x ≥ 0): both
 # are needed, a model held by its stop alone does not converge.
-gauche = pyrucast.mesh.poi1_from_nodes([noeuds[0]])
-droite = pyrucast.mesh.poi1_from_nodes([noeuds[-1]])
-barre = pyrucast.model.truss(fes)
-encastrement = pyrucast.model.dirichlet(gauche, barre, "u_x")
-butee = pyrucast.model.dirichlet(droite, barre, "u_x", sense=">=")
-model = barre | encastrement | butee
+left = pyrucast.mesh.poi1_from_nodes([nodes[0]])
+right = pyrucast.mesh.poi1_from_nodes([nodes[-1]])
+bar = pyrucast.model.truss(fes)
+clamp = pyrucast.model.dirichlet(left, bar, "u_x")
+stop = pyrucast.model.dirichlet(right, bar, "u_x", sense=">=")
+model = bar | clamp | stop
 materials = pyrucast.element_field.material_field(
     model, [("E", 210_000.0), ("A", 1e-2)]
 )
 k = pyrucast.matrix.stiffness(model, materials)
 # `constraint_rhs` is called on **one** constraint, not on the whole model:
 # each brings its share of the loading.
-rhs = encastrement.constraint_rhs([(noeuds[0], 0.0)]) | butee.constraint_rhs(
-    [(noeuds[-1], 0.0)]
-)
+rhs = clamp.constraint_rhs([(nodes[0], 0.0)]) | stop.constraint_rhs([(nodes[-1], 0.0)])
 # ANCHOR: solve_inequalities
-# La matrice sait quelles relations sont des inégalités : `solve` lance l'ensemble actif.
+# The matrix knows which relations are inequalities: `solve` runs the active set.
 solution = pyrucast.solver.solve(k, rhs)  # active_set, max_iter, tol
 # ANCHOR_END: solve_inequalities
 assert solution.node_count > 0
@@ -71,44 +69,44 @@ assert solution.node_count > 0
 
 # ── constraint rhs ─────────────────────────────────────────
 
-_, _, fes, noeuds = _barre_elastique()
-imposed = pyrucast.mesh.poi1_from_nodes([noeuds[0]])
+_, _, fes, nodes = _elastic_bar()
+imposed = pyrucast.mesh.poi1_from_nodes([nodes[0]])
 conduction = pyrucast.model.heat_conduction(fes)
 dual = conduction.dual_of("T")
 dirichlet = pyrucast.model.dirichlet(imposed, conduction, "T")
-autre = pyrucast.mesh.poi1_from_nodes([noeuds[-1]])
+other = pyrucast.mesh.poi1_from_nodes([nodes[-1]])
 mpc = pyrucast.model.mpc(
-    [(autre, "T", 1.0), (imposed, "T", -1.0)],
+    [(other, "T", 1.0), (imposed, "T", -1.0)],
     conduction,
 )
-noeud_contraint, u_d = noeuds[0], 1.0
-noeud_terme, g = noeuds[-1], 0.5
+held_node, u_d = nodes[0], 1.0
+term_node, g = nodes[-1], 0.5
 # ANCHOR: constraint_rhs
-rhs = dirichlet.constraint_rhs([(noeud_contraint, u_d)])
-rhs = mpc.constraint_rhs([(noeud_terme, g)])
+rhs = dirichlet.constraint_rhs([(held_node, u_d)])
+rhs = mpc.constraint_rhs([(term_node, g)])
 # ANCHOR_END: constraint_rhs
 assert rhs.node_count > 0
 
 # ── constraint rhs by index ────────────────────────────────
 
-_, _, fes, noeuds = _barre_elastique()
-imposed = pyrucast.mesh.poi1_from_nodes([noeuds[0]])
-autre = pyrucast.mesh.poi1_from_nodes([noeuds[-1]])
+_, _, fes, nodes = _elastic_bar()
+imposed = pyrucast.mesh.poi1_from_nodes([nodes[0]])
+other = pyrucast.mesh.poi1_from_nodes([nodes[-1]])
 dual = pyrucast.model.heat_conduction(fes).dual_of("T")
 mpc = pyrucast.model.mpc(
-    [(autre, "T", 1.0), (imposed, "T", -1.0)],
+    [(other, "T", 1.0), (imposed, "T", -1.0)],
     conduction,
 )
-index_relation, g = 0, 1.0
+relation_index, g = 0, 1.0
 # ANCHOR: constraint_rhs_by_index
-rhs = mpc.constraint_rhs_by_index([(index_relation, g)])
+rhs = mpc.constraint_rhs_by_index([(relation_index, g)])
 # ANCHOR_END: constraint_rhs_by_index
 assert rhs.node_count > 0
 
 # ── Node-to-surface contact ─────────────────────────────────────────────────
 
 
-def _deux_blocs(N=2):
+def _two_blocks(N=2):
     """Two QUA4 blocks stacked, one above the other with a gap."""
     c = pyrucast.Coords(2)
 
@@ -117,10 +115,10 @@ def _deux_blocs(N=2):
 
     bottom = [c.add_node([i / N, j / N]) for j in range(N + 1) for i in range(N + 1)]
     top = [c.add_node([i / N, 1.0 + j / N]) for j in range(N + 1) for i in range(N + 1)]
-    bas, haut = pyrucast.Mesh(c, "QUA4"), pyrucast.Mesh(c, "QUA4")
+    lower, upper = pyrucast.Mesh(c, "QUA4"), pyrucast.Mesh(c, "QUA4")
     for j in range(N):
         for i in range(N):
-            bas.unit().add_cell(
+            lower.unit().add_cell(
                 [
                     bottom[idx(i, j)],
                     bottom[idx(i + 1, j)],
@@ -128,7 +126,7 @@ def _deux_blocs(N=2):
                     bottom[idx(i, j + 1)],
                 ]
             )
-            haut.unit().add_cell(
+            upper.unit().add_cell(
                 [
                     top[idx(i, j)],
                     top[idx(i + 1, j)],
@@ -136,23 +134,23 @@ def _deux_blocs(N=2):
                     top[idx(i, j + 1)],
                 ]
             )
-    return c, bas, haut, bottom, top, idx, N
+    return c, lower, upper, bottom, top, idx, N
 
 
-def _bloquer(target, noeuds, var):
-    imposed = pyrucast.mesh.poi1_from_nodes(noeuds)
+def _hold(target, nodes, var):
+    imposed = pyrucast.mesh.poi1_from_nodes(nodes)
     return pyrucast.model.dirichlet(imposed, target, var)
 
 
 # ── contact ────────────────────────────────────────────────
 
-c, bas, haut, bottom, top, idx, N = _deux_blocs()
-fes = pyrucast.FiniteElementSpace(bas | haut)
+c, lower, upper, bottom, top, idx, N = _two_blocks()
+fes = pyrucast.FiniteElementSpace(lower | upper)
 # Block u_x everywhere and u_y under the lower block: without those supports
 # the system is free in translation and the active set starts to cycle.
-elasticite = pyrucast.model.elasticity(fes, "plane_stress")
-appuis = _bloquer(elasticite, bottom + top, "u_x") | _bloquer(
-    elasticite, [bottom[idx(i, 0)] for i in range(N + 1)], "u_y"
+solid = pyrucast.model.elasticity(fes, "plane_stress")
+supports = _hold(solid, bottom + top, "u_x") | _hold(
+    solid, [bottom[idx(i, 0)] for i in range(N + 1)], "u_y"
 )
 edge = pyrucast.Mesh(c, "SEG2")
 for i in range(N):
@@ -167,10 +165,10 @@ for i in reversed(range(N)):
 # Slave: the nodes of the bottom edge of the upper block.
 slave = pyrucast.mesh.poi1_from_nodes([top[idx(i, 0)] for i in range(N + 1)])
 
-contact = pyrucast.model.contact(slave, master, elasticite)
+contact = pyrucast.model.contact(slave, master, solid)
 # The pressure on the top edge is a term of the model, as the contact is.
-charge = pyrucast.model.flux(edge_fes, elasticite, "f_y")
-model = elasticite | appuis | contact | charge
+pressure = pyrucast.model.flux(edge_fes, solid, "f_y")
+model = solid | supports | contact | pressure
 materials = pyrucast.element_field.material_field(
     model, [("E", 210.0), ("nu", 0.0), ("phi_f_y", -S)]
 )
@@ -185,8 +183,8 @@ assert solution.node_count > 0
 # ── The contact's geometric right-hand side ─────────────────────────────────
 
 # ANCHOR: contact_rhs
-# Le jeu est un chargement que porte le contact : seul, `external_forces` rend
-# −g0 à chacun de ses nœuds multiplicateurs ; ici 0, les blocs se touchant.
+# The gap is a load the contact carries: alone, `external_forces` gives −g0 at
+# each of its multiplier nodes; 0 here, the blocks touching.
 gaps = pyrucast.node_field.external_forces(contact, materials)
 mult_mesh = contact.multiplier_mesh()
 for r in range(N + 1):
@@ -198,11 +196,11 @@ for r in range(N + 1):
 # ANCHOR: model-update_contact
 # The upper block slid a quarter to the right: each slave node is paired
 # again at its displaced position; the multipliers stay the same.
-glisse = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes(top), ["u_x", "u_y"])
+slid = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes(top), ["u_x", "u_y"])
 for n in top:
-    glisse[0].set_value(n, "u_x", 0.25)
-nouveau = contact.update_contact(glisse)  # or pyrucast.model.update_contact(…)
-assert nouveau.multiplier_mesh().node(0, 0, 0).id == mult_mesh.node(0, 0, 0).id
+    slid[0].set_value(n, "u_x", 0.25)
+updated = contact.update_contact(slid)  # or pyrucast.model.update_contact(…)
+assert updated.multiplier_mesh().node(0, 0, 0).id == mult_mesh.node(0, 0, 0).id
 # ANCHOR_END: model-update_contact
 
 
@@ -264,7 +262,7 @@ dual = base.dual_of("T")  # "q"
 imposed0 = pyrucast.mesh.poi1_from_nodes([nodes[0]])
 dirichlet = pyrucast.model.dirichlet(imposed0, base, "T")
 
-# MPC 1·T(dernier) − 1·T(0) = 1.
+# MPC 1·T(last) − 1·T(0) = 1.
 mesh_last = pyrucast.mesh.poi1_from_nodes([nodes[-1]])
 mesh_first = pyrucast.mesh.poi1_from_nodes([nodes[0]])
 mpc = pyrucast.model.mpc(

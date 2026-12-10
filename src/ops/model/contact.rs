@@ -38,18 +38,16 @@ use crate::error::Result;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let mut maitre = SubMesh::new(coords.clone(), ElementType::SEG2);
-/// # maitre.add_cell(&[n[0].id(), n[1].id()])?;
-/// # let master = Mesh::from_submesh(maitre);
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+/// # let mut facet = SubMesh::new(coords.clone(), ElementType::SEG2);
+/// # facet.add_cell(&[n[0].id(), n[1].id()])?;
+/// # let master = Mesh::from_submesh(facet);
 /// # let slave = mesh::poi1_from_nodes(&n[2..3])?;
-/// # let cible = pyrucast::ops::model::elasticity(
-/// #     &FiniteElementSpace::lagrange1(&maillage)?,
+/// # let target = pyrucast::ops::model::elasticity(
+/// #     &FiniteElementSpace::lagrange1(&body)?,
 /// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// let m = model::contact(&slave, &master, &cible, false)?;
+/// let m = model::contact(&slave, &master, &target, false)?;
 /// assert_eq!(m.len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -106,9 +104,9 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool
 /// # let slave = mesh::poi1_from_nodes(&[s.clone()])?;
 /// # let mut bars = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # bars.add_cell(&[a.id(), s.id()])?;
-/// # let cible = model::truss(&FiniteElementSpace::lagrange1(&Mesh::from_submesh(bars))?,
+/// # let target = model::truss(&FiniteElementSpace::lagrange1(&Mesh::from_submesh(bars))?,
 /// #     StrainMeasure::Linear)?;
-/// let contact = model::contact(&slave, &master, &cible, false)?;
+/// let contact = model::contact(&slave, &master, &target, false)?;
 /// # let gap = |m: &pyrucast::containers::model::Model| -> f64 {
 /// #     let mult = m.multiplier_mesh().node(0, 0, 0).unwrap().id();
 /// #     node_field::external_forces(m, &pyrucast::containers::element_field::ElementField::empty())
