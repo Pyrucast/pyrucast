@@ -67,6 +67,7 @@ Assemblage matrices;BSIG;Forces internes nodales (B^T . sigma);internal_forces (
 Conditions limites / chargement;BLOQ;Blocage de degrés de liberté (Dirichlet);model.dirichlet
 Conditions limites / chargement;DEPI;Impose une valeur (déplacement) à un blocage;flux / second membre Dirichlet
 Conditions limites / chargement;RELA;Relation linéaire entre DDL;model.mpc
+Conditions limites / chargement;RELA (CHPOINT);Une relation dont les coefficients sont les valeurs d'un champ par point;model.mean_value quand les coefficients sont égaux (la moyenne, 1/N) ; sinon model.mpc, un terme par nœud
 Conditions limites / chargement;RELA INEG;Relation unilatérale (inégalité) entre DDL;model.dirichlet / model.mpc (sense=">=")
 Contact;IMPO;Contact unilatéral nœud-surface entre deux maillages;model.contact
 Contact;RFCO;Relations et jeux de contact sur la géométrie courante;model.update_contact (réapparie sur X + u, garde les multiplicateurs) ; le pas à pas l'appelle à chaque reconstruction de l'opérateur en grands déplacements

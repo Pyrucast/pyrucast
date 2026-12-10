@@ -42,6 +42,7 @@
     - [Dirichlet](contraintes/dirichlet.md)
     - [Multi-points (MPC)](contraintes/mpc.md)
     - [Baignage (embedded)](contraintes/embedded.md)
+    - [Valeur moyenne](contraintes/valeur-moyenne.md)
     - [Contact (nœud-surface)](contraintes/contact.md)
 
 - [Éléments finis supportés]()

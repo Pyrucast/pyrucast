@@ -10,7 +10,7 @@ une liaison à jeu.
 |---|---|
 | opérateur | `pyrucast.model.mpc(terms, target, sense="=")` |
 | tag | `constraint` et celui de la cible ; `constraint` seul si la relation lie deux physiques |
-| type | contrainte (`label()` : `"Mpc"`) |
+| type | contrainte (`label()` : `"Relations"`) |
 | support | un maillage POI1 par terme |
 
 `terms` est une liste de termes `(maillage, variable, coefficient)`. Les
@@ -31,10 +31,11 @@ Chaque relation s'écrit
 \\]
 
 C'est [Dirichlet](dirichlet.md) à plusieurs termes et coefficients quelconques.
-Chaque terme apporte une paire de blocs de coefficient \\(a_k\\) :
+Chaque terme écrit son coefficient \\(a_k\\) dans une paire de blocs :
 \\(C\\), ligne `(multiplicateur, imposed)`, colonne `(n_k, v_k)` ; et
 \\(C^{\mathsf T}\\), ligne `(n_k, duale de v_k)`, colonne
-`(multiplicateur, lambda)`. Tous les termes d'une relation partagent son nœud
+`(multiplicateur, lambda)`. Les termes d'une même variable partagent la même
+paire. Tous les termes d'une relation partagent son nœud
 multiplicateur et sa ligne `imposed`, ce qui les additionne en une équation.
 La réaction, la force que la relation exerce sur la pièce, est
 \\(-a_k\\,\lambda\\) au nœud de chaque terme.
@@ -63,7 +64,7 @@ coefficients qui varient d'un nœud à l'autre sont le cas du
 
 | | |
 |---|---|
-| raideur | une paire \\(C\\), \\(C^{\mathsf T}\\) par terme et par zone |
+| raideur | une paire \\(C\\), \\(C^{\mathsf T}\\) par variable des termes |
 | masse, géométrique | — |
 | tangente | = raideur |
 | forces internes | \\(C^{\mathsf T}\lambda\\) sur les duales, \\(C\\,u\\) sur les lignes `imposed` |
@@ -82,6 +83,7 @@ Sur une barre en conduction, \\(T(0) = 0\\) par Dirichlet et
 
 ## Côté Rust
 
-`Mpc` (`src/models/mpc.rs`) implémente `Constraint`. Ses blocs sortent du même
-`constraint_block_pair` que Dirichlet, avec le coefficient \\(a_k\\) au lieu de
-1.
+`Relations::mpc` (`src/models/mpc.rs`) construit un sous-modèle `Relations`,
+comme Dirichlet : ses relations vont zone après zone, puis maille après maille.
+Ses blocs sortent du même `Relations::blocks`, avec le coefficient
+\\(a_k\\) au lieu de 1.

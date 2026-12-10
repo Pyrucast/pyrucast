@@ -73,7 +73,7 @@ src/
 │   └── evolution.rs    # Evolution / SubEvolution (valeur tabulée, interpolée)
 │
 ├── models/             # LES PHYSIQUES (une struct + impl SubModelKind par fichier)
-│   ├── mod.rs              # traits SubModelKind / Domain / Behavior / Constraint,
+│   ├── mod.rs              # traits SubModelKind / Domain / Behavior,
 │   │                       #   MatrixKind, macro physics_operator!
 │   ├── kernel.rs           # LES DRIVERS parallèles au-dessus des noyaux purs
 │   ├── tensor.rs           # notation de Voigt, hypothèse cinématique (Kinematics)
@@ -117,10 +117,12 @@ src/
 │   ├── shell.rs            # LA physique de coque, pour toute formulation
 │   ├── shell/
 │   │   └── thick.rs, kirchhoff.rs   # Reissner-Mindlin ; Kirchhoff discret
-│   ├── dirichlet.rs        # contrainte (multiplicateurs de Lagrange)
-│   ├── mpc.rs              # relation multi-points
-│   ├── embedded.rs         # baignage (nœuds immergés dans un hôte)
-│   └── contact.rs          # contact nœud-surface (unilatéral)
+│   ├── relations.rs        # Relations : les relations imposées par multiplicateurs
+│   ├── dirichlet.rs        #   construites par : valeur imposée nœud à nœud
+│   ├── mpc.rs              #   relation multi-points
+│   ├── embedded.rs         #   baignage (nœuds immergés dans un hôte)
+│   ├── mean_value.rs       #   valeur moyenne sur un ensemble de nœuds
+│   └── contact.rs          # contact nœud-surface (unilatéral), qui tient un Relations
 │
 ├── ops/                # LES OPÉRATEURS — un module par conteneur produit
 │   ├── mod.rs
@@ -303,6 +305,7 @@ trait `SubModelKind` — voir [Ajouter une physique](../ajouter-une-physique.md)
 |---|---|
 | un type d'élément | `atoms/element_kind/<nom>.rs` + `mod <nom>;` et un bras de `as_kind()` dans `atoms/element_kind/mod.rs` + dans `atoms/element_type.rs` la variante, son entrée dans `ALL` et un bras dans `nodes_per_cell`, `topological_dim`, `name`, `reversal_permutation` et le test `all_lists_every_variant_exactly_once` ([guide](ajouter-un-element-fini.md)) |
 | une physique | `models/<nom>.rs` (physique, tests **et** opérateur via `physics_operator!`) + une variante et un bras de `as_kind()` dans `containers/model.rs` + `pub mod` dans `models/mod.rs`, `pub use` dans `ops/model/mod.rs`, `add_function` dans `lib.rs`, l'import dans `python/pyrucast/model.py` ([guide](../ajouter-une-physique.md)) |
+| une contrainte | `models/<nom>.rs` (`impl Relations { pub fn <nom>(…) }` et ses tests) + `pub mod` dans `models/mod.rs` + `SubModel::<nom>` dans `containers/model.rs` + `ops/model/<nom>.rs`, son `pub mod` et son `pub use` dans `ops/model/mod.rs` + son wrapper dans `py/ops/model.rs`, `add_function` dans `lib.rs`, l'import dans `python/pyrucast/model.py` ; aucune variante de `SubModel` ([guide](../ajouter-une-physique.md#une-contrainte--une-fonction-qui-écrit-des-relations)) |
 | un opérateur | `ops/<conteneur produit>/<nom>.rs` + son wrapper `py/ops/<même module>.rs` + son `add_function` dans `lib.rs` + son ré-export dans `python/pyrucast/<même module>.py` |
 | un objet conteneur | `containers/<nom>.rs` + `py/<nom>.rs` + son `add_class` dans `lib.rs` + son ré-export dans `python/pyrucast/__init__.py` + l'archive (variantes de `Root`, une ligne dans `shared!` / `inline!`, `accessors!` / `take_accessors!`, `inline_roots!`, et la conversion de `py/archive.rs`) + un chapitre de doc |
 

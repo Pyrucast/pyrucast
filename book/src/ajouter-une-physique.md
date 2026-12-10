@@ -20,9 +20,7 @@ générique (l'agrégat `Model`, l'assembleur, `Dump`) ne fait **jamais** de
 SubModel  (enum : stockage + sérialisation bincode)
 ├── HeatConduction(HeatConduction)
 ├── BoundaryTransfer(BoundaryTransfer)
-├── Dirichlet(Dirichlet)
-├── Mpc(Mpc)
-├── Embedded(Embedded)
+├── Relations(Relations)
 ├── Contact(Contact)
 ├── Truss(Truss)
 ├── Elasticity(Elasticity)
@@ -35,6 +33,8 @@ SubModel  (enum : stockage + sérialisation bincode)
 ├── Bernoulli(Bernoulli)
 ├── Shell(Shell)
 ├── Flux(Flux)
+├── AcousticFluid(AcousticFluid)
+├── FluidStructure(FluidStructure)
 └── as_kind(&self) -> &dyn SubModelKind   ← le seul match sur toutes les variantes
 
 SubModelKind  (trait de base : le dénominateur commun de tout sous-modèle)
@@ -42,17 +42,17 @@ SubModelKind  (trait de base : le dénominateur commun de tout sous-modèle)
 ├── physics       -> &'static [Physics]          ── la nature (requise)
 ├── as_domain     -> Option<&dyn Domain>         (défaut : None)
 ├── as_behavior   -> Option<&dyn Behavior>       (défaut : None)
-├── as_constraint -> Option<&dyn Constraint>     (défaut : None)
+├── relations     -> Option<&Relations>          (défaut : None)
 ├── matrix_element(kind, …)                      (le pont vers les noyaux, fourni)
 ├── stiffness_layout / mass_layout /             (blocs calculés ; défaut : None)
 │   geometric_layout / tangent_layout
 │   └── matrix_layout(kind)                      (le choix par genre, fourni)
-├── tangent_is_stiffness                         (défaut : false)
-├── contributions(kind, material)                (défaut : dérivé du layout)
+├── tangent_is_stiffness                         (défaut : vrai s'il tient des relations)
+├── contributions(kind, material)                (défaut : dérivé du layout ou des relations)
 ├── build_stiffness_blocks(material)             (défaut : dérivé du layout)
 ├── internal_force_reads / internal_force_element (défaut : continuum Bᵀσ)
 ├── residual_input                               (défaut : le primal interpolé)
-├── internal_force_contribution                  (défaut : Computed(layout))
+├── internal_force_contribution                  (défaut : Computed(layout), ou Relations)
 ├── external_force_element                       (défaut : erreur)
 ├── external_force_contribution                  (défaut : rien)
 └── label / render (requis), display (fourni)
@@ -62,13 +62,12 @@ Sous-traits « capacité » (une struct n'implémente que ceux qui la concernent
 │                 optional_material_components, element_state_reads,
 │                 element_layout, element_matrix, element_mass,
 │                 element_geometric, coupling_element }
-├── Behavior: Domain
-│               { behavior_fespace, behavior_output_components,
-│                 deformation_reads, strain_operator, integrate_point (requis) ;
-│                 state_reads, zone_layout, element_tangent, initial_state,
-│                 requires_dt, elastic_operator, tangent_source,
-│                 tangent_point, integrate_behavior (fournis) }
-└── Constraint  { multiplier_mesh, relations }
+└── Behavior: Domain
+                { behavior_fespace, behavior_output_components,
+                  deformation_reads, strain_operator, integrate_point (requis) ;
+                  state_reads, zone_layout, element_tangent, initial_state,
+                  requires_dt, elastic_operator, tangent_source,
+                  tangent_point, integrate_behavior (fournis) }
 ```
 
 ## Les étapes
@@ -135,7 +134,7 @@ physique qui porte sur un modèle cible (`fespace, target, …`), et la façade
 nommée d'une loi (voir plus bas). Restent écrits à la main, dans
 `src/ops/model/`, chacun avec sa raison :
 
-- les **contraintes** (`dirichlet`, `mpc`, `embedded`, `contact`), portées par
+- les **contraintes** (`dirichlet`, `mpc`, `embedded`, `mean_value`, `contact`), portées par
   des maillages fournis par l'utilisateur et non par un espace EF, et
   `update_contact`, qui transforme un modèle existant ;
 - `interface_transfer`, qui apparie deux espaces avec un contrôle de longueur ;
@@ -175,12 +174,12 @@ Tout le reste est générique et **ne change pas**.
 
 Défini dans `src/models/mod.rs`. Le trait de base ne porte que le **dénominateur
 commun** de tout sous-modèle ; chaque **capacité optionnelle** est un **sous-trait
-séparé**, que rend une méthode d'accès `as_domain()`, `as_behavior()` ou
-`as_constraint()`, `None` par défaut. Ces sous-traits nomment chacun **un**
-fait, et un seul : `Domain` — *j'intègre sur un espace EF, avec du matériau* —,
-`Behavior` — *et j'ai une loi évaluée en chaque point* —, `Constraint` — *mes
-relations existent sous forme neutre, on peut m'imposer autrement que par mes
-blocs*. `Behavior` a `Domain` pour supertrait : toute loi s'intègre, toute
+séparé**, que rend une méthode d'accès `as_domain()` ou `as_behavior()`, `None`
+par défaut. Ces sous-traits nomment chacun **un** fait, et un seul : `Domain` —
+*j'intègre sur un espace EF, avec du matériau* —, `Behavior` — *et j'ai une loi
+évaluée en chaque point*. Les relations imposées par multiplicateurs n'ont pas
+de trait : toutes les contraintes stockent la même chose, un `Relations`, que
+rend `relations()` (`None` par défaut). `Behavior` a `Domain` pour supertrait : toute loi s'intègre, toute
 intégration n'a pas de loi — un transfert de bord intègre `∫ h NᵀN` et n'a
 aucune loi. Une struct n'implémente **que** la capacité qui la concerne : elle
 n'a donc jamais de méthode « présente mais qui échouerait ». Un domaine typique
@@ -204,8 +203,10 @@ pub trait SubModelKind: Sync {
     // Méthodes d'accès aux capacités — None (défaut) ⇒ la struct n'a pas cette
     // capacité. Une struct qui l'a les redéfinit pour rendre `Some(self)` :
     fn as_domain(&self)     -> Option<&dyn Domain>     { None }
-    fn as_constraint(&self) -> Option<&dyn Constraint> { None }
     fn as_behavior(&self)   -> Option<&dyn Behavior>   { None }
+    // Les relations qu'il impose par multiplicateurs de Lagrange, s'il en
+    // tient ; ses blocs, sa tangente et ses forces internes en découlent :
+    fn relations(&self)     -> Option<&Relations>      { None }
 
     // Le pont vers les noyaux de matrice, qui vivent sur `Domain` et `Behavior`
     // (voir plus bas) — fourni, on ne l'écrit pas :
@@ -213,8 +214,9 @@ pub trait SubModelKind: Sync {
         material: &SubElementField, lay: &ElementLayout,
         inputs: &KernelState, ke: &mut [f64]) -> Result<()> { /* as_domain() puis route */ }
 
-    // Contributions telles que l'assembleur les consomme (défaut : Computed(layout)
-    // si matrix_layout(kind), sinon — pour Stiffness seulement —
+    // Contributions telles que l'assembleur les consomme (défaut : les blocs de
+    // relations() en Literal pour Stiffness, rien sinon ; à défaut de relations,
+    // Computed(layout) si matrix_layout(kind), sinon — pour Stiffness seulement —
     // Literal(build_stiffness_blocks), une erreur pour Tangent, rien sinon) :
     fn contributions(&self, kind: MatrixKind, material: Option<&Handle<SubElementField>>)
         -> Result<Vec<Contribution>> { /* défaut : dérivé de matrix_layout */ }
@@ -228,8 +230,9 @@ pub trait SubModelKind: Sync {
     fn geometric_layout(&self)  -> Option<MatrixLayout> { None }
     fn tangent_layout(&self)    -> Option<MatrixLayout> { None }
     // Physique linéaire sans noyau de tangente (ou contrainte) : sa tangente EST
-    // sa raideur. Défaut false ⇒ ni tangent_layout ni ceci : la tangente échoue.
-    fn tangent_is_stiffness(&self) -> bool { false }
+    // sa raideur. Défaut : vrai s'il tient des relations ; sinon, ni
+    // tangent_layout ni ceci : la tangente échoue.
+    fn tangent_is_stiffness(&self) -> bool { self.relations().is_some() }
     fn matrix_layout(&self, kind: MatrixKind) -> Option<MatrixLayout> { /* fourni */ }
 
     // Forces internes f = ∫ Bᵀ σ — le transposé de B. `lay` et `mat` disent où
@@ -243,7 +246,7 @@ pub trait SubModelKind: Sync {
     fn residual_input(&self, subfespace: &Handle<SubFiniteElementSpace>,
         solution: &NodeField) -> Result<Handle<SubElementField>> { /* fourni */ }
     // Les recettes du résidu, de part et d'autre de Σ f_int = Σ f_ext :
-    fn internal_force_contribution(&self) -> Vec<ResidualContribution> { /* Computed(layout) */ }
+    fn internal_force_contribution(&self) -> Vec<ResidualContribution> { /* Relations, ou Computed(layout) */ }
     fn external_force_element(&self, geoms: &[CellGeom], material: &SubElementField,
         lay: &ElementLayout, fe: &mut [f64]) -> Result<()> { /* défaut : erreur */ }
     fn external_force_contribution(&self) -> Vec<ResidualContribution> { Vec::new() }
@@ -322,12 +325,6 @@ pub trait Behavior: Domain {
         deformation: &SubElementField, prev: &SubElementField,
         material: &SubElementField, dt: f64, ke: &mut [f64]) -> Result<()>;  // ∫ Bᵀ D_alg B
 }
-
-pub trait Constraint {
-    fn multiplier_mesh(&self) -> Mesh;   // partage les zones que la contrainte tient
-    // Les relations linéaires imposées — cf. « Une contrainte » plus bas :
-    fn relations(&self) -> Vec<Relation>;
-}
 ```
 
 Les deux capacités `Domain` et `Behavior` portent chacune une voie, et elles ont
@@ -388,11 +385,12 @@ sous-trait **et** redéfinir la méthode d'accès correspondante pour rendre
   Élasticité, plasticité et endommagement s'en servent toutes trois — c'est ce
   qui rend le produit *modélisation × loi* réel plutôt qu'une délégation d'une
   physique vers sa voisine.
-- **Contrainte** (multiplicateurs de Lagrange) : `impl Constraint`
-  (`multiplier_mesh()` + `relations()`) + `as_constraint()`.
-  `SubModel::multiplier_nodes()` et `SubModel::multiplier_mesh()` en découlent.
-  C'est le foyer de la famille contrainte — `Dirichlet`, `Mpc`, `Embedded`,
-  `Contact`.
+- **Contrainte** (multiplicateurs de Lagrange) : pas de struct à écrire. Une
+  contrainte est une fonction qui construit un `Relations` (voir
+  [plus bas](#une-contrainte--une-fonction-qui-écrit-des-relations)) ; un
+  sous-modèle qui en tient un, comme `Contact`, redéfinit `relations()` pour le
+  rendre. `SubModel::multiplier_nodes()` et `SubModel::multiplier_mesh()` en
+  découlent.
 - **Terme de masse, raideur géométrique, tangente cohérente** : déclarer le
   `*_layout` correspondant et écrire le noyau `element_*` (voir ci-dessous).
 - **Tangente d'une physique linéaire** : pas de noyau à écrire. Déclarer
@@ -403,21 +401,22 @@ sous-trait **et** redéfinir la méthode d'accès correspondante pour rendre
   ceci ni `tangent_layout` fait **échouer** la tangente : un bloc nul ferait
   diverger le Newton loin de la cause.
 
-Une **contrainte** comme `Dirichlet` n'implémente *que* `Constraint` (plus
-`contributions`, cf. ci-dessous) : elle n'a ni `element_matrix`, ni `Domain` —
-leur absence est un **fait de compilation**, pas une erreur à l'exécution.
+Un sous-modèle de **relations** n'implémente ni `Domain` ni `Behavior` : il n'a
+pas d'`element_matrix` — leur absence est un **fait de compilation**, pas une
+erreur à l'exécution. Ses blocs, sa tangente et ses forces internes sortent
+des défauts que `relations()` déclenche.
 
 ### La nature : `physics()`
 
 `physics()` rend une **slice constante** de `Physics` (`Mechanical`, `Thermal`,
 `Constraint`, `Other`, `Diffusion`, `Radiation`, `Contact`) : la classification
-grossière de la physique, indépendante des capacités `Domain` / `Behavior` /
-`Constraint`. Elle est **requise** — chaque physique déclare sa nature à son
+grossière de la physique, indépendante des capacités `Domain` / `Behavior` et
+des relations. Elle est **requise** — chaque physique déclare sa nature à son
 site de définition, une physique couplée en déclarant plusieurs. Cette
 information voyage avec chaque bloc assemblé jusqu'à la `SubMatrix`, et
 alimente les sélecteurs `Model::filter` / `Matrix::filter`, qui retiennent un
-bloc par **appartenance**. Un `HeatConduction` rend `&[Physics::Thermal]`, un
-`Dirichlet` `&[Physics::Constraint]`.
+bloc par **appartenance**. Un `HeatConduction` rend `&[Physics::Thermal]`, des
+relations sur `T` `&[Physics::Constraint, Physics::Thermal]`.
 
 ### Un genre de matrice = un layout + un noyau
 
@@ -467,8 +466,9 @@ la mécanique des milieux continus — `f_{i,a} = Σ_g Σ_b (∂N_i/∂x_b) σ_a
 nommage Voigt (`sigma_xx`, `sigma_xy`, …), terme de cerceau compris en
 axisymétrie. Une physique dont le dual n'est **pas** un vecteur déplacement
 (thermique, barre, poutre, coque, échange) redéfinit `internal_force_element`.
-Une contrainte déclare `ResidualContribution::Relations` : ses relations,
-appliquées à la solution courante. Pour une loi linéaire, le résultat vaut
+Un sous-modèle qui tient des relations déclare, par défaut,
+`ResidualContribution::Relations` : ses relations, appliquées à la solution
+courante. Pour une loi linéaire, le résultat vaut
 `K·u`.
 
 Redéfinir, c'est écrire le transposé du `B` que la physique intègre déjà dans sa
@@ -506,10 +506,10 @@ du même couple `stiffness_layout` + `element_matrix` via `kernel::assemble_bloc
 ; elle sert de référence d'équivalence dans les tests et de voie de secours pour
 un sous-modèle sans layout, mais une physique volumique ne l'écrit pas.
 
-Une contrainte comme `Dirichlet` (aucun layout, rien d'intégré sur une cellule)
-redéfinit directement `contributions()` : elle rend `Vec::new()` pour tout genre
-autre que `Stiffness`, et ses blocs C / Cᵀ en `Contribution::Literal` pour
-celui-là — l'assembleur reste sans aucun cas particulier « Dirichlet ».
+Un sous-modèle qui tient des relations (aucun layout, rien d'intégré sur une
+cellule) passe par le défaut de `contributions()` : `Vec::new()` pour tout
+genre autre que `Stiffness`, et ses blocs C / Cᵀ en `Contribution::Literal`
+pour celui-là — l'assembleur reste sans aucun cas particulier « contrainte ».
 
 ### Un bloc inter-maillages : `Coupling`
 
@@ -576,23 +576,48 @@ même physique peut d'ailleurs en déclarer un nombre variable selon sa
 formulation — la coque en Kirchhoff discret n'en déclare qu'un, n'ayant aucun
 cisaillement à intégrer.
 
-### Une contrainte : les relations, forme neutre
+### Une contrainte : une fonction qui écrit des relations
 
-`Constraint::relations()` rend une `Relation` par nœud multiplicateur : son
-`multiplier_node` (créé par la contrainte, un par relation), la liste des termes
-`ConstraintTerm { node, variable, target_dual, coefficient }`, et un `sense`
-(`RelationSense::Equality` par défaut, `GreaterEqual` / `LessEqual` pour
-l'unilatéral, cf. [Contact](contraintes/contact.md)).
+`Relations` (`src/models/relations.rs`) stocke les relations à plat, relation
+après relation :
 
-Les forces internes (`Cᵀλ`, `C·u`) et `constraint_rhs` les lisent.
-`contributions()` écrit les mêmes relations en blocs C / Cᵀ : `Dirichlet` et
-`Mpc` par `constraint_block_pair`, qui pose aussi le sens des relations sur le
-bloc C (`SubMatrix::set_row_sense`), `Embedded` et `Contact` directement. La
-**résolution**, elle, ne lit que la matrice : la ligne
-`imposed` est la relation, ses coefficients sont la ligne, son sens est celui
-du bloc ; multiplicateurs, ensemble actif ou élimination s'en servent tous
-trois. Une nouvelle contrainte écrit donc ses relations **sous ces deux
-formes**, et pose leur sens sur son bloc C si elles sont unilatérales.
+```text
+pub struct Term { pub node: NodeId, pub component: usize, pub coefficient: f64 }
+
+pub struct Relations {
+    components: Vec<(String, String)>, // les paires (primale, duale) des termes
+    offsets: Vec<usize>,               // la relation r : terms[offsets[r]..offsets[r + 1]]
+    terms: Vec<Term>,
+    multipliers: Handle<SubMesh>,      // un nœud par relation, dans leur ordre
+    columns: Vec<Handle<SubMesh>>,     // par composante, les nœuds que citent ses termes
+    sense: RelationSense,              // =, ≥ ou ≤, le même pour toutes
+    target_physics: Option<Physics>,   // None : une relation entre deux physiques
+}
+```
+
+Une contrainte est une fonction `impl Relations { pub fn ma_contrainte(…) ->
+Result<Self> }`, dans son fichier de `src/models/` : elle vérifie ses
+arguments, écrit ses termes relation après relation en poussant `offsets`,
+crée un nœud multiplicateur par relation, puis appelle `Relations::new`, qui
+range les colonnes (une zone POI1 par composante, partagée entre composantes
+qui citent les mêmes nœuds) et scelle ses zones. Le reste en découle :
+
+- `Relations::blocks` écrit les blocs `C` et `Cᵀ`, une paire par composante,
+  chacun rempli d'un coup par `SubMatrix::from_coo` : la ligne est le rang de
+  la relation, la colonne celui du nœud dans sa zone. Les deux blocs d'une
+  paire reçoivent une même identité (`Symmetry::Half`), et le bloc `C` porte le
+  sens (`SubMatrix::set_row_sense`) ;
+- les forces internes (`Cᵀλ`, `C·u`) et `constraint_rhs` lisent `relation(r)` ;
+- la **résolution**, elle, ne lit que la matrice : la ligne `imposed` est la
+  relation, ses coefficients sont la ligne, son sens est celui du bloc ;
+  multiplicateurs, ensemble actif ou élimination s'en servent tous trois.
+
+`Relations::mean_value` (`src/models/mean_value.rs`) en est le plus court
+exemple : une relation, \\(N\\) termes de coefficient \\(1/N\\), un nœud
+multiplicateur à la position moyenne des nœuds. La fonction se raccorde
+ensuite comme les autres : `SubModel::<nom>`, l'opérateur de `ops::model`, son
+pendant Python et sa page du book ; aucune variante de `SubModel`, aucune
+méthode de trait.
 
 ### Le comportement : le montage incrémental A → B
 
@@ -635,9 +660,7 @@ opérateur.
 pub enum SubModel {
     HeatConduction(heat_conduction::HeatConduction),
     BoundaryTransfer(boundary_transfer::BoundaryTransfer),
-    Dirichlet(dirichlet::Dirichlet),
-    Mpc(mpc::Mpc),
-    Embedded(embedded::Embedded),
+    Relations(relations::Relations),
     Contact(contact::Contact),
     Truss(truss::Truss),
     Elasticity(elasticity::Elasticity),
@@ -651,6 +674,8 @@ pub enum SubModel {
     Bernoulli(bernoulli::Bernoulli),
     Shell(shell::Shell),
     Flux(flux::Flux),
+    AcousticFluid(acoustic_fluid::AcousticFluid),
+    FluidStructure(fluid_structure::FluidStructure),
 }
 
 impl SubModel {

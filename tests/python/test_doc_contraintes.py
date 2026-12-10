@@ -16,7 +16,7 @@ import pyrucast
 
 def _barre_elastique(n=2, dim=2):
     """A SEG2 bar. In 1-D it has one DOF per node, which is what a
-    système unilatéral : en 2-D, `u_y` resterait libre et la matrice
+    unilateral system needs: in 2-D, `u_y` would stay free and the matrix
     singular as soon as the stop releases."""
     c = pyrucast.Coords(dim)
     noeuds = [c.add_node([i / n] + [0.0] * (dim - 1)) for i in range(n + 1)]
@@ -105,7 +105,7 @@ rhs = mpc.constraint_rhs_by_index([(index_relation, g)])
 # ANCHOR_END: constraint_rhs_by_index
 assert rhs.node_count > 0
 
-# ── Contact nœud-surface ────────────────────────────────────────────────────
+# ── Node-to-surface contact ─────────────────────────────────────────────────
 
 
 def _deux_blocs(N=2):
@@ -206,7 +206,7 @@ assert nouveau.multiplier_mesh().node(0, 0, 0).id == mult_mesh.node(0, 0, 0).id
 # ANCHOR_END: model-update_contact
 
 
-# ── Dirichlet : l'exemple complet ───────────────────────────────────────────
+# ── Dirichlet: the complete example ─────────────────────────────────────────
 
 # ANCHOR: model-dirichlet
 import pyrucast
@@ -245,7 +245,7 @@ assert abs(solution.value(mult_left, "lambda") - 1.0) < 1e-10  # the flux on the
 # ANCHOR_END: model-dirichlet
 
 
-# ── MPC : l'exemple complet ─────────────────────────────────────────────────
+# ── MPC: the complete example ───────────────────────────────────────────────
 
 # ANCHOR: model-mpc
 import pyrucast
@@ -288,7 +288,7 @@ assert abs(solution.value(nodes[2], "T") - 0.5) < 1e-10
 # ANCHOR_END: model-mpc
 
 
-# ── Baignage : l'exemple complet ────────────────────────────────────────────
+# ── Embedded: the complete example ──────────────────────────────────────────
 
 # ANCHOR: model-embedded
 import pyrucast
@@ -333,3 +333,43 @@ rhs = rhs | embedded.constraint_rhs([(p, 0.0)])
 solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
 assert abs(solution.value(p, "T") - field([0.3, 0.6, 0.2])) < 1e-9  # 4.2
 # ANCHOR_END: model-embedded
+
+
+# ── Mean value: the complete example ────────────────────────────────────────
+
+# ANCHOR: model-mean_value
+import pyrucast
+
+# 1) A plate of 4 × 2 QUA4 cells, its left and right edges.
+c = pyrucast.Coords(dim=2)
+grid = [[c.add_node([float(i), float(j)]) for i in range(5)] for j in range(3)]
+plate = pyrucast.Mesh(c, "QUA4")
+for j in range(2):
+    for i in range(4):
+        plate.unit().add_cell(
+            [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]]
+        )
+left = pyrucast.mesh.poi1_from_nodes([row[0] for row in grid])
+right_nodes = [row[-1] for row in grid]
+right = pyrucast.mesh.poi1_from_nodes(right_nodes)
+
+# 2) Clamped on the left; on the right, the mean of u_x, and nothing else.
+solid = pyrucast.model.elasticity(pyrucast.FiniteElementSpace(plate), "plane_stress")
+clamp = pyrucast.model.dirichlet(left, solid, "u_x") | pyrucast.model.dirichlet(
+    left, solid, "u_y"
+)
+mean = pyrucast.model.mean_value(right, solid, "u_x")
+model = solid | clamp | mean
+materials = pyrucast.element_field.material_field(model, [("E", 1.0), ("nu", 0.3)])
+
+# 3) The mean is 0.01. Its one relation has index 0; any node of the edge
+#    names it as well: mean.constraint_rhs([(right_nodes[0], 0.01)]).
+rhs = mean.constraint_rhs_by_index([(0, 0.01)])
+solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
+
+# u_x along the edge: 0.01074, 0.00853, 0.01074. The mean is imposed, the
+# edge does not stay straight: the corners move further than the middle.
+u = [solution.value(n, "u_x") for n in right_nodes]
+assert abs(sum(u) / len(u) - 0.01) < 1e-12
+assert abs(u[0] - 0.01074) < 1e-5 and abs(u[1] - 0.00853) < 1e-5
+# ANCHOR_END: model-mean_value

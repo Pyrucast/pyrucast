@@ -172,7 +172,11 @@ Le bloc du haut glissé d'un quart, et les contacts appariés de nouveau :
 
 ## Côté Rust
 
-`Contact` (`src/models/contact.rs`) implémente `Constraint` et déclare son
-jeu comme force externe. `tests/contact.rs` et `tests/python/test_contact.py`
+`Contact` (`src/models/contact.rs`) tient ses nœuds esclaves, sa surface
+maître, ses jeux et un `Relations` : une relation par nœud esclave, ses termes
+\\(+n_c\\) sur l'esclave puis \\(-N_i\\,n_c\\) sur les nœuds maîtres.
+`update_contact` refait ce `Relations` sur les **mêmes** nœuds
+multiplicateurs : même inconnue, d'un appariement à l'autre. Le contact
+déclare ses jeux comme force externe. `tests/contact.rs` et `tests/python/test_contact.py`
 déroulent les deux blocs en 2-D et en 3-D, et vérifient que soulever le bloc
 du haut relâche toutes les paires.

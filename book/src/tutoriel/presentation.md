@@ -72,6 +72,7 @@ d'[Euler-Bernoulli](../mecanique/bernoulli.md) et de
 **Conditions et liaisons.** [Blocages](../contraintes/dirichlet.md),
 [relations entre nœuds](../contraintes/mpc.md),
 [barres noyées dans un volume](../contraintes/embedded.md),
+[valeurs moyennes](../contraintes/valeur-moyenne.md),
 [contact](../contraintes/contact.md) sans frottement ; en égalité ou en
 inégalité (voir [Contraintes](../contraintes.md)).
 

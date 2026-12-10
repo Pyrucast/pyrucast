@@ -9,8 +9,9 @@
 //! one relation per multiplier node. It carries no material and no
 //! constitutive law. Functions build it, each in its own file:
 //! [`Relations::dirichlet`] (one term `1 · u` per node), [`Relations::mpc`]
-//! (terms given zone by zone) and [`Relations::embedded`] (a node tied to the
-//! interpolation of a host). A [`Contact`](crate::models::contact::Contact)
+//! (terms given zone by zone), [`Relations::embedded`] (a node tied to the
+//! interpolation of a host) and [`Relations::mean_value`] (one relation, the
+//! mean over a set of nodes). A [`Contact`](crate::models::contact::Contact)
 //! holds one, and builds it again at each update.
 //!
 //! # Variables

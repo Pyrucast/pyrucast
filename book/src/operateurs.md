@@ -113,7 +113,8 @@ model.mazars model.damage_tc model.damage_sic_sic}}
 ### Contraintes
 
 {{#pysummary
-model.dirichlet model.mpc model.embedded model.contact model.update_contact}}
+model.dirichlet model.mpc model.embedded model.mean_value model.contact
+model.update_contact}}
 
 ## Champs
 

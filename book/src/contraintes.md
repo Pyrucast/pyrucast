@@ -7,6 +7,16 @@ traite comme des [`SubModel`](model.md) ordinaires, contribuant leurs blocs à
 la **même** matrice globale que les physiques — pas de système point-selle
 séparé à orchestrer côté utilisateur.
 
+Toutes, sauf le contact, sont **un même sous-modèle**, `Relations`
+(`label()` : `"Relations"`) : la liste de ses relations, chacune tenue par son
+nœud multiplicateur. `dirichlet`, `mpc`, `embedded` et `mean_value` ne
+diffèrent que par les relations qu'elles écrivent. Le contact est un
+sous-modèle à part, parce qu'il apparie de nouveau ses nœuds à chaque mise à
+jour et garde ses jeux ; il tient lui aussi un `Relations`, refait à chaque
+appariement. Une contrainte copie les numéros des nœuds qu'on lui donne : les
+maillages donnés restent libres de changer, et les changer ne change rien au
+modèle.
+
 ## Ce qu'elles ont en commun
 
 | | |
@@ -51,15 +61,16 @@ point-selle, pas de chaque bloc.
 
 C'est exactement ce que la [déclaration de symétrie](matrix.md#symétrie) rend
 exprimable : chacun des deux déclare porter une **moitié** (`Symmetry::Half`), avec
-une identité de paire commune que seul `constraint_block_pair` mint — celui qui
+une identité de paire commune que seul `Relations::blocks` attribue — lui qui
 écrit le même coefficient des deux côtés. L'agrégat conclut à la symétrie quand il
 tient les **deux** moitiés, et la retire si un découpage en sépare une.
 
 Les **nœuds-multiplicateurs** sont des nœuds comme les autres, créés par la
 contrainte : un par relation, dans le même `Coords`, à la position d'un nœud de
 la relation (le nœud imposé pour Dirichlet, celui du premier terme pour une MPC,
-le nœud immergé pour le baignage, le nœud esclave pour le contact).
-`multiplier_mesh()` les donne.
+le nœud immergé pour le baignage, le nœud esclave pour le contact), ou à la
+position moyenne de ses nœuds pour une valeur moyenne. `multiplier_mesh()` les
+donne, en une zone, dans l'ordre des relations.
 
 ## Imposition par élimination (condensation)
 
@@ -150,22 +161,24 @@ la relation. Retrouver ce nœud à la main est fastidieux ; le helper le fait :
 ```
 
 - on **désigne chaque relation par un nœud** : le nœud contraint pour Dirichlet
-  (un seul par relation), n'importe quel nœud-terme pour une MPC ;
-- le helper résout ce nœud vers le **nœud-multiplicateur** de sa relation (via
-  `relations()`) et y écrit la valeur, à la composante duale de la contrainte ;
+  (un seul par relation), n'importe quel nœud-terme pour une MPC, n'importe quel
+  nœud de l'ensemble pour une valeur moyenne ;
+- le helper résout ce nœud vers le **nœud-multiplicateur** de sa relation, dans
+  les relations que la contrainte stocke, et y écrit la valeur, à la composante
+  duale de la contrainte ;
 - il renvoie un `NodeField` neuf sur **tous** les nœuds-multiplicateurs (les
   relations non citées valent `0`), à **fusionner** dans le chargement global
   avec `|` : `load | dirichlet.constraint_rhs(…) | mpc.constraint_rhs(…)`.
 
-Le modèle passé doit porter **exactement une** contrainte (l'objet `dirichlet`
-ou `mpc`). Une erreur est levée si un nœud n'appartient à aucune relation, ou
+Le modèle passé doit porter **exactement une** contrainte (l'objet que rend
+`dirichlet`, `mpc`…). Une erreur est levée si un nœud n'appartient à aucune relation, ou
 s'il en désigne **plusieurs** (ambigu).
 
 ### Désigner par index de relation
 
 Quand un même nœud participe à plusieurs relations (le keying par nœud est alors
-ambigu), on désigne la relation par son **index** (0-based, dans l'ordre de
-`relations()`) :
+ambigu), on désigne la relation par son **index** (0-based, dans l'ordre des
+nœuds de `multiplier_mesh()`) :
 
 ```python
 {{#include ../../tests/python/test_doc_contraintes.py:constraint_rhs_by_index}}
@@ -187,12 +200,18 @@ un index dépasse le nombre de relations.
   (`u_c(p) = Σᵢ Nᵢ(ξ_p)·u_c(hôteᵢ)`) : une barre baignée dans un volume. Les
   poids `Nᵢ` sont calculés par **localisation de point** à la construction ; c'est
   une MPC dont les coefficients **varient par nœud**.
+- [Valeur moyenne](contraintes/valeur-moyenne.md) — impose la **moyenne** d'une
+  variable sur un ensemble de nœuds, `(1/N) Σᵢ u(nœudᵢ) = g` : **une seule**
+  relation, qui laisse l'ensemble se déformer (le déplacement moyen d'une face,
+  sans la tenir plane).
 - [Contact (nœud-surface)](contraintes/contact.md) — empêche les nœuds d'un
   maillage **esclave** de pénétrer une surface **maître** : une relation
   **unilatérale** (`≥`) par nœud esclave, à coefficients `n·Nᵢ` calculés par
   **projection** à la construction (petits glissements, sans frottement).
   Résolu par `solve`, qui y trouve des inégalités.
 
-Une nouvelle contrainte suit le même patron : une struct
-implémentant `SubModelKind`, des blocs `C`/`Cᵀ` littéraux. Voir [Ajouter une
-physique](ajouter-une-physique.md).
+Une nouvelle contrainte est une fonction de plus qui construit un `Relations` :
+ses termes, relation après relation, et un nœud multiplicateur par relation.
+Les blocs `C` et `Cᵀ`, les forces internes et `constraint_rhs` en découlent sans
+une ligne de plus. Voir [Ajouter une
+physique](ajouter-une-physique.md#une-contrainte--une-fonction-qui-écrit-des-relations).

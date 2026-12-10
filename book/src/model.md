@@ -37,7 +37,7 @@ sous-modèles en place. Tous les sous-modèles d'un modèle vivent dans un même
 `Coords` : en composer deux de `Coords` différents est refusé.
 
 Certains termes agissent sur les inconnues d'une autre physique : les
-contraintes (`dirichlet`, `mpc`, `embedded`, `contact`), les échanges
+contraintes (`dirichlet`, `mpc`, `embedded`, `mean_value`, `contact`), les échanges
 (`boundary_transfer`, `interface_transfer`), le rayonnement (`radiation`) et le
 chargement réparti (`flux`). Ils reçoivent cette physique, leur **cible** :
 elle donne la ligne où écrire leur effet (`q` pour une contrainte sur `T`,
@@ -68,7 +68,7 @@ modèle en le recomposant.
 
 | `SubModel` (vue) | |
 |---|---|
-| `label()` | le nom de la physique : `"Elasticity"`, `"Dirichlet"`… |
+| `label()` | le nom de la physique : `"Elasticity"`, `"Relations"`… |
 | `physics()` | ses natures |
 | `primal_vars()`, `dual_vars()` | ses inconnues et ses duales |
 | `fespace()` | son sous-espace, ou `None` pour une contrainte |
@@ -103,6 +103,7 @@ physique ; ce que chacune sait assembler est résumé dans
 | `dirichlet(maillage, cible, variable, sens)` | `lambda` | `imposed` | [Dirichlet](contraintes/dirichlet.md) |
 | `mpc(termes, cible, sens)` | `lambda` | `imposed` | [Multi-points](contraintes/mpc.md) |
 | `embedded(immergé, hôte, cible, variables, tol)` | `lambda` | `imposed` | [Baignage](contraintes/embedded.md) |
+| `mean_value(nœuds, cible, variable, sens)` | `lambda` | `imposed` | [Valeur moyenne](contraintes/valeur-moyenne.md) |
 | `contact(esclave, maître, cible, smooth_normals)` | `lambda` | `imposed` | [Contact](contraintes/contact.md) |
 
 `symétrie` (`"isotropic"`), `mesure` (`"linear"`), `sens` (`"="`), `tol` et
@@ -190,7 +191,7 @@ quelle physique il appartient :
 | `"thermal"` | `heat_conduction` ; `radiation` |
 | `"radiation"` | `radiation`, en plus de `"thermal"` |
 | `"diffusion"` | `fick` |
-| `"constraint"` | `dirichlet`, `mpc`, `embedded`, `contact` |
+| `"constraint"` | `dirichlet`, `mpc`, `embedded`, `mean_value`, `contact` |
 | `"contact"` | `contact`, en plus de `"constraint"` et `"mechanical"` |
 | `"other"` | aucune physique ; sert, en Rust, à classer un bloc de matrice monté à la main |
 
@@ -217,7 +218,7 @@ déplacements porte `["constraint", "mechanical"]`, un contact
 `["constraint", "mechanical", "contact"]`. Le contact reste ainsi parmi les
 contraintes, et `filter("contact")` le trouve seul : c'est ce que fait le
 [pas à pas](pas-a-pas.md) pour mettre à jour ses jeux. `label()` nomme la
-physique (`"Dirichlet"`, `"Contact"`…).
+physique (`"Relations"`, `"Contact"`…).
 
 Chaque bloc d'une matrice assemblée garde les natures du sous-modèle qui l'a
 produit : une matrice se sélectionne de la même façon (voir
@@ -284,11 +285,11 @@ l'affichage) passe par `as_kind()`, qui rend la struct de la variante en
 `SubModelKind` (`src/models/mod.rs`) est ce que toute physique déclare : ses
 variables, ses natures (`physics()`, un `&'static [Physics]`), son nom
 (`label()`), ses blocs pour chaque genre de matrice, ses termes de forces
-internes et externes, son affichage. Trois traits la complètent selon la
-physique, rendus par `as_domain`, `as_constraint` et `as_behavior` (`None` par
-défaut) : `Domain` pour le matériau et les matrices élémentaires, `Constraint`
-pour les nœuds-multiplicateurs et les relations, `Behavior` pour la loi de
-comportement. Le chapitre [Ajouter une physique](ajouter-une-physique.md)
+internes et externes, son affichage. Deux traits la complètent selon la
+physique, rendus par `as_domain` et `as_behavior` (`None` par défaut) :
+`Domain` pour le matériau et les matrices élémentaires, `Behavior` pour la loi
+de comportement. Une contrainte rend ses relations par `relations()`, un
+`Relations` d'où découlent ses nœuds-multiplicateurs et ses blocs. Le chapitre [Ajouter une physique](ajouter-une-physique.md)
 détaille ces traits. Un bloc de matrice monté à la main reçoit ses natures par
 `SubMatrix::set_physics`, que Python n'expose pas.
 

@@ -524,7 +524,7 @@ pub enum Physics {
     /// Heat transfer — conduction, and radiation alongside
     /// [`Radiation`](Self::Radiation).
     Thermal,
-    /// A Lagrange constraint — Dirichlet, MPC, embedded, contact.
+    /// A Lagrange constraint — Dirichlet, MPC, embedded, mean value, contact.
     Constraint,
     /// "Other / nothing" — a nature for a block that fits none of the above but is
     /// still explicitly classified (as opposed to simply untagged).

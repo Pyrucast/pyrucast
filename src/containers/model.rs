@@ -49,10 +49,11 @@
 //!
 //! # Lagrange multipliers and DOF identification
 //!
-//! Every constraint sub-model (Dirichlet, MPC, embedded, contact) introduces
-//! new DOFs of two kinds, both living on its **multiplier nodes** — one per
-//! relation, minted by the constraint in the same `Coords`, beside a node of
-//! the relation, and reached through `multiplier_mesh`:
+//! Every constraint sub-model (Dirichlet, MPC, embedded, mean value, contact)
+//! introduces new DOFs of two kinds, both living on its **multiplier nodes** —
+//! one per relation, minted by the constraint in the same `Coords`, beside a
+//! node of the relation (at the mean position of its nodes for a mean value),
+//! and reached through `multiplier_mesh`:
 //!
 //! - the **primal** of the constraint sub-model is `lambda`
 //!   ([`MULTIPLIER`](crate::models::MULTIPLIER)) at the multiplier nodes — the
@@ -220,8 +221,8 @@ pub enum SubModel {
     /// [`boundary_transfer::BoundaryTransfer`].
     BoundaryTransfer(boundary_transfer::BoundaryTransfer),
     /// Linear relations imposed through Lagrange multipliers — see
-    /// [`Relations`]; built by [`SubModel::dirichlet`], [`SubModel::mpc`] and
-    /// [`SubModel::embedded`].
+    /// [`Relations`]; built by [`SubModel::dirichlet`], [`SubModel::mpc`],
+    /// [`SubModel::embedded`] and [`SubModel::mean_value`].
     Relations(Relations),
     /// Node-to-surface contact (unilateral, frictionless) — see
     /// [`contact::Contact`].

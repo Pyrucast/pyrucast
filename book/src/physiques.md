@@ -43,13 +43,13 @@ Une physique est de l'un de trois types, selon ce qu'elle sait faire :
 |---|---|---|
 | **domaine avec comportement** | intègre sur un sous-espace éléments finis, lit un matériau, et porte une **loi** : de ce que la solution produit (gradient, déformation, courbures), elle calcule un flux, une contrainte ou des efforts, plus un éventuel état | conduction, rayonnement, Fick, élasticité, plasticité, endommagement, barre, poutres, coques |
 | **domaine sans comportement** | intègre sur un sous-espace et lit un matériau, sans loi | échange de bord, transfert d'interface, flux imposé, fluide acoustique, paroi fluide-structure |
-| **contrainte** | impose des relations linéaires entre inconnues par des multiplicateurs de Lagrange ; aucun sous-espace, aucun matériau | Dirichlet, multi-points, baignage, contact |
+| **contrainte** | impose des relations linéaires entre inconnues par des multiplicateurs de Lagrange ; aucun sous-espace, aucun matériau | Dirichlet, multi-points, baignage, valeur moyenne, contact |
 
 Ce que les accesseurs d'un sous-modèle répondent :
 
 | | domaine avec comportement | domaine sans comportement | contrainte |
 |---|---|---|---|
-| `label()` | le nom de la physique : `"HeatConduction"`, `"Radiation"`, `"Fick"`, `"Elasticity"`, `"Plasticity"`, `"Damage"`, `"Truss"`, `"Bernoulli"`, `"Timoshenko"`, `"Shell"` | `"BoundaryTransfer"`, `"InterfaceTransfer"`, `"Flux"` | `"Dirichlet"`, `"Mpc"`, `"Embedded"`, `"Contact"` |
+| `label()` | le nom de la physique : `"HeatConduction"`, `"Radiation"`, `"Fick"`, `"Elasticity"`, `"Plasticity"`, `"Damage"`, `"Truss"`, `"Bernoulli"`, `"Timoshenko"`, `"Shell"` | `"BoundaryTransfer"`, `"InterfaceTransfer"`, `"Flux"` | `"Relations"`, `"Contact"` |
 | `material_components()` | les composantes matériau requises | les composantes requises | `None` |
 | `fespace()` | le sous-espace où elle intègre | le sous-espace où elle intègre (le côté A d'un transfert d'interface) | `None` |
 | `has_behavior` | `True` | `False` | `False` |
@@ -147,7 +147,7 @@ différences finies sur sa loi ; « aucune » qu'elle refuse la demande.
 
 | physique | type | raideur | masse | géométrique | tangente |
 |---|---|---|---|---|---|
-| [`dirichlet`](contraintes/dirichlet.md), [`mpc`](contraintes/mpc.md), [`embedded`](contraintes/embedded.md), [`contact`](contraintes/contact.md) | contrainte | blocs `C` et `Cᵀ` | — | — | = raideur |
+| [`dirichlet`](contraintes/dirichlet.md), [`mpc`](contraintes/mpc.md), [`embedded`](contraintes/embedded.md), [`mean_value`](contraintes/valeur-moyenne.md), [`contact`](contraintes/contact.md) | contrainte | blocs `C` et `Cᵀ` | — | — | = raideur |
 
 ## Le plan des pages
 
@@ -181,8 +181,9 @@ méthodes :
   sortie (`behavior_output_components`), l'état qu'elle relit (`state_reads`),
   sa tangente au point (`tangent_point`, `tangent_source`), et `requires_dt`
   pour une loi qui dépend du pas de temps ;
-- `as_constraint()` rend `Some(&dyn Constraint)` pour une contrainte : ses
-  nœuds multiplicateurs et ses relations.
+- `relations()` rend `Some(&Relations)` pour une contrainte : ses relations,
+  tenues chacune par un nœud multiplicateur. Ce n'est pas un trait : toutes
+  les contraintes stockent la même chose.
 
 Le code générique (assembleur, comportement, sauvegarde) ne passe que par ce
 trait : `SubModel::as_kind` est le seul `match` sur les physiques. Les

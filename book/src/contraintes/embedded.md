@@ -10,7 +10,7 @@ ses déplacements sans partager ses nœuds.
 |---|---|
 | opérateur | `pyrucast.model.embedded(immersed, host, target, variables, tol=1e-6)` |
 | tag | `constraint` et celui de la cible |
-| type | contrainte (`label()` : `"Embedded"`) |
+| type | contrainte (`label()` : `"Relations"`) |
 | support | les nœuds du maillage immergé, et les mailles de l'hôte |
 
 `variables` sont les inconnues liées (`["u_x", "u_y", "u_z"]`), toutes
@@ -39,8 +39,9 @@ mailles hôtes sont parcourues une à une, filtrées par leur boîte englobante.
 Un nœud immergé qui ne tombe dans aucune maille hôte est refusé.
 
 Chaque relation (un nœud immergé et une variable) a son nœud multiplicateur,
-placé au nœud immergé ; `multiplier_mesh()` porte une zone par variable. Le
-second membre \\(g_c\\) s'écrit au chargement par `constraint_rhs` ; absent, il
+placé au nœud immergé. Les relations vont variable après variable, puis nœud
+après nœud, et `multiplier_mesh()` porte leurs nœuds en une zone, dans cet
+ordre. Le second membre \\(g_c\\) s'écrit au chargement par `constraint_rhs` ; absent, il
 vaut 0.
 
 ## Variables
@@ -77,6 +78,7 @@ exactement ; un nœud immergé au cœur prend la valeur de l'hôte en ce point.
 
 ## Côté Rust
 
-`Embedded` (`src/models/embedded.rs`) implémente `Constraint`. La localisation
-passe par `ops::geom::locate_points`, l'inversion de la transformation de
-référence.
+`Relations::embedded` (`src/models/embedded.rs`) construit un sous-modèle
+`Relations`, comme [Dirichlet](dirichlet.md). La localisation passe par
+`ops::geom::locate_points`, l'inversion de la transformation de référence ;
+les poids ne sont pas gardés à part : ce sont les coefficients des termes.

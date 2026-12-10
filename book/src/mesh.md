@@ -127,8 +127,10 @@ bon, `add_cell` lève une `RuntimeError` (« submesh is sealed »), et
 - une **matrice** scelle les zones POI1 qui portent ses lignes et ses
   colonnes ;
 - un **champ aux nœuds** scelle sa zone **support**, une zone POI1 ;
-- une contrainte `embedded` ou `contact` scelle la zone POI1 de ses nœuds
-  immergés ou esclaves.
+- une **contrainte** scelle ses propres zones dès sa construction, celle de
+  ses nœuds multiplicateurs (`multiplier_mesh()`) et celles qui portent les
+  colonnes de ses blocs. Elle ne scelle aucune des zones qu'on lui donne : elle
+  en copie les numéros de nœuds.
 
 Contenir une zone ne la scelle pas : un maillage, une union `|`, une tranche
 la partagent sans la figer, et la zone peut grossir tant qu'aucun de ces objets
@@ -174,8 +176,7 @@ maillage. Deux cas :
 Tout ce qui pose quelque chose aux nœuds d'un maillage passe par lui :
 `NodeField(mesh, …)`, les supports des matrices d'un modèle — donc le résultat
 de `solve(K, f)` et le produit `K * x` —, `pyrucast.node_field.restrict(champ,
-mesh)`, les sorties de `divergence` et de `to_nodes`, et une contrainte
-`pyrucast.model.dirichlet` posée sur une zone seule.
+mesh)` et les sorties de `divergence` et de `to_nodes`.
 
 ```python
 {{#include ../../tests/python/test_doc_conteneurs.py:compagnon_poi1}}
