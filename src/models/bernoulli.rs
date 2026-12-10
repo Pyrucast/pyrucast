@@ -54,9 +54,7 @@ use crate::handle::Handle;
 use crate::models::kernel::MAX_CELL_DOFS;
 use crate::models::owned_components;
 use crate::models::ZoneLayout;
-use crate::models::{
-    Behavior, CellGeom, Domain, MatrixLayout, Physics, StrainOperator, SubModelKind,
-};
+use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
 use crate::models::{ElementLayout, MatrixKind};
 use serde::{Deserialize, Serialize};
 
@@ -92,7 +90,7 @@ fn behavior_of(model: BeamModel) -> &'static [&'static str] {
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # let coords = Handle::new(Coords::new(1).unwrap());
 /// # let n: Vec<Node> = [[0.0], [1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -125,7 +123,7 @@ impl Bernoulli {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Domain, SubModelKind};
+    /// # use pyrucast::models::SubModelKind;
     /// # let coords = Handle::new(Coords::new(1).unwrap());
     /// # let n: Vec<Node> = [[0.0], [1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -208,10 +206,6 @@ impl SubModelKind for Bernoulli {
         self.model.dual().iter().map(|s| s.to_string()).collect()
     }
 
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
-    }
-
     fn as_behavior(&self) -> Option<&dyn Behavior> {
         Some(self)
     }
@@ -291,11 +285,9 @@ impl SubModelKind for Bernoulli {
             self.model
         )
     }
-}
 
-impl Domain for Bernoulli {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
     }
 
     fn material_components(&self) -> Vec<String> {
@@ -435,10 +427,6 @@ impl Domain for Bernoulli {
 }
 
 impl Behavior for Bernoulli {
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
-    }
-
     fn behavior_output_components(&self) -> Vec<String> {
         behavior_of(self.model)
             .iter()

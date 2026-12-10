@@ -28,9 +28,7 @@ use crate::models::continuum::{elastic, voigt, Continuum};
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::tensor::{dual_name, primal_name, Kinematics};
 use crate::models::ZoneLayout;
-use crate::models::{
-    Behavior, CellGeom, Domain, MatrixLayout, Physics, StrainOperator, SubModelKind,
-};
+use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
 use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
 use law::{ElasticLaw, StatelessLawKind};
@@ -56,7 +54,7 @@ use serde::{Deserialize, Serialize};
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -97,7 +95,7 @@ impl Elasticity {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Domain, SubModelKind};
+    /// # use pyrucast::models::SubModelKind;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -149,17 +147,13 @@ impl SubModelKind for Elasticity {
         (0..self.continuum.space_dim()).map(dual_name).collect()
     }
 
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
-    }
-
     fn as_behavior(&self) -> Option<&dyn Behavior> {
         Some(self)
     }
 
     fn stiffness_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
-            fespaces: vec![self.continuum.fespace()],
+            fespaces: vec![self.continuum.fespace().clone()],
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: DofOrdering::NodesThenVars,
@@ -203,11 +197,9 @@ impl SubModelKind for Elasticity {
             self.symmetry
         )
     }
-}
 
-impl Domain for Elasticity {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.continuum.fespace()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(self.continuum.fespace())
     }
 
     fn material_components(&self) -> Vec<String> {
@@ -264,10 +256,6 @@ impl Domain for Elasticity {
 }
 
 impl Behavior for Elasticity {
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.continuum.fespace()
-    }
-
     /// The law **is** its elastic operator, in whatever symmetry it was built.
     fn elastic_operator(&self) -> Option<(&Continuum, MaterialSymmetry)> {
         Some((&self.continuum, self.symmetry))
@@ -434,7 +422,7 @@ mod tests {
         let (lambda, mu) = elastic::lame(e, nu);
         let stress = |kinematics| {
             let el = unit_quad(kinematics);
-            let fes = el.continuum.fespace();
+            let fes = el.continuum.fespace().clone();
             let mut mat = SubElementField::new(fes.clone(), vec!["E".into(), "nu".into()]).unwrap();
             mat.set_uniform("E", e).unwrap();
             mat.set_uniform("nu", nu).unwrap();
@@ -464,14 +452,17 @@ mod tests {
     fn integrate_behavior_plane_stress_uniaxial() {
         let (e, nu, eps0) = (210.0, 0.3, 0.001);
         let el = unit_quad(Kinematics::PlaneStress);
-        let mut mat =
-            SubElementField::new(el.continuum.fespace(), vec!["E".into(), "nu".into()]).unwrap();
+        let mut mat = SubElementField::new(
+            el.continuum.fespace().clone(),
+            vec!["E".into(), "nu".into()],
+        )
+        .unwrap();
         mat.set_uniform("E", e).unwrap();
         mat.set_uniform("nu", nu).unwrap();
         let mat = Handle::new(mat);
 
         let mut strain = SubElementField::new(
-            el.continuum.fespace(),
+            el.continuum.fespace().clone(),
             vec![
                 "eps_xx".into(),
                 "eps_xy".into(),
@@ -500,8 +491,11 @@ mod tests {
     #[test]
     fn element_stiffness_symmetric_and_rigid_body_free() {
         let el = unit_quad(Kinematics::PlaneStrain);
-        let mut mat =
-            SubElementField::new(el.continuum.fespace(), vec!["E".into(), "nu".into()]).unwrap();
+        let mut mat = SubElementField::new(
+            el.continuum.fespace().clone(),
+            vec!["E".into(), "nu".into()],
+        )
+        .unwrap();
         mat.set_uniform("E", 200.0).unwrap();
         mat.set_uniform("nu", 0.3).unwrap();
         let mat = Handle::new(mat);

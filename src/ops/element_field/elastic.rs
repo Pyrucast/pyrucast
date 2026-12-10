@@ -171,7 +171,7 @@ fn apply(
             sub.as_kind().as_behavior().and_then(|b| {
                 b.elastic_operator().map(|(continuum, symmetry)| {
                     (
-                        continuum.fespace(),
+                        continuum.fespace().clone(),
                         continuum.space_dim(),
                         continuum.kinematics(),
                         continuum.strain_reads(),

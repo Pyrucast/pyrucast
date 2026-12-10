@@ -491,14 +491,6 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                         phys.label()
                     ))
                 })?;
-                // The element kernels live on `Domain`; a computed block has
-                // one by construction, since only a `Domain` declares material.
-                let domain = phys.as_domain().ok_or_else(|| {
-                    PyrucastError::Message(format!(
-                        "{}: a computed matrix block needs an element kernel",
-                        phys.label()
-                    ))
-                })?;
                 // Resolved **once for the block**, before the parallel region:
                 // the closures below capture the table, so no cell ever matches
                 // a component name. The guards are dropped straight away — the
@@ -534,7 +526,7 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                         None => None,
                     };
                     (
-                        domain.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
+                        phys.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
                         zone,
                     )
                 };
@@ -578,7 +570,7 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                         blk.primal_vars().len(),
                         material,
                         |row_geoms, col_geoms, m, ke| {
-                            domain.coupling_element(recipe.kind, row_geoms, col_geoms, m, &lay, ke)
+                            phys.coupling_element(recipe.kind, row_geoms, col_geoms, m, &lay, ke)
                         },
                     )?
                 };
@@ -684,14 +676,6 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         phys.label()
                     ))
                 })?;
-                // The element kernels live on `Domain`; a computed block has
-                // one by construction, since only a `Domain` declares material.
-                let domain = phys.as_domain().ok_or_else(|| {
-                    PyrucastError::Message(format!(
-                        "{}: a computed matrix block needs an element kernel",
-                        phys.label()
-                    ))
-                })?;
                 // Resolved **once for the block**, before the parallel region:
                 // the closures below capture the table, so no cell ever matches
                 // a component name. The guards are dropped straight away — the
@@ -727,7 +711,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         None => None,
                     };
                     (
-                        domain.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
+                        phys.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
                         zone,
                     )
                 };
@@ -793,7 +777,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         blk.primal_vars().len(),
                         material,
                         |row_geoms, col_geoms, m, ke| {
-                            domain.coupling_element(recipe.kind, row_geoms, col_geoms, m, &lay, ke)
+                            phys.coupling_element(recipe.kind, row_geoms, col_geoms, m, &lay, ke)
                         },
                     )?;
                     for (cell, ke) in cell_values.chunks(ke_len.max(1)).enumerate() {

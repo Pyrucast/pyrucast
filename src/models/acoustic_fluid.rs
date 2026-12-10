@@ -45,7 +45,7 @@ use crate::models::kernel::{
     gradient_matrix, value_matrix, value_vector, GradientCoefficient, MAX_CELL_NODES,
 };
 use crate::models::owned_components;
-use crate::models::{CellGeom, Domain, ElementLayout, MatrixLayout, Physics, SubModelKind};
+use crate::models::{CellGeom, ElementLayout, MatrixLayout, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// The pressure, first unknown of an acoustic fluid.
@@ -82,7 +82,7 @@ const SOUND_SPEED: usize = 1;
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # use pyrucast::models::acoustic_fluid::AcousticFluid;
 /// # let coords = Handle::new(Coords::new(3).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
@@ -159,10 +159,6 @@ impl SubModelKind for AcousticFluid {
         owned_components(&DUAL)
     }
 
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
-    }
-
     /// `p` alone: the potential has no stiffness, and the layout says so
     /// rather than assembling a block of zeros — which is what lets the
     /// eigenvalue solver find its rows empty.
@@ -226,11 +222,9 @@ impl SubModelKind for AcousticFluid {
              support: {n} node(s)"
         )
     }
-}
 
-impl Domain for AcousticFluid {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
     }
 
     fn material_components(&self) -> Vec<String> {

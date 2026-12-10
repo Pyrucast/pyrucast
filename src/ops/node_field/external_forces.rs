@@ -89,7 +89,7 @@ pub fn external_forces(model: &Model, materials: &ElementField) -> Result<NodeFi
                         // The operator resolves what the term reads, as
                         // `assemble_kind` resolves the material before asking
                         // for a block. The sub-model resolved nothing.
-                        let domain = kind.as_domain().ok_or_else(|| {
+                        let fespace = kind.fespace().ok_or_else(|| {
                             PyrucastError::Message(format!(
                                 "{}: declares an integrated external term but no material \
                                  subspace to read its density on",
@@ -97,13 +97,13 @@ pub fn external_forces(model: &Model, materials: &ElementField) -> Result<NodeFi
                             ))
                         })?;
                         let mat = materials.sub_for_fespace_with(
-                            &domain.material_fespace(),
-                            &domain.material_components(),
-                            domain.optional_material_components(),
+                            fespace,
+                            &kind.material_components(),
+                            kind.optional_material_components(),
                         )?;
                         let guard = mat.read();
                         // Resolved once for the zone, before the parallel region.
-                        let lay = domain.element_layout(MatrixKind::Stiffness, &guard, None)?;
+                        let lay = kind.element_layout(MatrixKind::Stiffness, &guard, None)?;
                         zones.push(Handle::new(kernel::scatter_to_nodes(
                             &layout.fespaces,
                             &SubMesh::to_poi1(&layout.fespaces[0].read().submesh()),

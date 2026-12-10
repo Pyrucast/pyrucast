@@ -3,7 +3,8 @@
 //!
 //! Its whole term sits on the **right** of
 //! `Σ f_int = Σ f_ext`: its derivative with respect to `u` is zero, so it
-//! contributes to no matrix at all. It is a [`Domain`] — it integrates on an FE
+//! contributes to no matrix at all. It has a
+//! [`fespace`](crate::models::SubModelKind::fespace) — it integrates on an FE
 //! subspace and reads its density there — without being a
 //! [`Behavior`](crate::models::Behavior): there is no law to evaluate, only a
 //! given value to weight by the shape functions.
@@ -34,8 +35,8 @@ use crate::models::kernel::{value_vector, MAX_CELL_DOFS};
 use crate::models::tensor::dual_name;
 use crate::models::transfer::{owner_physics, physics_slice};
 use crate::models::{
-    CellGeom, Contribution, Domain, ElementLayout, MatrixKind, MatrixLayout, Physics,
-    ResidualContribution, SubModelKind,
+    CellGeom, Contribution, ElementLayout, MatrixKind, MatrixLayout, Physics, ResidualContribution,
+    SubModelKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -72,7 +73,7 @@ pub const NORMAL: &str = "n";
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
 /// # use pyrucast::models::flux::Flux;
-/// # use pyrucast::models::{Domain, MatrixKind, Physics, SubModelKind};
+/// # use pyrucast::models::{MatrixKind, Physics, SubModelKind};
 /// # use pyrucast::ops::model;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
@@ -244,10 +245,6 @@ impl SubModelKind for Flux {
         physics_slice(self.physics)
     }
 
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
-    }
-
     /// Nothing, for any kind. `∂r/∂u = 0` is the whole point: a given density
     /// does not move when the solution does. The default would fall back to
     /// literal stiffness blocks, which is the constraint path, not this one.
@@ -296,6 +293,17 @@ impl SubModelKind for Flux {
             self.dual
         )
     }
+
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
+    }
+
+    /// The density, named after the row it feeds — `phi_q`, `phi_f_x`. Required:
+    /// a load whose density nobody supplied is not a load of zero, it is a
+    /// mistake, and it says so at assembly.
+    fn material_components(&self) -> Vec<String> {
+        vec![density_name(&self.dual)]
+    }
 }
 
 /// The nodal forces of a density along the normal of the cell, `f_ia = ∫ φ n_a
@@ -326,19 +334,6 @@ fn normal_load(
         }
     }
     Ok(())
-}
-
-impl Domain for Flux {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
-    }
-
-    /// The density, named after the row it feeds — `phi_q`, `phi_f_x`. Required:
-    /// a load whose density nobody supplied is not a load of zero, it is a
-    /// mistake, and it says so at assembly.
-    fn material_components(&self) -> Vec<String> {
-        vec![density_name(&self.dual)]
-    }
 }
 
 crate::physics_operator! {

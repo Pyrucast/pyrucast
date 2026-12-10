@@ -1523,8 +1523,10 @@ impl SubModel {
         })
     }
 
-    /// FE subspace on which this sub-model expects its material data, or
-    /// `None` if this physics doesn't need material data (e.g. `Dirichlet`).
+    /// The FE subspace this sub-model integrates on, and reads its material
+    /// on, or `None` for a sub-model with no cells to integrate (e.g.
+    /// `Dirichlet`). The operators in [`crate::ops::element_field::behavior`]
+    /// use it to pair the per-zone deformation field with its sub-model.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -1547,21 +1549,22 @@ impl SubModel {
     /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// assert!(SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?.material_fespace().is_some());
+    /// let m = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?;
+    /// assert!(Handle::same_object(m.fespace().unwrap(), &zone));
     /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// // A constraint has no matter.
     /// let d = SubModel::dirichlet(
     ///     &imposed, &target, "T", RelationSense::Equality)?;
-    /// assert!(d.material_fespace().is_none());
+    /// assert!(d.fespace().is_none());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn material_fespace(&self) -> Option<Handle<SubFiniteElementSpace>> {
-        self.as_kind().as_domain().map(|d| d.material_fespace())
+    pub fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        self.as_kind().fespace()
     }
 
     /// Material component names this sub-model expects, or `None` if it
     /// doesn't need material data. Thin pass-through of
-    /// [`Domain::material_components`](crate::models::Domain::material_components).
+    /// [`SubModelKind::material_components`](crate::models::SubModelKind::material_components).
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -1591,12 +1594,13 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn material_components(&self) -> Option<Vec<String>> {
-        self.as_kind().as_domain().map(|d| d.material_components())
+        let kind = self.as_kind();
+        kind.fespace().map(|_| kind.material_components())
     }
 
     /// Optional material component names this sub-model accepts (never required).
     /// Thin pass-through of
-    /// [`Domain::optional_material_components`](crate::models::Domain::optional_material_components).
+    /// [`SubModelKind::optional_material_components`](crate::models::SubModelKind::optional_material_components).
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -1628,10 +1632,7 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn optional_material_components(&self) -> &'static [&'static str] {
-        self.as_kind()
-            .as_domain()
-            .map(|d| d.optional_material_components())
-            .unwrap_or(&[])
+        self.as_kind().optional_material_components()
     }
 
     /// Primal variable names introduced by this sub-model.
@@ -1802,48 +1803,12 @@ impl SubModel {
         self.as_kind().as_behavior().is_some()
     }
 
-    /// FE subspace this sub-model integrates its behaviour on, or `None`
-    /// for a constraint sub-model. The operators in
-    /// [`crate::ops::element_field::behavior`] use it to pair the per-zone deformation
-    /// field with its sub-model.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::containers::model::{Model, SubModel};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # use pyrucast::models::{Physics, RelationSense};
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let body = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
-    /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # use pyrucast::handle::Handle as H;
-    /// let m = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?;
-    /// assert!(H::same_object(&m.behavior_fespace().unwrap(), &zone));
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn behavior_fespace(&self) -> Option<Handle<SubFiniteElementSpace>> {
-        self.as_kind().as_behavior().map(|b| b.behavior_fespace())
-    }
-
     /// The `Coords` this sub-model's nodes live in: its FE subspace's for a
-    /// domain, its multipliers' for a constraint (they are minted beside the
-    /// nodes they constrain).
+    /// sub-model on cells, its multipliers' for a constraint (they are minted
+    /// beside the nodes they constrain).
     pub(crate) fn coords(&self) -> Handle<Coords> {
-        match self.as_kind().as_domain() {
-            Some(d) => d.material_fespace().read().coords(),
+        match self.as_kind().fespace() {
+            Some(fespace) => fespace.read().coords(),
             None => self
                 .multiplier_mesh()
                 .coords()
@@ -2307,16 +2272,16 @@ impl Model {
     }
 
     /// Rebuild the [`FiniteElementSpace`] this model integrates on: the
-    /// behaviour subspace of each domain sub-model (constraints, which have
-    /// none, are skipped), in order — **one subspace per domain sub-model**, a
+    /// subspace of each sub-model with a law (the others — constraints, loads,
+    /// exchanges — are skipped), in order — **one subspace per such sub-model**, a
     /// 1-to-1 correspondence (no deduplication). Subspace handles are **shared**,
     /// not copied. This is the exact inverse of the per-subspace operators of
     /// [`crate::ops::model`] (`model::elasticity(fes, MaterialSymmetry::Isotropic, StrainMeasure::Linear)` and friends build one
     /// sub-model per subspace).
-    /// Errors if the model has no domain sub-model (nothing to integrate on).
+    /// Errors if the model has no sub-model with a law (nothing to integrate on).
     /// Combined with [`FiniteElementSpace::mesh`], lets a caller recover the FE
     /// space (and mesh) from the model alone; a single sub-model's own subspace
-    /// is [`SubModel::behavior_fespace`].
+    /// is [`SubModel::fespace`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -2350,8 +2315,11 @@ impl Model {
     pub fn fespace(&self) -> Result<FiniteElementSpace> {
         let mut fes = FiniteElementSpace::empty();
         for h in self {
-            if let Some(sub) = h.read().behavior_fespace() {
-                fes.add_sub(sub)?;
+            let sub = h.read();
+            if sub.has_behavior()
+                && let Some(fespace) = sub.fespace()
+            {
+                fes.add_sub(fespace.clone())?;
             }
         }
         if fes.is_empty() {

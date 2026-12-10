@@ -53,8 +53,8 @@
 //! [`Contribution::Coupling`]. This physics is its first user.
 //!
 //! The **sign** rides on the kernel, not on a factor threaded through the
-//! assembler: [`Domain::element_matrix`] gives `+h∫N_iN_j` and
-//! [`Domain::coupling_element`] gives `−h∫N_iN_j`. Because each block picks
+//! assembler: [`SubModelKind::element_matrix`] gives `+h∫N_iN_j` and
+//! [`SubModelKind::coupling_element`] gives `−h∫N_iN_j`. Because each block picks
 //! its kernel from its own contribution variant, the assembler needs to know
 //! nothing about interfaces.
 //!
@@ -85,7 +85,7 @@ use crate::models::transfer::{
 };
 use crate::models::ElementLayout;
 use crate::models::{
-    CellGeom, Contribution, CouplingLayout, Domain, MatrixKind, MatrixLayout, Physics, SubModelKind,
+    CellGeom, Contribution, CouplingLayout, MatrixKind, MatrixLayout, Physics, SubModelKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -242,10 +242,6 @@ impl SubModelKind for InterfaceTransfer {
         physics_slice(self.physics)
     }
 
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
-    }
-
     /// The four blocks of the exchange law — two diagonal, two coupling. Nothing
     /// but the stiffness: an interface law adds no mass, no geometric stiffness.
     fn contributions(
@@ -399,11 +395,9 @@ impl SubModelKind for InterfaceTransfer {
              dual var(s):   {dual}\n  interface: {cells} facing cell pair(s)"
         )
     }
-}
 
-impl Domain for InterfaceTransfer {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.side_a.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.side_a)
     }
 
     /// One coefficient per transferred quantity, named after it — `h_T`,

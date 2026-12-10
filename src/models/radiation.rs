@@ -71,9 +71,7 @@ use crate::models::owned_components;
 use crate::models::transfer::component_of;
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
-use crate::models::{
-    Behavior, CellGeom, Domain, MatrixLayout, Physics, StrainOperator, SubModelKind,
-};
+use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// Column DOF name (temperature) — shared with heat conduction.
@@ -138,7 +136,7 @@ const OUTPUT_FLUX: &str = "flux";
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -180,7 +178,7 @@ impl Radiation {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Domain, SubModelKind};
+    /// # use pyrucast::models::SubModelKind;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -226,10 +224,6 @@ impl SubModelKind for Radiation {
 
     fn dual_vars(&self) -> Vec<String> {
         vec![DUAL_VAR.to_string()]
-    }
-
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
     }
 
     fn as_behavior(&self) -> Option<&dyn Behavior> {
@@ -284,11 +278,9 @@ impl SubModelKind for Radiation {
              dual var(s):   {DUAL_VAR}\n  support: {n} node(s)"
         )
     }
-}
 
-impl Domain for Radiation {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
     }
 
     fn material_components(&self) -> Vec<String> {
@@ -332,10 +324,6 @@ impl Domain for Radiation {
 }
 
 impl Behavior for Radiation {
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
-    }
-
     fn behavior_output_components(&self) -> Vec<String> {
         vec![OUTPUT_FLUX.to_string()]
     }

@@ -40,8 +40,10 @@ impl PySubModel {
     fn fespace(&self) -> Option<PySubFiniteElementSpace> {
         self.handle
             .read()
-            .material_fespace()
-            .map(|handle| PySubFiniteElementSpace { handle })
+            .fespace()
+            .map(|handle| PySubFiniteElementSpace {
+                handle: handle.clone(),
+            })
     }
 
     /// The physics nature(s) of this sub-model as a list of tags among

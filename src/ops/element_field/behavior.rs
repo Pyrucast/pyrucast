@@ -13,8 +13,9 @@
 //! each physics's law, returning the **material state**: the dual flux/stress
 //! plus the updated state variables `VAR1`.
 //!
-//! It skips constraint sub-models (`Dirichlet`, …): a sub-model takes part
-//! iff it declares a [`crate::containers::model::SubModel::behavior_fespace`].
+//! It skips the sub-models without a law (`Dirichlet`, a boundary transfer…):
+//! a sub-model takes part iff it has a law
+//! ([`crate::containers::model::SubModel::has_behavior`]).
 //! The per-physics integrands live in [`crate::models`]; this layer only
 //! orchestrates the loop, the per-zone field matching, and the aggregation.
 //!
@@ -91,16 +92,19 @@ pub fn integrate(
     for h in model {
         // Cheap read under the sub-model lock: which FE subspace this
         // sub-model wants for its deformation, and what its law reads.
-        let (beh_fespace, reads) = {
+        let zone = {
             let sub = h.read();
-            (
-                sub.behavior_fespace(),
-                sub.as_kind()
-                    .as_behavior()
-                    .map(|law| (law.deformation_reads(), previous_state_names(law))),
-            )
+            let kind = sub.as_kind();
+            match (kind.as_behavior(), kind.fespace()) {
+                (Some(law), Some(fespace)) => Some((
+                    fespace.clone(),
+                    law.deformation_reads(),
+                    previous_state_names(law),
+                )),
+                _ => None,
+            }
         };
-        let (Some(beh_fespace), Some((input_reads, prev_reads))) = (beh_fespace, reads) else {
+        let Some((beh_fespace, input_reads, prev_reads)) = zone else {
             continue; // constraint sub-model — no behaviour
         };
 
@@ -197,7 +201,7 @@ fn law_material(h: &Handle<SubModel>, materials: &ElementField) -> Result<Handle
     let (mat_fespace, mat_components, optional) = {
         let sub = h.read();
         (
-            sub.material_fespace(),
+            sub.fespace().cloned(),
             sub.material_components(),
             sub.optional_material_components(),
         )

@@ -84,12 +84,12 @@ fn material_zone(
     sub: &SubModel,
     components_and_values: &[(&str, f64)],
 ) -> Result<Option<SubElementField>> {
-    let fespace = sub.material_fespace().ok_or_else(|| {
+    let fespace = sub.fespace().ok_or_else(|| {
         PyrucastError::Message("material_field: this sub-model does not need material data".into())
     })?;
     let required = sub
         .material_components()
-        .expect("material_fespace().is_some() ⇒ material_components() is Some");
+        .expect("fespace().is_some() ⇒ material_components() is Some");
     let (components, values): (Vec<String>, Vec<f64>) = required
         .iter()
         .map(String::as_str)
@@ -104,7 +104,7 @@ fn material_zone(
     if components.is_empty() {
         return Ok(None);
     }
-    SubElementField::from_uniform_per_component(fespace, components, &values).map(Some)
+    SubElementField::from_uniform_per_component(fespace.clone(), components, &values).map(Some)
 }
 
 /// Build a material [`ElementField`] applying the same uniform
@@ -155,7 +155,7 @@ pub fn material_field(
     for h in model {
         let zone = {
             let sub = h.read();
-            match sub.material_fespace() {
+            match sub.fespace() {
                 Some(_) => material_zone(&sub, components_and_values)?,
                 None => None,
             }
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn sub_uniform_per_component() {
         let (_cfg, hc) = single_hc_sub();
-        let sub = hc.material_fespace().unwrap();
+        let sub = hc.fespace().unwrap();
         let mat = sub_material_field(&hc, &[("k", 2.5)]).unwrap();
         let n_g = sub.read().gauss_count();
         for g in 0..n_g {

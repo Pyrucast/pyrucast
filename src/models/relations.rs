@@ -37,6 +37,7 @@
 
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
+use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, FNV_SEED};
 use crate::containers::matrix::{DofOrdering, SubMatrix, Symmetry};
 use crate::containers::mesh::{Mesh, SubMesh};
@@ -510,6 +511,11 @@ impl SubModelKind for Relations {
 
     fn physics(&self) -> &'static [Physics] {
         constraint_physics(self.target_physics)
+    }
+
+    /// No cells: the relations are rows of `C`, not integrals.
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        None
     }
 
     fn label(&self) -> &'static str {

@@ -121,10 +121,7 @@ impl AssemblyInputs<'_> {
         Ok(match self {
             Self::MaterialOnly => KernelInputs::MaterialOnly,
             Self::State(sf) => {
-                let reads = match sub.as_kind().as_domain() {
-                    Some(domain) => domain.element_state_reads(MatrixKind::Geometric),
-                    None => Vec::new(),
-                };
+                let reads = sub.as_kind().element_state_reads(MatrixKind::Geometric);
                 KernelInputs::State(sf.sub_for_fespace_reading(subfespace, &reads)?)
             }
             Self::Behavior {
@@ -242,7 +239,7 @@ pub fn assemble_kind(
             };
             // Generic over the physics: a sub-model needs material data iff it
             // declares a material FE subspace. No per-variant match.
-            let material = match sub.material_fespace() {
+            let material = match sub.fespace() {
                 Some(fespace) => {
                     // Resolve the material zone by the components this physics
                     // needs, so a shared fespace carrying several
@@ -251,11 +248,11 @@ pub fn assemble_kind(
                     // own zone without an explicit consolidate.
                     let m = match sub.material_components() {
                         Some(required) => materials.sub_for_fespace_with(
-                            &fespace,
+                            fespace,
                             &required,
                             sub.optional_material_components(),
                         )?,
-                        None => materials.sub_for_fespace(&fespace)?,
+                        None => materials.sub_for_fespace(fespace)?,
                     };
                     Some(m)
                 }
@@ -267,9 +264,9 @@ pub fn assemble_kind(
             // material on a cell fespace. A sub-model with no block of this kind
             // — a load asked for a geometric stiffness — reads nothing, and
             // must not be asked for a state it never had.
-            let kernel_inputs = match sub.material_fespace() {
+            let kernel_inputs = match sub.fespace() {
                 Some(fespace) if !tangent_by_stiffness && !contributions.is_empty() => {
-                    inputs.for_sub(&sub, &fespace)?
+                    inputs.for_sub(&sub, fespace)?
                 }
                 _ => KernelInputs::MaterialOnly,
             };
@@ -1020,8 +1017,8 @@ mod tests {
         for sub_h in model {
             let blocks = {
                 let sub = sub_h.read();
-                let material = match sub.material_fespace() {
-                    Some(fespace) => Some(materials.sub_for_fespace(&fespace)?),
+                let material = match sub.fespace() {
+                    Some(fespace) => Some(materials.sub_for_fespace(fespace)?),
                     None => None,
                 };
                 let phys = sub.as_kind();
@@ -1387,8 +1384,8 @@ mod tests {
             let built = {
                 let sub = sub_h.read();
                 let material = sub
-                    .material_fespace()
-                    .map(|fespace| materials.sub_for_fespace(&fespace).unwrap());
+                    .fespace()
+                    .map(|fespace| materials.sub_for_fespace(fespace).unwrap());
                 let mut blocks = Vec::new();
                 for c in sub
                     .as_kind()

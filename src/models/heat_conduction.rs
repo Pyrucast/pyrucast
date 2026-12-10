@@ -19,9 +19,7 @@ use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
-use crate::models::{
-    Behavior, CellGeom, Domain, MatrixLayout, Physics, StrainOperator, SubModelKind,
-};
+use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// Column DOF name (temperature).
@@ -172,7 +170,7 @@ fn flux_components(space_dim: usize) -> Vec<String> {
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -220,7 +218,7 @@ impl HeatConduction {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # use pyrucast::models::heat_conduction::HeatConduction;
-    /// # use pyrucast::models::Domain;
+    /// # use pyrucast::models::SubModelKind;
     /// let hc = HeatConduction::new(zone.clone(), MaterialSymmetry::Isotropic);
     /// assert_eq!(hc.material_components(), vec!["k".to_string()]);
     /// // An orthotropic conductivity reads its principal values and its axes.
@@ -244,10 +242,6 @@ impl SubModelKind for HeatConduction {
 
     fn dual_vars(&self) -> Vec<String> {
         vec![DUAL_VAR.to_string()]
-    }
-
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
     }
 
     fn as_behavior(&self) -> Option<&dyn Behavior> {
@@ -315,11 +309,9 @@ impl SubModelKind for HeatConduction {
             self.symmetry
         )
     }
-}
 
-impl Domain for HeatConduction {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
     }
 
     /// The contract of the symmetry in this space — disjoint component sets,
@@ -406,10 +398,6 @@ impl Domain for HeatConduction {
 }
 
 impl Behavior for HeatConduction {
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
-    }
-
     fn behavior_output_components(&self) -> Vec<String> {
         flux_components(self.fespace.read().space_dim())
     }
@@ -481,13 +469,6 @@ mod tests {
         mesh.add_cell(&[a.id(), b.id()]).unwrap();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
         HeatConduction::new(fes.get(0).unwrap(), MaterialSymmetry::Isotropic)
-    }
-
-    #[test]
-    fn behavior_fespace_is_the_physics_fespace() {
-        let hc = seg2_hc(1.0);
-        let fe = hc.behavior_fespace();
-        assert!(fe.same_object(&hc.fespace));
     }
 
     /// COMP on a linear law returns the weak-form flux `k·∇T` — the exact

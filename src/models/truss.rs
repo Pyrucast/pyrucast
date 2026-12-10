@@ -34,9 +34,7 @@ use crate::handle::Handle;
 use crate::models::owned_components;
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::ZoneLayout;
-use crate::models::{
-    Behavior, CellGeom, Domain, MatrixLayout, Physics, StrainOperator, SubModelKind,
-};
+use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
 use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -83,7 +81,7 @@ fn strain_names(prefix: &str, space_dim: usize) -> Vec<String> {
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -135,7 +133,7 @@ impl Truss {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Domain, SubModelKind};
+    /// # use pyrucast::models::SubModelKind;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -218,10 +216,6 @@ impl SubModelKind for Truss {
 
     fn dual_vars(&self) -> Vec<String> {
         (0..self.space_dim).map(dual_name).collect()
-    }
-
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
     }
 
     fn as_behavior(&self) -> Option<&dyn Behavior> {
@@ -319,11 +313,9 @@ impl SubModelKind for Truss {
              support: {n} node(s)"
         )
     }
-}
 
-impl Domain for Truss {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
     }
 
     fn material_components(&self) -> Vec<String> {
@@ -377,10 +369,6 @@ impl Domain for Truss {
 }
 
 impl Behavior for Truss {
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
-    }
-
     /// The axial force `n`, or the second Piola–Kirchhoff one `S_n` when the
     /// law reads Green–Lagrange.
     fn behavior_output_components(&self) -> Vec<String> {

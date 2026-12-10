@@ -62,7 +62,7 @@ use crate::models::transfer::{
     ambient_name, coefficient_name, exchange_matrix, physics_slice, target_pairs,
 };
 use crate::models::ElementLayout;
-use crate::models::{CellGeom, Domain, MatrixLayout, Physics, SubModelKind};
+use crate::models::{CellGeom, MatrixLayout, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// Surface exchange with an imposed ambient, on a boundary FE subspace.
@@ -80,7 +80,7 @@ use serde::{Deserialize, Serialize};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
 /// # use pyrucast::models::boundary_transfer::BoundaryTransfer;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # use pyrucast::ops::model;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -182,10 +182,6 @@ impl SubModelKind for BoundaryTransfer {
         self.components.iter().map(|(_, d)| d.clone()).collect()
     }
 
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
-    }
-
     /// The ambient, integrated on the same boundary as the film it belongs to.
     fn external_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
         self.stiffness_layout()
@@ -270,11 +266,9 @@ impl SubModelKind for BoundaryTransfer {
              dual var(s):   {dual}\n  support: {n} node(s)"
         )
     }
-}
 
-impl Domain for BoundaryTransfer {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
     }
 
     /// One coefficient per transferred quantity, named after it — `h_T`,

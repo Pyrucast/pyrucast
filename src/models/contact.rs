@@ -64,6 +64,7 @@
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::field::SubField;
+use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::dump::DumpOptions;
@@ -405,6 +406,11 @@ impl SubModelKind for Contact {
     /// A constraint on the mechanics, and a contact.
     fn physics(&self) -> &'static [Physics] {
         &[Physics::Constraint, Physics::Mechanical, Physics::Contact]
+    }
+
+    /// No cells: the contact imposes relations, it integrates nothing.
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        None
     }
 
     fn label(&self) -> &'static str {

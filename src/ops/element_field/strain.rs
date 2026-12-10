@@ -105,28 +105,24 @@ pub fn strain(
     for h in model {
         let sub = h.read();
         let kind = sub.as_kind();
-        let Some(law) = kind.as_behavior() else {
+        let (Some(law), Some(fespace)) = (kind.as_behavior(), kind.fespace()) else {
             continue; // no law, no input
         };
-        let fespace = law.behavior_fespace();
         let unknowns = kind.primal_vars();
         let zone = match law.strain_operator() {
             StrainOperator::Deformation(measure) => {
-                deformation_zone(&fespace, &view, &unknowns, measure)?
+                deformation_zone(fespace, &view, &unknowns, measure)?
             }
-            StrainOperator::Gradient => gradient_zone(&fespace, &view, &unknowns)?,
-            StrainOperator::Value => interp_to_gauss_zone(&fespace, &view, &unknowns)?,
+            StrainOperator::Gradient => gradient_zone(fespace, &view, &unknowns)?,
+            StrainOperator::Value => interp_to_gauss_zone(fespace, &view, &unknowns)?,
             StrainOperator::Beam => {
                 // The beam reads its contract by name: no optional component.
-                let material = materials.sub_for_fespace_with(
-                    &law.material_fespace(),
-                    &law.material_components(),
-                    &[],
-                )?;
-                beam_deformation_zone(&fespace, &view, &unknowns, &material)?
+                let material =
+                    materials.sub_for_fespace_with(fespace, &law.material_components(), &[])?;
+                beam_deformation_zone(fespace, &view, &unknowns, &material)?
             }
             StrainOperator::Shell(formulation) => {
-                shell_deformation_zone(&fespace, &view, &unknowns, formulation)?
+                shell_deformation_zone(fespace, &view, &unknowns, formulation)?
             }
         };
         out.add_sub(Handle::new(zone))?;

@@ -47,7 +47,7 @@ pub struct MatRead<'a> {
     /// the zone.
     pub idx: &'a [u32],
     /// Where each **optional** component sits, in
-    /// [`Domain::optional_material_components`](crate::models::Domain::optional_material_components)
+    /// [`SubModelKind::optional_material_components`](crate::models::SubModelKind::optional_material_components)
     /// order, [`ABSENT_COMPONENT`] where the caller supplied none. Empty for a
     /// law that declares no optional component — an empty slice, never an
     /// `Option`: there is nothing to unwrap about « this law has none ».

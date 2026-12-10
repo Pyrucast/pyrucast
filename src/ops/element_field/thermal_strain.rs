@@ -12,7 +12,7 @@
 //! from a nodal field); no interpolation happens here. The dilation coefficient
 //! `alpha` is read from the material field, where it travels as an **optional**
 //! component (see
-//! [`crate::models::Domain::optional_material_components`]).
+//! [`crate::models::SubModelKind::optional_material_components`]).
 //!
 //! The model says, law by law, what the dilation is written as: the strain
 //! measure the law reads (its value and its names) and the kinematics (whether
@@ -134,7 +134,7 @@ pub fn thermal_strain(
             sub.as_kind().as_behavior().and_then(|b| {
                 b.elastic_operator().map(|(continuum, _)| {
                     (
-                        continuum.fespace(),
+                        continuum.fespace().clone(),
                         continuum.kinematics(),
                         continuum.measure(),
                     )

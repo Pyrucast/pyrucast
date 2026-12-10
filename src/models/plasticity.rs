@@ -63,9 +63,7 @@ use crate::models::tensor::Kinematics;
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::tensor::{stress_count, voigt_slots, voigt_stress};
 use crate::models::ZoneLayout;
-use crate::models::{
-    Behavior, CellGeom, Domain, MatrixLayout, Physics, StrainOperator, SubModelKind,
-};
+use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
 use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
 use law::{MatParams, PlasticLaw, PrevState, MAX_INTERNAL_VARS};
@@ -116,7 +114,7 @@ fn echo_names(continuum: &Continuum) -> Vec<String> {
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
 /// # use pyrucast::models::tensor::Kinematics;
-/// # use pyrucast::models::Domain;
+/// # use pyrucast::models::SubModelKind;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -155,7 +153,7 @@ impl Plasticity {
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
     /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::Domain;
+    /// # use pyrucast::models::SubModelKind;
     /// # use pyrucast::ops::element_field::StrainMeasure;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -243,17 +241,13 @@ impl SubModelKind for Plasticity {
         (0..self.continuum.space_dim()).map(dual_name).collect()
     }
 
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
-    }
-
     fn as_behavior(&self) -> Option<&dyn Behavior> {
         Some(self)
     }
 
     fn stiffness_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
-            fespaces: vec![self.continuum.fespace()],
+            fespaces: vec![self.continuum.fespace().clone()],
             dual_vars: self.dual_vars(),
             primal_vars: self.primal_vars(),
             ordering: crate::containers::matrix::DofOrdering::NodesThenVars,
@@ -299,11 +293,9 @@ impl SubModelKind for Plasticity {
             self.continuum.kinematics()
         )
     }
-}
 
-impl Domain for Plasticity {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.continuum.fespace()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(self.continuum.fespace())
     }
 
     fn material_components(&self) -> Vec<String> {
@@ -394,10 +386,6 @@ impl Domain for Plasticity {
 }
 
 impl Behavior for Plasticity {
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.continuum.fespace()
-    }
-
     /// The isotropic `D` its elastic predictor uses, read from `E` and `nu`.
     fn elastic_operator(&self) -> Option<(&Continuum, MaterialSymmetry)> {
         Some((&self.continuum, MaterialSymmetry::Isotropic))
@@ -431,8 +419,10 @@ impl Behavior for Plasticity {
     }
 
     fn initial_state(&self, material: &SubElementField) -> Result<SubElementField> {
-        let mut state =
-            SubElementField::new(self.continuum.fespace(), self.behavior_output_components())?;
+        let mut state = SubElementField::new(
+            self.continuum.fespace().clone(),
+            self.behavior_output_components(),
+        )?;
         let sources = self.law.as_law().initial_internal_sources();
         if sources.is_empty() {
             return Ok(state);
@@ -677,7 +667,7 @@ mod tests {
 
     fn material(pl: &Plasticity, e: f64, nu: f64, sy: f64) -> Handle<SubElementField> {
         let mut mat = SubElementField::new(
-            pl.continuum.fespace(),
+            pl.continuum.fespace().clone(),
             vec!["E".into(), "nu".into(), "sigma_y".into()],
         )
         .unwrap();
@@ -707,7 +697,7 @@ mod tests {
         let mat = material(&pl, e, nu, sy);
         // Small uniaxial strain well below yield (σ ≈ E·ε = 21 MPa < 250).
         let mut strain = SubElementField::new(
-            pl.continuum.fespace(),
+            pl.continuum.fespace().clone(),
             TENSOR_SUFFIXES.iter().map(|s| format!("eps_{s}")).collect(),
         )
         .unwrap();
@@ -735,7 +725,7 @@ mod tests {
         let mat = material(&pl, e, nu, sy);
         // Large uniaxial strain (elastic trial ≈ 2100 MPa ≫ 250).
         let mut strain = SubElementField::new(
-            pl.continuum.fespace(),
+            pl.continuum.fespace().clone(),
             TENSOR_SUFFIXES.iter().map(|s| format!("eps_{s}")).collect(),
         )
         .unwrap();
@@ -771,7 +761,8 @@ mod tests {
         let mat = material(&pl, e, nu, sy);
         let eps0 = 1e-3;
         let mut strain =
-            SubElementField::new(pl.continuum.fespace(), pl.continuum.strain_reads()).unwrap();
+            SubElementField::new(pl.continuum.fespace().clone(), pl.continuum.strain_reads())
+                .unwrap();
         strain.set_uniform("eps_xx", eps0).unwrap();
         // An out-of-plane strain plane stress reads past: it solves its own.
         strain.set_uniform("eps_zz", 0.5).unwrap();
@@ -800,7 +791,8 @@ mod tests {
         let (e, nu, sy) = (210_000.0, 0.3, 1e9); // stays elastic
         let mat = material(&pl, e, nu, sy);
         let mut strain =
-            SubElementField::new(pl.continuum.fespace(), pl.continuum.strain_reads()).unwrap();
+            SubElementField::new(pl.continuum.fespace().clone(), pl.continuum.strain_reads())
+                .unwrap();
         strain.set_uniform("eps_zz", -1e-4).unwrap();
         let out = pl
             .integrate_behavior(&Handle::new(strain), &rest(&pl, &mat), &mat, 0.0)
@@ -823,7 +815,7 @@ mod tests {
     /// component names) on a `unit_hex`.
     fn uniaxial(pl: &Plasticity, val: f64) -> Handle<SubElementField> {
         let comps: Vec<String> = TENSOR_SUFFIXES.iter().map(|s| format!("eps_{s}")).collect();
-        let mut s = SubElementField::new(pl.continuum.fespace(), comps).unwrap();
+        let mut s = SubElementField::new(pl.continuum.fespace().clone(), comps).unwrap();
         s.set_uniform("eps_xx", val).unwrap();
         Handle::new(s)
     }

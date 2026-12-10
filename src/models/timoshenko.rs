@@ -57,7 +57,7 @@ use crate::models::beam::{self, bending_4x4, mass_4x4, BeamModel};
 use crate::models::owned_components;
 use crate::models::ZoneLayout;
 use crate::models::{
-    frame, frame3d, Behavior, CellGeom, Domain, MatrixLayout, Physics, StrainOperator, SubModelKind,
+    frame, frame3d, Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind,
 };
 use crate::models::{ElementLayout, MatrixKind};
 use serde::{Deserialize, Serialize};
@@ -100,7 +100,7 @@ fn shear_ratios_of(model: BeamModel) -> &'static [&'static str] {
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # let coords = Handle::new(Coords::new(1).unwrap());
 /// # let n: Vec<Node> = [[0.0], [1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -133,7 +133,7 @@ impl Timoshenko {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Domain, SubModelKind};
+    /// # use pyrucast::models::SubModelKind;
     /// # let coords = Handle::new(Coords::new(1).unwrap());
     /// # let n: Vec<Node> = [[0.0], [1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -202,10 +202,6 @@ impl SubModelKind for Timoshenko {
 
     fn dual_vars(&self) -> Vec<String> {
         self.model.dual().iter().map(|s| s.to_string()).collect()
-    }
-
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
     }
 
     fn as_behavior(&self) -> Option<&dyn Behavior> {
@@ -286,11 +282,9 @@ impl SubModelKind for Timoshenko {
             self.model
         )
     }
-}
 
-impl Domain for Timoshenko {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
     }
 
     fn material_components(&self) -> Vec<String> {
@@ -429,10 +423,6 @@ impl Domain for Timoshenko {
 }
 
 impl Behavior for Timoshenko {
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
-    }
-
     /// The section forces — **and** the shear ratio `Φ` of each bending plane.
     ///
     /// `Φ` is not a section force, and nothing else in this crate keeps in the

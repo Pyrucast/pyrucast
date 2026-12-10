@@ -299,8 +299,8 @@ impl Continuum {
     /// assert_eq!(c.fespace().read().cell_count(), 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    pub fn fespace(&self) -> &Handle<SubFiniteElementSpace> {
+        &self.fespace
     }
 
     /// Dimension of the ambient space.
@@ -502,7 +502,7 @@ impl Continuum {
     /// //
     /// // `E` then `nu`: the field is stored in the contract's order, so the
     /// // table is the identity. A real assembly would have it resolved by
-    /// // `Domain::element_layout`, which accepts any order.
+    /// // `SubModelKind::element_layout`, which accepts any order.
     /// let lay = ElementLayout { material: vec![0, 1], optional_material: vec![], state: vec![] };
     /// let (duals, primals) = vars();
     /// let bloc = assemble_block(

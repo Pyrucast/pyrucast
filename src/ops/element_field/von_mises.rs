@@ -140,7 +140,7 @@ pub fn von_mises(
             let sub = sub_model.read();
             sub.as_kind().as_behavior().and_then(|b| {
                 b.elastic_operator()
-                    .map(|(continuum, _)| (continuum.fespace(), continuum.space_dim()))
+                    .map(|(continuum, _)| (continuum.fespace().clone(), continuum.space_dim()))
             })
         };
         let Some((fespace, space_dim)) = zone else {

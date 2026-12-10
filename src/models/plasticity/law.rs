@@ -868,7 +868,7 @@ impl<'a> MatParams<'a> {
     }
 
     /// The `k`-th component of this law's
-    /// [`optional_material_components`](crate::models::Domain::optional_material_components),
+    /// [`optional_material_components`](crate::models::SubModelKind::optional_material_components),
     /// or `default` where the caller supplied none.
     ///
     /// Absence is a fact of the **zone**, settled when the layout was resolved:

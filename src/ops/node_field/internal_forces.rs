@@ -121,7 +121,7 @@ pub fn internal_forces(
                         // `assemble_kind` resolves the material before asking
                         // for a block. The sub-model resolved nothing, which is
                         // why its declaration could not fail.
-                        let domain = kind.as_domain().ok_or_else(|| {
+                        let fespace = kind.fespace().ok_or_else(|| {
                             PyrucastError::Message(format!(
                                 "{}: declares a computed internal force but no material \
                                  subspace to integrate it on",
@@ -129,9 +129,9 @@ pub fn internal_forces(
                             ))
                         })?;
                         let material = materials.sub_for_fespace_with(
-                            &domain.material_fespace(),
-                            &domain.material_components(),
-                            domain.optional_material_components(),
+                            fespace,
+                            &kind.material_components(),
+                            kind.optional_material_components(),
                         )?;
                         // What the term applies `Bᵀ` to: the law's output when
                         // there is a law, the primal itself at the Gauss points
@@ -140,16 +140,14 @@ pub fn internal_forces(
                         // Resolved once for the zone, before the parallel region.
                         let names = kind.internal_force_reads();
                         let per_point = match kind.as_behavior() {
-                            Some(b) => {
-                                state.sub_for_fespace_reading(&b.behavior_fespace(), &names)?
-                            }
+                            Some(_) => state.sub_for_fespace_reading(fespace, &names)?,
                             None => kind.residual_input(&layout.fespaces[0], solution)?,
                         };
                         let guard = per_point.read();
                         let mat_guard = material.read();
                         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
                         let lay = guard.resolve_components(&refs, "state")?;
-                        let mat_names = domain.material_components();
+                        let mat_names = kind.material_components();
                         let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
                         let mat = mat_guard.resolve_components(&mat_refs, "material")?;
                         let zone = kernel::scatter_to_nodes(

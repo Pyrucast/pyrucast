@@ -79,9 +79,7 @@ use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
-use crate::models::{
-    Behavior, CellGeom, Domain, MatrixLayout, Physics, StrainOperator, SubModelKind,
-};
+use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// Primal DOF names — three translations and three rotations, as for a space
@@ -96,7 +94,7 @@ const THICKNESS: &str = "h";
 const MATERIAL_COMPONENTS: &[&str] = &["E", "nu", THICKNESS];
 
 /// Where the thickness sits in the material contract
-/// ([`Domain::material_components`]): after the elastic constants, and before
+/// ([`SubModelKind::material_components`]): after the elastic constants, and before
 /// the fibre in an orthotropic contract.
 fn thickness_slot(symmetry: MaterialSymmetry, formulation: ShellFormulation) -> usize {
     match symmetry {
@@ -270,7 +268,7 @@ impl std::fmt::Display for ShellFormulation {
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # let coords = Handle::new(Coords::new(3).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -313,7 +311,7 @@ impl Shell {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Domain, SubModelKind};
+    /// # use pyrucast::models::SubModelKind;
     /// # let coords = Handle::new(Coords::new(3).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -403,10 +401,6 @@ impl SubModelKind for Shell {
 
     fn dual_vars(&self) -> Vec<String> {
         DUAL.iter().map(|s| s.to_string()).collect()
-    }
-
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
     }
 
     fn as_behavior(&self) -> Option<&dyn Behavior> {
@@ -542,11 +536,9 @@ impl SubModelKind for Shell {
             self.formulation, self.symmetry
         )
     }
-}
 
-impl Domain for Shell {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
     }
 
     /// `E, nu, h` for an isotropic section; for an orthotropic one, the
@@ -639,10 +631,6 @@ impl Domain for Shell {
 }
 
 impl Behavior for Shell {
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
-    }
-
     /// Membrane and bending always; the two shear forces only where the
     /// formulation has a shear strain to derive them from. A discrete Kirchhoff
     /// element does not: its `Q` is a **reaction**, recovered from the gradient

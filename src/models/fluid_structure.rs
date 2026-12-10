@@ -50,7 +50,7 @@ use crate::models::kernel::MAX_CELL_DOFS;
 use crate::models::tensor::primal_name;
 use crate::models::transfer::component_of;
 use crate::models::{
-    CellGeom, Contribution, Domain, ElementLayout, MatrixKind, MatrixLayout, Physics, SubModelKind,
+    CellGeom, Contribution, ElementLayout, MatrixKind, MatrixLayout, Physics, SubModelKind,
 };
 use crate::ops::mesh::orient::{facet_sign, oriented_facets};
 use serde::{Deserialize, Serialize};
@@ -77,7 +77,7 @@ pub const FLUID_DENSITY: &str = "rho_fluid";
 /// # use pyrucast::models::fluid_structure::FluidStructure;
 /// # use pyrucast::models::shell::ShellFormulation;
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::models::{Domain, SubModelKind};
+/// # use pyrucast::models::SubModelKind;
 /// # use pyrucast::ops::{mesh, model};
 /// # let coords = Handle::new(Coords::new(3).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
@@ -205,8 +205,8 @@ fn cells_carrying(model: &Model, variable: &str) -> Vec<Handle<SubMesh>> {
         if !kind.primal_vars().iter().any(|v| v == variable) {
             continue;
         }
-        if let Some(domain) = kind.as_domain() {
-            meshes.push(domain.material_fespace().read().submesh());
+        if let Some(fespace) = kind.fespace() {
+            meshes.push(fespace.read().submesh());
         }
     }
     meshes
@@ -272,10 +272,6 @@ impl SubModelKind for FluidStructure {
         self.components.iter().map(|(_, d)| d.clone()).collect()
     }
 
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        Some(self)
-    }
-
     /// The block: rows the duals, columns the unknowns, on the nodes of Σ.
     fn mass_layout(&self) -> Option<MatrixLayout> {
         Some(MatrixLayout {
@@ -322,11 +318,9 @@ impl SubModelKind for FluidStructure {
              support: {n} node(s)"
         )
     }
-}
 
-impl Domain for FluidStructure {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace> {
-        self.fespace.clone()
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
     }
 
     fn material_components(&self) -> Vec<String> {

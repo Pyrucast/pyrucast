@@ -90,7 +90,7 @@ pub use kernel::CellGeom;
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -139,7 +139,7 @@ impl MatrixKind {
     /// # use pyrucast::containers::model::{Model, SubModel};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
+    /// # use pyrucast::models::{MatrixKind, RelationSense, SubModelKind};
     /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -176,7 +176,7 @@ impl MatrixKind {
     /// # use pyrucast::containers::model::{Model, SubModel};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
+    /// # use pyrucast::models::{MatrixKind, RelationSense, SubModelKind};
     /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -244,7 +244,7 @@ pub enum TangentSource {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -272,7 +272,7 @@ pub struct MatrixLayout {
     /// single subspace for a plain volumetric physics, or several — sharing one
     /// submesh, differing only by quadrature — for a multi-quadrature element
     /// (a shear-deformable beam, a shell). The primary (index 0) drives the cell
-    /// loop and the DOF numbering; [`element_matrix`](Domain::element_matrix)
+    /// loop and the DOF numbering; [`element_matrix`](SubModelKind::element_matrix)
     /// receives one [`CellGeom`] per subspace, in this order. The POI1 companion
     /// of the primary's zone gives the block's row **and** column node sequence.
     pub fespaces: Vec<Handle<SubFiniteElementSpace>>,
@@ -309,7 +309,7 @@ pub struct MatrixLayout {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -433,7 +433,7 @@ pub enum ResidualContribution {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -488,9 +488,9 @@ pub struct CouplingLayout {
 // ANCHOR_END: coupling_layout
 
 /// The **nature** of a physics — its coarse classification, orthogonal to the
-/// capabilities ([`SubModelKind::as_domain`], [`SubModelKind::relations`]). It
-/// answers "which field of physics" where the capabilities answer "domain or
-/// constraint".
+/// capabilities ([`SubModelKind::fespace`], [`SubModelKind::relations`]). It
+/// answers "which field of physics" where the capabilities answer "cells or
+/// relations".
 ///
 /// A physics declares a **set** of natures (usually one): a plain physics is
 /// single-natured, a coupled one (a fluid-structure wall, a radiation)
@@ -617,9 +617,14 @@ impl std::fmt::Display for Physics {
 /// [`SubModel::as_kind`](crate::containers::model::SubModel::as_kind);
 /// the [`SubModel`](crate::containers::model::SubModel) enum itself carries
 /// no logic. Most methods have sensible defaults so a physics overrides
-/// only what is specific to it (a plain domain physics typically implements
-/// `primal_vars`, `dual_vars`, `as_domain` + the [`Domain`] capability,
+/// only what is specific to it (a plain physics on cells typically implements
+/// `primal_vars`, `dual_vars`, `fespace`, `material_components`,
 /// `element_matrix`, `stiffness_layout`, `label` and `render`).
+///
+/// The matrix kernels ([`element_matrix`](Self::element_matrix) and the
+/// others) are provided and error by default, naming the physics: a physics
+/// may integrate without producing a matrix of a given kind — or any matrix
+/// at all, as a distributed load does.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -630,7 +635,7 @@ impl std::fmt::Display for Physics {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -648,11 +653,10 @@ impl std::fmt::Display for Physics {
 /// // `as_kind` being the single `match`.
 /// let k = volume.as_kind();
 /// assert_eq!(k.primal_vars(), vec!["T".to_string()]);
-/// assert!(k.as_domain().is_some());   // a volumetric physics
+/// assert!(k.fespace().is_some());   // it integrates on cells
 /// assert!(k.relations().is_none());
-/// // And the other way round for a support: it is a **compile-time** fact,
-/// // not a run-time error.
-/// assert!(support.as_kind().as_domain().is_none());
+/// // And the other way round for a support: no cells, relations instead.
+/// assert!(support.as_kind().fespace().is_none());
 /// assert!(support.as_kind().relations().is_some());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -670,14 +674,13 @@ pub trait SubModelKind: Sync {
     /// definition site. Matched by containment in the `filter` selectors.
     fn physics(&self) -> &'static [Physics];
 
-    /// Borrow this sub-model as a [`Domain`] capability, or `None` (default) if
-    /// it is not a domain physics (a constraint: [`Relations`](relations::Relations)). A domain
-    /// overrides this to return `Some(self)`. This is the seam the assembler,
-    /// the material builders and [`crate::ops::element_field::behavior`] use — they never
-    /// assume every sub-model reads material or integrates a behaviour.
-    fn as_domain(&self) -> Option<&dyn Domain> {
-        None
-    }
+    /// The FE subspace this sub-model integrates on, cell by cell, and on which
+    /// it reads its material; `None` for a sub-model with no cells to integrate
+    /// ([`Relations`](relations::Relations), [`Contact`](contact::Contact)).
+    /// This is the seam the assembler, the material builders and
+    /// [`crate::ops::element_field::behavior`] use — they never assume every
+    /// sub-model reads material or integrates a behaviour.
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>>;
 
     /// The linear relations this sub-model imposes through Lagrange
     /// multipliers, or `None` (default) for a sub-model that imposes none
@@ -697,18 +700,193 @@ pub trait SubModelKind: Sync {
     /// if it integrates no constitutive law. A physics with a law overrides this
     /// to return `Some(self)`.
     ///
-    /// Apart from [`as_domain`](Self::as_domain): a physics may say *I integrate
+    /// Apart from [`fespace`](Self::fespace): a physics may say *I integrate
     /// on a subspace, with material* without claiming *and I have a law* — a
     /// boundary transfer does.
     fn as_behavior(&self) -> Option<&dyn Behavior> {
         None
     }
 
+    /// Material component names this physics requires, or `None` if it declares a
+    /// material FE subspace but constrains no particular component. Default:
+    /// `None`.
+    ///
+    /// **Owned**, not `&'static`: a physics whose variables are given by the
+    /// caller derives its coefficient names from them — a transfer law wants one
+    /// `h_<variable>` per transferred quantity, which no static table can hold.
+    /// The DOF names ([`primal_vars`](Self::primal_vars)) had always been owned for
+    /// the same reason; this closes the asymmetry. It is read once per sub-model
+    /// when the material field is built, so the allocation is not on any hot
+    /// path. Most implementers hand a static list to
+    /// [`owned_components`](fn@owned_components) and are done.
+    fn material_components(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Material component names this physics **accepts but does not require**:
+    /// passed through the material channel if supplied (kept by
+    /// [`material_field`](fn@crate::ops::element_field::material_field)), never demanded
+    /// at assembly (only the *required* components discriminate the material
+    /// zone). Read by an ancillary operator — e.g. `alpha` (thermal expansion)
+    /// consumed by
+    /// [`crate::ops::element_field::thermal_strain`](fn@crate::ops::element_field::thermal_strain).
+    /// Default: `&[]`.
+    fn optional_material_components(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Components the **matrix** kernel of `kind` reads from the state field, in
+    /// the slot order its indices assume — the counterpart of
+    /// [`state_reads`](Behavior::state_reads) on the element side.
+    ///
+    /// Default: none. A stiffness or a mass reads only the material, so only the
+    /// two state-consuming kinds — `Geometric` (the current stress) and
+    /// `Tangent` (the algorithmic moduli) — declare anything here. The material
+    /// side needs no declaration at all: [`material_components`](Self::material_components)
+    /// already is it.
+    fn element_state_reads(&self, _kind: MatrixKind) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Resolve this physics' matrix conventions against the fields it will be
+    /// handed — **the upstream half of index-based reading**, and the only place
+    /// a matrix kernel's component names are matched at all.
+    ///
+    /// **Provided**, and rarely worth redefining; the mirror of
+    /// [`zone_layout`](Behavior::zone_layout). The driver calls it once per zone,
+    /// before the parallel region, and hands the result to every cell.
+    fn element_layout(
+        &self,
+        kind: MatrixKind,
+        material: &SubElementField,
+        state: Option<&SubElementField>,
+    ) -> Result<ElementLayout> {
+        let mat_names = self.material_components();
+        let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
+        let state_names = self.element_state_reads(kind);
+        let state_refs: Vec<&str> = state_names.iter().map(String::as_str).collect();
+        let state_lay = match (state, state_refs.is_empty()) {
+            (_, true) => Vec::new(),
+            (Some(s), false) => s.resolve_components(&state_refs, "state")?,
+            // The assembler supplies a state for exactly the kinds that read
+            // one; a kernel declaring reads without one is a wiring mistake,
+            // caught here rather than at a Gauss point.
+            (None, false) => {
+                return Err(PyrucastError::Message(format!(
+                    "{kind:?}: this kernel reads {state_refs:?} from the state field, \
+                     and none was supplied"
+                )))
+            }
+        };
+        Ok(ElementLayout {
+            material: material.resolve_components(&mat_refs, "material")?,
+            optional_material: material
+                .resolve_optional_components(self.optional_material_components()),
+            state: state_lay,
+        })
+    }
+
+    /// Local element stiffness matrix of one cell — the pure, sequential kernel
+    /// a physics author writes (the stiffness counterpart of
+    /// [`integrate_point`](Behavior::integrate_point)). Fills `ke` (row-major,
+    /// node-major / variable-minor: `ke[(li*n_dual+di) * n_cols_loc + (lj*n_primal+pj)]`)
+    /// from the cell geometry and material.
+    ///
+    /// `geoms` holds one [`CellGeom`] per FE subspace declared in
+    /// [`stiffness_layout`](Self::stiffness_layout), in that order: a plain volumetric
+    /// physics reads `geoms[0]`, a multi-quadrature element (a shear-deformable
+    /// beam, a shell) reads each — e.g. `geoms[0]` full Gauss for bending,
+    /// `geoms[1]` reduced for shear.
+    ///
+    /// `lay` is [`element_layout`](Self::element_layout)'s answer, resolved once
+    /// for the zone: read the material by `lay.material[k]`, **never by name** —
+    /// a name search inside a per-cell loop re-proves at every cell what is a
+    /// property of the zone.
+    ///
+    /// It **never sees rayon or a lock**: the assembler drives it in
+    /// parallel over all cells. Default errors, like its four siblings: a
+    /// physics may integrate on a subspace without producing a stiffness — a
+    /// distributed load has a support and a density, and a null derivative.
+    /// What decides is [`stiffness_layout`](SubModelKind::stiffness_layout),
+    /// which such a physics leaves at `None`; the kernel is then never reached.
+    fn element_matrix(
+        &self,
+        _geoms: &[CellGeom],
+        _material: &SubElementField,
+        _lay: &ElementLayout,
+        _ke: &mut [f64],
+    ) -> Result<()> {
+        Err(PyrucastError::Message(format!(
+            "{}: no stiffness kernel — element_matrix is undefined for this physics",
+            self.label()
+        )))
+    }
+
+    /// Local element **mass** matrix of one cell (`∫ ρ Nᵀ N` for mechanics,
+    /// `∫ ρ c Nᵀ N` for the thermal capacity) — the mass counterpart of
+    /// [`element_matrix`](Self::element_matrix). Default errors: a physics may
+    /// legitimately have no mass term.
+    fn element_mass(
+        &self,
+        _geoms: &[CellGeom],
+        _material: &SubElementField,
+        _lay: &ElementLayout,
+        _ke: &mut [f64],
+    ) -> Result<()> {
+        Err(PyrucastError::Message(format!(
+            "{}: no mass kernel — element_mass is undefined for this physics",
+            self.label()
+        )))
+    }
+
+    /// Local element **geometric (initial-stress) stiffness** of one cell
+    /// (`∫ Gᵀ σ̂ G`). `state` carries this physics' current stress field (the
+    /// [`integrate_behavior`](Behavior::integrate_behavior) output), read by
+    /// `lay.state[k]`. Default errors: not every physics buckles.
+    fn element_geometric(
+        &self,
+        _geoms: &[CellGeom],
+        _material: &SubElementField,
+        _lay: &ElementLayout,
+        _state: &SubElementField,
+        _ke: &mut [f64],
+    ) -> Result<()> {
+        Err(PyrucastError::Message(format!(
+            "{}: no geometric-stiffness kernel — element_geometric is undefined for this physics",
+            self.label()
+        )))
+    }
+
+    /// Local element **coupling** matrix of one facing cell pair — the kernel
+    /// behind [`Contribution::Coupling`]. `row_geoms` describes the cell on the
+    /// row mesh, `col_geoms` the facing cell on the column mesh; `ke` is
+    /// `(row nodes × dual) × (col nodes × primal)`, same node-major layout as
+    /// [`element_matrix`](Self::element_matrix).
+    ///
+    /// It is the physics' job to carry the **sign**: an exchange law contributes
+    /// `+h∫NᵢNⱼ` on its two diagonal blocks and `−h∫NᵢNⱼ` off-diagonal, and since
+    /// the two go through different kernels there is no factor to thread through
+    /// the assembler. Default errors: only an interface couples two meshes.
+    fn coupling_element(
+        &self,
+        _kind: MatrixKind,
+        _row_geoms: &[CellGeom],
+        _col_geoms: &[CellGeom],
+        _material: &SubElementField,
+        _lay: &ElementLayout,
+        _ke: &mut [f64],
+    ) -> Result<()> {
+        Err(PyrucastError::Message(format!(
+            "{}: no coupling kernel — coupling_element is undefined for this physics",
+            self.label()
+        )))
+    }
+
     /// Dispatch the per-cell element kernel for `kind` — the single seam the
     /// global assembler drives (via a [`ComputedRecipe`](crate::containers::matrix::ComputedRecipe)),
-    /// routing to [`element_matrix`](Domain::element_matrix) /
-    /// [`element_mass`](Domain::element_mass) /
-    /// [`element_geometric`](Domain::element_geometric) /
+    /// routing to [`element_matrix`](Self::element_matrix) /
+    /// [`element_mass`](Self::element_mass) /
+    /// [`element_geometric`](Self::element_geometric) /
     /// [`element_tangent`](Behavior::element_tangent). `state` is `Some(_)` only for
     /// the kinds that consume the current stress/tangent field (geometric,
     /// tangent); the others ignore it.
@@ -722,23 +900,14 @@ pub trait SubModelKind: Sync {
         inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
-        // The **one** bridge between the base contract and the element kernels,
-        // which live on `Domain`: only a physics that produces a matrix has
-        // them, and only such a physics declares a material FE subspace.
-        let domain = self.as_domain().ok_or_else(|| {
-            PyrucastError::Message(format!(
-                "{}: no element kernel — this sub-model declares no Domain",
-                self.label()
-            ))
-        })?;
         // The kind and its inputs are **paired by construction**: a mismatch can
         // only come from a hand-built recipe, and it is named here rather than
         // in every kernel.
         match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => domain.element_matrix(geoms, material, lay, ke),
-            (MatrixKind::Mass, _) => domain.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Stiffness, _) => self.element_matrix(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
             (MatrixKind::Geometric, KernelState::State(state)) => {
-                domain.element_geometric(geoms, material, lay, state, ke)
+                self.element_geometric(geoms, material, lay, state, ke)
             }
             (
                 MatrixKind::Tangent,
@@ -787,7 +956,7 @@ pub trait SubModelKind: Sync {
     /// layout-driven integral overrides **this** method — that override is
     /// the extension seam, not a special case buried in the assembler.
     ///
-    /// `material` is `Some(_)` iff [`Domain::material_fespace`] is declared
+    /// `material` is `Some(_)` iff [`fespace`](Self::fespace) is
     /// (the assembler guarantees it); it is only consulted on the literal path —
     /// the computed path resolves material itself from the layout.
     fn contributions(
@@ -831,12 +1000,12 @@ pub trait SubModelKind: Sync {
     }
 
     /// Build and fill the stiffness [`SubMatrix`] block(s) of this physics.
-    /// `material` is `Some(_)` iff [`Domain::material_fespace`] is declared
+    /// `material` is `Some(_)` iff [`fespace`](Self::fespace) is
     /// (the assembler guarantees it).
     ///
     /// **Default**: derived from [`stiffness_layout`](Self::stiffness_layout) —
     /// a single block on that layout, filled by
-    /// [`element_matrix`](Domain::element_matrix) via [`kernel::assemble_block`].
+    /// [`element_matrix`](Self::element_matrix) via [`kernel::assemble_block`].
     /// A plain volumetric physics therefore writes only `element_matrix` +
     /// `stiffness_layout` and gets this for free; this literal path serves as
     /// the bit-for-bit reference of the computed (scatter) path. A sub-model
@@ -850,15 +1019,9 @@ pub trait SubModelKind: Sync {
                 self.label()
             )));
         };
-        let domain = self.as_domain().ok_or_else(|| {
-            PyrucastError::Message(format!(
-                "{}: no element kernel — this sub-model declares no Domain",
-                self.label()
-            ))
-        })?;
         // Resolved once for the zone, before the parallel region: the closure
         // below captures the table, so no cell ever matches a component name.
-        let lay = domain.element_layout(MatrixKind::Stiffness, &material.read(), None)?;
+        let lay = self.element_layout(MatrixKind::Stiffness, &material.read(), None)?;
         let support = SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
         let block = kernel::assemble_block(
             &layout.fespaces,
@@ -870,7 +1033,7 @@ pub trait SubModelKind: Sync {
             layout.symmetry,
             material,
             None,
-            |geoms, m, _state, ke| domain.element_matrix(geoms, m, &lay, ke),
+            |geoms, m, _state, ke| self.element_matrix(geoms, m, &lay, ke),
         )?;
         Ok(vec![block])
     }
@@ -880,7 +1043,7 @@ pub trait SubModelKind: Sync {
     /// multi-block physics). When `Some`, it drives **both** paths from a
     /// single description: the global assembler
     /// ([`crate::ops::matrix::stiffness`]) builds a *computed*
-    /// [`SubMatrix`] and scatters [`element_matrix`](Domain::element_matrix)
+    /// [`SubMatrix`] and scatters [`element_matrix`](Self::element_matrix)
     /// straight into the CSR (never materialising values), and the default
     /// [`build_stiffness_blocks`](Self::build_stiffness_blocks) produces the
     /// *literal* equivalent from the same layout + kernel.
@@ -1117,7 +1280,7 @@ pub trait SubModelKind: Sync {
         if self.relations().is_some() {
             return vec![ResidualContribution::Relations];
         }
-        match (self.as_domain(), self.stiffness_layout()) {
+        match (self.fespace(), self.stiffness_layout()) {
             (Some(_), Some(layout)) => vec![ResidualContribution::Computed(layout)],
             _ => Vec::new(),
         }
@@ -1210,7 +1373,7 @@ pub trait SubModelKind: Sync {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -1301,7 +1464,7 @@ pub const MULTIPLIER: &str = "lambda";
 /// ```
 pub const IMPOSED: &str = "imposed";
 
-/// A static component list in the owned form [`Domain::material_components`]
+/// A static component list in the owned form [`SubModelKind::material_components`]
 /// returns — the one line every physics whose contract is fixed needs.
 ///
 /// ```
@@ -1313,7 +1476,7 @@ pub const IMPOSED: &str = "imposed";
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -1345,7 +1508,7 @@ pub fn owned_components(names: &[&str]) -> Vec<String> {
 /// property of the zone. This table is that proof, done once, before the
 /// parallel region: it translates the canonical order a physics declares
 /// ([`Behavior::deformation_reads`], [`Behavior::state_reads`],
-/// [`Domain::material_components`]) into positions in the actual fields.
+/// [`SubModelKind::material_components`]) into positions in the actual fields.
 ///
 /// Resolving rather than assuming also makes the convention **checked**: a field
 /// built by hand, in another order or missing a component, is refused by
@@ -1371,10 +1534,10 @@ pub struct ZoneLayout {
     /// Position of each [`Behavior::state_reads`] component in the `prev` row.
     pub state: Vec<u32>,
     /// Position of each **required** material component, in
-    /// [`Domain::material_components`] order.
+    /// [`SubModelKind::material_components`] order.
     pub material: Vec<u32>,
     /// Position of each **optional** material component, in
-    /// [`Domain::optional_material_components`] order;
+    /// [`SubModelKind::optional_material_components`] order;
     /// [`ABSENT_COMPONENT`](crate::containers::field::ABSENT_COMPONENT) where
     /// the caller supplied none.
     pub optional_material: Vec<u32>,
@@ -1385,7 +1548,7 @@ pub struct ZoneLayout {
 ///
 /// The two paths of a physics hold the same shape: the point kernel gets a
 /// [`ZoneLayout`] from [`Behavior::zone_layout`], the element kernel gets an
-/// `ElementLayout` from [`Domain::element_layout`], and neither looks a
+/// `ElementLayout` from [`SubModelKind::element_layout`], and neither looks a
 /// component up by name. A name search is a string comparison; done inside a
 /// per-cell loop it re-proves at every cell what is a property of the *zone*.
 ///
@@ -1404,14 +1567,14 @@ pub struct ZoneLayout {
 /// ```
 pub struct ElementLayout {
     /// Position of each **required** material component, in
-    /// [`Domain::material_components`] order.
+    /// [`SubModelKind::material_components`] order.
     pub material: Vec<u32>,
     /// Position of each **optional** material component, in
-    /// [`Domain::optional_material_components`] order;
+    /// [`SubModelKind::optional_material_components`] order;
     /// [`ABSENT_COMPONENT`](crate::containers::field::ABSENT_COMPONENT) where
     /// the caller supplied none.
     pub optional_material: Vec<u32>,
-    /// Position of each [`Domain::element_state_reads`] component in the state
+    /// Position of each [`SubModelKind::element_state_reads`] component in the state
     /// row — empty for the kinds that read no state (stiffness, mass).
     pub state: Vec<u32>,
 }
@@ -1444,230 +1607,6 @@ pub enum KernelState<'a> {
     },
 }
 
-/// A **domain** sub-model — an optional capability, not part of the base
-/// [`SubModelKind`] contract. A domain is a physics defined *over a region*: it
-/// integrates on an FE subspace, with material data. A domain implements this
-/// trait *and* returns `Some(self)` from [`SubModelKind::as_domain`]; a
-/// constraint ([`Relations`](relations::Relations)) does neither, so its absence of material and
-/// behaviour is a compile-time fact, not a runtime error.
-///
-/// The constitutive law is a capability apart, [`Behavior`], which has `Domain`
-/// for supertrait: every behaviour integrates, not every integration has a law.
-/// A boundary transfer needs the integration and the material — its `h` lives
-/// on a subspace, its `∫ h NᵀN` is integrated cell by cell — and has no law.
-///
-/// An implementer writes the material declaration
-/// ([`material_fespace`](Self::material_fespace)) and whichever matrix kernels
-/// it has ([`element_matrix`](Self::element_matrix) & consorts); every one of
-/// those is provided and errors by default, because a physics may integrate
-/// without producing a matrix of a given kind — or any matrix at all, as a
-/// distributed load does.
-///
-/// ```
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::containers::model::{Model, SubModel};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
-/// # use pyrucast::ops::mesh;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
-/// // Matter and behaviour are **one single** capability: the material
-/// // parameterises the constitutive law, it has no meaning without it.
-/// let d = volume.as_kind().as_domain().unwrap();
-/// assert_eq!(d.material_components(), vec!["k".to_string()]);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub trait Domain: Sync {
-    /// FE subspace on which this domain expects its material data.
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace>;
-
-    /// Material component names this domain requires, or `None` if it declares a
-    /// material FE subspace but constrains no particular component. Default:
-    /// `None`.
-    ///
-    /// **Owned**, not `&'static`: a physics whose variables are given by the
-    /// caller derives its coefficient names from them — a transfer law wants one
-    /// `h_<variable>` per transferred quantity, which no static table can hold.
-    /// The DOF names ([`SubModelKind::primal_vars`]) had always been owned for
-    /// the same reason; this closes the asymmetry. It is read once per sub-model
-    /// when the material field is built, so the allocation is not on any hot
-    /// path. Most implementers hand a static list to
-    /// [`owned_components`](fn@owned_components) and are done.
-    fn material_components(&self) -> Vec<String> {
-        Vec::new()
-    }
-
-    /// Material component names this domain **accepts but does not require**:
-    /// passed through the material channel if supplied (kept by
-    /// [`material_field`](fn@crate::ops::element_field::material_field)), never demanded
-    /// at assembly (only the *required* components discriminate the material
-    /// zone). Read by an ancillary operator — e.g. `alpha` (thermal expansion)
-    /// consumed by
-    /// [`crate::ops::element_field::thermal_strain`](fn@crate::ops::element_field::thermal_strain).
-    /// Default: `&[]`.
-    fn optional_material_components(&self) -> &'static [&'static str] {
-        &[]
-    }
-
-    /// Components the **matrix** kernel of `kind` reads from the state field, in
-    /// the slot order its indices assume — the counterpart of
-    /// [`state_reads`](Behavior::state_reads) on the element side.
-    ///
-    /// Default: none. A stiffness or a mass reads only the material, so only the
-    /// two state-consuming kinds — `Geometric` (the current stress) and
-    /// `Tangent` (the algorithmic moduli) — declare anything here. The material
-    /// side needs no declaration at all: [`material_components`](Self::material_components)
-    /// already is it.
-    fn element_state_reads(&self, _kind: MatrixKind) -> Vec<String> {
-        Vec::new()
-    }
-
-    /// Resolve this physics' matrix conventions against the fields it will be
-    /// handed — **the upstream half of index-based reading**, and the only place
-    /// a matrix kernel's component names are matched at all.
-    ///
-    /// **Provided**, and rarely worth redefining; the mirror of
-    /// [`zone_layout`](Behavior::zone_layout). The driver calls it once per zone,
-    /// before the parallel region, and hands the result to every cell.
-    fn element_layout(
-        &self,
-        kind: MatrixKind,
-        material: &SubElementField,
-        state: Option<&SubElementField>,
-    ) -> Result<ElementLayout> {
-        let mat_names = self.material_components();
-        let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
-        let state_names = self.element_state_reads(kind);
-        let state_refs: Vec<&str> = state_names.iter().map(String::as_str).collect();
-        let state_lay = match (state, state_refs.is_empty()) {
-            (_, true) => Vec::new(),
-            (Some(s), false) => s.resolve_components(&state_refs, "state")?,
-            // The assembler supplies a state for exactly the kinds that read
-            // one; a kernel declaring reads without one is a wiring mistake,
-            // caught here rather than at a Gauss point.
-            (None, false) => {
-                return Err(PyrucastError::Message(format!(
-                    "{kind:?}: this kernel reads {state_refs:?} from the state field, \
-                     and none was supplied"
-                )))
-            }
-        };
-        Ok(ElementLayout {
-            material: material.resolve_components(&mat_refs, "material")?,
-            optional_material: material
-                .resolve_optional_components(self.optional_material_components()),
-            state: state_lay,
-        })
-    }
-
-    /// Local element stiffness matrix of one cell — the pure, sequential kernel
-    /// a physics author writes (the stiffness counterpart of
-    /// [`integrate_point`](Behavior::integrate_point)). Fills `ke` (row-major,
-    /// node-major / variable-minor: `ke[(li*n_dual+di) * n_cols_loc + (lj*n_primal+pj)]`)
-    /// from the cell geometry and material.
-    ///
-    /// `geoms` holds one [`CellGeom`] per FE subspace declared in
-    /// [`SubModelKind::stiffness_layout`], in that order: a plain volumetric
-    /// physics reads `geoms[0]`, a multi-quadrature element (a shear-deformable
-    /// beam, a shell) reads each — e.g. `geoms[0]` full Gauss for bending,
-    /// `geoms[1]` reduced for shear.
-    ///
-    /// `lay` is [`element_layout`](Self::element_layout)'s answer, resolved once
-    /// for the zone: read the material by `lay.material[k]`, **never by name** —
-    /// a name search inside a per-cell loop re-proves at every cell what is a
-    /// property of the zone.
-    ///
-    /// It **never sees rayon or a lock**: the assembler drives it in
-    /// parallel over all cells. Default errors, like its four siblings: a
-    /// physics may integrate on a subspace without producing a stiffness — a
-    /// distributed load has a support and a density, and a null derivative.
-    /// What decides is [`stiffness_layout`](SubModelKind::stiffness_layout),
-    /// which such a physics leaves at `None`; the kernel is then never reached.
-    fn element_matrix(
-        &self,
-        _geoms: &[CellGeom],
-        _material: &SubElementField,
-        _lay: &ElementLayout,
-        _ke: &mut [f64],
-    ) -> Result<()> {
-        Err(PyrucastError::Message(
-            "no stiffness kernel — element_matrix is undefined for this physics".into(),
-        ))
-    }
-
-    /// Local element **mass** matrix of one cell (`∫ ρ Nᵀ N` for mechanics,
-    /// `∫ ρ c Nᵀ N` for the thermal capacity) — the mass counterpart of
-    /// [`element_matrix`](Self::element_matrix). Default errors: a physics may
-    /// legitimately have no mass term.
-    fn element_mass(
-        &self,
-        _geoms: &[CellGeom],
-        _material: &SubElementField,
-        _lay: &ElementLayout,
-        _ke: &mut [f64],
-    ) -> Result<()> {
-        Err(PyrucastError::Message(
-            "no mass kernel — element_mass is undefined for this physics".into(),
-        ))
-    }
-
-    /// Local element **geometric (initial-stress) stiffness** of one cell
-    /// (`∫ Gᵀ σ̂ G`). `state` carries this physics' current stress field (the
-    /// [`integrate_behavior`](Behavior::integrate_behavior) output), read by
-    /// `lay.state[k]`. Default errors: not every physics buckles.
-    fn element_geometric(
-        &self,
-        _geoms: &[CellGeom],
-        _material: &SubElementField,
-        _lay: &ElementLayout,
-        _state: &SubElementField,
-        _ke: &mut [f64],
-    ) -> Result<()> {
-        Err(PyrucastError::Message(
-            "no geometric-stiffness kernel — element_geometric is undefined for this physics"
-                .into(),
-        ))
-    }
-
-    /// Local element **coupling** matrix of one facing cell pair — the kernel
-    /// behind [`Contribution::Coupling`]. `row_geoms` describes the cell on the
-    /// row mesh, `col_geoms` the facing cell on the column mesh; `ke` is
-    /// `(row nodes × dual) × (col nodes × primal)`, same node-major layout as
-    /// [`element_matrix`](Self::element_matrix).
-    ///
-    /// It is the physics' job to carry the **sign**: an exchange law contributes
-    /// `+h∫NᵢNⱼ` on its two diagonal blocks and `−h∫NᵢNⱼ` off-diagonal, and since
-    /// the two go through different kernels there is no factor to thread through
-    /// the assembler. Default errors: only an interface couples two meshes.
-    fn coupling_element(
-        &self,
-        _kind: MatrixKind,
-        _row_geoms: &[CellGeom],
-        _col_geoms: &[CellGeom],
-        _material: &SubElementField,
-        _lay: &ElementLayout,
-        _ke: &mut [f64],
-    ) -> Result<()> {
-        Err(PyrucastError::Message(
-            "no coupling kernel — coupling_element is undefined for this physics".into(),
-        ))
-    }
-}
-
 /// How a law's input is produced from the nodal solution — the `B` of
 /// `ε = B·u`, **named** by the law ([`Behavior::strain_operator`]) and **run**
 /// by [`crate::ops::element_field::strain`](fn@crate::ops::element_field::strain).
@@ -1675,7 +1614,7 @@ pub trait Domain: Sync {
 /// The law declares, the operator runs: it holds the solution once for every
 /// sub-model, and no law handles a nodal field. Each variant is one of the
 /// geometric producers of [`crate::ops::element_field`], applied to the law's own
-/// primal unknowns on its [`behavior_fespace`](Behavior::behavior_fespace):
+/// primal unknowns on its [`fespace`](SubModelKind::fespace):
 ///
 /// | variant | producer | what the law reads |
 /// |---|---|---|
@@ -1739,12 +1678,14 @@ fn reads_finite_strain<K: SubModelKind + ?Sized>(kind: &K) -> bool {
 }
 
 /// The **law** capability: a pointwise constitutive evaluation producing a
-/// state, on top of a [`Domain`]'s integration.
+/// state, on top of a sub-model's integration on its
+/// [`fespace`](SubModelKind::fespace).
 ///
-/// A domain says *I integrate on an FE subspace, with material*; a behaviour says
-/// *and I have a law evaluated at each point*. The two are not orthogonal — a law is
-/// evaluated on a subspace and reads material — hence the supertrait: every
-/// behaviour is a domain, not every domain is a behaviour.
+/// A [`fespace`](SubModelKind::fespace) says *I integrate on an FE subspace,
+/// with material*; a behaviour says *and I have a law evaluated at each point*.
+/// The two are not orthogonal — a law is evaluated on a subspace and reads
+/// material — hence the supertrait: every behaviour integrates, not every
+/// integration has a law.
 ///
 /// The distinction is not academic. A boundary transfer integrates `∫ h NᵀN`
 /// and needs the first; its `h·a` is not a law but the coefficient of that same
@@ -1752,7 +1693,7 @@ fn reads_finite_strain<K: SubModelKind + ?Sized>(kind: &K) -> bool {
 /// operator itself.
 ///
 /// A physics with a law implements both traits and returns `Some(self)` from
-/// [`SubModelKind::as_behavior`]; one without implements `Domain` alone.
+/// [`SubModelKind::as_behavior`]; one without implements `SubModelKind` alone.
 ///
 /// ## The convention every law follows
 ///
@@ -1788,23 +1729,13 @@ fn reads_finite_strain<K: SubModelKind + ?Sized>(kind: &K) -> bool {
 /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// # let support = SubModel::dirichlet(&imposed, &target, "T", RelationSense::Equality).unwrap();
 /// # let volume = SubModel::heat_conduction(zone, MaterialSymmetry::Isotropic).unwrap();
-/// // Conduction integrates **and** has a law; a support does neither. It is
-/// // a compile-time fact, not a run-time error.
-/// assert!(volume.as_kind().as_domain().is_some());
+/// // Conduction integrates **and** has a law; a support does neither.
+/// assert!(volume.as_kind().fespace().is_some());
 /// assert!(volume.as_kind().as_behavior().is_some());
-/// assert!(support.as_kind().as_domain().is_none());
+/// assert!(support.as_kind().fespace().is_none());
 /// assert!(support.as_kind().as_behavior().is_none());
 /// ```
-pub trait Behavior: Domain {
-    /// FE subspace this domain integrates its constitutive behaviour on. Its
-    /// deformation input is produced geometrically by
-    /// [`crate::ops::element_field::gradient`](fn@crate::ops::element_field::gradient) /
-    /// [`crate::ops::element_field::deformation`](fn@crate::ops::element_field::deformation),
-    /// and [`crate::ops::element_field::behavior`] uses this handle to pair the per-zone
-    /// deformation field with its sub-model. Usually the same FE subspace as
-    /// [`material_fespace`](Domain::material_fespace).
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace>;
-
+pub trait Behavior: SubModelKind {
     /// Output component names of the material-state field produced by
     /// [`integrate_point`](Self::integrate_point) — the dual flux/stress
     /// followed by the updated internal state (`VAR1`), in order.
@@ -1902,7 +1833,10 @@ pub trait Behavior: Domain {
     /// porosity `f_0`) seeds it here, once, instead of testing for emptiness at
     /// every Gauss point.
     fn initial_state(&self, _material: &SubElementField) -> Result<SubElementField> {
-        SubElementField::new(self.behavior_fespace(), self.behavior_output_components())
+        let fespace = self
+            .fespace()
+            .expect("a sub-model with a law integrates on its FE subspace");
+        SubElementField::new(fespace.clone(), self.behavior_output_components())
     }
 
     /// Whether this domain's law needs the **time increment** — a creep or
@@ -2045,13 +1979,15 @@ pub trait Behavior: Domain {
         material: &Handle<SubElementField>,
         dt: f64,
     ) -> Result<SubElementField> {
-        let fespace = self.behavior_fespace();
+        let fespace = self
+            .fespace()
+            .expect("a sub-model with a law integrates on its FE subspace");
         let out_components = self.behavior_output_components();
         // One resolution per zone, against the fields actually handed over —
         // which is also where a hand-built field is refused.
         let lay = self.zone_layout(&deformation.read(), &prev.read(), &material.read())?;
         kernel::element_pointwise(
-            &fespace,
+            fespace,
             deformation,
             prev,
             material,
