@@ -10,7 +10,7 @@ use crate::models::RelationSense;
 /// one linear relation per cell of the term meshes via Lagrange multipliers,
 /// each term a `(mesh, variable, coefficient)` triple. Parent-level operator —
 /// see [`SubModel::mpc`] and
-/// [`mpc::Mpc::new`](crate::models::mpc::Mpc::new) for the mesh-per-term
+/// [`Relations::mpc`](crate::models::relations::Relations::mpc) for the mesh-per-term
 /// layout, the variable names and the errors.
 ///
 /// The terms carry the support, so they come first, then the model they

@@ -584,3 +584,62 @@ fn elimination_resolve_gives_the_same_result() -> Result<()> {
     assert!((s1.value(nodes[N_ELEMS].id(), "T")? - 1.0).abs() < 1e-12);
     Ok(())
 }
+
+/// A relation across two physics, `u_x(c) − T(b) = 0`, on a thermomechanical
+/// model: each term enters the column of its own variable only, so the system
+/// solves, and with `T(b)` held at 1, `u_x(c)` follows it.
+#[test]
+fn a_relation_across_two_physics_solves() -> Result<()> {
+    use pyrucast::models::tensor::Kinematics;
+    use pyrucast::ops::element_field::{material_field, StrainMeasure};
+    use pyrucast::ops::{mesh, model};
+
+    let coords = Handle::new(Coords::new(2)?);
+    let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+        .iter()
+        .map(|p| Node::create_in(coords.clone(), p))
+        .collect::<Result<_>>()?;
+    let mut tri = SubMesh::new(coords, ElementType::TRI3);
+    tri.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
+    let body = Mesh::from_submesh(tri);
+    let fes = FiniteElementSpace::lagrange1(&body)?;
+    let target = model::elasticity(
+        &fes,
+        Kinematics::PlaneStress,
+        MaterialSymmetry::Isotropic,
+        StrainMeasure::Linear,
+    )?
+    .union(&model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?)?;
+
+    // Held: u_y everywhere, u_x at a and b, T everywhere; then the tie.
+    let points = |nodes: &[Node]| mesh::poi1_from_nodes(nodes);
+    let held_t = model::dirichlet(&body, &target, "T", Default::default())?;
+    let whole = target
+        .union(&model::dirichlet(
+            &body,
+            &target,
+            "u_y",
+            Default::default(),
+        )?)?
+        .union(&model::dirichlet(
+            &points(&n[..2])?,
+            &target,
+            "u_x",
+            Default::default(),
+        )?)?
+        .union(&held_t)?
+        .union(&model::mpc(
+            &[
+                (&points(&n[2..])?, "u_x", 1.0),
+                (&points(&n[1..2])?, "T", -1.0),
+            ],
+            &target,
+            Default::default(),
+        )?)?;
+    let materials = material_field(&whole, &[("E", 1.0), ("nu", 0.0), ("k", 1.0)])?;
+    let k = stiffness(&whole, &materials)?;
+    let solution = solve(&k, &held_t.constraint_rhs(&[(n[1].id(), 1.0)])?)?;
+    assert!((solution.value(n[1].id(), "T")? - 1.0).abs() < TOL);
+    assert!((solution.value(n[2].id(), "u_x")? - 1.0).abs() < TOL);
+    Ok(())
+}

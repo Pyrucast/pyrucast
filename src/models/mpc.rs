@@ -1,136 +1,53 @@
-//! Multi-point constraint (MPC) via Lagrange multipliers.
+//! Multi-point relations: linear relations between degrees of freedom, given
+//! zone by zone.
 //!
-//! An MPC sub-model imposes one or more **linear relations** between degrees of
-//! freedom: for each relation `r`,
+//! [`Relations::mpc`] writes, for each relation `r`,
 //!
 //! ```text
 //! Σₖ aₖ · u(nodeₖ, varₖ) = g
 //! ```
 //!
-//! It is a *constraint*, not a volumetric physics: it carries no material and no
-//! constitutive law. It is the **generalisation of
-//! [`Dirichlet`](crate::models::dirichlet::Dirichlet)**, which is the single-term
-//! relation `1·u = u_d`.
+//! It generalises [`Relations::dirichlet`], whose relations are the single
+//! term `1 · u = u_d`.
 //!
-//! # Mesh-per-term layout
+//! # One mesh per term
 //!
 //! Each term is a `(mesh, variable, coefficient)` triple, its mesh POI1. All
-//! term meshes are paired **element-for-element**: relation `r` links the
+//! term meshes are paired **element for element**: relation `r` links the
 //! `r`-th cell of *every* term mesh. So a periodicity between two surfaces of
-//! `N` nodes is `N` relations at once, vectorised over the cells (no per-node
-//! loop). Consistent ordering of the paired meshes is the **user's
+//! `N` nodes is `N` relations at once, with no loop over the nodes. The paired
+//! meshes must list their nodes in the same order, which is the **user's
 //! responsibility** (cell `r` of each mesh must be geometric partners).
 //!
-//! Each relation gets a multiplier node of its own, minted at construction by
-//! the [`barycenter`](crate::ops::mesh::barycenter()) mesher beside the node of
-//! the first term.
-//!
-//! # Variables
-//!
-//! Like `Dirichlet`, an MPC owns the pair of variables of every constraint
-//! relation:
-//!
-//! - [`MULTIPLIER`] — this sub-model's **primal**: the Lagrange multiplier `λ`,
-//!   an unknown of the augmented system, whose solved value is the
-//!   opposite of the **reaction**;
-//! - [`IMPOSED`] — this sub-model's **dual**: the constraint-equation row, and
-//!   the **slot** at which the right-hand side `g` is written in the load
-//!   `SubNodeField` (on the multiplier node).
-//!
-//! Each term's variable is a primal of the target model, whose dual — the row
-//! into which the force `aₖ·λ` is added, the opposite of the reaction — is
-//! read from it.
+//! Each relation gets a multiplier node of its own, minted by the
+//! [`barycenter`](crate::ops::mesh::barycenter()) mesher beside the node of
+//! the first term. Each term's variable is a primal of the target model, whose
+//! dual — the row into which the force `aₖ·λ` is added, the opposite of the
+//! reaction — is read from it.
 
 use crate::aggregate::Aggregate;
 use crate::atoms::ElementType;
-use crate::containers::element_field::SubElementField;
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::model::Model;
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuard};
-use crate::models::transfer::{component_of, constrained_physics, constraint_physics};
-use crate::models::{
-    constraint_block_pair, Constraint, ConstraintTerm, Contribution, MatrixKind, Physics, Relation,
-    RelationSense, SubModelKind, IMPOSED, MULTIPLIER,
-};
+use crate::handle::ReadGuard;
+use crate::models::relations::{Relations, Term};
+use crate::models::transfer::{component_of, constrained_physics};
+use crate::models::RelationSense;
 use crate::ops::mesh::barycenter;
-use serde::{Deserialize, Serialize};
 
-/// One term `coefficient · u(node, variable)` of every relation of an [`Mpc`],
-/// as stored.
-#[derive(Serialize, Deserialize)]
-struct Term {
-    /// POI1 zones, the ones of the caller's mesh: cell `r`, all zones chained,
-    /// holds the node of relation `r`.
-    zones: Vec<Handle<SubMesh>>,
-    /// The constrained primal (a *column* of the target's stiffness, e.g.
-    /// `"u_x"`) and its dual, the *row* where the force `coefficient·λ`
-    /// lands (e.g. `"f_x"`).
-    component: (String, String),
-    coefficient: f64,
-}
-
-/// Multi-point constraint imposed via Lagrange multipliers.
-///
-/// See the module documentation for the meaning of the two variable names and
-/// the mesh-per-term layout. The right-hand side `g` is **not** stored here:
-/// the user supplies it through the load `SubNodeField` at the multiplier
-/// node's [`IMPOSED`] component (default `g = 0`).
-///
-/// ```
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, RelationSense, SubModelKind};
-/// # use pyrucast::ops::mesh;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # use pyrucast::models::mpc::Mpc;
-/// # let a = mesh::poi1_from_nodes(&n[..1])?;
-/// # let b = mesh::poi1_from_nodes(&n[1..2])?;
-/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// // "Both nodes have the same temperature": Σ aₖ·uₖ = g, with one λ per
-/// // relation.
-/// let m = Mpc::new(&[(&a, "T", 1.0), (&b, "T", -1.0)], &target, RelationSense::Equality)?;
-/// assert_eq!(m.relations().len(), 1);
-/// assert_eq!(m.relations()[0].terms.len(), 2);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[derive(Serialize, Deserialize)]
-pub struct Mpc {
-    /// The terms summed on the left-hand side of every relation (at least one).
-    terms: Vec<Term>,
-    /// POI1 zones of the multiplier nodes, minted at construction (one node `λ`
-    /// per relation), paired zone-for-zone with those of every term.
-    multipliers: Vec<Handle<SubMesh>>,
-    /// Equality (default) or unilateral inequality (`Σ aₖ·uₖ ≥ g` / `≤ g`),
-    /// solved by the active-set operator.
-    sense: RelationSense,
-    /// Nature shared by every term's physics, `None` when the relations tie
-    /// several physics together.
-    target_physics: Option<Physics>,
-}
-
-impl Mpc {
-    /// Build a multi-point constraint on `target` imposing, for each relation
-    /// `r`, `Σₖ aₖ·u(nodeₖ, varₖ) ⋈ g` (`⋈` is `sense`, `=` by default) — the
+impl Relations {
+    /// The relations `Σₖ aₖ·u(nodeₖ, varₖ) ⋈ g` (`⋈` is `sense`, `=` by
+    /// default), one per cell of the term meshes: relation `r` takes the
     /// `r`-th cell of every term mesh, each term given as
-    /// `(mesh, variable, coefficient)`.
+    /// `(mesh, variable, coefficient)`. The relations go zone after zone, then
+    /// cell after cell.
     ///
     /// Every variable is a primal of `target`, whose dual row is read from it;
     /// to tie two bodies modelled apart, pass their union (`a | b`). Every term
     /// mesh must be POI1, share one [`Coords`](crate::coords::Coords), and pair
-    /// element-for-element (same number of submeshes, same cell count per
-    /// submesh).
+    /// element for element (same number of zones, same cell count per zone).
+    /// The relations copy the node ids: the meshes stay free to change.
     ///
     /// A non-equality `sense` turns the relations unilateral (enforced only
     /// while active); such a model is solved by the active-set operator
@@ -144,7 +61,8 @@ impl Mpc {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Constraint, RelationSense, SubModelKind};
+    /// # use pyrucast::models::relations::Relations;
+    /// # use pyrucast::models::RelationSense;
     /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -152,18 +70,17 @@ impl Mpc {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # use pyrucast::models::mpc::Mpc;
     /// # let a = mesh::poi1_from_nodes(&n[..1])?;
     /// # let b = mesh::poi1_from_nodes(&n[1..2])?;
     /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let m = Mpc::new(&[(&a, "T", 1.0), (&b, "T", -1.0)], &target, RelationSense::Equality)?;
+    /// let m = Relations::mpc(&[(&a, "T", 1.0), (&b, "T", -1.0)], &target, RelationSense::Equality)?;
     /// // One multiplier node per relation, minted beside the first term's node.
     /// assert_eq!(m.multiplier_mesh().node(0, 0, 0)?.position()?, vec![0.0, 0.0]);
     /// // A variable the target does not assemble is refused.
-    /// assert!(Mpc::new(&[(&a, "u_x", 1.0)], &target, RelationSense::Equality).is_err());
+    /// assert!(Relations::mpc(&[(&a, "u_x", 1.0)], &target, RelationSense::Equality).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn new(terms: &[(&Mesh, &str, f64)], target: &Model, sense: RelationSense) -> Result<Self> {
+    pub fn mpc(terms: &[(&Mesh, &str, f64)], target: &Model, sense: RelationSense) -> Result<Self> {
         let Some(&(first, _, _)) = terms.first() else {
             return Err(PyrucastError::Message(
                 "Mpc: at least one term is required".into(),
@@ -179,10 +96,12 @@ impl Mpc {
         let coords = first.coords()?;
         let counts: Vec<usize> = first.into_iter().map(|sm| sm.read().cell_count()).collect();
 
-        // Every term: a primal of the target, shared Coords, same submesh count,
-        // POI1 + equal cell counts.
-        let mut stored = Vec::with_capacity(terms.len());
-        for (t_idx, &(mesh, variable, coefficient)) in terms.iter().enumerate() {
+        // Every term: a primal of the target, shared Coords, same zone count,
+        // POI1 + equal cell counts. Its component is the rank of its pair
+        // among the distinct pairs of the terms.
+        let mut components: Vec<(String, String)> = Vec::new();
+        let mut ranks = Vec::with_capacity(terms.len());
+        for (t_idx, &(mesh, variable, _)) in terms.iter().enumerate() {
             let component = component_of("Mpc", target, variable)?;
             if !mesh.coords()?.same_object(&coords) {
                 return Err(PyrucastError::Message(format!(
@@ -212,174 +131,65 @@ impl Mpc {
                     )));
                 }
             }
-            stored.push(Term {
-                zones: mesh.items().to_vec(),
-                component,
-                coefficient,
+            ranks.push(match components.iter().position(|c| *c == component) {
+                Some(k) => k,
+                None => {
+                    components.push(component);
+                    components.len() - 1
+                }
             });
+        }
+
+        // Relation `r` of zone `i`: the `r`-th node of zone `i` of every term.
+        let mut offsets = vec![0];
+        let mut stored = Vec::with_capacity(first.cell_count() * terms.len());
+        for (i, &count) in counts.iter().enumerate() {
+            // One guard per term, all held together. Two terms may name the
+            // same zone: two read guards on one object, which the lock allows
+            // (see `handle.rs`, Concurrency).
+            let zones: Vec<ReadGuard<SubMesh>> = terms
+                .iter()
+                .map(|(mesh, _, _)| mesh.items()[i].read())
+                .collect();
+            for r in 0..count {
+                for ((zone, &(_, _, coefficient)), &component) in
+                    zones.iter().zip(terms).zip(&ranks)
+                {
+                    stored.push(Term {
+                        node: zone.connectivity()[r],
+                        component,
+                        coefficient,
+                    });
+                }
+                offsets.push(stored.len());
+            }
         }
 
         // One nature when every term constrains the same physics; a relation
         // across two physics belongs to neither.
         let target_physics = constrained_physics(target, terms.iter().map(|&(_, v, _)| v));
-
-        Ok(Self {
-            terms: stored,
-            // One fresh node per relation, beside the first term's node.
-            multipliers: barycenter(first)?.items().to_vec(),
+        // One fresh node per relation, beside the first term's node, zone
+        // after zone in one zone.
+        let multipliers = barycenter(first)?.consolidate().unit()?;
+        Ok(Self::new(
+            components,
+            offsets,
+            stored,
+            multipliers,
             sense,
             target_physics,
-        })
-    }
-}
-
-impl SubModelKind for Mpc {
-    fn primal_vars(&self) -> Vec<String> {
-        vec![MULTIPLIER.to_string()]
-    }
-
-    fn dual_vars(&self) -> Vec<String> {
-        vec![IMPOSED.to_string()]
-    }
-
-    /// Its relations, applied to the solution: the force `Cᵀ λ` on the
-    /// constrained nodes (the opposite of the reaction), and `C·u` on its own
-    /// row.
-    fn internal_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
-        vec![crate::models::ResidualContribution::Relations]
-    }
-
-    fn as_constraint(&self) -> Option<&dyn Constraint> {
-        Some(self)
-    }
-
-    /// Like `Dirichlet`, MPC has no [`stiffness_layout`](SubModelKind::stiffness_layout)
-    /// (nothing is integrated on a cell): it returns its filled `C` / `Cᵀ` blocks
-    /// directly, one pair per `(submesh, term)`, via the shared
-    /// `constraint_block_pair` builder (coefficient `aₖ` instead of `1`). All
-    /// terms of a relation share the same multiplier node, hence the same
-    /// [`IMPOSED`] row, which is what sums them into one equation.
-    fn contributions(
-        &self,
-        kind: MatrixKind,
-        _material: Option<&Handle<SubElementField>>,
-    ) -> Result<Vec<Contribution>> {
-        // A constraint only enters the global (stiffness) matrix — no mass or
-        // geometric term. A tangent request reaches it as a stiffness one
-        // (`tangent_is_stiffness`), so it never arrives here.
-        if kind != MatrixKind::Stiffness {
-            return Ok(Vec::new());
-        }
-        let mut blocks = Vec::with_capacity(self.multipliers.len() * self.terms.len() * 2);
-        for (i, multipliers) in self.multipliers.iter().enumerate() {
-            for t in &self.terms {
-                let (primal, dual) = &t.component;
-                let (c_block, ct_block) = constraint_block_pair(
-                    multipliers,
-                    &t.zones[i],
-                    primal,
-                    dual,
-                    t.coefficient,
-                    self.sense,
-                )?;
-                blocks.push(c_block);
-                blocks.push(ct_block);
-            }
-        }
-        Ok(vec![Contribution::Literal(blocks)])
-    }
-
-    /// Linear relations: their tangent blocks **are** their stiffness blocks.
-    fn tangent_is_stiffness(&self) -> bool {
-        true
-    }
-
-    fn physics(&self) -> &'static [Physics] {
-        constraint_physics(self.target_physics)
-    }
-
-    fn label(&self) -> &'static str {
-        "Mpc"
-    }
-
-    fn display(&self) -> String {
-        let n = self.multiplier_mesh().cell_count();
-        format!(
-            "SubModel<Mpc>: {} relation(s), {} term(s) each",
-            n,
-            self.terms.len()
-        )
-    }
-
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let n = self.multiplier_mesh().cell_count();
-        let mut out = format!(
-            "SubModel<Mpc>\n  primal var(s): {MULTIPLIER} (multiplier)\n  dual var(s):   \
-             {IMPOSED} (imposed value / g)\n  sense: {}\n  relations: {n}\n  terms:",
-            self.sense,
-        );
-        for t in &self.terms {
-            let (primal, dual) = &t.component;
-            out.push_str(&format!(
-                "\n    {:+} · {primal} (dual {dual})",
-                t.coefficient
-            ));
-        }
-        out
-    }
-}
-
-impl Constraint for Mpc {
-    fn multiplier_mesh(&self) -> Mesh {
-        Mesh::from_zones(self.multipliers.clone())
-    }
-
-    /// One [`Relation`] per multiplier node, each with one [`ConstraintTerm`] per
-    /// term: the mesh-per-term layout, read relation by relation.
-    fn relations(&self) -> Vec<Relation> {
-        let mut relations = Vec::new();
-        for (i, multipliers) in self.multipliers.iter().enumerate() {
-            let mult = multipliers.read();
-            // One **guard** per term for this zone, all held together, so the
-            // relation at index r reads the r-th node of each in place. Two terms
-            // may name the same zone: two read guards on one object, which the
-            // lock allows (see `handle.rs`, Concurrency).
-            let term_guards: Vec<ReadGuard<SubMesh>> =
-                self.terms.iter().map(|t| t.zones[i].read()).collect();
-            for (r, mult_node) in mult.connectivity().iter().enumerate() {
-                let terms = self
-                    .terms
-                    .iter()
-                    .zip(&term_guards)
-                    .map(|(t, g)| {
-                        let (primal, dual) = &t.component;
-                        ConstraintTerm {
-                            node: g.connectivity()[r],
-                            variable: primal.clone(),
-                            target_dual: dual.clone(),
-                            coefficient: t.coefficient,
-                        }
-                    })
-                    .collect();
-                relations.push(Relation {
-                    multiplier_node: *mult_node,
-                    terms,
-                    sense: self.sense,
-                });
-            }
-        }
-        relations
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::atoms::Node;
-    use crate::containers::mesh::SubMesh;
+    use crate::atoms::{Node, NodeId};
     use crate::coords::Coords;
     use crate::handle::Handle;
     use crate::models::symmetry::MaterialSymmetry;
+    use crate::models::{SubModelKind, IMPOSED, MULTIPLIER};
 
     /// A conduction on a segment: the target a relation constrains.
     fn conduction_target(coords: &Handle<Coords>, a: &Node) -> Model {
@@ -402,7 +212,7 @@ mod tests {
         let coords = Handle::new(Coords::new(1).unwrap());
         let n = Node::create_in(coords.clone(), &[0.0]).unwrap();
         let target = conduction_target(&coords, &n);
-        assert!(Mpc::new(&[], &target, Default::default()).is_err());
+        assert!(Relations::mpc(&[], &target, Default::default()).is_err());
     }
 
     #[test]
@@ -417,7 +227,7 @@ mod tests {
         let two = Mesh::from_submesh(term_sm);
         let one = poi1(&a);
         let target = conduction_target(&coords, &a);
-        assert!(Mpc::new(
+        assert!(Relations::mpc(
             &[(&one, "T", 1.0), (&two, "T", 1.0)],
             &target,
             Default::default()
@@ -433,7 +243,7 @@ mod tests {
         let mesh_a = poi1(&a);
         let mesh_b = poi1(&b);
         let target = conduction_target(&coords, &a);
-        let mpc = Mpc::new(
+        let mpc = Relations::mpc(
             &[(&mesh_a, "T", 2.0), (&mesh_b, "T", -3.0)],
             &target,
             Default::default(),
@@ -446,14 +256,15 @@ mod tests {
 
         // One relation carrying both terms, in order, with their coefficients,
         // and a multiplier node of its own.
-        let rels = mpc.relations();
-        assert_eq!(rels.len(), 1);
-        assert_ne!(rels[0].multiplier_node, a.id());
-        assert_ne!(rels[0].multiplier_node, b.id());
-        assert_eq!(rels[0].terms.len(), 2);
-        assert_eq!(rels[0].terms[0].node, a.id());
-        assert_eq!(rels[0].terms[0].coefficient, 2.0);
-        assert_eq!(rels[0].terms[1].node, b.id());
-        assert_eq!(rels[0].terms[1].coefficient, -3.0);
+        assert_eq!(mpc.relation_count(), 1);
+        let multiplier = mpc.multiplier_mesh().node(0, 0, 0).unwrap().id();
+        assert_ne!(multiplier, a.id());
+        assert_ne!(multiplier, b.id());
+        let terms: Vec<(NodeId, f64)> = mpc
+            .relation(0)
+            .iter()
+            .map(|t| (t.node, t.coefficient))
+            .collect();
+        assert_eq!(terms, [(a.id(), 2.0), (b.id(), -3.0)]);
     }
 }

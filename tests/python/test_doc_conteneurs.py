@@ -676,7 +676,7 @@ solide = pyrucast.model.elasticity(fes, "plane_stress")
 appui = pyrucast.model.dirichlet(pyrucast.mesh.poi1_from_nodes([a]), solide, "u_x")
 
 modele = thermique | solide | appui
-print([sub.label() for sub in modele])  # ['HeatConduction', 'Elasticity', 'Dirichlet']
+print([sub.label() for sub in modele])  # ['HeatConduction', 'Elasticity', 'Relations']
 print(modele.primal_vars())  # ['T', 'u_x', 'u_y', 'lambda']
 print(modele.dual_vars())  # ['q', 'f_x', 'f_y', 'imposed']
 print(modele.dual_of("u_y"))  # f_y
@@ -691,7 +691,7 @@ print(len(modele.fespace()))  # 2 : l'appui n'intègre rien
 m = modele.multiplier_mesh().node(0, 0, 0)
 print(m.position(), m == a)  # [0.0, 0.0] False
 # ANCHOR_END: model_api
-assert [sub.label() for sub in modele] == ["HeatConduction", "Elasticity", "Dirichlet"]
+assert [sub.label() for sub in modele] == ["HeatConduction", "Elasticity", "Relations"]
 assert modele.primal_vars() == ["T", "u_x", "u_y", "lambda"]
 assert modele.dual_vars() == ["q", "f_x", "f_y", "imposed"]
 assert modele.dual_of("u_y") == "f_y"
@@ -708,12 +708,12 @@ assert len(solide.multiplier_mesh()) == 0
 # L'appui fige un déplacement : il est une contrainte, et mécanique aussi.
 print(appui.unit().physics())  # ['constraint', 'mechanical']
 mecanique = modele.filter("mechanical")  # l'élasticité et son appui
-print([sub.label() for sub in mecanique])  # ['Elasticity', 'Dirichlet']
+print([sub.label() for sub in mecanique])  # ['Elasticity', 'Relations']
 seule = mecanique.exclude("constraint")  # l'élasticité seule
 print(seule.primal_vars())  # ['u_x', 'u_y']
 # ANCHOR_END: model_natures
 assert appui.unit().physics() == ["constraint", "mechanical"]
-assert [sub.label() for sub in mecanique] == ["Elasticity", "Dirichlet"]
+assert [sub.label() for sub in mecanique] == ["Elasticity", "Relations"]
 assert seule.primal_vars() == ["u_x", "u_y"]
 
 # ── model chargement ───────────────────────────────────────

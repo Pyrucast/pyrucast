@@ -23,7 +23,7 @@
 //! # Sign convention
 //!
 //! The assembled saddle-point reads `K·u + Cᵀ·λ = f`, `C·u = g` (see
-//! [`constraint_block_pair`](crate::models)); against the KKT multiplier `μ ≥ 0`
+//! [`Relations`](crate::models::relations::Relations)); against the KKT multiplier `μ ≥ 0`
 //! of a `≥` constraint (`K·u − Cᵀ·μ = f`) this gives `λ = −μ`. Hence, in the
 //! solution field (same convention as the Lagrange path):
 //!

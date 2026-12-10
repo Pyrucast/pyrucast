@@ -12,7 +12,7 @@ use crate::models::RelationSense;
 /// selection of points: its distinct nodes, all zones together, are held, each
 /// once. Parent-level operator — see
 /// [`SubModel::dirichlet`] and
-/// [`Dirichlet::new`](crate::models::dirichlet::Dirichlet::new) for the
+/// [`Relations::dirichlet`](crate::models::relations::Relations::dirichlet) for the
 /// variable names and the errors.
 ///
 /// The support comes first, then the model it constrains, as for every

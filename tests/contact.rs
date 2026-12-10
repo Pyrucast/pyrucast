@@ -19,7 +19,7 @@ use pyrucast::coords::Coords;
 use pyrucast::handle::Handle;
 use pyrucast::models::symmetry::MaterialSymmetry;
 use pyrucast::models::tensor::Kinematics;
-use pyrucast::models::Constraint;
+use pyrucast::models::SubModelKind;
 use pyrucast::ops::element_field::StrainMeasure;
 use pyrucast::ops::model;
 use pyrucast::ops::solver;
@@ -415,14 +415,57 @@ fn turning_floor() -> Result<(Vec<Node>, Model)> {
     Ok((nodes, contact))
 }
 
+/// One relation of a contact, read out: its multiplier node and its terms
+/// `(node, primal, coefficient)`.
+struct Row {
+    multiplier: NodeId,
+    terms: Vec<(NodeId, String, f64)>,
+}
+
+impl Row {
+    /// The coefficient of `primal` at `node`, its terms summed.
+    fn on(&self, node: NodeId, primal: &str) -> f64 {
+        self.terms
+            .iter()
+            .filter(|(n, p, _)| *n == node && p == primal)
+            .map(|(_, _, c)| c)
+            .sum()
+    }
+}
+
 /// The relations and gaps of the one contact sub-model of `m`.
-fn relations_and_gaps(m: &Model) -> Result<(Vec<pyrucast::models::Relation>, Vec<f64>)> {
+fn relations_and_gaps(m: &Model) -> Result<(Vec<Row>, Vec<f64>)> {
     let h = m.get(0)?;
     let sub = h.read();
     let pyrucast::containers::model::SubModel::Contact(c) = &*sub else {
         panic!("a contact sub-model");
     };
-    Ok((c.relations(), c.gaps()))
+    let relations = c.relations().expect("a contact holds relations");
+    let multipliers = relations
+        .multiplier_mesh()
+        .get(0)?
+        .read()
+        .connectivity()
+        .to_vec();
+    let rows = multipliers
+        .iter()
+        .enumerate()
+        .map(|(r, &multiplier)| Row {
+            multiplier,
+            terms: relations
+                .relation(r)
+                .iter()
+                .map(|t| {
+                    (
+                        t.node,
+                        relations.components()[t.component].0.clone(),
+                        t.coefficient,
+                    )
+                })
+                .collect(),
+        })
+        .collect();
+    Ok((rows, c.gaps().to_vec()))
 }
 
 /// At `u = 0`, updating gives back the contact as it was built: same terms,
@@ -435,14 +478,8 @@ fn updating_at_rest_gives_the_contact_back() -> Result<()> {
     let (again, g) = relations_and_gaps(&rest)?;
     assert_eq!(g, g0);
     for (a, b) in built.iter().zip(&again) {
-        assert_eq!(a.multiplier_node, b.multiplier_node);
-        let coefficients = |r: &pyrucast::models::Relation| -> Vec<_> {
-            r.terms
-                .iter()
-                .map(|t| (t.node, t.variable.clone(), t.coefficient))
-                .collect()
-        };
-        assert_eq!(coefficients(a), coefficients(b));
+        assert_eq!(a.multiplier, b.multiplier);
+        assert_eq!(a.terms, b.terms);
     }
     assert!(Handle::same_object(
         &contact.multiplier_mesh().get(0)?,
@@ -497,8 +534,8 @@ fn the_updated_relation_is_the_gap_linearised_at_x_plus_u() -> Result<()> {
     for ((relation, &g), p) in relations.iter().zip(&gaps).zip(&projections) {
         // C·u, from the relation's own terms.
         let mut cu = 0.0;
-        for t in &relation.terms {
-            cu += t.coefficient * u.value_opt(t.node, &t.variable).unwrap_or(0.0);
+        for (node, primal, coefficient) in &relation.terms {
+            cu += coefficient * u.value_opt(*node, primal).unwrap_or(0.0);
         }
         assert!(
             (g + cu - p.gap).abs() < 1e-12,
@@ -507,19 +544,11 @@ fn the_updated_relation_is_the_gap_linearised_at_x_plus_u() -> Result<()> {
             p.gap
         );
         // The slave carries +n, each master node −Nᵢ·n.
-        let slave = relation.terms[0].node;
-        for (a, variable) in ["u_x", "u_y"].iter().enumerate() {
-            let on = |node| -> f64 {
-                relation
-                    .terms
-                    .iter()
-                    .filter(|t| t.node == node && t.variable == *variable)
-                    .map(|t| t.coefficient)
-                    .sum()
-            };
-            assert!((on(slave) - p.normal[a]).abs() < 1e-12);
+        let slave = relation.terms[0].0;
+        for (a, primal) in ["u_x", "u_y"].iter().enumerate() {
+            assert!((relation.on(slave, primal) - p.normal[a]).abs() < 1e-12);
             for (&m, &w) in p.nodes.iter().zip(&p.weights) {
-                assert!((on(m) + w * p.normal[a]).abs() < 1e-12);
+                assert!((relation.on(m, primal) + w * p.normal[a]).abs() < 1e-12);
             }
         }
     }
@@ -543,12 +572,12 @@ fn a_sliding_slave_moves_to_the_next_facet() -> Result<()> {
     let updated = model::update_contact(&contact, &u);
     let (before, _) = relations_and_gaps(&contact)?;
     let (after, _) = relations_and_gaps(&updated)?;
-    let masters = |r: &pyrucast::models::Relation| -> Vec<NodeId> {
-        let slave = r.terms[0].node;
+    let masters = |r: &Row| -> Vec<NodeId> {
+        let slave = r.terms[0].0;
         let mut m: Vec<NodeId> = r
             .terms
             .iter()
-            .map(|t| t.node)
+            .map(|t| t.0)
             .filter(|&n| n != slave)
             .collect();
         m.sort();
@@ -566,23 +595,15 @@ fn a_sliding_slave_moves_to_the_next_facet() -> Result<()> {
         v.sort();
         v
     });
-    assert_eq!(after[0].multiplier_node, before[0].multiplier_node);
+    assert_eq!(after[0].multiplier, before[0].multiplier);
     // By hand: B–C runs along t = (1, 0.5)/√1.25; the point (1.2, 0.3) projects
     // at s = (0.2·1 + 0.3·0.5)/1.25 = 0.28 of the way from B, so N_B = 0.72,
     // N_C = 0.28, and the normal is (−0.5, 1)/√1.25.
     let norm = 1.25f64.sqrt();
     let (n_x, n_y) = (-0.5 / norm, 1.0 / norm);
-    let on = |node, variable: &str| -> f64 {
-        after[0]
-            .terms
-            .iter()
-            .filter(|t| t.node == node && t.variable == variable)
-            .map(|t| t.coefficient)
-            .sum()
-    };
-    assert!((on(b, "u_y") + 0.72 * n_y).abs() < 1e-9);
-    assert!((on(c, "u_y") + 0.28 * n_y).abs() < 1e-9);
-    assert!((on(c, "u_x") + 0.28 * n_x).abs() < 1e-9);
+    assert!((after[0].on(b, "u_y") + 0.72 * n_y).abs() < 1e-9);
+    assert!((after[0].on(c, "u_y") + 0.28 * n_y).abs() < 1e-9);
+    assert!((after[0].on(c, "u_x") + 0.28 * n_x).abs() < 1e-9);
     Ok(())
 }
 

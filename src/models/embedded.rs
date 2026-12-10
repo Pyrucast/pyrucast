@@ -1,20 +1,20 @@
-//! Embedded (immersed) constraint via Lagrange multipliers.
+//! Embedded (immersed) relations: immersed nodes tied to the interpolation
+//! of a host.
 //!
-//! An `Embedded` sub-model ties the field of every node of an **immersed** mesh
-//! (a bar, a cable, a set of points) to the interpolation of a **host** mesh at
-//! the same physical location. For each immersed node `p` lodged in the host
-//! cell of shape functions `Nᵢ(ξ)`, and for each constrained component `c`,
+//! [`Relations::embedded`] ties the field of every node of an **immersed**
+//! mesh (a bar, a cable, a set of points) to the interpolation of a **host**
+//! mesh at the same physical location. For each immersed node `p` lodged in
+//! the host cell of shape functions `Nᵢ(ξ)`, and for each constrained
+//! component `c`,
 //!
 //! ```text
 //! u_c(p) − Σᵢ Nᵢ(ξ_p)·u_c(hostᵢ) = g_c   (default g_c = 0: a rigid tie)
 //! ```
 //!
 //! It is the archetype of a bar immersed in a volume: the bar nodes follow
-//! the volumic displacement field, without the two meshes sharing nodes. Like
-//! [`Dirichlet`](crate::models::dirichlet::Dirichlet) and
-//! [`Mpc`](crate::models::mpc::Mpc) it is a *constraint* — no material, no
-//! constitutive law — and it **creates no node beyond its multipliers** (the
-//! immersed and host nodes are the user's, referenced in place).
+//! the volumic displacement field, without the two meshes sharing nodes. It
+//! **creates no node beyond its multipliers**: the immersed and host nodes are
+//! the user's, cited by their ids.
 //!
 //! # Construction
 //!
@@ -24,48 +24,33 @@
 //! host cell is an error: the immersed mesh must lie within the host. The
 //! immersed and host meshes must share one
 //! [`Coords`](crate::coords::Coords) (their node ids are
-//! Coords-relative). Fresh colocated multiplier nodes are minted with the
-//! [`barycenter`](crate::ops::mesh::barycenter()) mesher, one per relation:
-//! a POI1 submesh per component, colocated with the immersed nodes.
+//! Coords-relative). Fresh multiplier nodes are minted with the
+//! [`barycenter`](crate::ops::mesh::barycenter()) mesher, one per relation,
+//! colocated with the immersed nodes.
 //!
 //! # Variables
 //!
-//! One relation per (immersed node × component), each on a multiplier node of
-//! its own:
-//!
-//! - the constrained primal (e.g. `"u_x"`), a column shared by the immersed
-//!   physics and the host physics;
-//! - its dual (e.g. `"f_x"`), the row where the reaction lands, read from the
-//!   target ([`Model::dual_of`](crate::containers::model::Model::dual_of));
-//! - [`MULTIPLIER`] — this sub-model's primal on the multiplier node (the
-//!   opposite of the reaction);
-//! - [`IMPOSED`] — this sub-model's dual: the constraint row and the slot for
-//!   the right-hand side `g_c`.
+//! One relation per (component × immersed node), each on a multiplier node of
+//! its own. The constrained primal (e.g. `"u_x"`) is a column shared by the
+//! immersed physics and the host physics; its dual (e.g. `"f_x"`), the row
+//! where the reaction lands, is read from the target
+//! ([`Model::dual_of`](crate::containers::model::Model::dual_of)).
 
 use crate::aggregate::Aggregate;
-use crate::atoms::NodeId;
-use crate::containers::element_field::SubElementField;
-use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, Symmetry, FNV_SEED};
-use crate::containers::matrix::{DofOrdering, SubMatrix};
 use crate::containers::mesh::{Mesh, SubMesh};
-use crate::dump::DumpOptions;
+use crate::containers::model::Model;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
-use crate::models::transfer::{component_of, constrained_physics, constraint_physics};
-use crate::models::{
-    Constraint, ConstraintTerm, Contribution, MatrixKind, Physics, Relation, RelationSense,
-    SubModelKind, IMPOSED, MULTIPLIER,
-};
+use crate::models::relations::{Relations, Term};
+use crate::models::transfer::{component_of, constrained_physics};
+use crate::models::RelationSense;
 use crate::ops::geom::locate_points;
 use crate::ops::mesh::barycenter;
-use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 
 /// Default reference-domain tolerance for locating immersed nodes in the host.
 ///
-/// Public because [`Embedded::new`] takes the tolerance **by value**: a caller
-/// with no opinion passes this constant rather than a `None` the constructor
-/// would have to test for.
+/// Public because [`Relations::embedded`] takes the tolerance **by value**: a
+/// caller with no opinion passes this constant rather than a `None` the
+/// constructor would have to test for.
 ///
 /// ```
 /// # use pyrucast::models::embedded::DEFAULT_TOL;
@@ -75,83 +60,17 @@ use std::collections::HashSet;
 /// ```
 pub const DEFAULT_TOL: f64 = 1e-6;
 
-/// The host binding of one immersed node: the host cell's nodes and the shape
-/// weights `Nᵢ(ξ)` at the immersed node, `weights[i]` pairing `nodes[i]`.
-#[derive(Serialize, Deserialize)]
-struct HostBinding {
-    nodes: Vec<NodeId>,
-    weights: Vec<f64>,
-}
-
-/// Embedded (immersed) constraint tying immersed nodes to a host interpolation.
-///
-/// See the module documentation. The right-hand side `g` defaults to `0` (a
-/// rigid tie); a non-zero `g` is supplied through the load `SubNodeField` at the
-/// multiplier node's [`IMPOSED`] component, as for `Dirichlet` / `Mpc`.
-///
-/// ```
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::ops::element_field::StrainMeasure;
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Physics, RelationSense, SubModelKind};
-/// # use pyrucast::ops::mesh;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let body = Mesh::from_submesh(sm);
-/// # use pyrucast::models::embedded::Embedded;
-/// # let p: Vec<Node> = [[0.25, 0.25], [0.5, 0.25]].iter()
-/// #     .map(|q| Node::create_in(coords.clone(), q).unwrap()).collect();
-/// # let mut bar = SubMesh::new(coords.clone(), ElementType::SEG2);
-/// # bar.add_cell(&[p[0].id(), p[1].id()])?;
-/// # let immersed = Mesh::from_submesh(bar);
-/// // A bar immersed in a volume: every immersed node is tied to the host's
-/// // interpolation, with Nᵢ weights **varying from one node to the next** —
-/// // one relation per node and per component.
-/// # let target = pyrucast::ops::model::elasticity(
-/// #     &FiniteElementSpace::lagrange1(&body)?,
-/// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// let e = Embedded::new(&immersed, &body, &target,
-///     vec!["u_x".into(), "u_y".into()], pyrucast::models::embedded::DEFAULT_TOL)?;
-/// assert_eq!(e.relations().len(), 4); // two nodes × two components
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[derive(Serialize, Deserialize)]
-pub struct Embedded {
-    /// POI1 zone of the immersed nodes, one cell per relation-group (its cell
-    /// `r` is the immersed node of relation-group `r`).
-    immersed: Handle<SubMesh>,
-    /// POI1 zones of the fresh multiplier nodes, one per component, colocated
-    /// with the immersed nodes (paired cell-for-cell).
-    multipliers: Vec<Handle<SubMesh>>,
-    /// POI1 zone of every node the constraint blocks reference — the immersed
-    /// nodes and every host node — deduplicated. Row/col support of the `Cᵀ` /
-    /// `C` blocks.
-    constrained: Handle<SubMesh>,
-    /// Host binding per immersed node (same order as `immersed`'s cells).
-    hosts: Vec<HostBinding>,
-    /// The constrained `(primal, dual)` pairs (at least one).
-    components: Vec<(String, String)>,
-    /// Nature of the physics it constrains, read from the target at
-    /// construction.
-    target_physics: Option<Physics>,
-}
-
-impl Embedded {
-    /// Build an embedded constraint tying each node of `immersed` to the host
-    /// interpolation of `host` at that node, for every primal of `target` in
-    /// `variables`; the dual row each reaction lands in is read from `target`.
+impl Relations {
+    /// The relations tying each node of `immersed` to the host interpolation
+    /// of `host` at that node, for every primal of `target` in `variables`;
+    /// the dual row each reaction lands in is read from `target`.
     ///
-    /// Each relation — one per immersed node and variable — gets a multiplier
-    /// node of its own. `tol` is the reference-domain slack of the point
-    /// location ([`DEFAULT_TOL`] is `1e-6`).
+    /// Each relation — one per variable and immersed node, variable after
+    /// variable — gets a multiplier node of its own. Relation `r` reads
+    /// `u_c(p) − Σᵢ Nᵢ·u_c(hostᵢ) = g`: `+1` on the immersed node `p`, `−Nᵢ`
+    /// on each node of its host cell. `tol` is the reference-domain slack of
+    /// the point location ([`DEFAULT_TOL`] is `1e-6`). The relations copy the
+    /// node ids: neither mesh is held.
     ///
     /// # Errors
     ///
@@ -169,7 +88,7 @@ impl Embedded {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Constraint, Physics, RelationSense, SubModelKind};
+    /// # use pyrucast::models::relations::Relations;
     /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -177,7 +96,6 @@ impl Embedded {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let body = Mesh::from_submesh(sm);
-    /// # use pyrucast::models::embedded::Embedded;
     /// # let p: Vec<Node> = [[0.25, 0.25], [0.5, 0.25]].iter()
     /// #     .map(|q| Node::create_in(coords.clone(), q).unwrap()).collect();
     /// # let mut bar = SubMesh::new(coords.clone(), ElementType::SEG2);
@@ -185,21 +103,23 @@ impl Embedded {
     /// # let immersed = Mesh::from_submesh(bar);
     /// // A bar immersed in a volume: every immersed node is tied to the host's
     /// // interpolation, with Nᵢ weights **varying from one node to the next** —
-    /// // one relation per node and per component.
+    /// // one relation per component and per node.
     /// # let target = pyrucast::ops::model::elasticity(
     /// #     &FiniteElementSpace::lagrange1(&body)?,
     /// #     pyrucast::models::tensor::Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// let e = Embedded::new(&immersed, &body, &target,
+    /// let e = Relations::embedded(&immersed, &body, &target,
     ///     vec!["u_x".into(), "u_y".into()], pyrucast::models::embedded::DEFAULT_TOL)?;
-    /// assert_eq!(e.relations().len(), 4); // two nodes × two components
-    /// // A multiplier node per relation: one per immersed node and component.
-    /// assert_eq!(e.multiplier_mesh().cell_count(), 4);
+    /// assert_eq!(e.relation_count(), 4); // two components × two nodes
+    /// // `+1` on the immersed node, then `−Nᵢ` on the three nodes of the
+    /// // triangle: the weights sum to 1.
+    /// let weights: f64 = e.relation(0)[1..].iter().map(|t| -t.coefficient).sum();
+    /// assert!((weights - 1.0).abs() < 1e-12);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn new(
+    pub fn embedded(
         immersed: &Mesh,
         host: &Mesh,
-        target: &crate::containers::model::Model,
+        target: &Model,
         variables: Vec<String>,
         tol: f64,
     ) -> Result<Self> {
@@ -227,10 +147,15 @@ impl Embedded {
                 "Embedded: immersed mesh carries no node".into(),
             ));
         }
-        // Its distinct nodes, all zones together: one relation-group per node.
-        let immersed_mesh = immersed.to_poi1().consolidate();
-        let immersed = SubMesh::seal(&immersed_mesh.unit()?);
-        let immersed_ids = immersed.read().connectivity().to_vec();
+        // Its distinct nodes, all zones together: one relation per node and
+        // component.
+        let immersed_ids = immersed
+            .to_poi1()
+            .consolidate()
+            .unit()?
+            .read()
+            .connectivity()
+            .to_vec();
 
         // Physical coordinates of the immersed nodes, then locate them.
         let points: Vec<Vec<f64>> = {
@@ -240,226 +165,54 @@ impl Embedded {
                 .map(|&n| Ok(c.position(n)?.to_vec()))
                 .collect::<Result<_>>()?
         };
-
         let located = locate_points(host, &points, tol)?;
-
-        let mut hosts = Vec::with_capacity(immersed_ids.len());
-        let mut missing = Vec::new();
-        for (i, loc) in located.into_iter().enumerate() {
-            match loc {
-                Some(l) => hosts.push(HostBinding {
-                    nodes: l.nodes,
-                    weights: l.weights,
-                }),
-                None => missing.push(i),
-            }
-        }
-        if !missing.is_empty() {
+        let missing: Vec<usize> = located
+            .iter()
+            .enumerate()
+            .filter_map(|(i, loc)| loc.is_none().then_some(i))
+            .collect();
+        if let Some(&first) = missing.first() {
             return Err(PyrucastError::Message(format!(
                 "Embedded: {} immersed node(s) lie outside the host mesh (first at \
-                 index {}); the immersed mesh must be contained in the host",
+                 index {first}); the immersed mesh must be contained in the host",
                 missing.len(),
-                missing[0]
             )));
         }
 
-        // Fresh multiplier nodes, one per relation: a POI1 zone per component,
-        // colocated with the immersed nodes.
-        let multipliers = components
-            .iter()
-            .map(|_| barycenter(&immersed_mesh)?.unit())
-            .collect::<Result<Vec<_>>>()?;
-
-        // The block support: immersed nodes ∪ every host node, deduplicated.
-        let mut support_ids = immersed_ids;
-        let mut seen: HashSet<NodeId> = support_ids.iter().copied().collect();
-        for h in &hosts {
-            for &n in &h.nodes {
-                if seen.insert(n) {
-                    support_ids.push(n);
-                }
-            }
-        }
-        let constrained = Handle::new(SubMesh::poi1_from_node_ids(coords, &support_ids)?);
-
-        Ok(Self {
-            immersed,
-            multipliers,
-            constrained,
-            hosts,
-            components,
-            target_physics,
-        })
-    }
-}
-
-impl SubModelKind for Embedded {
-    fn primal_vars(&self) -> Vec<String> {
-        vec![MULTIPLIER.to_string()]
-    }
-
-    fn dual_vars(&self) -> Vec<String> {
-        vec![IMPOSED.to_string()]
-    }
-
-    /// Its relations, applied to the solution: the force `Cᵀ λ` on the
-    /// constrained nodes (the opposite of the reaction), and `C·u` on its own
-    /// row.
-    fn internal_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
-        vec![crate::models::ResidualContribution::Relations]
-    }
-
-    fn as_constraint(&self) -> Option<&dyn Constraint> {
-        Some(self)
-    }
-
-    /// Like the other constraints, `Embedded` fills its `C` / `Cᵀ` blocks
-    /// directly (no `stiffness_layout`). One block pair per component: the
-    /// immersed node carries coefficient `+1`, each host node its shape weight
-    /// `−Nᵢ`, so every relation reads `u_c(p) − Σᵢ Nᵢ·u_c(hostᵢ) = g_c`.
-    fn contributions(
-        &self,
-        kind: MatrixKind,
-        _material: Option<&Handle<SubElementField>>,
-    ) -> Result<Vec<Contribution>> {
-        // A constraint only enters the global (stiffness) matrix — no mass or
-        // geometric term. A tangent request reaches it as a stiffness one
-        // (`tangent_is_stiffness`), so it never arrives here.
-        if kind != MatrixKind::Stiffness {
-            return Ok(Vec::new());
-        }
-        let mut blocks = Vec::with_capacity(self.components.len() * 2);
-        for ((primal, dual), multipliers) in self.components.iter().zip(&self.multipliers) {
-            // Neither block is symmetric alone; the pair is. One component's
-            // identity folds in both supports and its two names — a second
-            // component differs by its multiplier nodes and its names.
-            let (id_c, id_ct) = {
-                let (mult_g, sup_g) = (multipliers.read(), self.constrained.read());
-                let mut h = FNV_SEED;
-                h = hash_nodes(h, mult_g.connectivity());
-                h = hash_nodes(h, sup_g.connectivity());
-                for name in [primal, dual] {
-                    h = hash_name(h, name);
-                }
-                mint_pair(h)
-            };
-            // C: rows (multiplier, IMPOSED), cols (constrained, primal).
-            let mut c = SubMatrix::new(
-                multipliers.clone(),
-                self.constrained.clone(),
-                vec![IMPOSED.to_string()],
-                vec![primal.clone()],
-                DofOrdering::NodesThenVars,
-                Symmetry::Half(id_c),
-            )?;
-            // Cᵀ: rows (constrained, dual), cols (multiplier, MULTIPLIER).
-            let mut ct = SubMatrix::new(
-                self.constrained.clone(),
-                multipliers.clone(),
-                vec![dual.clone()],
-                vec![MULTIPLIER.to_string()],
-                DofOrdering::NodesThenVars,
-                Symmetry::Half(id_ct),
-            )?;
-            // Both blocks are built, hence both supports sealed, the only
-            // writes: `add_entry` reads them.
-            let (mult_g, immersed) = (multipliers.read(), self.immersed.read());
-            for ((&m, &p), h) in mult_g
-                .connectivity()
-                .iter()
-                .zip(immersed.connectivity())
-                .zip(&self.hosts)
-            {
-                // +1 on the immersed node.
-                c.add_entry(m, IMPOSED, p, primal, 1.0)?;
-                ct.add_entry(p, dual, m, MULTIPLIER, 1.0)?;
-                // −Nᵢ on each host node.
-                for (node, w) in h.nodes.iter().zip(h.weights.iter()) {
-                    c.add_entry(m, IMPOSED, *node, primal, -w)?;
-                    ct.add_entry(*node, dual, m, MULTIPLIER, -w)?;
-                }
-            }
-            blocks.push(c);
-            blocks.push(ct);
-        }
-        Ok(vec![Contribution::Literal(blocks)])
-    }
-
-    /// Linear relations: their tangent blocks **are** their stiffness blocks.
-    fn tangent_is_stiffness(&self) -> bool {
-        true
-    }
-
-    fn physics(&self) -> &'static [Physics] {
-        constraint_physics(self.target_physics)
-    }
-
-    fn label(&self) -> &'static str {
-        "Embedded"
-    }
-
-    fn display(&self) -> String {
-        format!(
-            "SubModel<Embedded>: {} immersed node(s), {} component(s)",
-            self.hosts.len(),
-            self.components.len()
-        )
-    }
-
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let mut out = format!(
-            "SubModel<Embedded>\n  immersed nodes: {}\n  components:",
-            self.hosts.len()
-        );
-        for (primal, dual) in &self.components {
-            out.push_str(&format!("\n    {primal} (dual {dual})"));
-        }
-        out
-    }
-}
-
-impl Constraint for Embedded {
-    fn multiplier_mesh(&self) -> Mesh {
-        Mesh::from_zones(self.multipliers.clone())
-    }
-
-    /// One [`Relation`] per (immersed node × component): the immersed term with
-    /// coefficient `+1`, then one host term per host node with coefficient
-    /// `−Nᵢ`.
-    fn relations(&self) -> Vec<Relation> {
-        let mut relations = Vec::with_capacity(self.hosts.len() * self.components.len());
-        let immersed = self.immersed.read();
-        for ((primal, dual), multipliers) in self.components.iter().zip(&self.multipliers) {
-            for ((&m, &p), h) in multipliers
-                .read()
-                .connectivity()
-                .iter()
-                .zip(immersed.connectivity())
-                .zip(&self.hosts)
-            {
-                let mut terms = Vec::with_capacity(1 + h.nodes.len());
-                terms.push(ConstraintTerm {
-                    node: p,
-                    variable: primal.clone(),
-                    target_dual: dual.clone(),
+        // Component by component, then node by node: `+1` on the immersed
+        // node, `−Nᵢ` on each node of its host cell.
+        let mut offsets = vec![0];
+        let mut terms = Vec::new();
+        for k in 0..components.len() {
+            for (&node, host) in immersed_ids.iter().zip(located.iter().flatten()) {
+                terms.push(Term {
+                    node,
+                    component: k,
                     coefficient: 1.0,
                 });
-                for (node, w) in h.nodes.iter().zip(h.weights.iter()) {
-                    terms.push(ConstraintTerm {
-                        node: *node,
-                        variable: primal.clone(),
-                        target_dual: dual.clone(),
-                        coefficient: -w,
+                for (&node, &weight) in host.nodes.iter().zip(&host.weights) {
+                    terms.push(Term {
+                        node,
+                        component: k,
+                        coefficient: -weight,
                     });
                 }
-                relations.push(Relation {
-                    multiplier_node: m,
-                    terms,
-                    sense: RelationSense::default(),
-                });
+                offsets.push(terms.len());
             }
         }
-        relations
+
+        // One fresh node per relation, beside its immersed node: the immersed
+        // nodes once per component, in the order of the relations.
+        let repeated = SubMesh::poi1_from_node_ids(coords, &immersed_ids.repeat(components.len()))?;
+        let multipliers = barycenter(&Mesh::from_submesh(repeated))?.unit()?;
+        Ok(Self::new(
+            components,
+            offsets,
+            terms,
+            multipliers,
+            RelationSense::Equality,
+            target_physics,
+        ))
     }
 }
 
@@ -488,11 +241,14 @@ mod tests {
         crate::ops::model::truss(&fes, crate::ops::element_field::StrainMeasure::Linear).unwrap()
     }
     use super::*;
-    use crate::atoms::{ElementType, Node};
+    use crate::aggregate::Aggregate;
+    use crate::atoms::{ElementType, Node, NodeId};
     use crate::coords::Coords;
     use crate::handle::Handle;
     use crate::models::symmetry::MaterialSymmetry;
+    use crate::models::{Contribution, MatrixKind, SubModelKind, IMPOSED, MULTIPLIER};
     use crate::ops::element_field::StrainMeasure;
+    use std::collections::HashSet;
 
     /// Build a unit HEX8 host and a two-node bar through its interior; check the
     /// weights and the relation structure.
@@ -529,7 +285,8 @@ mod tests {
     fn empty_components_rejected() {
         let (bar, host, _c) = hex_and_bar();
         assert!(
-            Embedded::new(&bar, &host, &mechanical_target(&host), vec![], DEFAULT_TOL).is_err()
+            Relations::embedded(&bar, &host, &mechanical_target(&host), vec![], DEFAULT_TOL)
+                .is_err()
         );
     }
 
@@ -546,7 +303,7 @@ mod tests {
         let mut bsm = SubMesh::new(coords, ElementType::POI1);
         bsm.add_cell(&[p.id()]).unwrap();
         let bar = Mesh::from_submesh(bsm);
-        assert!(Embedded::new(
+        assert!(Relations::embedded(
             &bar,
             &host,
             &cible_barre(&host),
@@ -559,7 +316,7 @@ mod tests {
     #[test]
     fn relations_have_immersed_plus_host_terms() {
         let (bar, host, _c) = hex_and_bar();
-        let emb = Embedded::new(
+        let emb = Relations::embedded(
             &bar,
             &host,
             &mechanical_target(&host),
@@ -571,17 +328,25 @@ mod tests {
         // Two components × two immersed nodes = four relations.
         assert_eq!(emb.primal_vars(), vec![MULTIPLIER]);
         assert_eq!(emb.dual_vars(), vec![IMPOSED]);
-        let rels = emb.relations();
-        assert_eq!(rels.len(), 4);
+        assert_eq!(emb.relation_count(), 4);
         // Every relation on a multiplier node of its own.
-        let nodes: HashSet<NodeId> = rels.iter().map(|r| r.multiplier_node).collect();
+        let nodes: HashSet<NodeId> = emb
+            .multiplier_mesh()
+            .get(0)
+            .unwrap()
+            .read()
+            .connectivity()
+            .iter()
+            .copied()
+            .collect();
         assert_eq!(nodes.len(), 4);
 
         // Each relation: +1 immersed term then 8 host terms (HEX8), weights sum 1.
-        for rel in &rels {
-            assert_eq!(rel.terms.len(), 1 + 8);
-            assert_eq!(rel.terms[0].coefficient, 1.0);
-            let host_sum: f64 = rel.terms[1..].iter().map(|t| -t.coefficient).sum();
+        for r in 0..emb.relation_count() {
+            let rel = emb.relation(r);
+            assert_eq!(rel.len(), 1 + 8);
+            assert_eq!(rel[0].coefficient, 1.0);
+            let host_sum: f64 = rel[1..].iter().map(|t| -t.coefficient).sum();
             assert!((host_sum - 1.0).abs() < 1e-9, "host weights sum to 1");
         }
 

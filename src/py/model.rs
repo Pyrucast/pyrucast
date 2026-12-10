@@ -60,9 +60,9 @@ impl PySubModel {
             .collect()
     }
 
-    /// The kind of this sub-model, named — `"Dirichlet"`, `"Contact"`,
-    /// `"Elasticity"`… The question its natures cannot answer: a contact and a
-    /// Dirichlet on displacements are both constraint and mechanical.
+    /// The kind of this sub-model, named — `"Relations"`, `"Contact"`,
+    /// `"Elasticity"`… The question its natures cannot answer: a contact and
+    /// relations on displacements are both constraint and mechanical.
     fn label(&self) -> &'static str {
         self.handle.read().label()
     }

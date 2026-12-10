@@ -909,8 +909,8 @@ impl SubMesh {
     /// all pairs under
     /// [`same_support`](crate::containers::field::SubField::same_support): a
     /// stiffness block's support, a node field on the zone, a [`restrict`](fn@crate::ops::node_field::restrict)
-    /// onto it, a `divergence`/`flux`/`internal_forces` output over it, a
-    /// Dirichlet constraint on it. They share one handle and combine directly by
+    /// onto it, a `divergence`/`flux`/`internal_forces` output over it. They
+    /// share one handle and combine directly by
     /// the field operators — what lets `solve(K, f) - restrict(g, mesh)` and
     /// `&K * &restrict(f, mesh)` line up.
     ///

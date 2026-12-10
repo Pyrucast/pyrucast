@@ -29,13 +29,12 @@
 //! for the full walkthrough.
 
 use crate::aggregate::Aggregate;
-use crate::atoms::NodeId;
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::{hash_f64, hash_name, hash_nodes, mint_pair, Symmetry, FNV_SEED};
+use crate::containers::matrix::Symmetry;
 use crate::containers::matrix::{DofOrdering, SubMatrix};
-use crate::containers::mesh::{Mesh, SubMesh};
+use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::NodeField;
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
@@ -64,6 +63,7 @@ pub mod kernel;
 pub mod mpc;
 pub mod plasticity;
 pub mod radiation;
+pub mod relations;
 pub mod shell;
 pub mod symmetry;
 pub mod tensor;
@@ -89,7 +89,7 @@ pub use kernel::CellGeom;
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -138,7 +138,7 @@ impl MatrixKind {
     /// # use pyrucast::containers::model::{Model, SubModel};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+    /// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
     /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -175,7 +175,7 @@ impl MatrixKind {
     /// # use pyrucast::containers::model::{Model, SubModel};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+    /// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
     /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -243,7 +243,7 @@ pub enum TangentSource {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -308,7 +308,7 @@ pub struct MatrixLayout {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -342,7 +342,8 @@ pub enum Contribution {
     /// [`MatrixLayout`] into a computed [`SubMatrix`].
     Computed(MatrixLayout),
     /// One-or-more blocks whose values the sub-model has already filled in
-    /// (`Dirichlet`'s C / Cᵀ, MPC, …). Scattered by the literal path.
+    /// (the `C` / `Cᵀ` of [`Relations`](relations::Relations), …). Scattered by
+    /// the literal path.
     Literal(Vec<SubMatrix>),
     /// An **off-diagonal** block coupling two distinct meshes — integrated on the
     /// fly like [`Computed`](Self::Computed), but with its rows on one mesh and
@@ -400,8 +401,8 @@ pub enum ResidualContribution {
     /// A field the sub-model has already filled in — a hand-made load. The twin
     /// of [`Contribution::Literal`].
     Literal(NodeField),
-    /// The terms of a **constraint**: apply its [`Constraint::relations`] to the
-    /// current solution. On the internal side that is the force `Cᵀ λ`, the
+    /// The terms of a sub-model with [`SubModelKind::relations`]: apply them
+    /// to the current solution. On the internal side that is the force `Cᵀ λ`, the
     /// opposite of the reaction, spread over the constrained nodes — term `k`
     /// carrying `aₖ·λ` into the
     /// dual row of its own variable — plus `C·u` on the constraint's own row.
@@ -431,7 +432,7 @@ pub enum ResidualContribution {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -486,8 +487,9 @@ pub struct CouplingLayout {
 // ANCHOR_END: coupling_layout
 
 /// The **nature** of a physics — its coarse classification, orthogonal to the
-/// `Domain` / `Constraint` capability axis. It answers "which field of physics"
-/// where the capability seams answer "domain or constraint".
+/// capabilities ([`SubModelKind::as_domain`], [`SubModelKind::relations`]). It
+/// answers "which field of physics" where the capabilities answer "domain or
+/// constraint".
 ///
 /// A physics declares a **set** of natures (usually one): a plain physics is
 /// single-natured, a coupled one (a fluid-structure wall, a radiation)
@@ -627,7 +629,7 @@ impl std::fmt::Display for Physics {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -646,11 +648,11 @@ impl std::fmt::Display for Physics {
 /// let k = volume.as_kind();
 /// assert_eq!(k.primal_vars(), vec!["T".to_string()]);
 /// assert!(k.as_domain().is_some());   // a volumetric physics
-/// assert!(k.as_constraint().is_none());
+/// assert!(k.relations().is_none());
 /// // And the other way round for a support: it is a **compile-time** fact,
 /// // not a run-time error.
 /// assert!(appui.as_kind().as_domain().is_none());
-/// assert!(appui.as_kind().as_constraint().is_some());
+/// assert!(appui.as_kind().relations().is_some());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub trait SubModelKind: Sync {
@@ -668,7 +670,7 @@ pub trait SubModelKind: Sync {
     fn physics(&self) -> &'static [Physics];
 
     /// Borrow this sub-model as a [`Domain`] capability, or `None` (default) if
-    /// it is not a domain physics (a constraint such as `Dirichlet`). A domain
+    /// it is not a domain physics (a constraint: [`Relations`](relations::Relations)). A domain
     /// overrides this to return `Some(self)`. This is the seam the assembler,
     /// the material builders and [`crate::ops::element_field::behavior`] use — they never
     /// assume every sub-model reads material or integrates a behaviour.
@@ -676,13 +678,17 @@ pub trait SubModelKind: Sync {
         None
     }
 
-    /// Borrow this sub-model as a [`Constraint`] capability, or `None`
-    /// (default) if it imposes no Lagrange constraint (every plain volumetric
-    /// physics). A constraint (`Dirichlet`, `Mpc`, `Embedded`, `Contact`)
-    /// overrides this to return `Some(self)`. This is the seam the multiplier
-    /// forwarders on [`SubModel`](crate::containers::model::SubModel) use — they
-    /// never assume every sub-model carries multipliers.
-    fn as_constraint(&self) -> Option<&dyn Constraint> {
+    /// The linear relations this sub-model imposes through Lagrange
+    /// multipliers, or `None` (default) for a sub-model that imposes none
+    /// (every plain volumetric physics). [`Relations`](relations::Relations)
+    /// returns itself, a [`Contact`](contact::Contact) the relations it holds.
+    ///
+    /// The relations decide the rest: their blocks are the sub-model's
+    /// stiffness ([`contributions`](Self::contributions)), their tangent is
+    /// that stiffness ([`tangent_is_stiffness`](Self::tangent_is_stiffness)),
+    /// and the residual applies them to the solution
+    /// ([`internal_force_contribution`](Self::internal_force_contribution)).
+    fn relations(&self) -> Option<&relations::Relations> {
         None
     }
 
@@ -772,10 +778,12 @@ pub trait SubModelKind: Sync {
     /// assembler resolves before asking), and yields nothing for the other
     /// kinds (a physics with no term for that kind).
     ///
+    /// A sub-model with [`relations`](Self::relations) contributes their
+    /// `C` / `Cᵀ` blocks to the stiffness, and nothing else.
+    ///
     /// A volumetric physics writes only its per-kind `element_*` + `*_layout`
     /// and takes the default. A sub-model whose blocks are *not* a single
-    /// layout-driven integral (a constraint such as `Dirichlet`, which only
-    /// contributes to `Stiffness`) overrides **this** method — that override is
+    /// layout-driven integral overrides **this** method — that override is
     /// the extension seam, not a special case buried in the assembler.
     ///
     /// `material` is `Some(_)` iff [`Domain::material_fespace`] is declared
@@ -786,6 +794,14 @@ pub trait SubModelKind: Sync {
         kind: MatrixKind,
         material: Option<&Handle<SubElementField>>,
     ) -> Result<Vec<Contribution>> {
+        // Relations enter the stiffness only: a tangent request reaches them as
+        // a stiffness one (`tangent_is_stiffness`).
+        if let Some(relations) = self.relations() {
+            return Ok(match kind {
+                MatrixKind::Stiffness => vec![Contribution::Literal(relations.blocks())],
+                _ => Vec::new(),
+            });
+        }
         Ok(match self.matrix_layout(kind) {
             Some(layout) => vec![Contribution::Computed(layout)],
             // Here the `Option` earns its keep: a **constraint** sub-model has
@@ -824,13 +840,12 @@ pub trait SubModelKind: Sync {
     /// `stiffness_layout` and gets this for free; this literal path serves as
     /// the bit-for-bit reference of the computed (scatter) path. A sub-model
     /// with **no** layout does not touch this method — it overrides
-    /// [`contributions`](Self::contributions) instead (see `Dirichlet`).
+    /// [`contributions`](Self::contributions) instead.
     fn build_stiffness_blocks(&self, material: &Handle<SubElementField>) -> Result<Vec<SubMatrix>> {
         let Some(layout) = self.stiffness_layout() else {
             return Err(PyrucastError::Message(format!(
                 "{}: build_stiffness_blocks has no default without a \
-                 stiffness_layout — override it (e.g. a constraint such as \
-                 Dirichlet, or a multi-block physics)",
+                 stiffness_layout — override it (e.g. a multi-block physics)",
                 self.label()
             )));
         };
@@ -860,8 +875,8 @@ pub trait SubModelKind: Sync {
     }
 
     /// Structural layout of this physics' stiffness block, or `None` (default)
-    /// for a physics assembled the literal way (constraints such as `Dirichlet`,
-    /// or any multi-block physics). When `Some`, it drives **both** paths from a
+    /// for a physics assembled the literal way (the relations, or any
+    /// multi-block physics). When `Some`, it drives **both** paths from a
     /// single description: the global assembler
     /// ([`crate::ops::matrix::stiffness`]) builds a *computed*
     /// [`SubMatrix`] and scatters [`element_matrix`](Domain::element_matrix)
@@ -898,11 +913,13 @@ pub trait SubModelKind: Sync {
     /// assembles this sub-model's [`Stiffness`](MatrixKind::Stiffness) — exact,
     /// not an approximation.
     ///
-    /// Default `false`. A physics that declares neither this nor a
+    /// Default: whether the sub-model has [`relations`](Self::relations). A
+    /// physics that declares neither this nor a
     /// [`tangent_layout`](Self::tangent_layout) makes the tangent an
     /// **error**: a silent zero block would make Newton fail far from the cause.
     fn tangent_is_stiffness(&self) -> bool {
-        false
+        // Relations are linear in the unknowns.
+        self.relations().is_some()
     }
 
     /// Dispatch to the per-kind layout ([`stiffness_layout`](Self::stiffness_layout)
@@ -1060,10 +1077,11 @@ pub trait SubModelKind: Sync {
     /// equals sign or the other, which is a question of physics, and the single
     /// subtraction lives in the caller.
     ///
-    /// **Default**: one [`ResidualContribution::Computed`] on the stiffness
-    /// layout for a sub-model that integrates a law — the `∫ Bᵀ σ` whose kernel
-    /// is [`internal_force_element`](Self::internal_force_element). A
-    /// constraint, having no such layout, declares nothing.
+    /// **Default**: [`ResidualContribution::Relations`] for a sub-model with
+    /// [`relations`](Self::relations); otherwise one
+    /// [`ResidualContribution::Computed`] on the stiffness layout for a
+    /// sub-model that integrates a law — the `∫ Bᵀ σ` whose kernel is
+    /// [`internal_force_element`](Self::internal_force_element).
     ///
     /// ```
     /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -1095,6 +1113,9 @@ pub trait SubModelKind: Sync {
     ///                  [ResidualContribution::Relations]));
     /// ```
     fn internal_force_contribution(&self) -> Vec<ResidualContribution> {
+        if self.relations().is_some() {
+            return vec![ResidualContribution::Relations];
+        }
         match (self.as_domain(), self.stiffness_layout()) {
             (Some(_), Some(layout)) => vec![ResidualContribution::Computed(layout)],
             _ => Vec::new(),
@@ -1169,107 +1190,6 @@ pub trait SubModelKind: Sync {
     fn render(&self, opts: &DumpOptions) -> String;
 }
 
-/// A sub-model that imposes a **Lagrange constraint** — an optional capability,
-/// not part of the base [`SubModelKind`] contract. A constraint implements it
-/// *and* returns `Some(self)` from [`SubModelKind::as_constraint`]; a plain
-/// volumetric physics implements neither, so it simply has no multipliers.
-///
-/// Four sub-models implement it: `Dirichlet`, `Mpc`, `Embedded` and `Contact`.
-///
-/// ```
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::containers::model::{Model, SubModel};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
-/// # use pyrucast::ops::mesh;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
-/// // The **constraint** capability: relations, each with its multiplier node
-/// // and the component its right-hand side is written into.
-/// let c = appui.as_kind().as_constraint().unwrap();
-/// let r = c.relations();
-/// assert_eq!(r.len(), 1);
-/// assert_eq!(r[0].terms.len(), 1);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub trait Constraint {
-    /// POI1 mesh carrying this constraint's multiplier nodes — one node per
-    /// relation, minted by the constraint itself. The mesh shares the zones the
-    /// sub-model holds.
-    fn multiplier_mesh(&self) -> Mesh;
-
-    /// The linear relations this constraint imposes, in a **method-neutral**
-    /// form: one [`Relation`] per multiplier node, each carrying its terms
-    /// `(node, variable, target_dual, coefficient)`. The internal forces
-    /// (`Cᵀλ`, `C·u`) and
-    /// [`SubModel::constraint_rhs`](crate::containers::model::SubModel::constraint_rhs)
-    /// read them; the solver reads the same relations in the `C` / `Cᵀ` blocks
-    /// of [`SubModelKind::contributions`].
-    fn relations(&self) -> Vec<Relation>;
-}
-
-/// One term of a linear constraint relation, carried **method-neutrally**:
-/// `coefficient · u(node, variable)`. Its force `coefficient · λ`, the
-/// opposite of its reaction, lands in `target_dual`, the dual (residual) row
-/// of `variable` in its physics.
-///
-/// ```
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::containers::model::{Model, SubModel};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
-/// # use pyrucast::ops::mesh;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
-/// // One relation term: a node, its variable, and the dual of the targeted
-/// // physics — the latter is what hooks the constraint onto the physics it
-/// // constrains.
-/// let r = appui.as_kind().as_constraint().unwrap().relations();
-/// assert_eq!(r[0].terms[0].node, n[0].id());
-/// assert_eq!(r[0].terms[0].variable, "T");
-/// assert_eq!(r[0].terms[0].target_dual, "q");
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[derive(Clone, Debug)]
-pub struct ConstraintTerm {
-    /// Constrained node (a column of the target physics' stiffness).
-    pub node: NodeId,
-    /// Constrained primal variable (e.g. `"u_x"`).
-    pub variable: String,
-    /// Dual row of `variable` where the reaction is injected (e.g. `"f_x"`).
-    pub target_dual: String,
-    /// Scalar coefficient `aₖ`.
-    pub coefficient: f64,
-}
-
 /// The sense of a constraint relation: an **equality** (the default, always
 /// enforced) or a **unilateral inequality** solved by the active-set operator
 /// [`solver::solve`](crate::ops::solver::solve).
@@ -1289,7 +1209,7 @@ pub struct ConstraintTerm {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -1380,138 +1300,6 @@ pub const MULTIPLIER: &str = "lambda";
 /// ```
 pub const IMPOSED: &str = "imposed";
 
-/// One linear constraint relation `Σₖ coeffₖ · u(nodeₖ, varₖ) ⋈ g` (`⋈` is the
-/// [`sense`](Self::sense) — `=` by default), enforced by a fresh
-/// `multiplier_node` whose solved value is the multiplier `λ` — the
-/// relation's reaction is `−λ` times its coefficients. The right-hand
-/// side `g` is supplied by the user in the load field at the multiplier node's
-/// [`IMPOSED`] component, so it is **not** carried here.
-///
-/// ```
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::containers::model::{Model, SubModel};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
-/// # use pyrucast::ops::mesh;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let volume = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic).unwrap();
-/// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let appui = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality).unwrap();
-/// // One relation: its multiplier node, minted by the constraint, and its
-/// // terms. It is the seam shared by every constraint.
-/// let r = appui.as_kind().as_constraint().unwrap().relations();
-/// assert_eq!(r[0].multiplier_node, appui.multiplier_mesh().node(0, 0, 0)?.id());
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[derive(Clone, Debug)]
-pub struct Relation {
-    /// The Lagrange-multiplier node that enforces this relation, its own.
-    pub multiplier_node: NodeId,
-    /// The terms summed on the left-hand side.
-    pub terms: Vec<ConstraintTerm>,
-    /// Equality (default) or unilateral inequality — read by the solvers only,
-    /// the Lagrange blocks are assembled identically either way.
-    pub sense: RelationSense,
-}
-
-/// Build the Lagrange `C` / `Cᵀ` block pair for **one** constraint term over one
-/// paired submesh (multiplier ↔ constrained, one cell per relation, paired
-/// element-for-element), every entry equal to `coefficient`:
-///
-/// - **`C`**  — rows `(multiplier, IMPOSED)`, cols `(constrained, variable)`:
-///   the constraint-equation row, which carries the relations' `sense`
-///   ([`SubMatrix::row_sense`]) for the solver to read;
-/// - **`Cᵀ`** — rows `(constrained, target_dual)`, cols `(multiplier, MULTIPLIER)`:
-///   the reaction in the target's dual row.
-///
-/// Shared by [`dirichlet::Dirichlet`] (one term, `coefficient = 1`) and
-/// [`mpc::Mpc`] (one call per term): the single place the saddle-point bordering
-/// blocks are filled.
-pub(crate) fn constraint_block_pair(
-    multiplier_sm: &Handle<SubMesh>,
-    constrained_sm: &Handle<SubMesh>,
-    variable: &str,
-    target_dual: &str,
-    coefficient: f64,
-    sense: RelationSense,
-) -> Result<(SubMatrix, SubMatrix)> {
-    // Neither block is symmetric — both are rectangular — but together they are,
-    // and this is the one place that knows it: the same coefficient is written
-    // into both, a few lines below. The identity folds in everything that tells
-    // this pair from another; two constraints that hashed alike would be
-    // *rejected* by `Matrix::symmetric`, never wrongly accepted.
-    let (id_c, id_ct) = {
-        let (mult_g, cons_g) = (multiplier_sm.read(), constrained_sm.read());
-        let mut h = FNV_SEED;
-        h = hash_nodes(h, mult_g.connectivity());
-        h = hash_nodes(h, cons_g.connectivity());
-        for name in [variable, target_dual] {
-            h = hash_name(h, name);
-        }
-        mint_pair(hash_f64(h, coefficient))
-    };
-    // C block: rows = multiplier × IMPOSED, cols = constrained × variable.
-    let mut c = SubMatrix::new(
-        multiplier_sm.clone(),
-        constrained_sm.clone(),
-        vec![IMPOSED.to_string()],
-        vec![variable.to_string()],
-        DofOrdering::NodesThenVars,
-        Symmetry::Half(id_c),
-    )?;
-    c.set_row_sense(sense);
-    // Cᵀ block: rows = constrained × target_dual, cols = multiplier × MULTIPLIER.
-    let mut ct = SubMatrix::new(
-        constrained_sm.clone(),
-        multiplier_sm.clone(),
-        vec![target_dual.to_string()],
-        vec![MULTIPLIER.to_string()],
-        DofOrdering::NodesThenVars,
-        Symmetry::Half(id_ct),
-    )?;
-    // Both blocks are built — hence both `seal`s, the only writers here — so the
-    // node lists can now be read in place instead of copied: `add_entry` only
-    // ever takes a read guard on the supports.
-    let (mult_g, cons_g) = (multiplier_sm.read(), constrained_sm.read());
-    for (cons, mult) in cons_g
-        .connectivity()
-        .iter()
-        .zip(mult_g.connectivity().iter())
-    {
-        c.add_entry_with(
-            &mult_g,
-            &cons_g,
-            *mult,
-            IMPOSED,
-            *cons,
-            variable,
-            coefficient,
-        )?;
-        ct.add_entry_with(
-            &cons_g,
-            &mult_g,
-            *cons,
-            target_dual,
-            *mult,
-            MULTIPLIER,
-            coefficient,
-        )?;
-    }
-    Ok((c, ct))
-}
-
 /// A static component list in the owned form [`Domain::material_components`]
 /// returns — the one line every physics whose contract is fixed needs.
 ///
@@ -1524,7 +1312,7 @@ pub(crate) fn constraint_block_pair(
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -1659,7 +1447,7 @@ pub enum KernelState<'a> {
 /// [`SubModelKind`] contract. A domain is a physics defined *over a region*: it
 /// integrates on an FE subspace, with material data. A domain implements this
 /// trait *and* returns `Some(self)` from [`SubModelKind::as_domain`]; a
-/// constraint such as `Dirichlet` does neither, so its absence of material and
+/// constraint ([`Relations`](relations::Relations)) does neither, so its absence of material and
 /// behaviour is a compile-time fact, not a runtime error.
 ///
 /// The constitutive law is a capability apart, [`Behavior`], which has `Domain`
@@ -1683,7 +1471,7 @@ pub enum KernelState<'a> {
 /// # use pyrucast::containers::model::{Model, SubModel};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Domain, MatrixKind, RelationSense, SubModelKind};
+/// # use pyrucast::models::{Domain, MatrixKind, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]

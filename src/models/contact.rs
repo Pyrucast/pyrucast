@@ -1,5 +1,5 @@
 //! Node-to-surface contact constraint via Lagrange multipliers — the
-//! **unilateral** sibling of [`Embedded`](crate::models::embedded::Embedded).
+//! **unilateral** sibling of [`Relations::embedded`](crate::models::relations::Relations::embedded).
 //!
 //! A `Contact` sub-model prevents the nodes of a **slave** mesh from
 //! penetrating a **master** surface mesh. Each slave node `s` is paired at
@@ -61,41 +61,27 @@
 
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
-use crate::containers::element_field::SubElementField;
 use crate::containers::field::SubField;
-use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, Symmetry, FNV_SEED};
-use crate::containers::matrix::{DofOrdering, SubMatrix};
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::relations::{Relations, Term};
 use crate::models::tensor::primal_name;
 use crate::models::transfer::component_of;
-use crate::models::{
-    Constraint, ConstraintTerm, Contribution, MatrixKind, Physics, Relation, RelationSense,
-    SubModelKind, IMPOSED, MULTIPLIER,
-};
+use crate::models::{Physics, RelationSense, SubModelKind, IMPOSED, MULTIPLIER};
 use crate::ops::geom::project_points_at;
 use crate::ops::mesh::barycenter;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
-
-/// The master binding of one slave node: the closest facet's nodes, the
-/// projection weights `Nᵢ(ξ)`, the unit facet normal and the initial gap.
-#[derive(Serialize, Deserialize)]
-struct Pairing {
-    nodes: Vec<NodeId>,
-    weights: Vec<f64>,
-    normal: Vec<f64>,
-    gap: f64,
-}
+use std::collections::HashMap;
 
 /// Node-to-surface contact constraint (frictionless, small displacements).
 ///
 /// See the module documentation. Built by pairing each slave node with its
 /// closest master facet once, at construction; the pairing, the normal and the
-/// weights are then **fixed** (linearised contact).
+/// weights are then **fixed** (linearised contact), until
+/// [`update_contact`](crate::ops::model::update_contact()) pairs them again.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -104,7 +90,7 @@ struct Pairing {
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, Physics, RelationSense, SubModelKind};
+/// # use pyrucast::models::{Physics, RelationSense, SubModelKind};
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -125,32 +111,28 @@ struct Pairing {
 /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
 /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
 /// let c = Contact::new(&slave, &master, &target, false)?;
-/// assert_eq!(c.relations().len(), 1);
+/// assert_eq!(c.relations().unwrap().relation_count(), 1);
 /// assert_eq!(c.gaps().len(), 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize)]
 pub struct Contact {
-    /// POI1 zone of the slave nodes, one cell per relation (its cell `r` is the
-    /// slave node of relation `r`).
+    /// The slave nodes, one per relation, in the order of the multipliers: a
+    /// POI1 zone of their ids, its own and sealed, paired again at each
+    /// update.
     slaves: Handle<SubMesh>,
     /// The zones of the oriented master surface, kept to pair the slaves again
     /// ([`update_contact`](crate::ops::model::update_contact())).
     masters: Vec<Handle<SubMesh>>,
-    /// POI1 zone of the fresh multiplier nodes, colocated with the slave nodes
-    /// (paired cell-for-cell).
-    multipliers: Handle<SubMesh>,
-    /// POI1 zone of every node the constraint blocks reference — the slave
-    /// nodes and every paired master node — deduplicated.
-    constrained: Handle<SubMesh>,
-    /// Master binding per slave node (same order as `slaves`' cells).
-    pairings: Vec<Pairing>,
-    /// The `(primal, dual)` pairs of the displacements, in ambient order (one
-    /// per space dimension).
-    components: Vec<(String, String)>,
     /// Whether the normal is smoothed at the master nodes rather than the
     /// facet's own — kept to pair the slaves again the same way.
     smooth_normals: bool,
+    /// The gap of each pairing, measured on the positions at rest: `−g` is the
+    /// right-hand side of its relation.
+    gaps: Vec<f64>,
+    /// One relation per slave node, `n · (u_s − Σ Nᵢ u_mᵢ) ≥ −g`, on the
+    /// displacements in ambient order (one component per space dimension).
+    relations: Relations,
 }
 
 impl Contact {
@@ -182,7 +164,7 @@ impl Contact {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Constraint, Physics, RelationSense, SubModelKind};
+    /// # use pyrucast::models::{Physics, RelationSense, SubModelKind};
     /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -203,7 +185,7 @@ impl Contact {
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
     /// let c = Contact::new(&slave, &master, &target, false)?;
-    /// assert_eq!(c.relations().len(), 1);
+    /// assert_eq!(c.relations().unwrap().relation_count(), 1);
     /// assert_eq!(c.gaps().len(), 1);
     /// // A constraint on the mechanics, which `filter(Physics::Contact)` finds.
     /// assert_eq!(c.physics(), &[Physics::Constraint, Physics::Mechanical, Physics::Contact]);
@@ -236,19 +218,26 @@ impl Contact {
                 "Contact: slave mesh carries no node".into(),
             ));
         }
-        // Its distinct nodes, all zones together: one relation per node.
-        let slave_mesh = slave.to_poi1().consolidate();
-        let slaves = SubMesh::seal(&slave_mesh.unit()?);
-        let slave_ids = slaves.read().connectivity().to_vec();
+        // Its distinct nodes, all zones together, in a zone of its own: one
+        // relation per node.
+        let slave_ids = slave
+            .to_poi1()
+            .consolidate()
+            .unit()?
+            .read()
+            .connectivity()
+            .to_vec();
+        let slaves = SubMesh::seal(&Handle::new(SubMesh::poi1_from_node_ids(
+            coords.clone(),
+            &slave_ids,
+        )?));
 
         // Each slave node paired with its closest master facet, on the
         // positions as they are. A collapsed facet is the caller's mesh, and an
         // error here.
-        let pairings = pair(&coords, &slave_ids, master, smooth_normals, &HashMap::new())?;
-        if pairings
-            .iter()
-            .any(|p| p.normal.iter().any(|v| !v.is_finite()))
-        {
+        let (offsets, terms, gaps) =
+            pair(&coords, &slave_ids, master, smooth_normals, &HashMap::new())?;
+        if terms.iter().any(|t| !t.coefficient.is_finite()) {
             return Err(PyrucastError::Message(
                 "Contact: a master facet is degenerate, or two facets around a master node \
                  face opposite ways (zero normal)"
@@ -256,15 +245,21 @@ impl Contact {
             ));
         }
 
+        // Fresh multiplier nodes, colocated with the slave nodes.
+        let multipliers = barycenter(&Mesh::from_zone(slaves.clone()))?.unit()?;
         Ok(Self {
-            // Fresh multiplier nodes, colocated with the slave nodes.
-            multipliers: barycenter(&slave_mesh)?.unit()?,
             slaves,
             masters: master.items().to_vec(),
-            constrained: block_support(coords, &slave_ids, &pairings)?,
-            pairings,
-            components,
             smooth_normals,
+            gaps,
+            relations: Relations::new(
+                components,
+                offsets,
+                terms,
+                multipliers,
+                RelationSense::GreaterEqual,
+                Some(Physics::Mechanical),
+            ),
         })
     }
 
@@ -272,8 +267,8 @@ impl Contact {
     /// configuration, `u` read in `displacement` on the contact's
     /// displacements, a node or a component it lacks reading zero. Slave and
     /// master meshes, **multiplier nodes** (so the unknowns `lambda` and the
-    /// rows `imposed`), displacements and nature are kept; the pairings and the
-    /// block support are recomputed. The gap is measured with the new pairing
+    /// rows `imposed`) and displacements are kept; the relations and the gaps
+    /// are recomputed. The gap is measured with the new pairing
     /// and normal on `X` (see [`pair`]), so that the relation is the gap
     /// linearised at `X + u`, written in total displacement. At `u = 0`, the
     /// construction again.
@@ -290,6 +285,7 @@ impl Contact {
         };
         // `u` at every node a pairing may reach — the slaves and every master
         // node — read once, before the projection.
+        let components = self.relations.components();
         let mut displaced: HashMap<NodeId, Vec<f64>> = HashMap::new();
         let master_nodes: Vec<NodeId> = self
             .masters
@@ -300,8 +296,7 @@ impl Contact {
             if displaced.contains_key(&node) {
                 continue;
             }
-            let u: Vec<f64> = self
-                .components
+            let u: Vec<f64> = components
                 .iter()
                 .map(|(primal, _)| displacement.value_opt(node, primal).unwrap_or(0.0))
                 .collect();
@@ -309,7 +304,7 @@ impl Contact {
                 displaced.insert(node, u);
             }
         }
-        let pairings = pair(
+        let (offsets, terms, gaps) = pair(
             &coords,
             &slave_ids,
             &Mesh::from_zones(self.masters.clone()),
@@ -317,16 +312,20 @@ impl Contact {
             &displaced,
         )
         .expect("the slave and master meshes were paired at construction");
-        let constrained = block_support(coords, &slave_ids, &pairings)
-            .expect("the block support is made of nodes of the paired meshes");
         Self {
             slaves: self.slaves.clone(),
             masters: self.masters.clone(),
-            multipliers: self.multipliers.clone(),
-            constrained,
-            pairings,
-            components: self.components.clone(),
             smooth_normals: self.smooth_normals,
+            gaps,
+            // The same multiplier nodes: the same unknowns.
+            relations: Relations::new(
+                components.to_vec(),
+                offsets,
+                terms,
+                self.relations.multipliers().clone(),
+                RelationSense::GreaterEqual,
+                Some(Physics::Mechanical),
+            ),
         }
     }
 
@@ -342,7 +341,7 @@ impl Contact {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Constraint, Physics, RelationSense, SubModelKind};
+    /// # use pyrucast::models::{Physics, RelationSense, SubModelKind};
     /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -363,12 +362,13 @@ impl Contact {
     /// #     pyrucast::models::symmetry::MaterialSymmetry::Isotropic,
     /// #     pyrucast::ops::element_field::StrainMeasure::Linear)?;
     /// let c = Contact::new(&slave, &master, &target, false)?;
-    /// assert_eq!(c.relations().len(), 1);
-    /// assert_eq!(c.gaps().len(), 1);
+    /// // The facet n₀ → n₁ faces down, away from the slave node 1 above it:
+    /// // the gap is negative, a penetration.
+    /// assert_eq!(c.gaps(), &[-1.0]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn gaps(&self) -> Vec<f64> {
-        self.pairings.iter().map(|p| p.gap).collect()
+    pub fn gaps(&self) -> &[f64] {
+        &self.gaps
     }
 }
 
@@ -381,109 +381,23 @@ impl SubModelKind for Contact {
         vec![IMPOSED.to_string()]
     }
 
-    /// Its relations, applied to the solution: the force `Cᵀ λ` on the
-    /// constrained nodes (the opposite of the reaction), and `C·u` on its own
-    /// row.
-    fn internal_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
-        vec![crate::models::ResidualContribution::Relations]
+    fn relations(&self) -> Option<&Relations> {
+        Some(&self.relations)
     }
 
     /// Its right-hand side: `−g` at each relation's multiplier node, component
     /// `imposed` — the gap is geometry this sub-model knows, so it carries it as
     /// a load rather than leave it to be remembered.
     fn external_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
-        let mut gaps = SubNodeField::from_poi1(&self.multipliers, vec![IMPOSED.to_string()])
+        let mut gaps = SubNodeField::from_poi1(self.relations.multipliers(), vec![IMPOSED.into()])
             .expect("the multipliers of a contact are a POI1 support");
         // The support's node order is the relations' order: a positional write.
-        for (value, pairing) in gaps.values_mut().iter_mut().zip(&self.pairings) {
-            *value = -pairing.gap;
+        for (value, gap) in gaps.values_mut().iter_mut().zip(&self.gaps) {
+            *value = -gap;
         }
         vec![crate::models::ResidualContribution::Literal(
             NodeField::from_sub(gaps),
         )]
-    }
-
-    fn as_constraint(&self) -> Option<&dyn Constraint> {
-        Some(self)
-    }
-
-    /// Like the other constraints, `Contact` fills its `C` / `Cᵀ` blocks
-    /// directly (no `stiffness_layout`). One block pair for the whole
-    /// sub-model: the row of relation `r` couples **every** displacement
-    /// component through the normal — the slave node carries `+n_c`, each
-    /// master node `−Nᵢ·n_c`.
-    fn contributions(
-        &self,
-        kind: MatrixKind,
-        _material: Option<&Handle<SubElementField>>,
-    ) -> Result<Vec<Contribution>> {
-        // A constraint only enters the global (stiffness) matrix — no mass or
-        // geometric term. A tangent request reaches it as a stiffness one
-        // (`tangent_is_stiffness`), so it never arrives here.
-        if kind != MatrixKind::Stiffness {
-            return Ok(Vec::new());
-        }
-        let (variables, duals) = self.components.iter().cloned().unzip();
-        // Neither block is symmetric alone; the pair is. The identity folds in
-        // both supports and every component's pair of names — which is what
-        // tells one contact from another.
-        let (id_c, id_ct) = {
-            let (mult_g, sup_g) = (self.multipliers.read(), self.constrained.read());
-            let mut h = FNV_SEED;
-            h = hash_nodes(h, mult_g.connectivity());
-            h = hash_nodes(h, sup_g.connectivity());
-            for (primal, dual) in &self.components {
-                h = hash_name(h, primal);
-                h = hash_name(h, dual);
-            }
-            mint_pair(h)
-        };
-        // C: rows (multiplier, IMPOSED), cols (constrained, every variable).
-        let mut c = SubMatrix::new(
-            self.multipliers.clone(),
-            self.constrained.clone(),
-            vec![IMPOSED.to_string()],
-            variables,
-            DofOrdering::NodesThenVars,
-            Symmetry::Half(id_c),
-        )?;
-        // Every row is a unilateral relation: the solver reads it here.
-        c.set_row_sense(RelationSense::GreaterEqual);
-        // Cᵀ: rows (constrained, every dual), cols (multiplier, MULTIPLIER).
-        let mut ct = SubMatrix::new(
-            self.constrained.clone(),
-            self.multipliers.clone(),
-            duals,
-            vec![MULTIPLIER.to_string()],
-            DofOrdering::NodesThenVars,
-            Symmetry::Half(id_ct),
-        )?;
-        // Both blocks are built, hence both supports sealed, the only writes:
-        // `add_entry` reads them.
-        let (multipliers, slaves) = (self.multipliers.read(), self.slaves.read());
-        for ((&m, &s), p) in multipliers
-            .connectivity()
-            .iter()
-            .zip(slaves.connectivity())
-            .zip(&self.pairings)
-        {
-            for ((primal, dual), &n_c) in self.components.iter().zip(&p.normal) {
-                // +n_c on the slave node.
-                c.add_entry(m, IMPOSED, s, primal, n_c)?;
-                ct.add_entry(s, dual, m, MULTIPLIER, n_c)?;
-                // −Nᵢ·n_c on each master node.
-                for (node, w) in p.nodes.iter().zip(p.weights.iter()) {
-                    c.add_entry(m, IMPOSED, *node, primal, -w * n_c)?;
-                    ct.add_entry(*node, dual, m, MULTIPLIER, -w * n_c)?;
-                }
-            }
-        }
-        Ok(vec![Contribution::Literal(vec![c, ct])])
-    }
-
-    /// Linear relations on the active set: their tangent blocks **are** their stiffness blocks.
-    fn tangent_is_stiffness(&self) -> bool {
-        true
     }
 
     /// A constraint on the mechanics, and a contact.
@@ -498,8 +412,8 @@ impl SubModelKind for Contact {
     fn display(&self) -> String {
         format!(
             "SubModel<Contact>: {} slave node(s), {} component(s)",
-            self.pairings.len(),
-            self.components.len()
+            self.gaps.len(),
+            self.relations.components().len()
         )
     }
 
@@ -507,9 +421,9 @@ impl SubModelKind for Contact {
         let mut out = format!(
             "SubModel<Contact>\n  primal var(s): {MULTIPLIER} (multiplier)\n  dual var(s):   \
              {IMPOSED} (imposed value / −g₀)\n  slave nodes: {}\n  components:",
-            self.pairings.len()
+            self.gaps.len()
         );
-        for (primal, dual) in &self.components {
+        for (primal, dual) in self.relations.components() {
             out.push_str(&format!("\n    {primal} (dual {dual})"));
         }
         out.push_str(if self.smooth_normals {
@@ -521,50 +435,6 @@ impl SubModelKind for Contact {
     }
 }
 
-impl Constraint for Contact {
-    fn multiplier_mesh(&self) -> Mesh {
-        Mesh::from_zone(self.multipliers.clone())
-    }
-
-    /// One **unilateral** [`Relation`] (`≥`) per slave node: the slave terms
-    /// with coefficients `+n_c` (one per component), then one term per
-    /// (master node × component) with coefficient `−Nᵢ·n_c`.
-    fn relations(&self) -> Vec<Relation> {
-        let mut relations = Vec::with_capacity(self.pairings.len());
-        let (multipliers, slaves) = (self.multipliers.read(), self.slaves.read());
-        for ((&m, &s), p) in multipliers
-            .connectivity()
-            .iter()
-            .zip(slaves.connectivity())
-            .zip(&self.pairings)
-        {
-            let mut terms = Vec::with_capacity((1 + p.nodes.len()) * self.components.len());
-            for ((primal, dual), &n_c) in self.components.iter().zip(&p.normal) {
-                terms.push(ConstraintTerm {
-                    node: s,
-                    variable: primal.clone(),
-                    target_dual: dual.clone(),
-                    coefficient: n_c,
-                });
-                for (node, w) in p.nodes.iter().zip(p.weights.iter()) {
-                    terms.push(ConstraintTerm {
-                        node: *node,
-                        variable: primal.clone(),
-                        target_dual: dual.clone(),
-                        coefficient: -w * n_c,
-                    });
-                }
-            }
-            relations.push(Relation {
-                multiplier_node: m,
-                terms,
-                sense: RelationSense::GreaterEqual,
-            });
-        }
-        relations
-    }
-}
-
 /// Each slave node paired with its closest master facet on the positions
 /// `X + u` — `X` the active configuration, `u` given per node in `displaced`
 /// (empty: the positions `X` themselves) —, along the normal smoothed at the
@@ -572,13 +442,18 @@ impl Constraint for Contact {
 /// and that normal **on `X`**, `g̃ = n·(X_s − Σ Nᵢ X_mᵢ)`: then `g̃ + C·u` is
 /// the gap of `X + u` to first order, the relation linearised there and written
 /// in total displacement from `X`.
+///
+/// Returns the relations, one per slave node, as `(offsets, terms)` (see
+/// [`Relations`]), and the gaps. The normal couples the displacements in
+/// ambient order, component `k` along `nₖ`: `+nₖ` on the slave node, then
+/// `−Nᵢ·nₖ` on each master node.
 fn pair(
     coords: &Handle<crate::coords::Coords>,
     slave_ids: &[NodeId],
     master: &Mesh,
     smooth_normals: bool,
     displaced: &HashMap<NodeId, Vec<f64>>,
-) -> Result<Vec<Pairing>> {
+) -> Result<(Vec<usize>, Vec<Term>, Vec<f64>)> {
     let at = |c: &crate::coords::Coords, n: NodeId| -> Result<Vec<f64>> {
         let mut x = c.position(n)?.to_vec();
         if let Some(u) = displaced.get(&n) {
@@ -597,22 +472,31 @@ fn pair(
             .collect::<Result<_>>()?
     };
     let projections = project_points_at(master, &points, smooth_normals, at)?;
-    if displaced.is_empty() {
-        return Ok(projections
-            .into_iter()
-            .map(|p| Pairing {
-                nodes: p.nodes,
-                weights: p.weights,
-                normal: p.normal,
-                gap: p.gap,
-            })
-            .collect());
-    }
+    let mut offsets = Vec::with_capacity(projections.len() + 1);
+    offsets.push(0);
+    let mut terms = Vec::new();
+    let mut gaps = Vec::with_capacity(projections.len());
     let c = coords.read();
-    projections
-        .into_iter()
-        .zip(slave_ids)
-        .map(|(p, &s)| {
+    for (p, &s) in projections.into_iter().zip(slave_ids) {
+        for (component, &n_k) in p.normal.iter().enumerate() {
+            terms.push(Term {
+                node: s,
+                component,
+                coefficient: n_k,
+            });
+            for (&node, &w) in p.nodes.iter().zip(&p.weights) {
+                terms.push(Term {
+                    node,
+                    component,
+                    coefficient: -w * n_k,
+                });
+            }
+        }
+        offsets.push(terms.len());
+        gaps.push(if displaced.is_empty() {
+            p.gap
+        } else {
+            // The gap of this pairing, on `X`.
             let x_s = c.position(s)?;
             let mut point = vec![0.0; x_s.len()];
             for (&n, &w) in p.nodes.iter().zip(&p.weights) {
@@ -620,39 +504,12 @@ fn pair(
                     *pa += w * xa;
                 }
             }
-            let gap = (0..x_s.len())
+            (0..x_s.len())
                 .map(|a| (x_s[a] - point[a]) * p.normal[a])
-                .sum();
-            Ok(Pairing {
-                nodes: p.nodes,
-                weights: p.weights,
-                normal: p.normal,
-                gap,
-            })
-        })
-        .collect()
-}
-
-/// The POI1 support of the constraint blocks: the slave nodes, then every
-/// paired master node, deduplicated.
-fn block_support(
-    coords: Handle<crate::coords::Coords>,
-    slave_ids: &[NodeId],
-    pairings: &[Pairing],
-) -> Result<Handle<SubMesh>> {
-    let mut support_ids = slave_ids.to_vec();
-    let mut seen: HashSet<NodeId> = support_ids.iter().copied().collect();
-    for p in pairings {
-        for &n in &p.nodes {
-            if seen.insert(n) {
-                support_ids.push(n);
-            }
-        }
+                .sum()
+        });
     }
-    Ok(Handle::new(SubMesh::poi1_from_node_ids(
-        coords,
-        &support_ids,
-    )?))
+    Ok((offsets, terms, gaps))
 }
 
 #[cfg(test)]
@@ -694,33 +551,27 @@ mod tests {
         let (slave, master) = seg_and_node(0.25);
         let contact = Contact::new(&slave, &master, &mechanical_target(&master), false).unwrap();
 
-        let rels = contact.relations();
-        assert_eq!(rels.len(), 1);
-        let rel = &rels[0];
-        assert_eq!(rel.sense, RelationSense::GreaterEqual);
+        let relations = &contact.relations;
+        assert_eq!(relations.relation_count(), 1);
+        assert_eq!(relations.sense(), RelationSense::GreaterEqual);
         // (1 slave + 2 master nodes) × 2 components.
-        assert_eq!(rel.terms.len(), 6);
+        let rel = relations.relation(0);
+        assert_eq!(rel.len(), 6);
+        let on = |primal: &str| -> Vec<f64> {
+            rel.iter()
+                .filter(|t| relations.components()[t.component].0 == primal)
+                .map(|t| t.coefficient)
+                .collect()
+        };
         // Normal (0,−1): u_x coefficients vanish, u_y are ∓.
-        let sum_abs_x: f64 = rel
-            .terms
-            .iter()
-            .filter(|t| t.variable == "u_x")
-            .map(|t| t.coefficient.abs())
-            .sum();
-        assert!(sum_abs_x < 1e-12);
-        let slave_y = rel
-            .terms
-            .iter()
-            .find(|t| t.variable == "u_y" && t.coefficient < 0.0)
+        assert!(on("u_x").iter().map(|c| c.abs()).sum::<f64>() < 1e-12);
+        let slave_y = on("u_y")
+            .into_iter()
+            .find(|&c| c < 0.0)
             .expect("slave term −1 on u_y");
-        assert!((slave_y.coefficient + 1.0).abs() < 1e-12);
+        assert!((slave_y + 1.0).abs() < 1e-12);
         // Master weights sum to +1 on u_y (−(−1)·Nᵢ), gap = −0.25 (behind n).
-        let master_y: f64 = rel
-            .terms
-            .iter()
-            .filter(|t| t.variable == "u_y" && t.coefficient > 0.0)
-            .map(|t| t.coefficient)
-            .sum();
+        let master_y: f64 = on("u_y").into_iter().filter(|&c| c > 0.0).sum();
         assert!((master_y - 1.0).abs() < 1e-12);
         assert!((contact.gaps()[0] + 0.25).abs() < 1e-12);
     }

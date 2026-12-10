@@ -179,7 +179,9 @@ def test_constraint_rhs_rejects_bad_input():
 
     imposed0 = pyrucast.mesh.poi1_from_nodes([nodes[0]])
     dirichlet = pyrucast.model.dirichlet(imposed0, base, "T")
-    with pytest.raises(RuntimeError, match="is not constrained by this Dirichlet"):
+    with pytest.raises(
+        RuntimeError, match="is in no relation of the Relations sub-model"
+    ):
         dirichlet.constraint_rhs([(nodes[-1], 0.0)])
 
 
@@ -222,3 +224,42 @@ def test_mpc_elimination_matches_lagrange():
     t4 = elim.value(nodes[4], "T")
     assert abs(t0) < TOL
     assert abs(2.0 * t4 - t2 - 1.5) < TOL
+
+
+@pytest.mark.parametrize("constraint", ["dirichlet", "mpc"])
+def test_a_zone_given_to_a_constraint_stays_free(constraint):
+    """The relations copy the node ids of the zone they are given: the zone
+    may grow afterwards, and the assembled stiffness does not see it."""
+    c, nodes, fes, materials = _heat_bar()
+    cible = pyrucast.model.heat_conduction(fes)
+    zone = pyrucast.mesh.poi1_from_nodes(nodes[:2])
+    if constraint == "dirichlet":
+        held = pyrucast.model.dirichlet(zone, cible, "T")
+    else:
+        held = pyrucast.model.mpc([(zone, "T", 1.0)], cible)
+
+    outside = c.add_node([2.0])  # a node of no cell of the bar
+    zone.unit().add_cell([outside])
+    k = pyrucast.matrix.stiffness(cible | held, materials)
+    # The 5 temperatures of the bar and the 2 multipliers: nothing on `outside`.
+    assert k.n_cols == N_ELEMS + 1 + 2
+    assert all(node != outside.id for node, _ in k.col_dofs())
+
+
+def test_the_multipliers_are_one_sealed_zone():
+    """However many zones the terms span, the multipliers of a constraint
+    are one zone of their own, sealed, one node per relation."""
+    _, nodes, fes, _ = _heat_bar()
+    cible = pyrucast.model.heat_conduction(fes)
+    first = pyrucast.mesh.poi1_from_nodes(nodes[:1]) | pyrucast.mesh.poi1_from_nodes(
+        nodes[1:2]
+    )
+    second = pyrucast.mesh.poi1_from_nodes(nodes[2:3]) | pyrucast.mesh.poi1_from_nodes(
+        nodes[3:4]
+    )
+    assert len(first) == 2
+    held = pyrucast.model.mpc([(first, "T", 1.0), (second, "T", -1.0)], cible)
+    multipliers = held.multiplier_mesh()
+    assert len(multipliers) == 1
+    assert multipliers.unit().cell_count == 2
+    assert multipliers.unit().is_sealed

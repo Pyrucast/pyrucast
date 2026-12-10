@@ -9,7 +9,7 @@ use crate::error::Result;
 /// node of `immersed` to the interpolation of `host` at that node, for every
 /// primal of `target` in `variables`. Parent-level operator
 /// — see [`SubModel::embedded`] and
-/// [`embedded::Embedded::new`](crate::models::embedded::Embedded::new) for the
+/// [`Relations::embedded`](crate::models::relations::Relations::embedded) for the
 /// coupling weights, the per-component variable names and the errors.
 ///
 /// The supports come first — `immersed`, which carries the relations, then

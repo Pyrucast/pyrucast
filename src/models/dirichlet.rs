@@ -1,121 +1,43 @@
-//! Dirichlet constraint via Lagrange multipliers.
+//! Dirichlet relations: `u = u_d` on a set of nodes.
 //!
-//! A Dirichlet sub-model imposes `u = u_d` on a set of constrained nodes. It
-//! is a *constraint*, not a volumetric physics: it carries no material and no
-//! constitutive law. It is built from **one mesh supplied by the user**,
-//! `imposed_mesh`, of any element type: its distinct nodes, all zones
-//! together, are the constrained nodes — one relation per node.
+//! [`Relations::dirichlet`] writes one relation `1 · u(node) ⋈ u_d` per
+//! distinct node of a mesh supplied by the user, `imposed_mesh`, of any
+//! element type, all zones together (`⋈` is the sense, `=` by default).
 //!
-//! Each relation gets a multiplier node of its own, minted at construction by
-//! the [`barycenter`](crate::ops::mesh::barycenter()) mesher — colocated with
-//! its constrained node, paired cell for cell. The user reaches them
-//! through [`Constraint::multiplier_mesh`], or never touches them at all:
+//! Each relation gets a multiplier node of its own, minted by the
+//! [`barycenter`](crate::ops::mesh::barycenter()) mesher beside its
+//! constrained node. The user reaches them through
+//! [`Relations::multiplier_mesh`], or never touches them at all:
 //! [`SubModel::constraint_rhs`](crate::containers::model::SubModel::constraint_rhs)
 //! writes `u_d` keyed by the constrained node.
 //!
-//! # Variables
-//!
-//! A Dirichlet sub-model imposes the **primal of another model** yet owns its
-//! own pair of variables:
-//!
-//! - the constrained primal (e.g. `"T"`) of the **target** physics (a *column*
-//!   of the target's stiffness);
-//! - the **target's** dual of it (e.g. `"q"`); the row into which the
-//!   constraint reaction `Cᵀ` is added (it cannot be derived from the primal —
-//!   the `T → q` map is target-specific);
-//! - [`MULTIPLIER`] — this sub-model's own **primal**: the Lagrange
-//!   multiplier, an unknown of the augmented system, whose solved value is the
-//!   opposite of the **reaction**;
-//! - [`IMPOSED`] — this sub-model's own **dual**: the constraint-equation row,
-//!   and the **slot** at which the imposed value `u_d` is written in the load
-//!   `SubNodeField` (on the multiplier node).
-//!
-//! The last two are the names of every constraint relation.
+//! The constrained primal (e.g. `"T"`) is an unknown of the **target**, and
+//! its dual (e.g. `"q"`), the row the reaction lands in, is read from it: the
+//! `T → q` map belongs to the target.
 
 use crate::aggregate::Aggregate;
-use crate::containers::element_field::SubElementField;
-use crate::containers::mesh::{Mesh, SubMesh};
-use crate::dump::DumpOptions;
+use crate::containers::mesh::Mesh;
+use crate::containers::model::Model;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
-use crate::models::transfer::{component_of, constrained_physics, constraint_physics};
-use crate::models::{
-    constraint_block_pair, Constraint, ConstraintTerm, Contribution, MatrixKind, Physics, Relation,
-    RelationSense, SubModelKind, IMPOSED, MULTIPLIER,
-};
+use crate::models::relations::{Relations, Term};
+use crate::models::transfer::{component_of, constrained_physics};
+use crate::models::RelationSense;
 use crate::ops::mesh::barycenter;
-use serde::{Deserialize, Serialize};
 
-/// Dirichlet constraint imposed via Lagrange multipliers.
-///
-/// See the module documentation for the meaning of the variable names and the
-/// two zones. The imposed value `u_d` is **not** stored here: the user
-/// supplies it through the load `SubNodeField` at the multiplier node's
-/// [`IMPOSED`] component.
-///
-/// ```
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, RelationSense, SubModelKind};
-/// # use pyrucast::ops::mesh;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let body = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
-/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # use pyrucast::models::dirichlet::Dirichlet;
-/// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// // A support: `u = u_d` at the imposed nodes, through a Lagrange multiplier.
-/// let d = Dirichlet::new(&imposed, &target, "T", RelationSense::Equality)?;
-/// assert_eq!(d.relations().len(), 1);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[derive(Serialize, Deserialize)]
-pub struct Dirichlet {
-    /// The constrained primal of the target physics (e.g. `"T"`) and its dual,
-    /// the row where the reaction `Cᵀ` lands (e.g. `"q"`).
-    component: (String, String),
-    /// POI1 zone of the constrained nodes, one node per cell, each node once:
-    /// the user's mesh through `to_poi1` then `consolidate`. For a single zone
-    /// that is the zone's own POI1 companion, shared, not copied.
-    imposed: Handle<SubMesh>,
-    /// POI1 zone of the multiplier nodes, minted at construction and paired
-    /// cell-for-cell with `imposed`.
-    multipliers: Handle<SubMesh>,
-    /// Equality (default) or unilateral inequality (`u ≥ u_d` / `u ≤ u_d`),
-    /// solved by the active-set operator.
-    sense: RelationSense,
-    /// Nature of the physics it constrains (`Mechanical` for a `u_x`), read
-    /// from the target at construction.
-    target_physics: Option<Physics>,
-}
-
-impl Dirichlet {
-    /// Build a Dirichlet constraint imposing `variable = u_d` on the nodes of
-    /// `imposed_mesh`, one relation per node, each with a multiplier node of
-    /// its own minted beside it.
+impl Relations {
+    /// The relations `variable = u_d` on the nodes of `imposed_mesh`, one per
+    /// node, each with a multiplier node of its own minted beside it.
     ///
     /// `imposed_mesh` is any mesh: its distinct nodes, all zones together, are
     /// the constrained nodes — `imposed_mesh.to_poi1().consolidate()`. A node
     /// that several zones share gets one relation, not one per zone (two would
-    /// leave the system singular). The constrained nodes form **one** POI1
-    /// zone: a single zone, the usual case (an edge, a face), gives its own
-    /// POI1 companion, so the solution on that support pairs node by node with
-    /// the fields on that zone — a POI1 zone listing each node once is used as
-    /// is; several zones are fused into a new POI1 zone.
+    /// leave the system singular). The relations copy the node ids: the mesh
+    /// stays free to change, and changing it changes nothing here.
     ///
     /// `variable` is a primal of `target`, whose dual row (e.g. `"q"`) is read
     /// from it.
     ///
-    /// `sense` turns the constraint unilateral: `GreaterEqual` imposes
+    /// `sense` turns the relations unilateral: `GreaterEqual` imposes
     /// `u ≥ u_d` (`LessEqual`: `u ≤ u_d`), enforced only while in contact — such
     /// a model is solved by the active-set operator
     /// [`solve`](crate::ops::solver::solve).
@@ -131,7 +53,8 @@ impl Dirichlet {
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::{Constraint, RelationSense, SubModelKind};
+    /// # use pyrucast::models::relations::Relations;
+    /// # use pyrucast::models::RelationSense;
     /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -141,25 +64,24 @@ impl Dirichlet {
     /// # let body = Mesh::from_submesh(sm);
     /// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
     /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// # use pyrucast::models::dirichlet::Dirichlet;
     /// # let target = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// let d = Dirichlet::new(&imposed, &target, "T", RelationSense::Equality)?;
-    /// // The multiplier node is the constraint's own, minted beside the
+    /// let d = Relations::dirichlet(&imposed, &target, "T", RelationSense::Equality)?;
+    /// // The multiplier node is the relation's own, minted beside the
     /// // imposed node.
     /// let m = d.multiplier_mesh();
     /// assert_eq!(m.cell_count(), 1);
     /// assert_ne!(m.node(0, 0, 0)?.id(), n[0].id());
     /// assert_eq!(m.node(0, 0, 0)?.position()?, vec![0.0, 0.0]);
     /// // A variable the target does not assemble is refused.
-    /// assert!(Dirichlet::new(&imposed, &target, "u_x", RelationSense::Equality).is_err());
+    /// assert!(Relations::dirichlet(&imposed, &target, "u_x", RelationSense::Equality).is_err());
     /// // Any mesh will do: the triangle holds its three nodes.
-    /// let all = Dirichlet::new(&body, &target, "T", RelationSense::Equality)?;
-    /// assert_eq!(all.multiplier_mesh().cell_count(), 3);
+    /// let all = Relations::dirichlet(&body, &target, "T", RelationSense::Equality)?;
+    /// assert_eq!(all.relation_count(), 3);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn new(
+    pub fn dirichlet(
         imposed_mesh: &Mesh,
-        target: &crate::containers::model::Model,
+        target: &Model,
         variable: &str,
         sense: RelationSense,
     ) -> Result<Self> {
@@ -169,139 +91,40 @@ impl Dirichlet {
                 "Dirichlet: imposed_mesh must constrain at least one node".into(),
             ));
         }
-        // Its distinct nodes, all zones together: one relation per node.
+        // Its distinct nodes, all zones together: one relation `1 · u(node)`
+        // per node, held by a multiplier node beside it.
         let imposed = imposed_mesh.to_poi1().consolidate();
-        Ok(Self {
-            component,
-            // One fresh node per relation, beside its constrained node.
-            multipliers: barycenter(&imposed)?.unit()?,
-            imposed: imposed.unit()?,
-            sense,
-            target_physics: constrained_physics(target, [variable]),
-        })
-    }
-}
-
-impl SubModelKind for Dirichlet {
-    fn primal_vars(&self) -> Vec<String> {
-        vec![MULTIPLIER.to_string()]
-    }
-
-    fn dual_vars(&self) -> Vec<String> {
-        vec![IMPOSED.to_string()]
-    }
-
-    /// Its relations, applied to the solution: the force `Cᵀ λ` on the
-    /// constrained nodes (the opposite of the reaction), and `C·u` on its own
-    /// row.
-    fn internal_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
-        vec![crate::models::ResidualContribution::Relations]
-    }
-
-    fn as_constraint(&self) -> Option<&dyn Constraint> {
-        Some(self)
-    }
-
-    /// Dirichlet contributes its **literal** C / Cᵀ blocks directly — it has no
-    /// [`stiffness_layout`](SubModelKind::stiffness_layout) (nothing is
-    /// integrated on a cell), so it bypasses the layout-driven default and
-    /// returns a single [`Contribution::Literal`] carrying the filled blocks.
-    fn contributions(
-        &self,
-        kind: MatrixKind,
-        _material: Option<&Handle<SubElementField>>,
-    ) -> Result<Vec<Contribution>> {
-        // A constraint only enters the global (stiffness) matrix — no mass or
-        // geometric term. A tangent request reaches it as a stiffness one
-        // (`tangent_is_stiffness`), so it never arrives here.
-        if kind != MatrixKind::Stiffness {
-            return Ok(Vec::new());
-        }
-        // The single-term relation with coefficient 1: the shared block builder.
-        let (primal, dual) = &self.component;
-        let (c, ct) = constraint_block_pair(
-            &self.multipliers,
-            &self.imposed,
-            primal,
-            dual,
-            1.0,
-            self.sense,
-        )?;
-        Ok(vec![Contribution::Literal(vec![c, ct])])
-    }
-
-    /// A linear relation: its tangent block **is** its stiffness block.
-    fn tangent_is_stiffness(&self) -> bool {
-        true
-    }
-
-    fn physics(&self) -> &'static [Physics] {
-        constraint_physics(self.target_physics)
-    }
-
-    fn label(&self) -> &'static str {
-        "Dirichlet"
-    }
-
-    fn display(&self) -> String {
-        let (primal, _) = &self.component;
-        format!(
-            "SubModel<Dirichlet({primal})>: {} constrained node(s)",
-            self.imposed.read().cell_count()
-        )
-    }
-
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let (primal, dual) = &self.component;
-        let nc = self.imposed.read().cell_count();
-        let nm = self.multipliers.read().cell_count();
-        format!(
-            "SubModel<Dirichlet({primal})>\n  primal var(s): {MULTIPLIER} \
-             (multiplier)\n  dual var(s):   {IMPOSED} (imposed value)\n  \
-             targets primary dual: {dual}\n  sense: {sense}\n  \
-             constrained: {nc} node(s)\n  multipliers: {nm} node(s)",
-            sense = self.sense,
-        )
-    }
-}
-
-impl Constraint for Dirichlet {
-    fn multiplier_mesh(&self) -> Mesh {
-        Mesh::from_zone(self.multipliers.clone())
-    }
-
-    /// Dirichlet is a single-term relation `1·u ⋈ u_d` per constrained node
-    /// (`⋈` is the sub-model's sense, `=` by default).
-    fn relations(&self) -> Vec<Relation> {
-        let (primal, dual) = &self.component;
-        // Read in place: the loop only copies ids out and clones names, it
-        // never locks either zone again.
-        let (imposed, multipliers) = (self.imposed.read(), self.multipliers.read());
-        imposed
+        let multipliers = barycenter(&imposed)?.unit()?;
+        let terms: Vec<Term> = imposed
+            .unit()?
+            .read()
             .connectivity()
             .iter()
-            .zip(multipliers.connectivity())
-            .map(|(&node, &multiplier_node)| Relation {
-                multiplier_node,
-                terms: vec![ConstraintTerm {
-                    node,
-                    variable: primal.clone(),
-                    target_dual: dual.clone(),
-                    coefficient: 1.0,
-                }],
-                sense: self.sense,
+            .map(|&node| Term {
+                node,
+                component: 0,
+                coefficient: 1.0,
             })
-            .collect()
+            .collect();
+        let offsets = (0..=terms.len()).collect();
+        Ok(Self::new(
+            vec![component],
+            offsets,
+            terms,
+            multipliers,
+            sense,
+            constrained_physics(target, [variable]),
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aggregate::Aggregate;
     use crate::atoms::{ElementType, Node, NodeId};
     use crate::containers::finite_element_space::FiniteElementSpace;
     use crate::containers::mesh::SubMesh;
-    use crate::containers::model::Model;
     use crate::containers::node_field::NodeField;
     use crate::coords::Coords;
     use crate::handle::Handle;
@@ -342,27 +165,17 @@ mod tests {
     }
 
     #[test]
-    fn holds_an_edge_through_its_poi1_companion() {
+    fn holds_an_edge_as_its_nodes() {
         let (plate, fes, conduction) = plate();
         let border = mesh::border(&plate, None).unwrap();
-        let on_edge = Dirichlet::new(&border, &conduction, "T", RelationSense::Equality).unwrap();
-        let on_points = Dirichlet::new(
-            &mesh::to_poi1(&border),
-            &conduction,
-            "T",
-            RelationSense::Equality,
-        )
-        .unwrap();
+        let on_edge =
+            Relations::dirichlet(&border, &conduction, "T", RelationSense::Equality).unwrap();
 
         // One relation per border node: 80 of them, counted apart.
         assert_eq!(distinct_nodes(&border).len(), 80);
-        assert_eq!(on_edge.imposed.read().cell_count(), 80);
-        // Both land on the border's own POI1 companion, not on a copy.
-        let companion = SubMesh::to_poi1(&border.get(0).unwrap());
-        assert!(on_edge.imposed.same_object(&companion));
-        assert!(on_points.imposed.same_object(&companion));
+        assert_eq!(on_edge.relation_count(), 80);
 
-        // And they solve to the same temperature, node by node (to rounding:
+        // The edge and its nodes solve to the same temperature, node by node (to rounding:
         // the solver is the one step allowed not to be bitwise reproducible).
         let nodes: Vec<NodeId> = SubMesh::to_poi1(&plate.get(0).unwrap())
             .read()
@@ -377,14 +190,6 @@ mod tests {
             assert!((e - p).abs() <= 1e-12 * t_max, "{e} vs {p}");
         }
         assert!((t_max - 14.76).abs() < 5e-3, "T max = {t_max}");
-    }
-
-    #[test]
-    fn keeps_a_poi1_zone_given_as_it_is() {
-        let (plate, _fes, conduction) = plate();
-        let corner = mesh::poi1_from_nodes(&[plate.node(0, 0, 0).unwrap()]).unwrap();
-        let held = Dirichlet::new(&corner, &conduction, "T", RelationSense::Equality).unwrap();
-        assert!(held.imposed.same_object(&corner.get(0).unwrap()));
     }
 
     #[test]
@@ -403,10 +208,11 @@ mod tests {
         let fes = FiniteElementSpace::lagrange1(&bar).unwrap();
         let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 
-        let held = Dirichlet::new(&halves, &conduction, "T", RelationSense::Equality).unwrap();
+        let held =
+            Relations::dirichlet(&halves, &conduction, "T", RelationSense::Equality).unwrap();
         // One relation per distinct node: a, b, d.
         assert_eq!(distinct_nodes(&halves).len(), 3);
-        assert_eq!(held.imposed.read().cell_count(), 3);
+        assert_eq!(held.relation_count(), 3);
 
         // `b` is held once, so the system solves.
         let whole = conduction

@@ -136,12 +136,13 @@ use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::relations::Relations;
 use crate::models::symmetry::MaterialSymmetry;
 use crate::models::tensor::Kinematics;
 use crate::models::{
-    acoustic_fluid, bernoulli, boundary_transfer, contact, damage, dirichlet, elasticity, embedded,
-    fick, fluid_structure, flux, heat_conduction, interface_transfer, mpc, plasticity, radiation,
-    shell, timoshenko, truss, Constraint, MatrixKind, Physics, RelationSense, SubModelKind,
+    acoustic_fluid, bernoulli, boundary_transfer, contact, damage, elasticity, fick,
+    fluid_structure, flux, heat_conduction, interface_transfer, plasticity, radiation, shell,
+    timoshenko, truss, MatrixKind, Physics, RelationSense, SubModelKind,
 };
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -218,15 +219,10 @@ pub enum SubModel {
     /// Surface exchange with an imposed ambient (Robin / film) — see
     /// [`boundary_transfer::BoundaryTransfer`].
     BoundaryTransfer(boundary_transfer::BoundaryTransfer),
-    /// Dirichlet constraint via Lagrange multipliers — see
-    /// [`dirichlet::Dirichlet`].
-    Dirichlet(dirichlet::Dirichlet),
-    /// Multi-point constraint (linear relations) via Lagrange multipliers —
-    /// see [`mpc::Mpc`].
-    Mpc(mpc::Mpc),
-    /// Embedded (immersed) constraint tying immersed nodes to a host
-    /// interpolation — see [`embedded::Embedded`].
-    Embedded(embedded::Embedded),
+    /// Linear relations imposed through Lagrange multipliers — see
+    /// [`Relations`]; built by [`SubModel::dirichlet`], [`SubModel::mpc`] and
+    /// [`SubModel::embedded`].
+    Relations(Relations),
     /// Node-to-surface contact (unilateral, frictionless) — see
     /// [`contact::Contact`].
     Contact(contact::Contact),
@@ -307,9 +303,7 @@ impl SubModel {
         match self {
             SubModel::HeatConduction(p) => p,
             SubModel::BoundaryTransfer(p) => p,
-            SubModel::Dirichlet(p) => p,
-            SubModel::Mpc(p) => p,
-            SubModel::Embedded(p) => p,
+            SubModel::Relations(p) => p,
             SubModel::Contact(p) => p,
             SubModel::Truss(p) => p,
             SubModel::Elasticity(p) => p,
@@ -1001,7 +995,7 @@ impl SubModel {
     /// `sense` (default equality) turns the constraint unilateral (`u ≥ u_d` /
     /// `u ≤ u_d`), solved by the active-set operator
     /// [`solve`](crate::ops::solver::solve).
-    /// See [`dirichlet::Dirichlet::new`].
+    /// See [`Relations::dirichlet`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -1040,7 +1034,7 @@ impl SubModel {
         variable: &str,
         sense: RelationSense,
     ) -> Result<Self> {
-        Ok(SubModel::Dirichlet(dirichlet::Dirichlet::new(
+        Ok(SubModel::Relations(Relations::dirichlet(
             imposed_mesh,
             target,
             variable,
@@ -1057,7 +1051,7 @@ impl SubModel {
     /// multiplier node's `imposed` component (default `0`). `sense` (default
     /// equality) turns the relations unilateral
     /// (`Σ aₖ·uₖ ≥ g` / `≤ g`), solved by the active-set operator
-    /// [`solve`](crate::ops::solver::solve). See [`mpc::Mpc::new`].
+    /// [`solve`](crate::ops::solver::solve). See [`Relations::mpc`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -1090,7 +1084,7 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn mpc(terms: &[(&Mesh, &str, f64)], target: &Model, sense: RelationSense) -> Result<Self> {
-        Ok(SubModel::Mpc(mpc::Mpc::new(terms, target, sense)?))
+        Ok(SubModel::Relations(Relations::mpc(terms, target, sense)?))
     }
 
     /// Embedded (immersed) constraint sub-model: tie each node of `immersed` to
@@ -1101,8 +1095,9 @@ impl SubModel {
     /// computed once at build by locating the node in the host; each relation —
     /// one per immersed node and variable — gets a multiplier node of its own.
     /// `tol` is the location tolerance
-    /// ([`embedded::DEFAULT_TOL`] is `1e-6`). The right-hand side `g`
-    /// defaults to `0` (a rigid tie). See [`embedded::Embedded::new`].
+    /// ([`DEFAULT_TOL`](crate::models::embedded::DEFAULT_TOL) is `1e-6`). The
+    /// right-hand side `g` defaults to `0` (a rigid tie). See
+    /// [`Relations::embedded`].
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -1149,7 +1144,7 @@ impl SubModel {
         variables: Vec<String>,
         tol: f64,
     ) -> Result<Self> {
-        Ok(SubModel::Embedded(embedded::Embedded::new(
+        Ok(SubModel::Relations(Relations::embedded(
             immersed, host, target, variables, tol,
         )?))
     }
@@ -1336,8 +1331,8 @@ impl SubModel {
     /// ```
     pub fn multiplier_mesh(&self) -> Mesh {
         self.as_kind()
-            .as_constraint()
-            .map_or_else(Mesh::empty, |c| c.multiplier_mesh())
+            .relations()
+            .map_or_else(Mesh::empty, Relations::multiplier_mesh)
     }
 
     /// Build the constraint load (right-hand side) for this sub-model from a set
@@ -1352,11 +1347,9 @@ impl SubModel {
     /// relation gets its `g`, the others default to `0`. Union it into the global
     /// load with `|` (`load | constraint_rhs`).
     ///
-    /// A node **keys the relation it belongs to**: for `Dirichlet` the single
-    /// constrained node, for `Mpc` any of the relation's term nodes. The method
-    /// looks up that relation's multiplier node (via
-    /// [`Constraint::relations`]) and writes
-    /// `g` there. When a node participates in several relations (so node keying
+    /// A node **keys the relation it belongs to**: for `dirichlet` the single
+    /// constrained node, for `mpc` any of the relation's term nodes. The method
+    /// looks up that relation's multiplier node and writes `g` there. When a node participates in several relations (so node keying
     /// is ambiguous), key by index instead with
     /// [`constraint_rhs_by_index`](Self::constraint_rhs_by_index).
     ///
@@ -1397,26 +1390,28 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn constraint_rhs(&self, imposed: &[(NodeId, f64)]) -> Result<NodeField> {
-        let relations = self.constraint()?.relations();
+        let relations = self.relations()?;
 
         // Map each constrained term node → the index of its relation, marking
         // `None` as soon as a node keys two *distinct* relations (a
-        // multi-component `Embedded` node keys one relation per component, so it
+        // multi-component `embedded` node keys one relation per component, so it
         // is ambiguous here — the message points to the by-index variant).
         let mut node_to_rel: std::collections::HashMap<NodeId, Option<usize>> =
             std::collections::HashMap::new();
-        for (i, rel) in relations.iter().enumerate() {
-            for term in &rel.terms {
+        for r in 0..relations.relation_count() {
+            for term in relations.relation(r) {
                 node_to_rel
                     .entry(term.node)
                     .and_modify(|slot| {
-                        if *slot != Some(i) {
+                        if *slot != Some(r) {
                             *slot = None;
                         }
                     })
-                    .or_insert(Some(i));
+                    .or_insert(Some(r));
             }
         }
+        // Relation `r` is held by the `r`-th multiplier node.
+        let multipliers = relations.multipliers().read().connectivity().to_vec();
 
         // Resolve the requested (node, g) → (multiplier node, g).
         let mut values: std::collections::HashMap<NodeId, f64> = std::collections::HashMap::new();
@@ -1424,33 +1419,28 @@ impl SubModel {
             let idx = match node_to_rel.get(&node) {
                 None => {
                     return Err(PyrucastError::Message(format!(
-                        "constraint_rhs: node {node} is not constrained by this {}",
+                        "constraint_rhs: node {node} is in no relation of the {} sub-model",
                         self.as_kind().label()
                     )))
                 }
                 Some(None) => {
                     return Err(PyrucastError::Message(format!(
-                        "constraint_rhs: node {node} keys several relations of this {} — \
+                        "constraint_rhs: node {node} is in several relations of the {} sub-model — \
                          node keying is ambiguous, use constraint_rhs_by_index",
                         self.as_kind().label()
                     )))
                 }
                 Some(Some(i)) => *i,
             };
-            insert_relation_value(
-                &mut values,
-                relations[idx].multiplier_node,
-                g,
-                "constraint_rhs",
-            )?;
+            insert_relation_value(&mut values, multipliers[idx], g, "constraint_rhs")?;
         }
 
         self.multiplier_load(&values)
     }
 
     /// Like [`constraint_rhs`](Self::constraint_rhs) but each relation is keyed
-    /// by its **index** in [`Constraint::relations`]
-    /// order (`0`-based) rather than by a node — the way to reach a relation
+    /// by its **index** ([`Relations::relation`], `0`-based) rather than by a
+    /// node — the way to reach a relation
     /// whose nodes are shared with others, where node keying would be ambiguous.
     ///
     /// `imposed` is a set of `(relation_index, g)` pairs; the returned field and
@@ -1489,33 +1479,34 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn constraint_rhs_by_index(&self, imposed: &[(usize, f64)]) -> Result<NodeField> {
-        let relations = self.constraint()?.relations();
+        // Relation `r` is held by the `r`-th multiplier node.
+        let multipliers = self
+            .relations()?
+            .multipliers()
+            .read()
+            .connectivity()
+            .to_vec();
 
         let mut values: std::collections::HashMap<NodeId, f64> = std::collections::HashMap::new();
         for &(idx, g) in imposed {
-            let rel = relations.get(idx).ok_or_else(|| {
+            let &multiplier = multipliers.get(idx).ok_or_else(|| {
                 PyrucastError::Message(format!(
                     "constraint_rhs_by_index: relation index {idx} out of range (this \
                      constraint has {} relation(s))",
-                    relations.len()
+                    multipliers.len()
                 ))
             })?;
-            insert_relation_value(
-                &mut values,
-                rel.multiplier_node,
-                g,
-                "constraint_rhs_by_index",
-            )?;
+            insert_relation_value(&mut values, multiplier, g, "constraint_rhs_by_index")?;
         }
 
         self.multiplier_load(&values)
     }
 
-    /// Borrow this sub-model as a [`Constraint`](crate::models::Constraint) —
-    /// the shared entry check of the `constraint_rhs*` helpers.
-    fn constraint(&self) -> Result<&dyn Constraint> {
+    /// The relations of this sub-model — the shared entry check of the
+    /// `constraint_rhs*` helpers.
+    fn relations(&self) -> Result<&Relations> {
         let kind = self.as_kind();
-        kind.as_constraint().ok_or_else(|| {
+        kind.relations().ok_or_else(|| {
             PyrucastError::Message(format!(
                 "constraint_rhs: sub-model {} is not a constraint (it has no multipliers)",
                 kind.label()
@@ -1766,9 +1757,9 @@ impl SubModel {
         self.as_kind().physics()
     }
 
-    /// The kind of this sub-model, named — `"Dirichlet"`, `"Contact"`,
-    /// `"Elasticity"`… The question its natures cannot answer: a contact and a
-    /// Dirichlet on displacements are both constraint and mechanical.
+    /// The kind of this sub-model, named — `"Relations"`, `"Contact"`,
+    /// `"Elasticity"`… The question its natures cannot answer: a contact and
+    /// relations on displacements are both constraint and mechanical.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -1790,7 +1781,7 @@ impl SubModel {
     /// # let cible = pyrucast::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let d = SubModel::dirichlet(&impose, &cible, "T", RelationSense::Equality)?;
-    /// assert_eq!(d.label(), "Dirichlet");
+    /// assert_eq!(d.label(), "Relations");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn label(&self) -> &'static str {
@@ -2241,7 +2232,7 @@ impl Model {
     fn sole_constraint(&self) -> Result<Handle<SubModel>> {
         let mut found: Option<Handle<SubModel>> = None;
         for h in self {
-            if h.read().as_kind().as_constraint().is_some() {
+            if h.read().as_kind().relations().is_some() {
                 if found.is_some() {
                     return Err(PyrucastError::Message(
                         "constraint_rhs: model holds several constraint sub-models; call it \

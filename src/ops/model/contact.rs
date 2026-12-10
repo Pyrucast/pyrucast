@@ -92,7 +92,7 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool
 /// # use pyrucast::containers::node_field::NodeField;
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::{Constraint, IMPOSED};
+/// # use pyrucast::models::IMPOSED;
 /// # use pyrucast::ops::{mesh, model, node_field};
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// // A floor of two segments, A(0,0)–B(1,0)–C(2,0), its normal up (each
@@ -115,8 +115,8 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool
 /// #         .unwrap().value(mult, IMPOSED).unwrap()
 /// # };
 /// # let terms = |m: &pyrucast::containers::model::Model| -> Vec<_> {
-/// #     m.get(0).unwrap().read().as_kind().as_constraint().unwrap().relations()[0]
-/// #         .terms.iter().filter(|t| t.coefficient != 0.0).map(|t| t.node).collect()
+/// #     m.get(0).unwrap().read().as_kind().relations().unwrap().relation(0)
+/// #         .iter().filter(|t| t.coefficient != 0.0).map(|t| t.node).collect()
 /// # };
 /// // At u = 0, the contact as it was built: the gap is 1, on A–B.
 /// let rest = NodeField::empty();

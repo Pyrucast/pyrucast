@@ -462,11 +462,6 @@ pub(crate) fn hash_name(h: u64, name: &str) -> u64 {
     fnv(h, name.as_bytes())
 }
 
-/// Fold an `f64` into a running pair hash, by its bits.
-pub(crate) fn hash_f64(h: u64, v: f64) -> u64 {
-    fnv(h, &v.to_bits().to_le_bytes())
-}
-
 /// The two identities of one symmetric pair, from a hash of its content.
 ///
 /// Handed back **together** because they only mean anything together: no
@@ -474,8 +469,8 @@ pub(crate) fn hash_f64(h: u64, v: f64) -> u64 {
 /// `Half` from ever being minted by hand.
 ///
 /// `content` should fold in everything that distinguishes this pair from any
-/// other — both supports' nodes, the variable names, any coefficient — through
-/// [`hash_nodes`], [`hash_name`] and [`hash_f64`] starting from [`FNV_SEED`].
+/// other — both supports' nodes and the variable names — through
+/// [`hash_nodes`] and [`hash_name`] starting from [`FNV_SEED`].
 /// Two genuinely distinct pairs that hashed alike would be *rejected* by
 /// [`Matrix::symmetric`], never wrongly accepted: the error is to forget a
 /// symmetry, never to invent one.
