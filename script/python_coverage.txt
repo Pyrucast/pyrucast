@@ -12,4 +12,3 @@ mass_matrix
 node_values
 set_by_node
 sub_to_component
-tangent_matrix

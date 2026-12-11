@@ -100,7 +100,8 @@ model.plasticity_perfect model.plasticity_isotropic
 model.drucker_prager model.ottosen model.gurson
 model.creep_norton model.creep_lemaitre model.creep_blackburn
 model.viscoplasticity_chaboche model.viscoplasticity_lemaitre_chaboche
-model.mazars model.damage_tc model.damage_sic_sic}}
+model.mazars model.damage_tc model.damage_sic_sic
+model.mfront}}
 
 ### Barres, poutres et coques
 

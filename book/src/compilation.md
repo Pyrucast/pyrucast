@@ -229,8 +229,8 @@ lancent avant `mdbook build`).
 
 La vérification est découpée en **blocs indépendants**, chacun lançable seul :
 les cinq que `check_all` enchaîne (`check_format`, `check_rust`,
-`check_python`, `check_examples`, `check_doc`), et trois qu'il ne lance pas
-(`check_clippy`, `check_gmsh`, `check_medcoupling`). Deux enchaîneurs les
+`check_python`, `check_examples`, `check_doc`), et quatre qu'il ne lance pas
+(`check_clippy`, `check_gmsh`, `check_medcoupling`, `check_mfront`). Deux enchaîneurs les
 regroupent, `check_all` et `check_quick`. Chaque script existe en bash (`.sh`,
 Linux/macOS) et en PowerShell (`.ps1`, Windows), au comportement identique.
 
@@ -286,6 +286,11 @@ les paquets système `libglu1-mesa` et `libopengl0`.
 `check_medcoupling` suit la même règle pour l'interface MED. medcoupling n'est
 publié que pour Linux x86_64 et Windows : sur macOS, ce bloc ne peut pas
 tourner.
+
+`check_mfront` suit la même règle pour les [lois MFront](mecanique/mfront.md).
+Il compile les lois de `tests/python/mfront/`, et demande donc TFEL 5.1.0 ou
+plus récent : `mfront` dans le `PATH`, et ses bibliothèques dans
+`LD_LIBRARY_PATH` si TFEL n'est pas installé dans un répertoire du système.
 
 Deux remarques que ces chiffres appellent.
 

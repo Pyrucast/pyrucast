@@ -1,7 +1,7 @@
 //! The material row of one cell, read **by position** — the shape every
-//! constitutive law of the continuum receives.
+//! constitutive law written in pyrucast receives.
 //!
-//! One reader for the three families: a stateless law, a return-map law and a
+//! One reader for their three families: a stateless law, a return-map law and a
 //! direct-update law all get the same thing, because the question « where does
 //! this law's third material constant sit in this field? » was settled once for
 //! the zone, and has nothing to do with how the law integrates.

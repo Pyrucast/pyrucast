@@ -149,6 +149,7 @@ fn _pyrucast(m: &Bound<'_, PyModule>) -> PyResult<()> {
         models::elasticity::elasticity_py::elasticity,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(models::mfront::mfront_py::mfront, m)?)?;
     m.add_function(wrap_pyfunction!(
         models::plasticity::von_mises::plasticity_perfect_py::plasticity_perfect,
         m

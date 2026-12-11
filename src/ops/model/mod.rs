@@ -12,7 +12,7 @@
 //!   [`boundary_transfer()`], [`interface_transfer()`];
 //! - *loads* — [`flux()`], a load distributed over the model it feeds;
 //! - *solid mechanics* — [`elasticity()`], [`plasticity()`], [`damage()`]
-//!   and their named shorthands;
+//!   and their named shorthands, [`mfront()`] for a law of an MFront library;
 //! - *structural elements* — [`truss()`], [`bernoulli()`], [`timoshenko()`],
 //!   [`shell()`];
 //! - *constraints* — [`dirichlet()`], [`mpc()`], [`embedded()`],
@@ -79,6 +79,7 @@ pub use crate::models::damage::sic_sic::damage_sic_sic;
 pub use crate::models::elasticity::elasticity;
 pub use crate::models::fluid_structure::fluid_structure;
 pub use crate::models::flux::flux;
+pub use crate::models::mfront::mfront;
 pub use crate::models::plasticity::drucker_prager::drucker_prager;
 pub use crate::models::plasticity::gurson::gurson;
 pub use crate::models::plasticity::ottosen::ottosen;

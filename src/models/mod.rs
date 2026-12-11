@@ -56,6 +56,7 @@ pub mod frame3d;
 pub mod interface_transfer;
 pub mod kernel;
 pub mod mean_value;
+pub mod mfront;
 pub mod mpc;
 pub mod plasticity;
 pub mod radiation;

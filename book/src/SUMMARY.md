@@ -34,6 +34,7 @@
     - [Fluage et viscoplasticité](mecanique/fluage.md)
     - [Endommagement de Mazars](mecanique/mazars.md)
     - [Damage TC, SiC/SiC et Gurson](mecanique/endommagement.md)
+    - [Lois MFront](mecanique/mfront.md)
     - [Poutre d'Euler-Bernoulli](mecanique/bernoulli.md)
     - [Poutre de Timoshenko](mecanique/timoshenko.md)
     - [Coques](mecanique/coques.md)

@@ -95,6 +95,7 @@ physique ; ce que chacune sait assembler est résumé dans
 | `elasticity(fes, cinématique, symétrie, mesure)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Élasticité](mecanique/elasticite.md), [orthotropie](mecanique/orthotropie.md) |
 | `plasticity_perfect`, `plasticity_isotropic`, `drucker_prager`, `ottosen`, `gurson`, `creep_norton`, `creep_blackburn`, `creep_lemaitre`, `viscoplasticity_chaboche`, `viscoplasticity_lemaitre_chaboche` `(fes, cinématique, mesure)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Plasticité](mecanique/plasticite.md), [lois d'écoulement](mecanique/lois-plastiques.md), [fluage](mecanique/fluage.md) |
 | `mazars`, `damage_tc`, `damage_sic_sic` `(fes, cinématique, mesure)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Mazars](mecanique/mazars.md), [lois d'endommagement](mecanique/endommagement.md) |
+| `mfront(fes, cinématique, bibliothèque, loi, mesure, symmetrize_tangent)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Lois MFront](mecanique/mfront.md) |
 | `truss(fes, mesure)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Barre](mecanique/truss.md) |
 | `bernoulli(fes)`, `timoshenko(fes)` | 1-D : `w, theta` ; plan : `u_x, u_y, r_z` ; espace : `u_x…u_z, r_x…r_z` | `f_w, m_theta` ; `f_x, f_y, m_z` ; `f_x…f_z, m_x…m_z` | [Euler-Bernoulli](mecanique/bernoulli.md), [Timoshenko](mecanique/timoshenko.md) |
 | `shell(fes, formulation, symétrie)` | `u_x…u_z, r_x…r_z` | `f_x…f_z, m_x…m_z` | [Coques](mecanique/coques.md) |
@@ -106,8 +107,9 @@ physique ; ce que chacune sait assembler est résumé dans
 | `mean_value(nœuds, cible, variable, sens)` | `lambda` | `imposed` | [Valeur moyenne](contraintes/valeur-moyenne.md) |
 | `contact(esclave, maître, cible, smooth_normals)` | `lambda` | `imposed` | [Contact](contraintes/contact.md) |
 
-`symétrie` (`"isotropic"`), `mesure` (`"linear"`), `sens` (`"="`), `tol` et
-`smooth_normals` (`False`) ont une valeur par défaut. Une poutre lit sa configuration (1-D, plan, espace) sur
+`symétrie` (`"isotropic"`), `mesure` (`"linear"`), `sens` (`"="`), `tol`,
+`smooth_normals` (`False`) et `symmetrize_tangent` (`False`) ont une valeur par
+défaut. Une poutre lit sa configuration (1-D, plan, espace) sur
 le maillage. Les composantes matériau dépendent de la physique et de ses
 options : `sub.material_components()` les donne.
 

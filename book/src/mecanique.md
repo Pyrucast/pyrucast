@@ -19,6 +19,8 @@ déplacement) et une loi qui change :
 - [Endommagement de Mazars](mecanique/mazars.md) ;
 - [Autres lois d'endommagement](mecanique/endommagement.md) — Damage TC,
   SiC/SiC, Gurson ;
+- [Lois MFront](mecanique/mfront.md) — `mfront`, une loi compilée hors de
+  pyrucast ;
 - [Grandes transformations](mecanique/grandes-transformations.md) — les mesures
   de déformation `green_lagrange` et `hencky`.
 
@@ -39,22 +41,22 @@ Une loi de milieu continu se déclare par
 
 | `kinematics` | espace | composantes de la déformation et de la contrainte |
 |---|---|---|
-| `"plane_stress"` | 2-D, \\(\sigma_{zz} = 0\\) | `xx`, `yy`, `xy` |
-| `"plane_strain"` | 2-D, \\(\varepsilon_{zz} = 0\\) | `xx`, `yy`, `xy` |
+| `"plane_stress"` | 2-D, \\(\sigma_{zz} = 0\\) | `xx`, `yy`, `zz`, `xy` |
+| `"plane_strain"` | 2-D, \\(\varepsilon_{zz} = 0\\) | `xx`, `yy`, `zz`, `xy` |
 | `"axisymmetric"` | 2-D, plan méridien d'un solide de révolution | `xx`, `yy`, `zz`, `xy`, où `zz` est l'orthoradiale \\(\theta\theta\\) |
 | `"full_3d"` | 3-D | `xx`, `yy`, `zz`, `yz`, `xz`, `xy` |
 
 L'axisymétrie demande des `Coords` de révolution
 (voir [Coordonnées](coords.md#repère-de-révolution)), et réciproquement : un
-modèle plan est refusé sur une géométrie de révolution. La déformation suit la
-convention de l'ingénieur : le glissement \\(\gamma_{xy} = 2\varepsilon_{xy}\\)
-est rangé dans `eps_xy`.
+modèle plan est refusé sur une géométrie de révolution. Un champ porte la vraie
+composante : `eps_xy` vaut \\(\varepsilon_{xy}\\), la moitié du glissement
+\\(\gamma_{xy}\\).
 
 Les lois plastiques et de fluage intègrent leur état en 3-D, quelle que soit
-la cinématique, et rendent en plus de la contrainte la déformation totale et,
-pour les modèles plans, `sigma_zz`. La sortie d'un pas de toute loi non
+la cinématique, et rendent en plus de la contrainte la déformation totale. La sortie d'un pas de toute loi non
 linéaire est complète : elle sert telle quelle de `start` au pas suivant.
 
 Le matériau accepte deux composantes facultatives : `rho` (la masse) et
 `alpha` (la dilatation thermique, lue par
-`pyrucast.element_field.thermal_strain`).
+`pyrucast.element_field.thermal_strain`). Une [loi MFront](mecanique/mfront.md)
+n'accepte que `rho` : elle calcule sa dilatation elle-même.

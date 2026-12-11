@@ -164,7 +164,9 @@ relève de `StatelessLawKind` ; une loi viscoélastique, de
 
 Chaque énuméré est une famille de [`Continuum`](#une-physique-plusieurs-variantes),
 une variante de `Law`, et répond au continuum par le trait `LawKind` : une loi
-de plus dans une famille ne touche ni `Law` ni `LawKind`.
+de plus dans une famille ne touche ni `Law` ni `LawKind`. La quatrième variante,
+`Law::MFront`, n'a pas d'énuméré : la loi est dans une bibliothèque, et une
+[loi MFront](mecanique/mfront.md) de plus ne demande aucun code ici.
 
 Tout le reste est générique et **ne change pas**.
 

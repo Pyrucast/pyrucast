@@ -70,8 +70,9 @@ testpaths = ["tests/python"]
 # Un développeur qui n'y touche pas n'a pas à installer gmsh ; `check_gmsh.sh`
 # les rattrape avec `pytest -m gmsh` (l'option de la ligne de commande
 # l'emporte sur celle-ci).
-addopts = "--continue-on-collection-errors -m \"not gmsh and not medcoupling\""
+addopts = "--continue-on-collection-errors -m \"not gmsh and not medcoupling and not mfront\""
 markers = [
     "gmsh: exige le module gmsh installé — lancé par script/check_gmsh.sh",
     "medcoupling: exige le module medcoupling installé — lancé par script/check_medcoupling.sh",
+    "mfront: exige le compilateur mfront (TFEL >= 5.1.0) — lancé par script/check_mfront.sh",
 ]

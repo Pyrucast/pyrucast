@@ -141,6 +141,7 @@ use crate::handle::Handle;
 use crate::models::beam::Beam;
 use crate::models::continuum::{Continuum, Law};
 use crate::models::elasticity::law::ElasticLaw;
+use crate::models::mfront::MFrontLaw;
 use crate::models::relations::Relations;
 use crate::models::scalar_diffusion::{Quantity, ScalarDiffusion};
 use crate::models::symmetry::MaterialSymmetry;
@@ -216,7 +217,8 @@ pub enum SubModel {
     /// Truss / bar (axial-force) element — see [`truss::Truss`].
     Truss(truss::Truss),
     /// A continuum (2-D plane / axisymmetric / 3-D solid) under one law:
-    /// elasticity, plasticity or damage — see [`Continuum`] and [`Law`].
+    /// elasticity, plasticity, damage or a law compiled by MFront — see
+    /// [`Continuum`] and [`Law`].
     Continuum(Continuum),
     /// A beam, in a 1-D, plane or space configuration read from the mesh:
     /// Timoshenko, or Bernoulli without shear — see [`Beam`].
@@ -928,6 +930,42 @@ impl SubModel {
             strain_measure,
             MaterialSymmetry::Isotropic,
             Law::Damage(law),
+        )?))
+    }
+
+    /// The law `behaviour` of the MFront library `library`, opened here — see
+    /// [`MFrontLaw::load`], and [`Continuum::new`] for the rest. The symmetry of
+    /// the material is the one the library declares.
+    ///
+    /// ```no_run
+    /// # use pyrucast::containers::finite_element_space::SubFiniteElementSpace;
+    /// # use pyrucast::containers::model::SubModel;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # fn zone() -> Handle<SubFiniteElementSpace> { unimplemented!() }
+    /// let m = SubModel::mfront(
+    ///     zone(), Kinematics::PlaneStrain, "src/libBehaviour.so", "Norton",
+    ///     StrainMeasure::Linear, false)?;
+    /// assert!(m.has_behavior());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn mfront(
+        fespace: Handle<SubFiniteElementSpace>,
+        kinematics: Kinematics,
+        library: &str,
+        behaviour: &str,
+        strain_measure: StrainMeasure,
+        symmetrize_tangent: bool,
+    ) -> Result<Self> {
+        let law = MFrontLaw::load(library, behaviour, kinematics, symmetrize_tangent)?;
+        let symmetry = law.symmetry();
+        Ok(SubModel::Continuum(Continuum::new(
+            fespace,
+            kinematics,
+            strain_measure,
+            symmetry,
+            Law::MFront(law),
         )?))
     }
 

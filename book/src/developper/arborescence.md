@@ -87,7 +87,7 @@ src/
 │   ├── acoustic_fluid.rs   # fluide acoustique en pression et potentiel (p, φ)
 │   ├── fluid_structure.rs  # paroi mouillée : la masse ρ_f ∫ N n N entre u et φ
 │   ├── continuum/          # LA physique continue, qui tient une loi de l'une
-│   │   │                   #   des trois familles mécaniques
+│   │   │                   #   des quatre familles mécaniques
 │   │   ├── mod.rs          #     Continuum, Law, LawKind + les noyaux K, M, Kg, Kt
 │   │   ├── voigt.rs        #     nomenclature ε / σ / D_alg, lecture par indice
 │   │   ├── elastic.rs      #     l'opérateur élastique (D, λ, μ) — prédicteur
@@ -108,6 +108,7 @@ src/
 │   ├── damage/
 │   │   ├── law.rs          #     DamageLaw (identité) + DirectUpdateLawKind
 │   │   └── mazars.rs, damage_tc.rs, sic_sic.rs
+│   ├── mfront.rs           # la famille MFront : une loi lue dans une bibliothèque
 │   ├── beam.rs             # LA physique de poutre : Timoshenko, et Bernoulli
 │   │                       #   sans cisaillement
 │   ├── frame.rs            #   ses noyaux en configuration plane (portique)

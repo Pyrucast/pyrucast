@@ -107,6 +107,7 @@ __all__ = [
     "merge",
     "merge_nodes",
     "merge_triangles",
+    "mfront",
     "mpc",
     "orient",
     "ottosen",
@@ -8853,6 +8854,59 @@ def merge_triangles(mesh: Mesh) -> Mesh:
     # Raises
     
     `RuntimeError` if `mesh` is not 2-D, or has no surface cells (TRI3/QUA4).
+    """
+
+def mfront(fespace: FiniteElementSpace, kinematics: builtins.str, library: builtins.str, behaviour: builtins.str, strain_measure: builtins.str = 'linear', symmetrize_tangent: builtins.bool = False) -> Model:
+    r"""
+    A law compiled by MFront, spanning every subspace of `fespace`.
+    
+    The law is read in a shared library, which
+    `mfront --obuild --interface=generic Norton.mfront` writes (TFEL 5.1.0 or
+    later). Same unknowns as `pyrucast.model.elasticity`.
+    
+    The material takes the names of the MFront file: its properties
+    (`YoungModulus`, …) and its external variables (`Temperature`, …), given at
+    the end of the step; those of the start of the step are read in the state.
+    `rho` is optional, for a mass matrix.
+    
+    The state carries the stress and the strain under the names of every continuum
+    law, the internal variables under their MFront names — a tensor component by
+    component, `ElasticStrain_xx` … `ElasticStrain_xy` —, the external variables,
+    and the energies the law computes (`StoredEnergy`, `DissipatedEnergy`).
+    
+    `dt` is required to integrate the law and to assemble its tangent: a library
+    does not say whether its law depends on the rate.
+    
+    # Parameters
+    
+    - `fespace`: the FE space; one sub-model per subspace.
+    - `kinematics`: `"plane_stress"`, `"plane_strain"` or `"axisymmetric"` on a
+      2-D space, `"full_3d"` (also `"solid"`) on a 3-D one; the law must have been
+      compiled for the matching hypothesis of MFront.
+    - `library`: the shared library, a path or a name the system searches for.
+      **Opening it runs its code**: give one that MFront wrote. After compiling the
+      law again, restart Python.
+    - `behaviour`: the name of the law in the library.
+    - `strain_measure`: the strain the law reads: `"linear"` (small strains, the
+      default), `"green_lagrange"` (large rotations) or `"hencky"` (large plastic
+      strains); the stress it writes is the dual, named after it (`sigma_*`,
+      `S_*`, `T_*`).
+    - `symmetrize_tangent`: `True` replaces the consistent tangent by its symmetric
+      part, which a Cholesky factorises. `False`, the default, keeps the tangent of
+      MFront, factorised by LU.
+    
+    # Returns
+    
+    A `Model` with one sub-model per subspace of `fespace`; the material is
+    supplied at assembly time.
+    
+    # Raises
+    
+    - `ValueError` for an unknown `kinematics` or `strain_measure`.
+    - `RuntimeError` if the library or the law cannot be opened, if the law was not
+      compiled for this `kinematics`, if it is not the law of a continuum (a
+      cohesive zone, a point-wise model), or if `kinematics` does not match the
+      space.
     """
 
 def mpc(terms: typing.Sequence[tuple[Mesh, builtins.str, builtins.float]], target: Model, sense: builtins.str = '=') -> Model:

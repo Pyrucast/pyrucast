@@ -128,6 +128,7 @@ différences finies sur sa loi ; « aucune » qu'elle refuse la demande.
 | [`drucker_prager`, `ottosen`](mecanique/lois-plastiques.md), [`gurson`](mecanique/endommagement.md) | avec comportement | élastique | oui | oui | perturbation |
 | [`creep_norton`, `creep_blackburn`, `creep_lemaitre`, `viscoplasticity_chaboche`, `viscoplasticity_lemaitre_chaboche`](mecanique/fluage.md) | avec comportement | élastique | oui | oui | perturbation |
 | [`mazars`](mecanique/mazars.md), [`damage_tc`, `damage_sic_sic`](mecanique/endommagement.md) | avec comportement | non endommagée | oui | oui | aucune |
+| [`mfront`](mecanique/mfront.md) | avec comportement | opérateur élastique de la loi | oui | oui | celle de la loi |
 | [`truss`](mecanique/truss.md) | avec comportement | oui | oui | oui | = raideur |
 | [`bernoulli`](mecanique/bernoulli.md), [`timoshenko`](mecanique/timoshenko.md) | avec comportement | oui | oui | oui, sauf en 1-D | = raideur |
 | [`shell`](mecanique/coques.md) | avec comportement | oui | translations `ρh` | — | = raideur |

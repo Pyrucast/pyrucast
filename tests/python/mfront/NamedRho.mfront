@@ -1,0 +1,16 @@
+@DSL DefaultDSL;
+@Behaviour NamedRho;
+@Description {
+  A law whose modulus is named as the density of pyrucast.
+}
+@ModellingHypotheses {".+"};
+
+@ProvidesSymmetricTangentOperator;
+@MaterialProperty stress rho;
+
+@Integrator {
+  sig = rho * (eto + deto);
+  if (computeTangentOperator_) {
+    Dt = rho * Stensor4::Id();
+  }
+}

@@ -1,0 +1,15 @@
+@DSL DefaultDSL;
+@Behaviour Elasticity;
+@Description {
+  Isotropic linear elasticity.
+}
+@ModellingHypotheses {".+"};
+@RequireStiffnessTensor<Altered>;
+@ProvidesSymmetricTangentOperator;
+
+@Integrator {
+  sig = D * (eto + deto);
+  if (computeTangentOperator_) {
+    Dt = D;
+  }
+}

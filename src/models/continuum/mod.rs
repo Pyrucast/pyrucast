@@ -1,5 +1,4 @@
-//! The **continuum in small strains** — the modelling three mechanical law
-//! families stand on.
+//! The **continuum** — the modelling the four mechanical law families stand on.
 //!
 //! A physics of the continuum is two independent things: *how the medium is
 //! discretised* — the strain-displacement operator `B`, the Voigt nomenclature,
@@ -7,8 +6,9 @@
 //! *which constitutive law* runs at the Gauss point. A [`Continuum`] holds
 //! both: the modelling is written here once, and the law is a [`Law`], one
 //! variant per family — [`elasticity`](crate::models::elasticity),
-//! [`plasticity`](crate::models::plasticity) and
-//! [`damage`](crate::models::damage), each in its own module, where it answers
+//! [`plasticity`](crate::models::plasticity),
+//! [`damage`](crate::models::damage) and the laws compiled by
+//! [`mfront`](crate::models::mfront), each in its own module, where it answers
 //! what only the law knows.
 //!
 //! ## Axes
@@ -38,6 +38,7 @@ use crate::models::elasticity::law::ElasticLaw;
 use crate::models::kernel::{
     gradient_matrix, value_matrix, GradientCoefficient, MAX_CELL_DOFS, MAX_CELL_NODES,
 };
+use crate::models::mfront::MFrontLaw;
 use crate::models::plasticity::law::PlasticLaw;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::tensor::{dual_name, primal_name};
@@ -544,6 +545,7 @@ impl Continuum {
                     Law::Elastic(law) => law.elastic(self, &lay.material, row, d),
                     Law::Plastic(law) => law.elastic(self, &lay.material, row, d),
                     Law::Damage(law) => law.elastic(self, &lay.material, row, d),
+                    Law::MFront(law) => law.elastic(self, &lay.material, row, d),
                 }
             },
             ke,
@@ -907,7 +909,7 @@ impl Continuum {
 /// # use pyrucast::models::damage::law::DamageLaw;
 /// # use pyrucast::models::elasticity::law::ElasticLaw;
 /// # use pyrucast::models::plasticity::law::PlasticLaw;
-/// // One enum for the three families: the continuum around it is the same.
+/// // One enum for every family: the continuum around it is the same.
 /// let laws = [
 ///     Law::Elastic(ElasticLaw::Linear),
 ///     Law::Plastic(PlasticLaw::Isotropic),
@@ -915,7 +917,7 @@ impl Continuum {
 /// ];
 /// assert!(matches!(laws[1], Law::Plastic(_)));
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Law {
     /// Elasticity.
     Elastic(ElasticLaw),
@@ -923,6 +925,8 @@ pub enum Law {
     Plastic(PlasticLaw),
     /// Damage.
     Damage(DamageLaw),
+    /// A law compiled by MFront.
+    MFront(MFrontLaw),
 }
 
 impl Law {
@@ -934,6 +938,7 @@ impl Law {
             Self::Elastic(law) => law,
             Self::Plastic(law) => law,
             Self::Damage(law) => law,
+            Self::MFront(law) => law,
         }
     }
 }
@@ -1323,6 +1328,7 @@ impl BehaviorSubModel for Continuum {
             Law::Elastic(law) => law.integrate(self, lay, start, end, material, dt, out),
             Law::Plastic(law) => law.integrate(self, lay, start, end, material, dt, out),
             Law::Damage(law) => law.integrate(self, lay, start, end, material, dt, out),
+            Law::MFront(law) => law.integrate(self, lay, start, end, material, dt, out),
         }
     }
 
@@ -1341,6 +1347,7 @@ impl BehaviorSubModel for Continuum {
             Law::Elastic(law) => law.tangent(self, lay, start, end, material, dt, d),
             Law::Plastic(law) => law.tangent(self, lay, start, end, material, dt, d),
             Law::Damage(law) => law.tangent(self, lay, start, end, material, dt, d),
+            Law::MFront(law) => law.tangent(self, lay, start, end, material, dt, d),
         }
     }
 }
