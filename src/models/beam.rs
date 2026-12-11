@@ -19,8 +19,36 @@
 //! | 3-D | six | the axial, the torsion, and bending about **two** axes |
 //!
 //! The material and the section forces differ between the *theories*, not the
-//! configurations, so each theory declares its own — Bernoulli asks for neither
-//! `G` nor `A_s`, and reports no shear force.
+//! configurations: [`Beam`] declares them by its `shear` — without shear, it
+//! asks for no `A_s` and reports no shear force.
+//!
+//! ## One physics, two theories
+//!
+//! Euler-Bernoulli is Timoshenko without shear: plane sections stay plane, and
+//! **normal** to the deflected axis, so the section rotation is the slope and
+//! no transverse shear exists. [`Beam`] is the exact Timoshenko element, and
+//! its `shear` says whether the section deforms in shear:
+//!
+//! | | `shear = false` (Bernoulli) | `shear = true` (Timoshenko) |
+//! |---|---|---|
+//! | interpolation | `HERMITE3` | `MODEL_EMBEDDED` |
+//! | material 1-D | `E, I` | `E, I, G, A_s` |
+//! | material 2-D | `E, A, I` | `E, A, I, G, A_s` |
+//! | material 3-D | `E, A, I_y, I_z, J, G` | `+ A_sy, A_sz` |
+//! | section forces | `M` / `N, M` / `N, M_y, M_z, T` | `+ V` (`V_y, V_z` in 3-D) and `Φ` |
+//!
+//! Bernoulli is **not** reached by a shear area of infinity: in floating point
+//! the shear term would then dominate the stiffness by many orders of magnitude
+//! and the bending response drown in it — shear locking, arrived at from the
+//! other side. Without shear, the kernels receive no shear compliance at all
+//! (`None`), and `Φ = 0` exactly.
+//!
+//! The interpolation follows `shear` for the **other** operators: the beam's
+//! own kernels read no basis. `HERMITE3` carries the cubic Hermite basis, which
+//! is the exact interpolation when `Φ = 0`, so a distributed load, a gradient or
+//! an integral work on it. With shear the interpolation depends on the material
+//! through `Φ`, so no space can tabulate it, and the space declares
+//! `MODEL_EMBEDDED`.
 //!
 //! ## The bending block
 //!
@@ -43,9 +71,17 @@
 //! [`ModelEmbedded`](crate::atoms::Interpolation::ModelEmbedded) — the
 //! formulation owns its interpolation — and this file is where it is owned.
 
+use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
+use crate::containers::field::ABSENT_COMPONENT;
+use crate::containers::finite_element_space::SubFiniteElementSpace;
+use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
-use crate::models::CellGeom;
+use crate::handle::Handle;
+use crate::models::{
+    frame, frame3d, no_kernel, owned_components, BehaviorRules, BehaviorSubModel, CellGeom,
+    ElementLayout, KernelState, MatrixKind, Physics, StrainOperator, SubModelKind, ZoneLayout,
+};
 use serde::{Deserialize, Serialize};
 
 /// Which configuration a beam is in — the kinematics, not the theory.
@@ -640,9 +676,577 @@ fn local_axes(d: [f64; 3]) -> [[f64; 3]; 3] {
     [x, y, z]
 }
 
+// ─── The physics ────────────────────────────────────────────────────────────
+
+/// The theory's name, which is the sub-model's label: Timoshenko with shear,
+/// Bernoulli without.
+fn theory(shear: bool) -> &'static str {
+    if shear {
+        "Timoshenko"
+    } else {
+        "Bernoulli"
+    }
+}
+
+/// The material a configuration needs: the shear compliance `G·A_s` is what
+/// the shear adds. Without shear, no `A_s` — asking for a constant the theory
+/// does not use is a way of inviting the wrong one; `G` stays in 3-D, for the
+/// torsion.
+fn material_of(model: BeamModel, shear: bool) -> &'static [&'static str] {
+    match (model, shear) {
+        (BeamModel::Planar1d, false) => &["E", "I"],
+        (BeamModel::Frame2d, false) => &["E", "A", "I"],
+        (BeamModel::Frame3d, false) => &["E", "A", "I_y", "I_z", "J", "G"],
+        (BeamModel::Planar1d, true) => &["E", "I", "G", "A_s"],
+        (BeamModel::Frame2d, true) => &["E", "A", "I", "G", "A_s"],
+        (BeamModel::Frame3d, true) => &["E", "A", "I_y", "I_z", "J", "G", "A_sy", "A_sz"],
+    }
+}
+
+/// The section forces of a configuration, paired by position with
+/// [`BeamModel::strains`]: the shear force of each bending plane closes the
+/// list.
+fn forces_of(model: BeamModel) -> &'static [&'static str] {
+    match model {
+        BeamModel::Planar1d => &["M", "V"],
+        BeamModel::Frame2d => &["N", "M", "V"],
+        BeamModel::Frame3d => &["N", "M_y", "M_z", "T", "V_y", "V_z"],
+    }
+}
+
+/// The shear ratios the state carries beside the section forces — one per
+/// bending plane, `Φ = 12EI/(G·A_s·L²)`.
+fn shear_ratios_of(model: BeamModel) -> &'static [&'static str] {
+    match model {
+        BeamModel::Frame3d => &["phi_y", "phi_z"],
+        _ => &["phi"],
+    }
+}
+
+/// A beam on `SEG2` cells: the exact element of Timoshenko, which is
+/// Bernoulli's when the section does not deform in shear (`Φ = 0`).
+///
+/// ```
+/// # use pyrucast::aggregate::Aggregate;
+/// # use pyrucast::atoms::{ElementType, Interpolation, Node};
+/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::models::beam::Beam;
+/// # use pyrucast::models::SubModelKind;
+/// # let coords = Handle::new(Coords::new(1).unwrap());
+/// # let n: Vec<Node> = [[0.0], [2.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
+/// # sm.add_cell(&[n[0].id(), n[1].id()])?;
+/// # let mesh = Mesh::from_submesh(sm);
+/// let hermite = FiniteElementSpace::new(&mesh, Interpolation::Hermite3)?;
+/// let embedded = FiniteElementSpace::new(&mesh, Interpolation::ModelEmbedded)?;
+/// // Without shear: Bernoulli, on the Hermite basis, with neither `G` nor `A_s`.
+/// let bernoulli = Beam::new(hermite.get(0)?, false)?;
+/// assert_eq!(bernoulli.material_components(), ["E", "I"]);
+/// // With shear: the exact beam, whose interpolation depends on the material
+/// // through Φ, so it belongs to the formulation, not to the space.
+/// let timoshenko = Beam::new(embedded.get(0)?, true)?;
+/// assert_eq!(timoshenko.material_components(), ["E", "I", "G", "A_s"]);
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Beam {
+    fespace: Handle<SubFiniteElementSpace>,
+    model: BeamModel,
+    /// Whether the section deforms in shear (Timoshenko) or not (Bernoulli,
+    /// `Φ = 0`).
+    shear: bool,
+}
+
+impl Beam {
+    /// A beam on `fespace`, with or without `shear`. The configuration follows
+    /// the dimension of the mesh. Refuses a cell other than `SEG2`, an
+    /// axisymmetric space, and an interpolation that does not match `shear`:
+    /// `HERMITE3` without shear, `MODEL_EMBEDDED` with it.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Interpolation, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::beam::Beam;
+    /// # let coords = Handle::new(Coords::new(1).unwrap());
+    /// # let n: Vec<Node> = [[0.0], [2.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # sm.add_cell(&[n[0].id(), n[1].id()])?;
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// let hermite = FiniteElementSpace::new(&mesh, Interpolation::Hermite3)?;
+    /// let embedded = FiniteElementSpace::new(&mesh, Interpolation::ModelEmbedded)?;
+    /// // The Hermite basis is Bernoulli's: the other operators (a distributed
+    /// // load, a gradient) use it, and a beam without shear keeps it for them.
+    /// assert!(Beam::new(embedded.get(0)?, false).is_err());
+    /// // With shear, the basis depends on the material through Φ: no space
+    /// // tabulates it, not even the Hermite one.
+    /// assert!(Beam::new(hermite.get(0)?, true).is_err());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn new(fespace: Handle<SubFiniteElementSpace>, shear: bool) -> Result<Self> {
+        let label = theory(shear);
+        let (space_dim, et, axisymmetric, interpolation) = {
+            let s = fespace.read();
+            (
+                s.space_dim(),
+                s.element_type(),
+                s.is_axisymmetric(),
+                s.interpolation(),
+            )
+        };
+        if et != ElementType::SEG2 {
+            return Err(PyrucastError::Message(format!(
+                "{label}: a beam needs SEG2 elements, got {et}"
+            )));
+        }
+        if shear && !interpolation.is_model_embedded() {
+            return Err(PyrucastError::Message(format!(
+                "Timoshenko: this element is the exact beam, whose interpolation is \
+                 cubic/quadratic and depends on the material through Φ = 12EI/(G·A_s·L²) — it is \
+                 owned by the formulation, not by the space. Build the subspace with \
+                 `Interpolation::ModelEmbedded`; got {interpolation}."
+            )));
+        }
+        if !shear && !interpolation.is_hermite() {
+            return Err(PyrucastError::Message(format!(
+                "Bernoulli: the beam interpolates its deflection with cubic Hermite functions, so \
+                 it needs a HERMITE3 subspace — got {interpolation}. Build it with \
+                 `FiniteElementSpace::new(&mesh, Interpolation::Hermite3)`. A Lagrange subspace \
+                 would carry a linear deflection, whose curvature is identically zero."
+            )));
+        }
+        if axisymmetric {
+            return Err(PyrucastError::Message(format!(
+                "{label}: a segment in a meridian plane is a shell of revolution, not a beam"
+            )));
+        }
+        let model = BeamModel::from_space_dim(space_dim)
+            .map_err(|e| PyrucastError::Message(format!("{label}: {e}")))?;
+        Ok(Self {
+            fespace,
+            model,
+            shear,
+        })
+    }
+
+    /// How many of the configuration's section forces and strains the theory
+    /// keeps: all of them with shear; without, it stops before the shear of
+    /// each bending plane.
+    fn section_count(&self) -> usize {
+        let all = self.model.strains().len();
+        if self.shear {
+            all
+        } else {
+            all - shear_ratios_of(self.model).len()
+        }
+    }
+}
+
+impl SubModelKind for Beam {
+    fn label(&self) -> &'static str {
+        theory(self.shear)
+    }
+
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
+    }
+
+    fn primal_vars(&self) -> Vec<String> {
+        owned_components(self.model.primal())
+    }
+
+    fn dual_vars(&self) -> Vec<String> {
+        owned_components(self.model.dual())
+    }
+
+    fn physics(&self) -> &'static [Physics] {
+        &[Physics::Mechanical]
+    }
+
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
+        Some(self)
+    }
+
+    /// The beam model: 1-D, plane or space frame.
+    fn detail(&self) -> String {
+        self.model.to_string()
+    }
+
+    fn material_components(&self) -> Vec<String> {
+        owned_components(material_of(self.model, self.shear))
+    }
+
+    /// `rho` for the mass, and — in the 1-D configuration — the full area `A`,
+    /// which only the mass needs (the stiffness uses the shear area, or none).
+    fn optional_material_components(&self) -> &'static [&'static str] {
+        match self.model {
+            BeamModel::Planar1d => &["A", "rho"],
+            _ => &["rho"],
+        }
+    }
+
+    /// The beam's geometric stiffness reads its axial force.
+    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
+        match kind {
+            MatrixKind::Geometric => vec!["N".to_string()],
+            _ => Vec::new(),
+        }
+    }
+
+    fn matrices(&self) -> &'static [MatrixKind] {
+        match self.model {
+            // The geometric stiffness needs an axial force to be stiffened by,
+            // which a pure-bending configuration does not have.
+            BeamModel::Planar1d => &[MatrixKind::Stiffness, MatrixKind::Mass],
+            _ => &[
+                MatrixKind::Stiffness,
+                MatrixKind::Mass,
+                MatrixKind::Geometric,
+            ],
+        }
+    }
+
+    /// A linear section law: the consistent tangent **is** the elastic stiffness.
+    fn tangent_is_stiffness(&self) -> bool {
+        true
+    }
+
+    fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => self.element_stiffness(&geoms[0], material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(&geoms[0], material, lay, ke),
+            (MatrixKind::Geometric, KernelState::State(state)) => {
+                self.element_geometric(&geoms[0], lay, state, ke)
+            }
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+
+    /// Internal forces `f = ∫ Bᵀ σ dx` — the **transpose** of the very `B` the
+    /// beam's deformation operator applies ([`b_into`]), integrated against
+    /// the section forces.
+    ///
+    /// The read list is the behaviour's own output, in its own order: the
+    /// section forces first, conjugate to the leading rows of `B`, then the
+    /// shear ratios its interpolation is built on. Without shear it stops where
+    /// the section forces do: `Φ = 0`, so the shear rows of `B` vanish, and the
+    /// beam reports no shear force to weigh them with.
+    fn internal_force_reads(&self) -> Vec<String> {
+        BehaviorSubModel::behavior_output_components(self)
+    }
+
+    fn internal_force_element(
+        &self,
+        geoms: &[CellGeom],
+        stress: &SubElementField,
+        lay: &[u32],
+        _material: &SubElementField,
+        _mat: &[u32],
+        fe: &mut [f64],
+    ) -> Result<()> {
+        let forces = self.section_count();
+        internal_force_into(
+            self.model,
+            &geoms[0],
+            stress,
+            &lay[..forces],
+            &lay[forces..],
+            fe,
+        );
+        Ok(())
+    }
+}
+
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one per
+/// matrix kind. The shear goes to the kernels as an `Option`: `None` is
+/// `Φ = 0`.
+impl Beam {
+    fn element_stiffness(
+        &self,
+        geom: &CellGeom,
+        material: &SubElementField,
+        lay: &ElementLayout,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        // Each configuration's contract (`material_of`), read through the
+        // indices the zone resolved, in that order.
+        let row = material.row(geom.cell, 0);
+        let m = |k: usize| row[lay.material[k] as usize];
+        let gas = |g: usize, a_s: usize| self.shear.then(|| m(g) * m(a_s));
+        match self.model {
+            // [E, I] (+ G, A_s)
+            BeamModel::Planar1d => planar_stiffness(geom, m(0) * m(1), gas(2, 3), self.label(), ke),
+            // [E, A, I] (+ G, A_s)
+            BeamModel::Frame2d => {
+                frame::element_stiffness(geom, m(0) * m(1), m(0) * m(2), gas(3, 4), ke)
+            }
+            // [E, A, I_y, I_z, J, G] (+ A_sy, A_sz)
+            BeamModel::Frame3d => {
+                let (g, a_sy, a_sz) = self.shear_3d(&m);
+                frame3d::element_stiffness(
+                    geom,
+                    m(0) * m(1),
+                    m(5) * m(4),
+                    m(0),
+                    m(2),
+                    m(3),
+                    g,
+                    a_sy,
+                    a_sz,
+                    ke,
+                );
+                Ok(())
+            }
+        }
+    }
+
+    fn element_mass(
+        &self,
+        geom: &CellGeom,
+        material: &SubElementField,
+        lay: &ElementLayout,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        let row = material.row(geom.cell, 0);
+        let m = |k: usize| row[lay.material[k] as usize];
+        let gas = |g: usize, a_s: usize| self.shear.then(|| m(g) * m(a_s));
+        // `rho` closes each configuration's list of optional components;
+        // without it there is no mass to integrate.
+        let rho = optional(
+            row,
+            lay,
+            lay.optional_material.len() - 1,
+            "rho",
+            self.label(),
+        )?;
+        match self.model {
+            // [E, I] (+ G, A_s) + optional [A, rho]
+            BeamModel::Planar1d => {
+                let a = optional(row, lay, 0, "A", self.label())?;
+                planar_mass(geom, rho * a, rho * m(1), m(0) * m(1), gas(2, 3), ke);
+                Ok(())
+            }
+            // [E, A, I] (+ G, A_s)
+            BeamModel::Frame2d => {
+                frame::element_mass(geom, rho * m(1), rho * m(2), m(0) * m(2), gas(3, 4), ke)
+            }
+            // [E, A, I_y, I_z, J, G] (+ A_sy, A_sz)
+            BeamModel::Frame3d => {
+                let (g, a_sy, a_sz) = self.shear_3d(&m);
+                frame3d::element_mass(geom, rho, m(1), m(2), m(3), m(0), g, a_sy, a_sz, ke);
+                Ok(())
+            }
+        }
+    }
+
+    fn element_geometric(
+        &self,
+        geom: &CellGeom,
+        lay: &ElementLayout,
+        state: &SubElementField,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        let n = state.row(geom.cell, 0)[lay.state[0] as usize];
+        match self.model {
+            BeamModel::Planar1d => Err(PyrucastError::Message(format!(
+                "{}: a pure-bending beam carries no axial force, so it has no geometric \
+                 stiffness — use a 2-D or 3-D configuration",
+                self.label()
+            ))),
+            BeamModel::Frame2d => frame::element_geometric(geom, n, ke),
+            BeamModel::Frame3d => {
+                frame3d::element_geometric(geom, n, ke);
+                Ok(())
+            }
+        }
+    }
+
+    /// `G`, `A_sy` and `A_sz` of a space frame with shear, read by `m` in the
+    /// contract's order; none without.
+    fn shear_3d(&self, m: &impl Fn(usize) -> f64) -> (Option<f64>, Option<f64>, Option<f64>) {
+        if self.shear {
+            (Some(m(5)), Some(m(6)), Some(m(7)))
+        } else {
+            (None, None, None)
+        }
+    }
+}
+
+impl BehaviorSubModel for Beam {
+    fn strain_operator(&self) -> StrainOperator {
+        StrainOperator::Beam
+    }
+
+    /// The section strains of the configuration, without the shear strains
+    /// when the theory has none.
+    fn deformation_reads(&self) -> Vec<String> {
+        owned_components(&self.model.strains()[..self.section_count()])
+    }
+
+    /// The section forces — **and**, with shear, the shear ratio `Φ` of each
+    /// bending plane.
+    ///
+    /// `Φ` is not a section force, and nothing else in this crate keeps in the
+    /// state a quantity its consumer could recompute. It is the one exception,
+    /// and a deliberate one. The exact element's *interpolation* depends on the
+    /// material through `Φ`, so its `B` — and with it `∫ Bᵀσ` — cannot be
+    /// written without it; but the internal-force kernel is handed the state and
+    /// not the material, that seam having never needed one (a continuum's `B` is
+    /// the symmetric gradient, and knows nothing of any modulus). Carrying `Φ`
+    /// in the state is what lets a beam's residual exist without giving every
+    /// physics in the crate a material argument it would ignore.
+    ///
+    /// It earns its place in the field rather than being recomputed because the
+    /// residual re-reads it at **every** Newton iteration — which is the same
+    /// test the consistent tangent was measured against before it stopped being
+    /// stored.
+    fn behavior_output_components(&self) -> Vec<String> {
+        let mut names = owned_components(&forces_of(self.model)[..self.section_count()]);
+        if self.shear {
+            names.extend(owned_components(shear_ratios_of(self.model)));
+        }
+        names
+    }
+
+    /// The section forces from the generalised strains — a **linear** law, as
+    /// for every structural element. The shear forces and `Φ` are written only
+    /// with shear: a branch of the physics, the same for a whole zone.
+    fn integrate_point(
+        &self,
+        geom: &CellGeom,
+        _g: usize,
+        lay: &ZoneLayout,
+        _start: &[f64],
+        end: &[f64],
+        material: &[f64],
+        _dt: f64,
+        out: &mut [f64],
+    ) -> Result<()> {
+        let m = |k: usize| material[lay.material[k] as usize];
+        let e = |k: usize| end[lay.deformation[k] as usize];
+        match self.model {
+            // [E, I] (+ G, A_s) × [κ] (+ γ)
+            BeamModel::Planar1d => {
+                out[0] = m(0) * m(1) * e(0); // E·I·κ
+                if self.shear {
+                    // The span: the only geometry `Φ` needs, and it is right there.
+                    let l = span(geom.node_coord(0), geom.node_coord(1));
+                    out[1] = m(2) * m(3) * e(1); // G·A_s·γ
+                    out[2] = phi(m(0) * m(1), Some(m(2) * m(3)), l);
+                }
+            }
+            // [E, A, I] (+ G, A_s) × [ε, κ] (+ γ)
+            BeamModel::Frame2d => {
+                out[0] = m(0) * m(1) * e(0); // E·A·ε
+                out[1] = m(0) * m(2) * e(1); // E·I·κ
+                if self.shear {
+                    let l = span(geom.node_coord(0), geom.node_coord(1));
+                    out[2] = m(3) * m(4) * e(2); // G·A_s·γ
+                    out[3] = phi(m(0) * m(2), Some(m(3) * m(4)), l);
+                }
+            }
+            // [E, A, I_y, I_z, J, G] (+ A_sy, A_sz) × [ε, κ_y, κ_z, torsion] (+ γ_y, γ_z)
+            BeamModel::Frame3d => {
+                out[0] = m(0) * m(1) * e(0); // E·A·ε
+                out[1] = m(0) * m(2) * e(1); // E·I_y·κ_y
+                out[2] = m(0) * m(3) * e(2); // E·I_z·κ_z
+                out[3] = m(5) * m(4) * e(3); // G·J·torsion
+                if self.shear {
+                    let l = span(geom.node_coord(0), geom.node_coord(1));
+                    out[4] = m(5) * m(6) * e(4); // G·A_sy·γ_y
+                    out[5] = m(5) * m(7) * e(5); // G·A_sz·γ_z
+                                                 // One `Φ` per bending plane, with its inertia and its
+                                                 // reduced section, as `b_into` expects: x'-y' carries `I_z`
+                                                 // and `A_sy`, x'-z' the other two.
+                    out[6] = phi(m(0) * m(3), Some(m(5) * m(6)), l);
+                    out[7] = phi(m(0) * m(2), Some(m(5) * m(7)), l);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+// ─── The 1-D configuration's own kernels ────────────────────────────────────
+//
+// The plane and space frames delegate to [`crate::models::frame`] and
+// [`crate::models::frame3d`], which hold the rotations to the global axes. A
+// 1-D beam has no rotation to make, so its kernels are the bare blocks.
+
+/// An optional component, read through the index the zone resolved — when
+/// missing, it names itself in the error rather than silently being zero.
+fn optional(row: &[f64], lay: &ElementLayout, slot: usize, name: &str, label: &str) -> Result<f64> {
+    match lay.optional_material[slot] {
+        ABSENT_COMPONENT => Err(PyrucastError::Message(format!(
+            "{label} mass matrix: material component `{name}` is required"
+        ))),
+        i => Ok(row[i as usize]),
+    }
+}
+
+/// The exact bending stiffness of a 1-D beam, on `[w_A, θ_A, w_B, θ_B]`.
+fn planar_stiffness(
+    geom: &CellGeom,
+    ei: f64,
+    gas: Option<f64>,
+    label: &str,
+    ke: &mut [f64],
+) -> Result<()> {
+    let (xa, xb) = (geom.node_coord(0), geom.node_coord(1));
+    let l = (xb[0] - xa[0]).abs();
+    if l <= f64::EPSILON {
+        return Err(PyrucastError::Message(format!(
+            "{label}: cell {} has zero length",
+            geom.cell
+        )));
+    }
+    let k = bending_4x4(ei, gas, l);
+    for (r, row) in k.iter().enumerate() {
+        for (c, v) in row.iter().enumerate() {
+            ke[r * 4 + c] += v;
+        }
+    }
+    Ok(())
+}
+
+/// The exact element's consistent **mass** of a 1-D beam, translations and
+/// rotary inertia, in DOF order `[w0, θ0, w1, θ1]`.
+fn planar_mass(geom: &CellGeom, rho_a: f64, rho_i: f64, ei: f64, gas: Option<f64>, ke: &mut [f64]) {
+    let (xa, xb) = (geom.node_coord(0), geom.node_coord(1));
+    let l = (xb[0] - xa[0]).abs();
+    let m = mass_4x4(rho_a, rho_i, ei, gas, l);
+    for (r, row) in m.iter().enumerate() {
+        for (c, v) in row.iter().enumerate() {
+            ke[r * 4 + c] += v;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aggregate::Aggregate;
+    use crate::atoms::{Interpolation, Node, NodeId};
+    use crate::containers::field::SubField;
+    use crate::containers::finite_element_space::FiniteElementSpace;
+    use crate::containers::mesh::{Mesh, SubMesh};
+    use crate::coords::Coords;
 
     /// `Φ = 0` is Euler-Bernoulli, term for term. The two theories then share
     /// one derivation, and the shear-free limit is not a separate claim to
@@ -876,4 +1480,187 @@ mod tests {
             assert!((kappa - fd).abs() < 1e-4, "κ({xi}) = {kappa} vs w'' = {fd}");
         }
     }
+
+    /// One `SEG2` from `a` to `b`, in whatever dimension the coordinates have.
+    fn one_beam(a: &[f64], b: &[f64]) -> (Beam, NodeId, NodeId) {
+        let coords = Handle::new(Coords::new(a.len() as u8).unwrap());
+        let na = Node::create_in(coords.clone(), a).unwrap();
+        let nb = Node::create_in(coords.clone(), b).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        mesh.add_cell(&[na.id(), nb.id()]).unwrap();
+        let fes = FiniteElementSpace::new(&mesh, Interpolation::ModelEmbedded).unwrap();
+        let beam = Beam::new(fes.get(0).unwrap(), true).unwrap();
+        (beam, na.id(), nb.id())
+    }
+
+    fn material(beam: &Beam, pairs: &[(&str, f64)]) -> Handle<SubElementField> {
+        let names: Vec<String> = pairs.iter().map(|(c, _)| (*c).to_string()).collect();
+        let mut m = SubElementField::new(beam.fespace.clone(), names).unwrap();
+        for (c, v) in pairs {
+            m.set_uniform(c, *v).unwrap();
+        }
+        Handle::new(m)
+    }
+
+    /// The configuration is read from the mesh, and with it every DOF name.
+    #[test]
+    fn the_configuration_follows_the_dimension() {
+        let (b1, _, _) = one_beam(&[0.0], &[2.0]);
+        assert_eq!(b1.primal_vars(), ["w", "theta"]);
+        let (b2, _, _) = one_beam(&[0.0, 0.0], &[2.0, 0.0]);
+        assert_eq!(b2.primal_vars(), ["u_x", "u_y", "r_z"]);
+        let (b3, _, _) = one_beam(&[0.0, 0.0, 0.0], &[2.0, 0.0, 0.0]);
+        assert_eq!(b3.primal_vars().len(), 6);
+    }
+
+    /// A Lagrange subspace is refused, and the message says why rather than
+    /// leaving the caller to guess which space a beam wants.
+    #[test]
+    fn a_lagrange_subspace_is_refused() {
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        mesh.add_cell(&[a.id(), b.id()]).unwrap();
+        let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+        let err = match Beam::new(fes.get(0).unwrap(), true) {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("a Lagrange subspace should be refused"),
+        };
+        assert!(err.contains("ModelEmbedded"), "message: {err}");
+    }
+
+    /// The exact element combines the bending and shear compliances **in
+    /// series** — bend the member and shear it, and the two give way one after
+    /// the other. That is the physical content of the `Φ` correction, and it
+    /// holds in every configuration.
+    #[test]
+    fn the_tip_stiffness_is_the_two_compliances_in_series() {
+        let l = 2.0;
+        let (e, i, g, a_s) = (3.0, 2.0, 5.0, 2.0);
+        let (ei, gas) = (e * i, g * a_s);
+        let series = 1.0 / (l * l * l / (12.0 * ei) + l / gas);
+
+        // 1-D: the bare block.
+        let (beam, a, _) = one_beam(&[0.0], &[l]);
+        let mat = material(&beam, &[("E", e), ("I", i), ("G", g), ("A_s", a_s)]);
+        let k = &SubModel::Beam(beam).stiffness_blocks(&mat).unwrap()[0];
+        assert!((k.get(a, "f_w", a, "w").unwrap() - series).abs() < 1e-9);
+
+        // 2-D: the same block, rotated, and decoupled from the axial term.
+        let (frame, a2, _) = one_beam(&[0.0, 0.0], &[l, 0.0]);
+        let mat = material(
+            &frame,
+            &[("E", e), ("A", 4.0), ("I", i), ("G", g), ("A_s", a_s)],
+        );
+        let k = &SubModel::Beam(frame).stiffness_blocks(&mat).unwrap()[0];
+        assert!((k.get(a2, "f_y", a2, "u_y").unwrap() - series).abs() < 1e-9);
+        assert!((k.get(a2, "f_x", a2, "u_x").unwrap() - e * 4.0 / l).abs() < 1e-9);
+        assert!(k.get(a2, "f_x", a2, "u_y").unwrap().abs() < 1e-9);
+    }
+
+    /// A vertical member puts the axial term on `u_y` — the local axes are read
+    /// from the geometry, with no orientation data to supply.
+    #[test]
+    fn a_vertical_member_finds_its_own_axes() {
+        let l = 2.0;
+        let (e, area) = (3.0, 4.0);
+        let (frame, a, _) = one_beam(&[0.0, 0.0], &[0.0, l]);
+        let mat = material(
+            &frame,
+            &[("E", e), ("A", area), ("I", 2.0), ("G", 5.0), ("A_s", 2.0)],
+        );
+        let k = &SubModel::Beam(frame).stiffness_blocks(&mat).unwrap()[0];
+        assert!((k.get(a, "f_y", a, "u_y").unwrap() - e * area / l).abs() < 1e-9);
+        assert!(k.get(a, "f_y", a, "u_x").unwrap().abs() < 1e-9);
+    }
+
+    /// A pure-bending beam has no axial force, so it declares no geometric
+    /// stiffness — rather than assembling an empty one that would read as "this
+    /// member cannot buckle".
+    #[test]
+    fn a_pure_bending_beam_declares_no_geometric_stiffness() {
+        let (b1, _, _) = one_beam(&[0.0], &[2.0]);
+        assert!(!b1.matrices().contains(&MatrixKind::Geometric));
+        let (b2, _, _) = one_beam(&[0.0, 0.0], &[2.0, 0.0]);
+        assert!(b2.matrices().contains(&MatrixKind::Geometric));
+    }
+}
+
+crate::physics_operator! {
+    /// Timoshenko-beam `Model` spanning **every** subspace of `fespace`.
+    /// Parent-level operator; material (`E`, `I`, `G`, `A_s`) is
+    /// supplied at assembly time.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::containers::model::{Model, SubModel};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::{Physics, RelationSense};
+    /// # use pyrucast::ops::mesh;
+    /// # use pyrucast::ops::model;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let zone = fes.get(0).unwrap();
+    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # use pyrucast::atoms::Interpolation;
+    /// # let mut b = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # b.add_cell(&[n[0].id(), n[1].id()])?;
+    /// let poutres =
+    ///     FiniteElementSpace::new(&Mesh::from_submesh(b), Interpolation::ModelEmbedded)?;
+    /// let m = model::timoshenko(&poutres)?;
+    /// assert_eq!(m.len(), 1);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn timoshenko(fespace) via SubModel::timoshenko;
+    python: "Timoshenko beam, which deforms in shear, on SEG2 cells.\n\nThe configuration follows the mesh:\n\n| `Coords` | unknowns per node | material | section forces |\n|---|---|---|---|\n| 1-D | `w`, `theta` | `E, I, G, A_s` | `M, V` |\n| 2-D | `u_x, u_y, r_z` | `+ A` | `N, M, V` |\n| 3-D | six | `E, A, I_y, I_z, J, G, A_sy, A_sz` | `N, M_y, M_z, T, V_y, V_z` |\n\nRead the unknowns back with `model.primal_vars()`. The element is the\n**exact** one — the closed form driven by `Φ = 12EI/(G·A_s·L²)` —, so one\nelement per member suffices. Prefer `pyrucast.model.bernoulli` for a slender\nmember, where the shear compliance is negligible.\n\n# Parameters\n\n- `fespace`: the FE space, on SEG2 cells. The shape functions depend on the\n  material through `Φ`, so no space can tabulate them: build it with\n  `FiniteElementSpace(mesh, interpolation=\"MODEL_EMBEDDED\")`.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if a cell is not SEG2, or for a subspace that is not\n`MODEL_EMBEDDED`."
+}
+
+crate::physics_operator! {
+    /// Euler-Bernoulli beam `Model` spanning **every** subspace of `fespace`.
+    /// Parent-level operator; material is supplied at assembly time.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::containers::model::{Model, SubModel};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::{Physics, RelationSense};
+    /// # use pyrucast::ops::mesh;
+    /// # use pyrucast::ops::model;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let zone = fes.get(0).unwrap();
+    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// # use pyrucast::atoms::Interpolation;
+    /// # let mut b = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # b.add_cell(&[n[0].id(), n[1].id()])?;
+    /// let poutres = FiniteElementSpace::new(&Mesh::from_submesh(b), Interpolation::Hermite3)?;
+    /// let m = model::bernoulli(&poutres)?;
+    /// assert_eq!(m.len(), 1);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn bernoulli(fespace) via SubModel::bernoulli;
+    python: "Euler-Bernoulli beam, without transverse shear, on SEG2 cells.\n\nPlane sections stay normal to the deflected axis. The configuration follows\nthe mesh: a 1-D `Coords` gives a pure-bending beam (unknowns `w`, `theta`;\nmaterial `E`, `I`), a 2-D one a plane frame (`u_x, u_y, r_z`; `+ A`), a 3-D\none a space frame (six unknowns; `+ I_y, I_z, J, G`). Read them back with\n`model.primal_vars()`.\n\nThe cubic Hermite basis makes the element **nodally exact** wherever the\ninterior carries no distributed load, so one element per member suffices for\na frame. Prefer `pyrucast.model.timoshenko` for a stocky member, where the\nshear compliance matters: reaching Bernoulli by making the shear area huge\nwould work in exact arithmetic and lock in floating point.\n\n# Parameters\n\n- `fespace`: the FE space, on SEG2 cells with the `HERMITE3` interpolation —\n  `FiniteElementSpace(mesh, interpolation=\"HERMITE3\")`. A Lagrange subspace\n  would carry a linear deflection, of zero curvature, and is refused.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if a cell is not SEG2, or for a subspace that is not\n`HERMITE3`."
 }

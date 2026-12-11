@@ -1,4 +1,4 @@
-//! 3-D Timoshenko frame (space frame) physics.
+//! 3-D frame (space frame) kernels.
 //!
 //! A `SEG2` element in a 3-D configuration with **six** DOFs per node: the
 //! displacement `u_x, u_y, u_z` and the rotation `r_x, r_y, r_z`. The local
@@ -6,9 +6,10 @@
 //!
 //! - **axial** `E·A`,
 //! - **torsion** `G·J` (about the beam axis),
-//! - **bending** about the two principal axes (`E·I_z` with shear `G·A_sy`,
-//!   `E·I_y` with shear `G·A_sz`), using the closed-form **Timoshenko** element
-//!   (shear parameters `Φ`), which is nodally exact for end loads.
+//! - **bending** about the two principal axes (`E·I_z`, and `E·I_y`), with
+//!   the shear `G·A_sy` and `G·A_sz` when the section deforms in shear, using
+//!   the closed-form **Timoshenko** element (shear parameters `Φ`, zero
+//!   without shear), which is nodally exact for end loads.
 //!
 //! It is rotated to the global frame by `K = Tᵀ K_loc T`. The section axes
 //! (local `y'`, `z'`) are taken **automatically** from a global-Z reference
@@ -16,15 +17,16 @@
 //! symmetric sections (`I_y = I_z`).
 //!
 //! Primal `u_x, u_y, u_z, r_x, r_y, r_z`; dual `f_x, f_y, f_z, m_x, m_y, m_z`.
-//! Material components `E, A, I_y, I_z, J, G, A_sy, A_sz`. Besides the stiffness
-//! it assembles the consistent **mass** (translational `ρA` + rotary
-//! `ρI_p`/`ρI_y`/`ρI_z`, optional `rho`) and the **geometric stiffness** under
-//! the axial force `N` — linear-element forms, rotated `Tᵀ·T`.
+//! Material components `E, A, I_y, I_z, J, G`, and `A_sy, A_sz` with shear.
+//! Besides the stiffness it assembles the consistent **mass** (translational
+//! `ρA` + rotary `ρI_p`/`ρI_y`/`ρI_z`, optional `rho`) and the **geometric
+//! stiffness** under the axial force `N` — linear-element forms, rotated
+//! `Tᵀ·T`.
 //!
 //! ## What is left here
 //!
 //! Only the 3-D configuration's kernels, driven by
-//! [`Timoshenko`](crate::models::timoshenko::Timoshenko). The physics itself
+//! [`Beam`](crate::models::beam::Beam). The physics itself
 //! lives there: a space frame is a beam in a 3-D configuration, not a model of
 //! its own. What remains is what is genuinely three-dimensional — the local axes
 //! taken from a global-Z reference, the two bending planes with their sign
@@ -65,7 +67,8 @@ fn local_axes(d: [f64; 3]) -> [[f64; 3]; 3] {
 }
 
 /// Local 12×12 Timoshenko frame stiffness, DOF order per node
-/// `[u', v', w', θx', θy', θz']`.
+/// `[u', v', w', θx', θy', θz']`. Without shear (`g`, `asy` or `asz` absent)
+/// the bending planes take `Φ = 0`.
 #[allow(clippy::too_many_arguments)]
 fn local_stiffness(
     ea: f64,
@@ -73,17 +76,21 @@ fn local_stiffness(
     e: f64,
     iy: f64,
     iz: f64,
-    g: f64,
-    asy: f64,
-    asz: f64,
+    g: Option<f64>,
+    asy: Option<f64>,
+    asz: Option<f64>,
     l: f64,
 ) -> [[f64; 12]; 12] {
     let mut k = [[0.0_f64; 12]; 12];
     let a = ea / l; // axial
     let t = gj / l; // torsion
-                    // Shear parameters for the two bending planes.
-    let phi_y = 12.0 * e * iz / (g * asy * l * l); // x'-y' plane (I_z, A_sy)
-    let phi_z = 12.0 * e * iy / (g * asz * l * l); // x'-z' plane (I_y, A_sz)
+                    // Shear parameters for the two bending planes; none without shear (Φ = 0).
+    let phi = |i: f64, a_s: Option<f64>| match g.zip(a_s) {
+        Some((g, a_s)) => 12.0 * e * i / (g * a_s * l * l),
+        None => 0.0,
+    };
+    let phi_y = phi(iz, asy); // x'-y' plane (I_z, A_sy)
+    let phi_z = phi(iy, asz); // x'-z' plane (I_y, A_sz)
 
     let kv1 = 12.0 * e * iz / (l * l * l * (1.0 + phi_y));
     let kv2 = 6.0 * e * iz / (l * l * (1.0 + phi_y));
@@ -173,12 +180,12 @@ fn transpose(a: &[[f64; 12]; 12]) -> [[f64; 12]; 12] {
     out
 }
 
-/// Assemble `K = Tᵀ K_loc T` of every 3-D frame element into `k`, at
-/// `(NodeId_i, dual_a) × (NodeId_j, primal_b)`.
 /// Element kernel: local 3-D frame stiffness `K = Tᵀ K_loc T` of one 2-node
 /// element, written into `ke` (flat row-major 12×12, **node-major /
 /// variable-minor** dof order `dof = node·6 + var`). Pure and sequential —
-/// driven in parallel by [`crate::models::kernel::assemble_block`].
+/// driven in parallel by [`crate::models::kernel::assemble_block`]. `g`,
+/// `a_sy` and `a_sz` are `None` for a section that does not deform in shear
+/// (`Φ = 0`).
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -212,7 +219,7 @@ fn transpose(a: &[[f64; 12]; 12]) -> [[f64; 12]; 12] {
 ///     |geoms, m, s, ke| {
 ///         frame3d::element_stiffness(
 ///             &geoms[0], 210000.0 * 0.01, 80000.0 * 2e-05, 210000.0,
-///             1e-05, 1e-05, 80000.0, 0.008, 0.008, ke);
+///             1e-05, 1e-05, Some(80000.0), Some(0.008), Some(0.008), ke);
 ///         Ok(())
 ///     },
 /// )?;
@@ -234,9 +241,9 @@ pub fn element_stiffness(
     e: f64,
     iy: f64,
     iz: f64,
-    g: f64,
-    a_sy: f64,
-    a_sz: f64,
+    g: Option<f64>,
+    a_sy: Option<f64>,
+    a_sz: Option<f64>,
     ke: &mut [f64],
 ) {
     let xa = geom.node_coord(0);

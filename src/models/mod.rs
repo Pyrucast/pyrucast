@@ -42,7 +42,6 @@ use serde::{Deserialize, Serialize};
 
 pub mod acoustic_fluid;
 pub mod beam;
-pub mod bernoulli;
 pub mod boundary_transfer;
 pub mod contact;
 pub mod continuum;
@@ -65,7 +64,6 @@ pub mod scalar_diffusion;
 pub mod shell;
 pub mod symmetry;
 pub mod tensor;
-pub mod timoshenko;
 pub mod transfer;
 pub mod truss;
 

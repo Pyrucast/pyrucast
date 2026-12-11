@@ -706,8 +706,8 @@ impl<'a> CellGeom<'a> {
     /// # sm.add_cell(&[a.id(), b.id()]).unwrap();
     /// # let maillage = Mesh::from_submesh(sm);
     /// // The **physical** second derivatives, what a beam's curvature demands.
-    /// // Reserved for C¹ spaces on a segment — `Bernoulli::new` refuses any
-    /// // other space, and that is where the question is settled, once, rather
+    /// // Reserved for C¹ spaces on a segment — `Beam::new` without shear
+    /// // refuses any other space, and that is where the question is settled, once, rather
     /// // than at every Gauss point.
     /// let hermite = FiniteElementSpace::new(&maillage, Interpolation::Hermite3)?;
     /// kernel::reduce_cells(&hermite.get(0)?, |geom| {
@@ -720,8 +720,8 @@ impl<'a> CellGeom<'a> {
     /// ```
     pub fn field_d2n_dx2(&self, g: usize, out: &mut [f64]) -> usize {
         // A curvature operator exists only under a C¹ interpolation, and that is
-        // settled at construction: `Bernoulli::new` refuses a non-Hermite
-        // subspace, which is the only physics asking for one.
+        // settled at construction: `Beam::new` without shear refuses a
+        // non-Hermite subspace, which is the only physics asking for one.
         debug_assert!(
             !self.rd.field_d2n_ref.is_empty(),
             "CellGeom::field_d2n_dx2 on a subspace with no C¹ field basis"
@@ -744,7 +744,7 @@ impl<'a> CellGeom<'a> {
     /// already rotated into a local axis running from node 0 to node 1.
     fn segment_jacobian(&self) -> f64 {
         // A C¹ basis lives on a 1-D reference element. This is not data to be
-        // checked here: `Bernoulli::new` refuses a non-Hermite space, and
+        // checked here: `Beam::new` without shear refuses a non-Hermite space, and
         // `RefData::snapshot` has C¹ tables only for such a space.
         debug_assert_eq!(
             self.rd.ref_dim, 1,

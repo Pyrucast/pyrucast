@@ -201,13 +201,10 @@ fn _pyrucast(m: &Bound<'_, PyModule>) -> PyResult<()> {
         models::damage::mazars::mazars_py::mazars,
         m
     )?)?;
-    m.add_function(wrap_pyfunction!(
-        models::bernoulli::bernoulli_py::bernoulli,
-        m
-    )?)?;
+    m.add_function(wrap_pyfunction!(models::beam::bernoulli_py::bernoulli, m)?)?;
     m.add_function(wrap_pyfunction!(models::shell::shell_py::shell, m)?)?;
     m.add_function(wrap_pyfunction!(
-        models::timoshenko::timoshenko_py::timoshenko,
+        models::beam::timoshenko_py::timoshenko,
         m
     )?)?;
     m.add_function(wrap_pyfunction!(py::ops::model::dirichlet, m)?)?;

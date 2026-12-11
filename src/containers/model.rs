@@ -138,6 +138,7 @@ use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::beam::Beam;
 use crate::models::continuum::{Continuum, Law};
 use crate::models::elasticity::law::ElasticLaw;
 use crate::models::relations::Relations;
@@ -145,9 +146,9 @@ use crate::models::scalar_diffusion::{Quantity, ScalarDiffusion};
 use crate::models::symmetry::MaterialSymmetry;
 use crate::models::tensor::Kinematics;
 use crate::models::{
-    acoustic_fluid, bernoulli, boundary_transfer, contact, damage, fluid_structure, flux,
-    interface_transfer, plasticity, radiation, shell, timoshenko, truss, ElementLayout, MatrixKind,
-    MatrixLayout, Physics, RelationSense, SubModelKind,
+    acoustic_fluid, boundary_transfer, contact, damage, fluid_structure, flux, interface_transfer,
+    plasticity, radiation, shell, truss, ElementLayout, MatrixKind, MatrixLayout, Physics,
+    RelationSense, SubModelKind,
 };
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -217,9 +218,9 @@ pub enum SubModel {
     /// A continuum (2-D plane / axisymmetric / 3-D solid) under one law:
     /// elasticity, plasticity or damage — see [`Continuum`] and [`Law`].
     Continuum(Continuum),
-    /// Timoshenko beam — shear-deformable, in a 1-D, plane or space
-    /// configuration read from the mesh. See [`timoshenko::Timoshenko`].
-    Timoshenko(timoshenko::Timoshenko),
+    /// A beam, in a 1-D, plane or space configuration read from the mesh:
+    /// Timoshenko, or Bernoulli without shear — see [`Beam`].
+    Beam(Beam),
     // New variants go **at the end**: `bincode` serialises the variant index, so
     // inserting one in the middle would silently misread every saved model.
     /// Exchange law across an interface between two meshes — see
@@ -228,9 +229,6 @@ pub enum SubModel {
     /// Radiation to infinity (Stefan-Boltzmann boundary) — see
     /// [`radiation::Radiation`].
     Radiation(radiation::Radiation),
-    /// Euler-Bernoulli beam (1-D, plane frame, space frame) — see
-    /// [`bernoulli::Bernoulli`].
-    Bernoulli(bernoulli::Bernoulli),
     /// Shell — see [`shell::Shell`].
     Shell(shell::Shell),
     /// Distributed load — see [`flux::Flux`]. The first variant whose whole term
@@ -286,10 +284,9 @@ impl SubModel {
             SubModel::Contact(p) => p,
             SubModel::Truss(p) => p,
             SubModel::Continuum(p) => p,
-            SubModel::Timoshenko(p) => p,
+            SubModel::Beam(p) => p,
             SubModel::InterfaceTransfer(p) => p,
             SubModel::Radiation(p) => p,
-            SubModel::Bernoulli(p) => p,
             SubModel::Shell(p) => p,
             SubModel::Flux(p) => p,
             SubModel::AcousticFluid(p) => p,
@@ -701,8 +698,9 @@ impl SubModel {
         )?))
     }
 
-    /// Euler-Bernoulli beam sub-model on a `SEG2` FE subspace, in the given
-    /// configuration. See [`bernoulli::Bernoulli::new`].
+    /// Euler-Bernoulli beam sub-model on a `SEG2` FE subspace: a [`Beam`]
+    /// without shear, in the configuration read from the mesh. See
+    /// [`Beam::new`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -737,7 +735,7 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn bernoulli(fespace: Handle<SubFiniteElementSpace>) -> Result<Self> {
-        Ok(SubModel::Bernoulli(bernoulli::Bernoulli::new(fespace)?))
+        Ok(SubModel::Beam(Beam::new(fespace, false)?))
     }
 
     /// Shell sub-model on a **surface** FE subspace in 3-D. See
@@ -933,9 +931,10 @@ impl SubModel {
         )?))
     }
 
-    /// Timoshenko-beam sub-model on a 1-D `SEG2` FE subspace (full Gauss).
-    /// Material data (`E`, `I`, `G`, `A_s`) is supplied at assembly time. See
-    /// [`timoshenko::Timoshenko::new`].
+    /// Timoshenko-beam sub-model on a `SEG2` FE subspace: a [`Beam`] with
+    /// shear, in the configuration read from the mesh. Material data (`E`,
+    /// `I`, `G`, `A_s` in 1-D) is supplied at assembly time. See
+    /// [`Beam::new`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -971,7 +970,7 @@ impl SubModel {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn timoshenko(fespace: Handle<SubFiniteElementSpace>) -> Result<Self> {
-        Ok(SubModel::Timoshenko(timoshenko::Timoshenko::new(fespace)?))
+        Ok(SubModel::Beam(Beam::new(fespace, true)?))
     }
 
     /// Dirichlet sub-model: enforce `variable = u_d` on the nodes of

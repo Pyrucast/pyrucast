@@ -38,7 +38,7 @@
 //!
 //! Integrating the shear at a single point relaxes the constraint to a mean, the
 //! element bends, and the answer converges. The [Timoshenko
-//! beam](crate::models::timoshenko) once met the same locking and was answered
+//! beam](crate::models::beam::Beam) once met the same locking and was answered
 //! the same way; it has since been replaced by an element that is *exact*, and
 //! owns its interpolation rather than integrating one. So this is now the only
 //! multi-quadrature element in the crate — the pattern is general, its user is

@@ -1,23 +1,23 @@
-//! Planar frame (portique) physics — an oriented Timoshenko beam carrying
-//! **axial + bending + shear**.
+//! Planar frame (portique) kernels — an oriented beam carrying **axial +
+//! bending**, and **shear** when the section deforms in it.
 //!
 //! A `SEG2` element in a 2-D configuration with **three** DOFs per node: the
 //! in-plane displacement `u_x, u_y` and the rotation `rz`. The local stiffness
-//! combines a truss axial term `E·A/L`, a bending term `E·I` and a
-//! **reduced**-shear term `G·A_s` (`B_s` evaluated at the element centre, like
-//! the [`Timoshenko`](crate::models::timoshenko) beam), then is rotated to the
+//! combines a truss axial term `E·A/L` with the exact bending block
+//! [`bending_4x4`](crate::models::beam::bending_4x4), in `E·I` and — when the
+//! section deforms in shear — `G·A_s`, then is rotated to the
 //! global frame by `K = Tᵀ K_loc T` where `T` is built from the element's
 //! direction cosines — so any orientation in the plane works.
 //!
 //! Primal `u_x, u_y, rz`; dual `f_x, f_y, m_z`. Material components `E`, `A`,
-//! `I`, `G`, `A_s`. Besides the stiffness it assembles the consistent **mass**
+//! `I`, and `G`, `A_s` with shear. Besides the stiffness it assembles the consistent **mass**
 //! (translational `ρA` + rotary `ρI`, optional `rho`) and the **geometric
 //! stiffness** under the axial force `N` (linear-element forms, rotated `Tᵀ·T`).
 //!
 //! ## What is left here
 //!
 //! Only the 2-D configuration's kernels, driven by
-//! [`Timoshenko`](crate::models::timoshenko::Timoshenko). The physics itself
+//! [`Beam`](crate::models::beam::Beam). The physics itself
 //! lives there: a plane frame is a beam in a 2-D configuration, not a model of
 //! its own — everything that used to distinguish it (three DOFs per node, an
 //! axial term, a rotation to the global axes) follows from the dimension of the
@@ -28,8 +28,8 @@ use crate::error::{PyrucastError, Result};
 use crate::models::CellGeom;
 
 /// Local 6×6 frame stiffness (DOFs `[u'_A, w'_A, θ_A, u'_B, w'_B, θ_B]`) from
-/// `E·A`, `E·I`, `G·A_s` and length `L` — axial + bending + reduced shear.
-fn local_stiffness(ea: f64, ei: f64, gas: f64, l: f64) -> [[f64; 6]; 6] {
+/// `E·A`, `E·I`, `G·A_s` (`None` without shear: `Φ = 0`) and length `L`.
+fn local_stiffness(ea: f64, ei: f64, gas: Option<f64>, l: f64) -> [[f64; 6]; 6] {
     let mut k = [[0.0_f64; 6]; 6];
     // Axial (E·A/L) couples u'_A (0) and u'_B (3).
     let ka = ea / l;
@@ -40,7 +40,7 @@ fn local_stiffness(ea: f64, ei: f64, gas: f64, l: f64) -> [[f64; 6]; 6] {
     // Bending **and** shear together, from the exact Timoshenko block: it
     // solves the two coupled equations in closed form rather than
     // approximating them with a linear element and a reduced quadrature.
-    let b = crate::models::beam::bending_4x4(ei, Some(gas), l);
+    let b = crate::models::beam::bending_4x4(ei, gas, l);
     let idx = [1usize, 2, 4, 5]; // [w'_A, θ_A, w'_B, θ_B]
     for (a, &ia) in idx.iter().enumerate() {
         for (c, &ic) in idx.iter().enumerate() {
@@ -83,7 +83,8 @@ fn matmul(a: &[[f64; 6]; 6], b: &[[f64; 6]; 6]) -> [[f64; 6]; 6] {
 /// Element kernel: local frame stiffness `K = Tᵀ K_loc T` of one 2-node frame
 /// element, written into `ke` (flat row-major 6×6, **node-major / variable-minor**
 /// dof order `dof = node·3 + var`). Pure and sequential — driven in parallel by
-/// [`crate::models::kernel::assemble_block`].
+/// [`crate::models::kernel::assemble_block`]. `gas` is the shear stiffness
+/// `G·A_s`; `None` is a section that does not deform in shear (`Φ = 0`).
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -116,7 +117,7 @@ fn matmul(a: &[[f64; 6]; 6], b: &[[f64; 6]; 6]) -> [[f64; 6]; 6] {
 ///     // The kernel takes the section constants, not the field: the physics
 ///     // is what reads its contract, the kernel only does the maths.
 ///     |geoms, m, s, ke| frame::element_stiffness(
-///         &geoms[0], 210000.0 * 0.01, 210000.0 * 1e-05, 80000.0 * 0.008, ke),
+///         &geoms[0], 210000.0 * 0.01, 210000.0 * 1e-05, Some(80000.0 * 0.008), ke),
 /// )?;
 /// // A plane frame: axial and bending, brought back to the global axes.
 /// assert_eq!((bloc.n_rows(), bloc.n_cols()), (6, 6));
@@ -131,7 +132,7 @@ pub fn element_stiffness(
     geom: &CellGeom,
     ea: f64,
     ei: f64,
-    gas: f64,
+    gas: Option<f64>,
     ke: &mut [f64],
 ) -> Result<()> {
     let (l, c, s) = cell_frame(geom)?;

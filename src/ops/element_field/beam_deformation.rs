@@ -1,7 +1,6 @@
 //! Generalised **section strains** of a beam, at the Gauss points — the
 //! geometric producer of the behaviour input for
-//! [`Timoshenko`](crate::models::timoshenko::Timoshenko) and
-//! [`Bernoulli`](crate::models::bernoulli::Bernoulli).
+//! a [`Beam`](crate::models::beam::Beam), Timoshenko or Bernoulli.
 //!
 //! One operator for the three configurations, dispatching on the dimension of
 //! the mesh exactly as the physics does. It was two — a `beam_deformation` for
@@ -17,7 +16,7 @@
 //!
 //! The **material** is required, `Φ = 12EI/(G·A_s·L²)` deciding how the
 //! curvature is distributed. A material carrying no shear constants — a
-//! [Bernoulli](crate::models::bernoulli) beam's, which asks for neither `G` nor
+//! [Bernoulli](crate::models::beam::Beam) beam's, which asks for neither `G` nor
 //! `A_s` — means `Φ = 0`, so the same operator serves both theories without
 //! being told which. The material contract each declares already says it.
 //!
@@ -219,7 +218,7 @@ pub(crate) fn beam_deformation_zone(
 ///
 /// A material carrying **no shear constants** has `Φ = 0`, and that is not a
 /// fallback: each theory declares its own material contract, and
-/// [Bernoulli](crate::models::bernoulli) deliberately asks for neither `G` nor
+/// [Bernoulli](crate::models::beam::Beam) deliberately asks for neither `G` nor
 /// `A_s`. The absence *is* the statement that there is no shear compliance — so
 /// this operator needs no model to tell the two theories apart, the material it
 /// is handed having already said which.

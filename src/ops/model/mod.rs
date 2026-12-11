@@ -70,7 +70,8 @@ pub mod mpc;
 pub mod plasticity;
 
 pub use crate::models::acoustic_fluid::acoustic_fluid;
-pub use crate::models::bernoulli::bernoulli;
+pub use crate::models::beam::bernoulli;
+pub use crate::models::beam::timoshenko;
 pub use crate::models::boundary_transfer::boundary_transfer;
 pub use crate::models::damage::damage_tc::damage_tc;
 pub use crate::models::damage::mazars::mazars;
@@ -92,7 +93,6 @@ pub use crate::models::radiation::radiation;
 pub use crate::models::scalar_diffusion::fick;
 pub use crate::models::scalar_diffusion::heat_conduction;
 pub use crate::models::shell::shell;
-pub use crate::models::timoshenko::timoshenko;
 pub use crate::models::truss::truss;
 pub use contact::{contact, update_contact};
 pub use damage::damage;
