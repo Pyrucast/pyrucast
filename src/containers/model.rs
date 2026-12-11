@@ -138,14 +138,15 @@ use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::continuum::{Continuum, Law};
+use crate::models::elasticity::law::ElasticLaw;
 use crate::models::relations::Relations;
 use crate::models::symmetry::MaterialSymmetry;
 use crate::models::tensor::Kinematics;
 use crate::models::{
-    acoustic_fluid, bernoulli, boundary_transfer, contact, damage, elasticity, fick,
-    fluid_structure, flux, heat_conduction, interface_transfer, plasticity, radiation, shell,
-    timoshenko, truss, ElementLayout, MatrixKind, MatrixLayout, Physics, RelationSense,
-    SubModelKind,
+    acoustic_fluid, bernoulli, boundary_transfer, contact, damage, fick, fluid_structure, flux,
+    heat_conduction, interface_transfer, plasticity, radiation, shell, timoshenko, truss,
+    ElementLayout, MatrixKind, MatrixLayout, Physics, RelationSense, SubModelKind,
 };
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -211,14 +212,9 @@ pub enum SubModel {
     Contact(contact::Contact),
     /// Truss / bar (axial-force) element — see [`truss::Truss`].
     Truss(truss::Truss),
-    /// Linear elasticity (2-D plane / 3-D solid) — see [`elasticity::Elasticity`].
-    Elasticity(elasticity::Elasticity),
-    /// Elastoplasticity, under one of the yield laws of
-    /// [`plasticity::law::PlasticLaw`] — see [`plasticity::Plasticity`].
-    Plasticity(plasticity::Plasticity),
-    /// Damage — Mazars, tension/compression, or orthotropic SiC/SiC; see
-    /// [`damage::Damage`].
-    Damage(damage::Damage),
+    /// A continuum (2-D plane / axisymmetric / 3-D solid) under one law:
+    /// elasticity, plasticity or damage — see [`Continuum`] and [`Law`].
+    Continuum(Continuum),
     /// Timoshenko beam — shear-deformable, in a 1-D, plane or space
     /// configuration read from the mesh. See [`timoshenko::Timoshenko`].
     Timoshenko(timoshenko::Timoshenko),
@@ -289,9 +285,7 @@ impl SubModel {
             SubModel::Relations(p) => p,
             SubModel::Contact(p) => p,
             SubModel::Truss(p) => p,
-            SubModel::Elasticity(p) => p,
-            SubModel::Plasticity(p) => p,
-            SubModel::Damage(p) => p,
+            SubModel::Continuum(p) => p,
             SubModel::Timoshenko(p) => p,
             SubModel::Fick(p) => p,
             SubModel::InterfaceTransfer(p) => p,
@@ -565,7 +559,7 @@ impl SubModel {
     /// orthotropic, anisotropic — its constants **and its axes**, see
     /// [`crate::models::symmetry`] for the contracts. `strain_measure` is the strain
     /// the law reads, and names the stress it writes. Material data is supplied
-    /// at assembly time. See [`elasticity::Elasticity::new`].
+    /// at assembly time. See [`Continuum::new`].
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -595,8 +589,12 @@ impl SubModel {
     ///     StrainMeasure::Linear)?;
     /// assert_eq!(m.primal_vars(), vec!["u_x".to_string(), "u_y".to_string()]);
     /// assert_eq!(m.dual_vars(), vec!["f_x".to_string(), "f_y".to_string()]);
-    /// // Isotropic: `E` and `nu`. Orthotropic: the per-direction moduli and the
-    /// // material axes, all carried by the material field.
+    /// assert_eq!(m.material_components().unwrap(), ["E", "nu"]);
+    /// // Thermal expansion is **optional**: without `alpha`, the model assembles
+    /// // without it.
+    /// assert!(m.optional_material_components().contains(&"alpha"));
+    /// // Orthotropic: the per-direction moduli and the material axes, all
+    /// // carried by the material field.
     /// let ortho = SubModel::elasticity(
     ///     zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Orthotropic,
     ///     StrainMeasure::Linear)?;
@@ -609,11 +607,13 @@ impl SubModel {
         symmetry: MaterialSymmetry,
         strain_measure: StrainMeasure,
     ) -> Result<Self> {
-        Ok(SubModel::Elasticity(elasticity::Elasticity::new(
+        let law = Law::Elastic(ElasticLaw::Linear);
+        Ok(SubModel::Continuum(Continuum::new(
             fespace,
             kinematics,
-            symmetry,
             strain_measure,
+            symmetry,
+            law,
         )?))
     }
 
@@ -827,8 +827,8 @@ impl SubModel {
         ))
     }
 
-    /// Elastoplasticity under the yield law `law` — see
-    /// [`plasticity::Plasticity::new`].
+    /// Elastoplasticity under the yield law `law`, on isotropic elastic
+    /// constants — see [`Continuum::new`].
     /// The material each law needs is declared by
     /// [`PlasticLaw::material_components`](plasticity::law::PlasticLaw::material_components).
     ///
@@ -861,7 +861,7 @@ impl SubModel {
     ///     zone.clone(), Kinematics::PlaneStrain, PlasticLaw::Perfect, StrainMeasure::Linear)?;
     /// assert!(m.has_behavior());
     /// // Von Mises without hardening: `sigma_y` on top of elasticity.
-    /// assert!(m.material_components().unwrap().contains(&"sigma_y".to_string()));
+    /// assert_eq!(m.material_components().unwrap(), ["E", "nu", "sigma_y"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn plasticity(
@@ -870,16 +870,18 @@ impl SubModel {
         law: plasticity::law::PlasticLaw,
         strain_measure: StrainMeasure,
     ) -> Result<Self> {
-        Ok(SubModel::Plasticity(plasticity::Plasticity::new(
+        Ok(SubModel::Continuum(Continuum::new(
             fespace,
             kinematics,
-            law,
             strain_measure,
+            MaterialSymmetry::Isotropic,
+            Law::Plastic(law),
         )?))
     }
 
     /// Damage under the law `law` — Mazars, the tension/compression pair, or the
-    /// orthotropic SiC/SiC. See [`damage::Damage::new`].
+    /// orthotropic SiC/SiC, on isotropic elastic constants. See
+    /// [`Continuum::new`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -910,6 +912,11 @@ impl SubModel {
     /// assert_eq!(m.physics(), &[Physics::Mechanical]);
     /// // Mazars reads its damage threshold on top of elasticity.
     /// assert!(m.material_components().unwrap().contains(&"eps_d0".to_string()));
+    /// // Damage-TC tracks two damages, hence demands two strengths where
+    /// // Mazars asks for only one.
+    /// let tc = SubModel::damage(
+    ///     zone.clone(), Kinematics::PlaneStress, DamageLaw::DamageTc, StrainMeasure::Linear)?;
+    /// assert!(tc.material_components().unwrap().contains(&"f_t".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn damage(
@@ -918,11 +925,12 @@ impl SubModel {
         law: damage::law::DamageLaw,
         strain_measure: StrainMeasure,
     ) -> Result<Self> {
-        Ok(SubModel::Damage(damage::Damage::new(
+        Ok(SubModel::Continuum(Continuum::new(
             fespace,
             kinematics,
-            law,
             strain_measure,
+            MaterialSymmetry::Isotropic,
+            Law::Damage(law),
         )?))
     }
 

@@ -15,163 +15,34 @@
 pub mod law;
 mod linear;
 
-use crate::containers::element_field::SubElementField;
-use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
 use crate::error::Result;
-use crate::handle::Handle;
 use crate::models::continuum::material::MatRead;
-use crate::models::continuum::{elastic, voigt, Continuum};
+use crate::models::continuum::{elastic, voigt, Continuum, LawKind};
 use crate::models::symmetry::{self, MaterialSymmetry};
-use crate::models::tensor::{dual_name, primal_name, Kinematics};
+use crate::models::tensor::Kinematics;
 use crate::models::ZoneLayout;
-use crate::models::{no_kernel, KernelState};
-use crate::models::{
-    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
-};
-use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
 use law::{ElasticLaw, StatelessLawKind};
-use serde::{Deserialize, Serialize};
 
-/// Linear-elasticity physics on an FE subspace.
-///
-/// Material data is supplied at assembly time via
-/// [`crate::ops::matrix::stiffness`], not stored here — `E`, `nu` for the
-/// isotropic default, the orthotropic or anisotropic constants plus the material
-/// axes otherwise (see [`crate::models::symmetry`]).
-///
-/// Two orthogonal axes: the **kinematic** hypothesis (plane stress, plane
-/// strain, axisymmetric, solid) belongs to the
-/// [`Continuum`] it holds, and `symmetry`
-/// is the **material** one. They combine freely — an orthotropic axisymmetric
-/// body is as ordinary as an isotropic plane one.
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Interpolation, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::SubModelKind;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>()).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # use pyrucast::models::elasticity::Elasticity;
-/// # use pyrucast::models::tensor::Kinematics;
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::ops::element_field::StrainMeasure;
-/// let e = Elasticity::new(
-///     zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// assert_eq!(e.material_components(), vec!["E".to_string(), "nu".to_string()]);
-/// // Thermal expansion is **optional**: without `alpha`, the model assembles
-/// // without it.
-/// assert!(e.optional_material_components().contains(&"alpha"));
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Elasticity {
-    pub(crate) continuum: Continuum,
-    pub(crate) symmetry: MaterialSymmetry,
-    pub(crate) law: ElasticLaw,
-}
-
-impl Elasticity {
-    /// Linear elasticity on an FE subspace, with the given 2-D/3-D kinematics,
-    /// material symmetry and strain measure. Errors if `kinematics` is
-    /// inconsistent with the space dimension, or if `strain_measure` is not a law input
-    /// (see [`Continuum::with_measure`]).
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Interpolation, Node};
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::SubModelKind;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>()).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # use pyrucast::models::elasticity::Elasticity;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// let e = Elasticity::new(
-    ///     zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// assert_eq!(e.material_components(), vec!["E".to_string(), "nu".to_string()]);
-    /// // An orthotropic symmetry widens the material contract, which then
-    /// // carries the moduli **and** the axes.
-    /// let o = Elasticity::new(
-    ///     zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Orthotropic,
-    ///     StrainMeasure::Linear)?;
-    /// assert!(o.material_components().len() > 2);
-    /// // A solid model on a 2-D zone is refused.
-    /// assert!(Elasticity::new(
-    ///     zone.clone(), Kinematics::Full3D, MaterialSymmetry::Isotropic,
-    ///     StrainMeasure::Linear).is_err());
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn new(
-        fespace: Handle<SubFiniteElementSpace>,
-        kinematics: Kinematics,
-        symmetry: MaterialSymmetry,
-        strain_measure: StrainMeasure,
-    ) -> Result<Self> {
-        Ok(Self {
-            continuum: Continuum::new(fespace, kinematics, "Elasticity")?
-                .with_measure(strain_measure, "Elasticity")?,
-            symmetry,
-            law: ElasticLaw::Linear,
-        })
-    }
-}
-
-impl SubModelKind for Elasticity {
-    fn primal_vars(&self) -> Vec<String> {
-        (0..self.continuum.space_dim()).map(primal_name).collect()
-    }
-
-    fn dual_vars(&self) -> Vec<String> {
-        (0..self.continuum.space_dim()).map(dual_name).collect()
-    }
-
-    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
-        Some(self)
-    }
-
-    fn physics(&self) -> &'static [Physics] {
-        &[Physics::Mechanical]
-    }
-
+/// The elastic family: the stress is `D : ε`, `D` of the continuum's
+/// symmetry, which may be any of the three.
+impl LawKind for ElasticLaw {
     fn label(&self) -> &'static str {
         "Elasticity"
     }
 
-    /// The kinematics and the symmetry of the elastic constants.
-    fn detail(&self) -> String {
-        format!("{:?}, {}", self.continuum.kinematics(), self.symmetry)
+    fn symmetries(&self) -> &'static [MaterialSymmetry] {
+        &[
+            MaterialSymmetry::Isotropic,
+            MaterialSymmetry::Orthotropic,
+            MaterialSymmetry::Anisotropic,
+        ]
     }
 
-    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
-        Some(self.continuum.fespace())
-    }
-
-    fn material_components(&self) -> Vec<String> {
-        self.law
-            .as_law()
-            .material_components(self.symmetry, self.continuum.space_dim())
+    fn material_components(&self, c: &Continuum) -> Vec<String> {
+        self.as_law()
+            .material_components(c.symmetry(), c.space_dim())
     }
 
     /// `alpha` (thermal-expansion coefficient) — accepted through the material
@@ -182,126 +53,18 @@ impl SubModelKind for Elasticity {
         elastic::OPTIONAL_COMPONENTS
     }
 
-    /// The geometric stiffness reads the current stress; the tangent reads nothing
-    /// any more — it is evaluated at the point.
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        self.continuum.element_state_reads(kind)
+    fn has_tangent(&self) -> bool {
+        true
     }
 
-    fn matrices(&self) -> &'static [MatrixKind] {
-        &[
-            MatrixKind::Stiffness,
-            MatrixKind::Mass,
-            MatrixKind::Geometric,
-            MatrixKind::Tangent,
-        ]
+    /// The symmetry of the elastic constants.
+    fn detail(&self, c: &Continuum) -> String {
+        format!(", {}", c.symmetry())
     }
 
-    fn element_matrix(
+    fn integrate(
         &self,
-        kind: MatrixKind,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        inputs: &KernelState,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
-            (MatrixKind::Geometric, KernelState::State(state)) => {
-                self.element_geometric(geoms, material, lay, state, ke)
-            }
-            (
-                MatrixKind::Tangent,
-                KernelState::Behavior {
-                    lay: zone,
-                    start,
-                    end,
-                    dt,
-                },
-            ) => self.element_tangent(geoms, zone, start, end, material, *dt, ke),
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
-    }
-}
-
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
-/// per matrix kind.
-impl Elasticity {
-    fn element_geometric(
-        &self,
-        geoms: &[CellGeom],
-        _material: &SubElementField,
-        lay: &ElementLayout,
-        state: &SubElementField,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        self.continuum.element_geometric(&geoms[0], state, lay, ke)
-    }
-
-    fn element_stiffness(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        self.continuum
-            .element_stiffness(&geoms[0], material, lay, self.symmetry, ke)
-    }
-
-    fn element_mass(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        self.continuum.element_mass(&geoms[0], material, lay, ke)
-    }
-
-    // A tangent reads the geometry, both layouts, both states, the
-    // material and the step.
-    #[allow(clippy::too_many_arguments)]
-    fn element_tangent(
-        &self,
-        geoms: &[CellGeom],
-        lay: &ZoneLayout,
-        start: &SubElementField,
-        end: &SubElementField,
-        material: &SubElementField,
-        dt: f64,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        self.continuum
-            .element_tangent_of(self, geoms, lay, start, end, material, dt, ke)
-    }
-}
-
-impl BehaviorSubModel for Elasticity {
-    /// The law **is** its elastic operator, in whatever symmetry it was built.
-    fn elastic_operator(&self) -> Option<(&Continuum, MaterialSymmetry)> {
-        Some((&self.continuum, self.symmetry))
-    }
-
-    fn behavior_output_components(&self) -> Vec<String> {
-        self.continuum.stress_names()
-    }
-
-    /// Linear stress σ = D·ε at one Gauss point (material constants per cell).
-    fn deformation_reads(&self) -> Vec<String> {
-        self.continuum.strain_reads()
-    }
-
-    fn strain_operator(&self) -> StrainOperator {
-        StrainOperator::Deformation(self.continuum.measure())
-    }
-
-    fn integrate_point(
-        &self,
-        _geom: &CellGeom,
-        _g: usize,
+        c: &Continuum,
         lay: &ZoneLayout,
         _start: &[f64],
         end: &[f64],
@@ -319,20 +82,16 @@ impl BehaviorSubModel for Elasticity {
         // The `match` stays because it is free and keeps the hottest loop out of
         // dynamic dispatch by construction, rather than by the optimizer's good
         // will. `as_law()` serves the **zone** declarations, where its cost is nil.
-
-        match self.law {
-            ElasticLaw::Linear => {
-                linear::Linear.stress(&strain, &mat, &self.continuum, self.symmetry, out)
-            }
+        match self {
+            ElasticLaw::Linear => linear::Linear.stress(&strain, &mat, c, out),
         }
     }
 
     /// The consistent tangent of a linear law is its elastic modulus — constant,
     /// but a tangent all the same, and it travels the same road as the others.
-    fn tangent_point(
+    fn tangent(
         &self,
-        _geom: &CellGeom,
-        _g: usize,
+        c: &Continuum,
         lay: &ZoneLayout,
         _start: &[f64],
         _end: &[f64],
@@ -343,9 +102,9 @@ impl BehaviorSubModel for Elasticity {
         symmetry::elastic_constitutive_into(
             material,
             &lay.material,
-            self.symmetry,
-            self.continuum.kinematics(),
-            self.continuum.space_dim(),
+            c.symmetry(),
+            c.kinematics(),
+            c.space_dim(),
             d,
         )?;
         Ok(())
@@ -355,6 +114,12 @@ impl BehaviorSubModel for Elasticity {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::containers::element_field::SubElementField;
+    use crate::containers::model::SubModel;
+    use crate::models::continuum::Law;
+    use crate::models::tensor::Kinematics;
+    use crate::models::{BehaviorRules, BehaviorSubModel, SubModelKind};
+    use crate::ops::element_field::StrainMeasure;
 
     /// The rest state of `d` on its material — the `start` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
@@ -369,7 +134,7 @@ mod tests {
     use crate::coords::Coords;
     use crate::handle::Handle;
 
-    fn unit_quad(kinematics: Kinematics) -> Elasticity {
+    fn unit_quad(kinematics: Kinematics) -> Continuum {
         let coords = Handle::new(Coords::new(2).unwrap());
         let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
         let b = Node::create_in(coords.clone(), &[1.0, 0.0]).unwrap();
@@ -378,11 +143,12 @@ mod tests {
         let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::QUA4));
         mesh.add_cell(&[a.id(), b.id(), c.id(), d.id()]).unwrap();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-        Elasticity::new(
+        Continuum::new(
             fes.get(0).unwrap(),
             kinematics,
-            MaterialSymmetry::Isotropic,
             StrainMeasure::Linear,
+            MaterialSymmetry::Isotropic,
+            Law::Elastic(ElasticLaw::Linear),
         )
         .unwrap()
     }
@@ -400,11 +166,12 @@ mod tests {
         let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::TRI3));
         mesh.add_cell(&[a.id(), b.id(), c.id()]).unwrap();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-        assert!(Elasticity::new(
+        assert!(Continuum::new(
             fes.get(0).unwrap(),
             Kinematics::Full3D,
+            StrainMeasure::Linear,
             MaterialSymmetry::Isotropic,
-            StrainMeasure::Linear
+            Law::Elastic(ElasticLaw::Linear),
         )
         .is_err());
     }
@@ -432,12 +199,12 @@ mod tests {
         let (lambda, mu) = elastic::lame(e, nu);
         let stress = |kinematics| {
             let el = unit_quad(kinematics);
-            let fes = el.continuum.fespace().clone();
+            let fes = el.fespace().clone();
             let mut mat = SubElementField::new(fes.clone(), vec!["E".into(), "nu".into()]).unwrap();
             mat.set_uniform("E", e).unwrap();
             mat.set_uniform("nu", nu).unwrap();
             let mat = Handle::new(mat);
-            let mut strain = SubElementField::new(fes, el.continuum.strain_reads()).unwrap();
+            let mut strain = SubElementField::new(fes, el.strain_reads()).unwrap();
             strain.set_uniform("eps_zz", -1.0).unwrap();
             el.integrate_behavior(&rest(&el, &mat), &Handle::new(strain), &mat, 0.0)
                 .unwrap()
@@ -462,17 +229,14 @@ mod tests {
     fn integrate_behavior_plane_stress_uniaxial() {
         let (e, nu, eps0) = (210.0, 0.3, 0.001);
         let el = unit_quad(Kinematics::PlaneStress);
-        let mut mat = SubElementField::new(
-            el.continuum.fespace().clone(),
-            vec!["E".into(), "nu".into()],
-        )
-        .unwrap();
+        let mut mat =
+            SubElementField::new(el.fespace().clone(), vec!["E".into(), "nu".into()]).unwrap();
         mat.set_uniform("E", e).unwrap();
         mat.set_uniform("nu", nu).unwrap();
         let mat = Handle::new(mat);
 
         let mut strain = SubElementField::new(
-            el.continuum.fespace().clone(),
+            el.fespace().clone(),
             vec![
                 "eps_xx".into(),
                 "eps_xy".into(),
@@ -501,19 +265,16 @@ mod tests {
     #[test]
     fn element_stiffness_symmetric_and_rigid_body_free() {
         let el = unit_quad(Kinematics::PlaneStrain);
-        let mut mat = SubElementField::new(
-            el.continuum.fespace().clone(),
-            vec!["E".into(), "nu".into()],
-        )
-        .unwrap();
+        let mut mat =
+            SubElementField::new(el.fespace().clone(), vec!["E".into(), "nu".into()]).unwrap();
         mat.set_uniform("E", 200.0).unwrap();
         mat.set_uniform("nu", 0.3).unwrap();
         let mat = Handle::new(mat);
-        let blocks = SubModel::Elasticity(el.clone())
+        let blocks = SubModel::Continuum(el.clone())
             .stiffness_blocks(&mat)
             .unwrap();
         let k = &blocks[0];
-        let support = SubMesh::to_poi1(&el.continuum.fespace.read().submesh());
+        let support = SubMesh::to_poi1(&el.fespace().read().submesh());
         let nodes: Vec<NodeId> = support.read().connectivity().to_vec();
         let tol = 1e-9;
         // Symmetry K[(i,f_a),(j,u_b)] == K[(j,f_b),(i,u_a)].
@@ -541,7 +302,7 @@ mod tests {
 
 crate::physics_operator! {
     /// Linear-elasticity `Model` spanning **every** subspace of `fespace` — one
-    /// [`SubModel::Elasticity`] per [`SubFiniteElementSpace`], with the same
+    /// [`SubModel::Continuum`] per [`SubFiniteElementSpace`](crate::containers::finite_element_space::SubFiniteElementSpace), with the same
     /// 2-D/3-D `kinematics` for all. Parent-level operator.
     ///
     /// `symmetry` is the **material** axis, independent of the kinematic one:

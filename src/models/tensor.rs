@@ -55,14 +55,29 @@ impl Kinematics {
     /// ```
     /// # use pyrucast::models::tensor::Kinematics;
     /// # use pyrucast::models::continuum::elastic;
-    /// // Seul le plan méridien d'un corps de révolution porte la déformation
-    /// // orthoradiale ε_θθ = u_r / r.
+    /// // Only the meridian plane of a body of revolution carries the hoop
+    /// // strain ε_θθ = u_r / r.
     /// assert!(Kinematics::Axisymmetric.is_axisymmetric());
     /// assert!(!Kinematics::PlaneStrain.is_axisymmetric());
     /// ```
-    /// # use pyrucast::models::tensor::Kinematics;
     pub fn is_axisymmetric(self) -> bool {
         self == Self::Axisymmetric
+    }
+
+    /// The dimension of the space this kinematics lives in: 2 for the plane
+    /// and axisymmetric ones, 3 for the solid.
+    ///
+    /// ```
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// assert_eq!(Kinematics::PlaneStress.space_dim(), 2);
+    /// assert_eq!(Kinematics::Axisymmetric.space_dim(), 2);
+    /// assert_eq!(Kinematics::Full3D.space_dim(), 3);
+    /// ```
+    pub fn space_dim(self) -> usize {
+        match self {
+            Self::PlaneStress | Self::PlaneStrain | Self::Axisymmetric => 2,
+            Self::Full3D => 3,
+        }
     }
 }
 

@@ -31,14 +31,13 @@ impl StatelessLawKind for Linear {
         strain: &[f64; 6],
         mat: &MatRead,
         continuum: &Continuum,
-        symmetry: MaterialSymmetry,
         out: &mut [f64],
     ) -> Result<()> {
         let mut dmat = [[0.0_f64; 6]; 6];
         let v = symmetry::elastic_constitutive_into(
             mat.row,
             mat.idx,
-            symmetry,
+            continuum.symmetry(),
             continuum.kinematics(),
             continuum.space_dim(),
             &mut dmat,

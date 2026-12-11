@@ -19,7 +19,7 @@
 //! `start` (the previous step's output, or the **rest state** on the first step,
 //! where A is the reference configuration). The elastic predictor is
 //! `σ_trial = C:(ε(B) − ε_p(A))`, the moduli of B applied to the elastic strain
-//! — the convention of every law (see [`BehaviorSubModel`]),
+//! — the convention of every law (see [`BehaviorSubModel`](crate::models::BehaviorSubModel)),
 //! which keeps the stress secant when the moduli depend on temperature. With
 //! constant moduli it is the incremental `σ(A) + C:Δε`. The output echoes the
 //! full-3-D `ε(B)` so it is a complete `start` for the next step.
@@ -52,24 +52,12 @@ pub mod von_mises;
 
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::SubField;
-use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::error::Result;
-use crate::handle::Handle;
-use crate::models::continuum::Continuum;
+use crate::models::continuum::{Continuum, LawKind};
 use crate::models::owned_components;
-use crate::models::symmetry::MaterialSymmetry;
-use crate::models::tensor::Kinematics;
-use crate::models::tensor::{dual_name, primal_name};
 use crate::models::tensor::{stress_count, voigt_slots, voigt_stress};
-use crate::models::ZoneLayout;
-use crate::models::{no_kernel, KernelState};
-use crate::models::{
-    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
-};
-use crate::models::{ElementLayout, MatrixKind};
-use crate::ops::element_field::StrainMeasure;
+use crate::models::{TangentSource, ZoneLayout};
 use law::{MatParams, PlasticLaw, PrevState, MAX_INTERNAL_VARS};
-use serde::{Deserialize, Serialize};
 
 /// Full 3-D tensor component suffixes, in the internal state order
 /// `[xx, yy, zz, yz, xz, xy]` (off-diagonals are **tensor** strains, `ε_ij`).
@@ -101,170 +89,15 @@ fn echo_names(continuum: &Continuum) -> Vec<String> {
         .collect()
 }
 
-/// Elastoplasticity on an FE subspace, under one yield law ([`PlasticLaw`]).
-///
-/// Holds the same supports as [`crate::models::elasticity::Elasticity`];
-/// material (`E`, `nu` and what the law demands) is supplied at assembly /
-/// integration time.
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::tensor::Kinematics;
-/// # use pyrucast::models::SubModelKind;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # use pyrucast::models::plasticity::Plasticity;
-/// # use pyrucast::models::plasticity::law::PlasticLaw;
-/// # use pyrucast::ops::element_field::StrainMeasure;
-/// // A zone's elastoplastic physics: its law decides the material it
-/// // demands and the state it carries.
-/// let p = Plasticity::new(
-///     zone.clone(), Kinematics::PlaneStrain, PlasticLaw::Perfect, StrainMeasure::Linear)?;
-/// assert!(p.material_components().contains(&"sigma_y".to_string()));
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Plasticity {
-    pub(crate) continuum: Continuum,
-    pub(crate) law: PlasticLaw,
-}
-
-impl Plasticity {
-    /// Elastoplasticity under the yield law `law`, on an FE subspace with the
-    /// given 2-D/3-D kinematics, the law reading `strain_measure`. Errors
-    /// if `kinematics` is inconsistent with the space dimension (same rule as
-    /// [`crate::models::elasticity::Elasticity::new`]), or if `strain_measure` is not
-    /// a law input.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::SubModelKind;
-    /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # use pyrucast::models::plasticity::Plasticity;
-    /// # use pyrucast::models::plasticity::law::PlasticLaw;
-    /// // Perfect von Mises: `sigma_y` on top of elasticity.
-    /// let p = Plasticity::new(
-    ///     zone.clone(), Kinematics::PlaneStrain, PlasticLaw::Perfect, StrainMeasure::Linear)?;
-    /// assert_eq!(p.material_components().len(), 3); // E, nu, sigma_y
-    /// // The law declares the material it demands: isotropic hardening adds `H`.
-    /// let h = Plasticity::new(
-    ///     zone.clone(), Kinematics::PlaneStrain, PlasticLaw::Isotropic, StrainMeasure::Linear)?;
-    /// assert!(h.material_components().contains(&"H".to_string()));
-    /// // A solid model on a 2-D zone is refused.
-    /// assert!(Plasticity::new(
-    ///     zone.clone(), Kinematics::Full3D, PlasticLaw::Perfect, StrainMeasure::Linear).is_err());
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn new(
-        fespace: Handle<SubFiniteElementSpace>,
-        kinematics: Kinematics,
-        law: PlasticLaw,
-        strain_measure: StrainMeasure,
-    ) -> Result<Self> {
-        Ok(Self {
-            continuum: Continuum::new(fespace, kinematics, "Plasticity")?
-                .with_measure(strain_measure, "Plasticity")?,
-            law,
-        })
-    }
-}
-
-impl Plasticity {
-    /// The preamble common to both point kernels: the matter read by
-    /// position, `ε(B)`, and the state at A rebuilt in full 3-D.
-    ///
-    /// Passed by closure because `PrevState` borrows a stack array — and generic,
-    /// hence monomorphized: no virtual call gets in here.
-    fn with_law_inputs<R>(
-        &self,
-        lay: &ZoneLayout,
-        start: &[f64],
-        end: &[f64],
-        material: &[f64],
-        f: impl FnOnce(&MatParams, &[f64; 6], &PrevState) -> Result<R>,
-    ) -> Result<R> {
-        let d = self.continuum.space_dim();
-        let params = MatParams::new(material, &lay.material, &lay.optional_material);
-
-        // End-of-step strain ε(B), and the Voigt slots it shares with σ.
-        let slots = voigt_slots(d);
-        let eps_b = read_tensor(end, &lay.deformation, slots);
-
-        // The state at A, in `state_reads` order: ε(A), σ(A), ε_p(A), p, then
-        // the law's own variables.
-        let n_stress = slots.len();
-        let (i_sigma, i_eps_p, i_p, i_vars) = (6, 6 + n_stress, 12 + n_stress, 13 + n_stress);
-        let mut vars = [0.0_f64; MAX_INTERNAL_VARS];
-        let n_vars = lay.state.len() - i_vars;
-        for (k, v) in vars[..n_vars].iter_mut().enumerate() {
-            *v = start[lay.state[i_vars + k] as usize];
-        }
-        let prev_state = PrevState {
-            eps: read_tensor(start, &lay.state[..6], &[0, 1, 2, 3, 4, 5]),
-            sigma: read_tensor(start, &lay.state[i_sigma..], slots),
-            eps_p: read_tensor(start, &lay.state[i_eps_p..], &[0, 1, 2, 3, 4, 5]),
-            p: start[lay.state[i_p] as usize],
-            vars: &vars[..n_vars],
-        };
-        f(&params, &eps_b, &prev_state)
-    }
-}
-
-impl SubModelKind for Plasticity {
-    fn primal_vars(&self) -> Vec<String> {
-        (0..self.continuum.space_dim()).map(primal_name).collect()
-    }
-
-    fn dual_vars(&self) -> Vec<String> {
-        (0..self.continuum.space_dim()).map(dual_name).collect()
-    }
-
-    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
-        Some(self)
-    }
-
-    fn physics(&self) -> &'static [Physics] {
-        &[Physics::Mechanical]
-    }
-
+/// The plastic family: a return map from the state at the start of the step,
+/// on isotropic elastic constants.
+impl LawKind for PlasticLaw {
     fn label(&self) -> &'static str {
         "Plasticity"
     }
 
-    /// The kinematics.
-    fn detail(&self) -> String {
-        format!("{:?}", self.continuum.kinematics())
-    }
-
-    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
-        Some(self.continuum.fespace())
-    }
-
-    fn material_components(&self) -> Vec<String> {
-        owned_components(self.law.material_components())
+    fn material_components(&self, _c: &Continuum) -> Vec<String> {
+        owned_components((*self).material_components())
     }
 
     /// `alpha` (thermal expansion) and `rho` (density) — the same pair
@@ -293,135 +126,30 @@ impl SubModelKind for Plasticity {
         // to the simple cone — see [`crate::models::plasticity::drucker_prager`].
         // They ride the optional channel so that a three-parameter kinematics stays
         // writable in three numbers.
-        self.law.as_law().optional_material_components()
+        self.as_law().optional_material_components()
     }
 
-    /// The same kernels as elasticity, hence the same state reads.
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        self.continuum.element_state_reads(kind)
+    /// The plastic strain, `p`, the echoed strain, then the law's **own**
+    /// internal variables (a back stress, a damage…), which is how a law grows
+    /// its state without any other file changing.
+    fn state_names(&self, c: &Continuum) -> Vec<String> {
+        let mut names = state_names();
+        names.extend(echo_names(c));
+        names.extend((*self).internal_names());
+        names
     }
 
-    fn matrices(&self) -> &'static [MatrixKind] {
-        &[
-            MatrixKind::Stiffness,
-            MatrixKind::Mass,
-            MatrixKind::Geometric,
-            MatrixKind::Tangent,
-        ]
-    }
-
-    fn element_matrix(
-        &self,
-        kind: MatrixKind,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        inputs: &KernelState,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
-            (MatrixKind::Geometric, KernelState::State(state)) => {
-                self.element_geometric(geoms, material, lay, state, ke)
-            }
-            (
-                MatrixKind::Tangent,
-                KernelState::Behavior {
-                    lay: zone,
-                    start,
-                    end,
-                    dt,
-                },
-            ) => self.element_tangent(geoms, zone, start, end, material, *dt, ke),
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
-    }
-}
-
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
-/// per matrix kind.
-impl Plasticity {
-    fn element_stiffness(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &geoms[0];
-        // The plain "stiffness" kernel is the *elastic* stiffness (the simple
-        // iteration operator). The consistent algorithmic tangent `K_t` is a
-        // separate operator — see [`element_tangent`](Self::element_tangent) and
-        // [`crate::ops::matrix::tangent`]. Reuse the elasticity element kernel
-        // verbatim; it reads only `E` and `nu` from the material.
-        let mat = material;
-        self.continuum.element_stiffness(
-            geom,
-            mat,
-            lay,
-            crate::models::symmetry::MaterialSymmetry::Isotropic,
-            ke,
-        )
-    }
-
-    fn element_mass(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &geoms[0];
-        let mat = material;
-        self.continuum.element_mass(geom, mat, lay, ke)
-    }
-
-    fn element_geometric(
-        &self,
-        geoms: &[CellGeom],
-        _material: &SubElementField,
-        lay: &ElementLayout,
-        state: &SubElementField,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &geoms[0];
-        let stress = state;
-        self.continuum.element_geometric(geom, stress, lay, ke)
-    }
-
-    // A tangent reads the geometry, both layouts, both states, the
-    // material and the step.
-    #[allow(clippy::too_many_arguments)]
-    fn element_tangent(
-        &self,
-        geoms: &[CellGeom],
-        lay: &ZoneLayout,
-        start: &SubElementField,
-        end: &SubElementField,
-        material: &SubElementField,
-        dt: f64,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        self.continuum
-            .element_tangent_of(self, geoms, lay, start, end, material, dt, ke)
-    }
-}
-
-impl BehaviorSubModel for Plasticity {
-    /// The isotropic `D` its elastic predictor uses, read from `E` and `nu`.
-    fn elastic_operator(&self) -> Option<(&Continuum, MaterialSymmetry)> {
-        Some((&self.continuum, MaterialSymmetry::Isotropic))
-    }
-
-    fn behavior_output_components(&self) -> Vec<String> {
-        let mut comps = self.continuum.stress_names();
-        comps.extend(state_names());
-        comps.extend(echo_names(&self.continuum));
-        // The law's **own** internal variables (a back stress, a damage…), which
-        // is how a law grows its state without any other file changing.
-        comps.extend(self.law.internal_names());
-        comps
+    /// What the law reads back from the state at A: the echoed strain ε(A), the
+    /// stress σ(A) (its Voigt dual), the plastic strain ε_p(A), the cumulated
+    /// `p`, then the law's own variables — a **subset of what this same physics
+    /// wrote** last step, so a missing one is a real inconsistency, caught once
+    /// per zone.
+    fn state_reads(&self, c: &Continuum) -> Vec<String> {
+        let mut names = echo_names(c);
+        names.extend(c.stress_names());
+        names.extend(state_names());
+        names.extend((*self).internal_names());
+        names
     }
 
     /// Zero everywhere, **except** the internal variables a law starts from a
@@ -431,26 +159,13 @@ impl BehaviorSubModel for Plasticity {
     /// Seeding them here, once per zone before the first step, is what lets the
     /// return map read `start.var(0)` unconditionally: no law has to recognise a
     /// first step at a Gauss point.
-    /// True for the creep and viscoplastic laws, whose answer depends on how
-    /// long the step lasted.
-    fn tangent_source(&self) -> crate::models::TangentSource {
-        self.law.tangent_source()
-    }
-
-    fn requires_dt(&self) -> bool {
-        self.law.is_viscous()
-    }
-
-    fn initial_state(&self, material: &SubElementField) -> Result<SubElementField> {
-        let mut state = SubElementField::new(
-            self.continuum.fespace().clone(),
-            self.behavior_output_components(),
-        )?;
-        let sources = self.law.as_law().initial_internal_sources();
-        if sources.is_empty() {
-            return Ok(state);
-        }
-        for (var, source) in self.law.internal_names().iter().zip(sources) {
+    fn fill_initial_state(
+        &self,
+        state: &mut SubElementField,
+        material: &SubElementField,
+    ) -> Result<()> {
+        let sources = self.as_law().initial_internal_sources();
+        for (var, source) in (*self).internal_names().iter().zip(sources) {
             let slot = state.component_index_or_err(var)?;
             let from = material.component_index_or_err(source)?;
             for cell in 0..state.cell_count() {
@@ -459,38 +174,31 @@ impl BehaviorSubModel for Plasticity {
                 }
             }
         }
-        Ok(state)
+        Ok(())
     }
 
-    /// Incremental radial-return at one Gauss point. Output layout =
+    /// True for the creep and viscoplastic laws, whose answer depends on how
+    /// long the step lasted.
+    fn requires_dt(&self) -> bool {
+        (*self).is_viscous()
+    }
+
+    fn tangent_source(&self) -> TangentSource {
+        (*self).tangent_source()
+    }
+
+    fn has_tangent(&self) -> bool {
+        true
+    }
+
+    /// Incremental return map at one Gauss point. Output layout =
     /// stress (Voigt, `v`: 4 in 2-D, 6 in 3-D) + plastic strain `eps_p` (full
     /// 3-D tensor, 6) + cumulated plastic strain `p` (1) + echoed strain `ε(B)`
-    /// (full 3-D, 6), matching `stress_names ++ state_names ++ echo_names`.
-    fn deformation_reads(&self) -> Vec<String> {
-        self.continuum.strain_reads()
-    }
-
-    fn strain_operator(&self) -> StrainOperator {
-        StrainOperator::Deformation(self.continuum.measure())
-    }
-
-    /// What the law reads back from the state at A: the echoed strain ε(A), the
-    /// stress σ(A) (its Voigt dual), the plastic strain ε_p(A), the cumulated
-    /// `p`, then the law's own variables — a **subset of what this same physics
-    /// wrote** last step, so a missing one is a real inconsistency, caught once
-    /// per zone.
-    fn state_reads(&self) -> Vec<String> {
-        let mut v = echo_names(&self.continuum);
-        v.extend(self.continuum.stress_names());
-        v.extend(state_names());
-        v.extend(self.law.internal_names());
-        v
-    }
-
-    fn integrate_point(
+    /// (full 3-D, 6) + the law's own variables, matching
+    /// [`state_names`](LawKind::state_names) after the stresses.
+    fn integrate(
         &self,
-        _geom: &CellGeom,
-        _g: usize,
+        c: &Continuum,
         lay: &ZoneLayout,
         start: &[f64],
         end: &[f64],
@@ -498,15 +206,11 @@ impl BehaviorSubModel for Plasticity {
         dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
-        self.with_law_inputs(lay, start, end, material, |params, eps_b, prev_state| {
-            let d = self.continuum.space_dim();
-            let (step, eps_b_full) = self.law.as_law().incremental_step(
-                eps_b,
-                prev_state,
-                params,
-                self.continuum.kinematics(),
-                dt,
-            )?;
+        with_law_inputs(c, lay, start, end, material, |params, eps_b, prev_state| {
+            let d = c.space_dim();
+            let (step, eps_b_full) =
+                self.as_law()
+                    .incremental_step(eps_b, prev_state, params, c.kinematics(), dt)?;
 
             let v = stress_count(d);
             for r in 0..v {
@@ -537,10 +241,9 @@ impl BehaviorSubModel for Plasticity {
     /// It is called only by `ops::matrix::tangent`, never by COMP: that is the
     /// whole point of the split, since eight laws out of ten pay for it twelve
     /// retours radiaux.
-    fn tangent_point(
+    fn tangent(
         &self,
-        _geom: &CellGeom,
-        _g: usize,
+        c: &Continuum,
         lay: &ZoneLayout,
         start: &[f64],
         end: &[f64],
@@ -548,30 +251,64 @@ impl BehaviorSubModel for Plasticity {
         dt: f64,
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
-        self.with_law_inputs(lay, start, end, material, |params, eps_b, prev_state| {
+        with_law_inputs(c, lay, start, end, material, |params, eps_b, prev_state| {
             // The step first: in plane stress, it is the step that resolves the
             // out-of-plane component the tangent then evaluates.
-            let (_, eps_b_full) = self.law.as_law().incremental_step(
-                eps_b,
-                prev_state,
-                params,
-                self.continuum.kinematics(),
-                dt,
-            )?;
+            let (_, eps_b_full) =
+                self.as_law()
+                    .incremental_step(eps_b, prev_state, params, c.kinematics(), dt)?;
             let d3 = self
-                .law
                 .as_law()
                 .consistent_tangent(&eps_b_full, prev_state, params, dt)?;
-            crate::models::symmetry::reduce_to_model_into(&d3, self.continuum.kinematics(), d);
+            crate::models::symmetry::reduce_to_model_into(&d3, c.kinematics(), d);
             Ok(())
         })
     }
 }
 
+/// The preamble common to both point kernels: the matter read by
+/// position, `ε(B)`, and the state at A rebuilt in full 3-D.
+///
+/// Passed by closure because `PrevState` borrows a stack array — and generic,
+/// hence monomorphized: no virtual call gets in here.
+fn with_law_inputs<R>(
+    c: &Continuum,
+    lay: &ZoneLayout,
+    start: &[f64],
+    end: &[f64],
+    material: &[f64],
+    f: impl FnOnce(&MatParams, &[f64; 6], &PrevState) -> Result<R>,
+) -> Result<R> {
+    let d = c.space_dim();
+    let params = MatParams::new(material, &lay.material, &lay.optional_material);
+
+    // End-of-step strain ε(B), and the Voigt slots it shares with σ.
+    let slots = voigt_slots(d);
+    let eps_b = read_tensor(end, &lay.deformation, slots);
+
+    // The state at A, in `state_reads` order: ε(A), σ(A), ε_p(A), p, then
+    // the law's own variables.
+    let n_stress = slots.len();
+    let (i_sigma, i_eps_p, i_p, i_vars) = (6, 6 + n_stress, 12 + n_stress, 13 + n_stress);
+    let mut vars = [0.0_f64; MAX_INTERNAL_VARS];
+    let n_vars = lay.state.len() - i_vars;
+    for (k, v) in vars[..n_vars].iter_mut().enumerate() {
+        *v = start[lay.state[i_vars + k] as usize];
+    }
+    let prev_state = PrevState {
+        eps: read_tensor(start, &lay.state[..6], &[0, 1, 2, 3, 4, 5]),
+        sigma: read_tensor(start, &lay.state[i_sigma..], slots),
+        eps_p: read_tensor(start, &lay.state[i_eps_p..], &[0, 1, 2, 3, 4, 5]),
+        p: start[lay.state[i_p] as usize],
+        vars: &vars[..n_vars],
+    };
+    f(&params, &eps_b, &prev_state)
+}
+
 // The constitutive core — the elastic predictor, the return maps, the
 // plane-stress secant loop and the consistent tangents — lives in
 // [`crate::models::plasticity::law`], shared by every yield law. What remains here is
-// the physics: the DOFs, the layouts, and the plumbing between the field
+// what the family answers to the continuum, and the plumbing between the field
 // components and the full-3-D state the laws work in.
 
 // ─── Field <-> array plumbing ────────────────────────────────────────────────
@@ -604,6 +341,11 @@ fn tensor_index(i: usize, j: usize) -> usize {
 mod tests {
     use super::*;
     use crate::containers::model::SubModel;
+    use crate::models::continuum::Law;
+    use crate::models::symmetry::MaterialSymmetry;
+    use crate::models::tensor::Kinematics;
+    use crate::models::{BehaviorRules, BehaviorSubModel, SubModelKind};
+    use crate::ops::element_field::StrainMeasure;
 
     /// The rest state of `d` on its material — the `start` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
@@ -619,7 +361,7 @@ mod tests {
     use crate::handle::Handle;
     use crate::models::tensor;
 
-    fn unit_quad(kinematics: Kinematics) -> Plasticity {
+    fn unit_quad(kinematics: Kinematics) -> Continuum {
         let coords = Handle::new(Coords::new(2).unwrap());
         let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
         let b = Node::create_in(coords.clone(), &[1.0, 0.0]).unwrap();
@@ -628,16 +370,17 @@ mod tests {
         let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::QUA4));
         mesh.add_cell(&[a.id(), b.id(), c.id(), dd.id()]).unwrap();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-        Plasticity::new(
+        Continuum::new(
             fes.get(0).unwrap(),
             kinematics,
-            PlasticLaw::Perfect,
             StrainMeasure::Linear,
+            MaterialSymmetry::Isotropic,
+            Law::Plastic(PlasticLaw::Perfect),
         )
         .unwrap()
     }
 
-    fn unit_hex() -> Plasticity {
+    fn unit_hex() -> Continuum {
         let coords = Handle::new(Coords::new(3).unwrap());
         let p = |x: f64, y: f64, z: f64| Node::create_in(coords.clone(), &[x, y, z]).unwrap();
         let n = [
@@ -654,18 +397,19 @@ mod tests {
         mesh.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>())
             .unwrap();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-        Plasticity::new(
+        Continuum::new(
             fes.get(0).unwrap(),
             Kinematics::Full3D,
-            PlasticLaw::Perfect,
             StrainMeasure::Linear,
+            MaterialSymmetry::Isotropic,
+            Law::Plastic(PlasticLaw::Perfect),
         )
         .unwrap()
     }
 
-    fn material(pl: &Plasticity, e: f64, nu: f64, sy: f64) -> Handle<SubElementField> {
+    fn material(pl: &Continuum, e: f64, nu: f64, sy: f64) -> Handle<SubElementField> {
         let mut mat = SubElementField::new(
-            pl.continuum.fespace().clone(),
+            pl.fespace().clone(),
             vec!["E".into(), "nu".into(), "sigma_y".into()],
         )
         .unwrap();
@@ -695,7 +439,7 @@ mod tests {
         let mat = material(&pl, e, nu, sy);
         // Small uniaxial strain well below yield (σ ≈ E·ε = 21 MPa < 250).
         let mut strain = SubElementField::new(
-            pl.continuum.fespace().clone(),
+            pl.fespace().clone(),
             TENSOR_SUFFIXES.iter().map(|s| format!("eps_{s}")).collect(),
         )
         .unwrap();
@@ -723,7 +467,7 @@ mod tests {
         let mat = material(&pl, e, nu, sy);
         // Large uniaxial strain (elastic trial ≈ 2100 MPa ≫ 250).
         let mut strain = SubElementField::new(
-            pl.continuum.fespace().clone(),
+            pl.fespace().clone(),
             TENSOR_SUFFIXES.iter().map(|s| format!("eps_{s}")).collect(),
         )
         .unwrap();
@@ -758,9 +502,7 @@ mod tests {
         let (e, nu, sy) = (210_000.0, 0.3, 1e9); // huge σ_y ⇒ stays elastic
         let mat = material(&pl, e, nu, sy);
         let eps0 = 1e-3;
-        let mut strain =
-            SubElementField::new(pl.continuum.fespace().clone(), pl.continuum.strain_reads())
-                .unwrap();
+        let mut strain = SubElementField::new(pl.fespace().clone(), pl.strain_reads()).unwrap();
         strain.set_uniform("eps_xx", eps0).unwrap();
         // An out-of-plane strain plane stress reads past: it solves its own.
         strain.set_uniform("eps_zz", 0.5).unwrap();
@@ -788,9 +530,7 @@ mod tests {
         let pl = unit_quad(Kinematics::PlaneStrain);
         let (e, nu, sy) = (210_000.0, 0.3, 1e9); // stays elastic
         let mat = material(&pl, e, nu, sy);
-        let mut strain =
-            SubElementField::new(pl.continuum.fespace().clone(), pl.continuum.strain_reads())
-                .unwrap();
+        let mut strain = SubElementField::new(pl.fespace().clone(), pl.strain_reads()).unwrap();
         strain.set_uniform("eps_zz", -1e-4).unwrap();
         let out = pl
             .integrate_behavior(&rest(&pl, &mat), &Handle::new(strain), &mat, 0.0)
@@ -811,9 +551,9 @@ mod tests {
 
     /// Build a uniaxial-strain deformation field `ε_xx = val` (full 3-D tensor
     /// component names) on a `unit_hex`.
-    fn uniaxial(pl: &Plasticity, val: f64) -> Handle<SubElementField> {
+    fn uniaxial(pl: &Continuum, val: f64) -> Handle<SubElementField> {
         let comps: Vec<String> = TENSOR_SUFFIXES.iter().map(|s| format!("eps_{s}")).collect();
-        let mut s = SubElementField::new(pl.continuum.fespace().clone(), comps).unwrap();
+        let mut s = SubElementField::new(pl.fespace().clone(), comps).unwrap();
         s.set_uniform("eps_xx", val).unwrap();
         Handle::new(s)
     }
@@ -929,11 +669,11 @@ mod tests {
     fn stiffness_is_elastic_and_symmetric() {
         let pl = unit_quad(Kinematics::PlaneStrain);
         let mat = material(&pl, 200.0, 0.3, 250.0);
-        let blocks = SubModel::Plasticity(pl.clone())
+        let blocks = SubModel::Continuum(pl.clone())
             .stiffness_blocks(&mat)
             .unwrap();
         let k = &blocks[0];
-        let support = SubMesh::to_poi1(&pl.continuum.fespace.read().submesh());
+        let support = SubMesh::to_poi1(&pl.fespace().read().submesh());
         let nodes: Vec<NodeId> = support.read().connectivity().to_vec();
         for &ni in &nodes {
             for &nj in &nodes {

@@ -4,15 +4,12 @@
 //! A physics of the continuum is two independent things: *how the medium is
 //! discretised* — the strain-displacement operator `B`, the Voigt nomenclature,
 //! the kinematic hypothesis, the element kernels that integrate `Bᵀ · B` — and
-//! *which constitutive law* runs at the Gauss point. This module is the first.
-//! [`elasticity`](crate::models::elasticity),
+//! *which constitutive law* runs at the Gauss point. A [`Continuum`] holds
+//! both: the modelling is written here once, and the law is a [`Law`], one
+//! variant per family — [`elasticity`](crate::models::elasticity),
 //! [`plasticity`](crate::models::plasticity) and
-//! [`damage`](crate::models::damage) each hold a [`Continuum`] and differ only
-//! by their law.
-//!
-//! Before it existed, the modelling lived in `elasticity.rs` and the other two
-//! reached into it — nine calls apiece. That worked, and said the wrong thing:
-//! plasticity does not borrow from elasticity, they share a modelling.
+//! [`damage`](crate::models::damage), each in its own module, where it answers
+//! what only the law knows.
 //!
 //! ## Axes
 //!
@@ -20,9 +17,9 @@
 //!
 //! - the **kinematic** one ([`Kinematics`]) — plane stress, plane strain,
 //!   axisymmetric, solid — which is a dimensional reduction, and
-//! - the **material symmetry**
-//!   ([`MaterialSymmetry`]) — which
-//!   belongs to the law, and is passed to the kernels rather than stored here.
+//! - the **material symmetry** ([`MaterialSymmetry`]) of the elastic
+//!   constants — which every law of the continuum has, for its elastic part,
+//!   and which each family restricts to the symmetries it reads.
 
 pub mod elastic;
 pub(crate) mod finite_strain;
@@ -35,25 +32,39 @@ use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::damage::law::DamageLaw;
+use crate::models::elasticity::law::ElasticLaw;
 use crate::models::kernel::{
     gradient_matrix, value_matrix, GradientCoefficient, MAX_CELL_DOFS, MAX_CELL_NODES,
 };
+use crate::models::plasticity::law::PlasticLaw;
 use crate::models::symmetry::{self, MaterialSymmetry};
+use crate::models::tensor::{dual_name, primal_name};
 use crate::models::tensor::{voigt_names, Kinematics};
-use crate::models::{CellGeom, ElementLayout, MatrixKind};
+use crate::models::{
+    no_kernel, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelState, MatrixKind,
+    Physics, StrainOperator, SubModelKind, TangentSource, ZoneLayout,
+};
 use crate::ops::element_field::StrainMeasure;
 use nalgebra::Matrix3;
+use serde::{Deserialize, Serialize};
 
 use elastic::RHO_SLOT;
 use voigt::{b_matrix_into, voigt_size, VoigtRows};
 
-/// The continuum modelling of one FE subspace: its geometry, the
-/// kinematic hypothesis under which strains are measured, and the strain
-/// measure its law reads.
+/// A continuum on one FE subspace, under one law: its geometry, the kinematic
+/// hypothesis under which strains are measured, the strain measure the law
+/// reads, the symmetry of the elastic constants, and the [`Law`].
 ///
-/// Held by every continuum physics — what they add is a law, not a geometry.
+/// It is the sub-model of elasticity, plasticity and damage: their answers
+/// are written here once, and what depends on the family is asked of the
+/// law. The dimension of the space is not a member: the kinematics gives it.
 ///
 /// ```
+/// # use pyrucast::ops::element_field::StrainMeasure;
+/// # use pyrucast::models::symmetry::MaterialSymmetry;
+/// # use pyrucast::models::elasticity::law::ElasticLaw;
+/// # use pyrucast::models::continuum::Law;
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{ElementType, Node};
 /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
@@ -68,37 +79,49 @@ use voigt::{b_matrix_into, voigt_size, VoigtRows};
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-/// // The modelling, independently of any law: it is what names the strains
-/// // the kernel will read.
-/// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, "Elasticity")?;
+/// // The modelling names the strains the law reads.
+/// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
 /// assert_eq!(c.strain_reads(), ["eps_xx", "eps_yy", "eps_zz", "eps_xy"]);
-/// // And it is what refuses a kinematics impossible in that space.
-/// assert!(Continuum::new(fes.get(0)?, Kinematics::Full3D, "Elasticity").is_err());
+/// // And it refuses a kinematics impossible in that space.
+/// assert!(Continuum::new(fes.get(0)?, Kinematics::Full3D, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear)).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Continuum {
-    pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    pub(crate) space_dim: usize,
-    pub(crate) kinematics: Kinematics,
-    /// The strain measure the law reads — `linear` unless the modelling was
-    /// built for large transformations ([`with_measure`](Self::with_measure)).
-    pub(crate) measure: StrainMeasure,
+    fespace: Handle<SubFiniteElementSpace>,
+    kinematics: Kinematics,
+    /// The strain measure the law reads — `linear`, or a large-transformation
+    /// measure ([`new`](Self::new)).
+    measure: StrainMeasure,
+    /// The symmetry of the elastic constants, which every law of the
+    /// continuum has.
+    symmetry: MaterialSymmetry,
+    law: Law,
 }
 
 impl Continuum {
-    /// The continuum modelling of `fespace` under `kinematics`, validated.
+    /// A continuum on `fespace` under `kinematics`, reading `measure`, with
+    /// elastic constants of `symmetry` and the law `law`, validated. The
+    /// errors name the family of the law (`Elasticity:`, …), and refuse:
     ///
-    /// `label` names the physics in the error messages of the three checks:
-    ///
-    /// 1. the elements are solids, not a manifold in their space;
-    /// 2. the kinematics is possible in that space dimension;
-    /// 3. the kinematics and the geometry agree **both ways** about axisymmetry
-    ///    — the `2πr` measure comes from the `Coords` while the hoop row comes
-    ///    from the kinematics, so a mismatch would silently pair a plane
-    ///    constitutive law with a revolved measure.
+    /// 1. elements that are a manifold in their space, not a solid;
+    /// 2. a kinematics impossible in that space dimension;
+    /// 3. a kinematics and a geometry that disagree, **either way**, about
+    ///    axisymmetry — the `2πr` measure comes from the `Coords` while the
+    ///    hoop row comes from the kinematics, so a mismatch would silently
+    ///    pair a plane constitutive law with a revolved measure;
+    /// 4. a measure that is no strain a law reads (`linear`,
+    ///    `green_lagrange`, `hencky`), or Hencky under plane stress, which
+    ///    leaves `C_zz` to the law;
+    /// 5. a symmetry the family does not read: elasticity reads all three,
+    ///    plasticity and damage the isotropic one.
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::plasticity::law::PlasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
@@ -113,20 +136,27 @@ impl Continuum {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, "Elasticity")?;
-    /// // The `label` is only there to name itself when one of the three
-    /// // consistencies is violated — here the kinematics and the space.
-    /// match Continuum::new(fes.get(0)?, Kinematics::Full3D, "Elasticity") {
+    /// let elastic = Law::Elastic(ElasticLaw::Linear);
+    /// // The error names the family — here the kinematics and the space disagree.
+    /// match Continuum::new(fes.get(0)?, Kinematics::Full3D, StrainMeasure::Linear, MaterialSymmetry::Isotropic, elastic.clone()) {
     ///     Err(e) => assert!(format!("{e}").starts_with("Elasticity:")),
     ///     Ok(_) => panic!("3-D kinematics in a 2-D space is refused"),
     /// }
+    /// // F is no strain a law reads.
+    /// assert!(Continuum::new(fes.get(0)?, Kinematics::PlaneStrain, StrainMeasure::Gradient, MaterialSymmetry::Isotropic, elastic).is_err());
+    /// // Plasticity reads isotropic elastic constants only.
+    /// let plastic = Law::Plastic(PlasticLaw::Perfect);
+    /// assert!(Continuum::new(fes.get(0)?, Kinematics::PlaneStrain, StrainMeasure::Linear, MaterialSymmetry::Orthotropic, plastic).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(
         fespace: Handle<SubFiniteElementSpace>,
         kinematics: Kinematics,
-        label: &str,
+        measure: StrainMeasure,
+        symmetry: MaterialSymmetry,
+        law: Law,
     ) -> Result<Self> {
+        let label = law.as_kind().label();
         let (space_dim, ref_dim, axisymmetric) = {
             let s = fespace.read();
             (s.space_dim(), s.ref_dim(), s.is_axisymmetric())
@@ -166,60 +196,9 @@ impl Continuum {
                 )
             }));
         }
-        Ok(Self {
-            fespace,
-            space_dim,
-            kinematics,
-            measure: StrainMeasure::Linear,
-        })
-    }
-
-    /// The same modelling, its law reading the strain `measure` — the choice a
-    /// small-strain law makes to enter large transformations.
-    ///
-    /// Hooke, J2 or Mazars relate a strain to its dual without saying which:
-    /// read on the Green–Lagrange `E` (small strains, large rotations) they
-    /// write the second Piola–Kirchhoff `S`; read on the Hencky `H = ½ ln C`
-    /// (large plastic strains) they write its dual `T`. Each pair is named for
-    /// what it holds — `E_*` / `S_*`, `H_*` / `T_*` — never renamed `eps_*` /
-    /// `sigma_*`, and the whole state stays on the reference configuration.
-    ///
-    /// Errors (`label` names the physics):
-    /// - a measure that is not a law's input — `gradient`, Cauchy–Green,
-    ///   Euler–Almansi are kinematic quantities, not strains a law reads;
-    /// - Hencky under plane stress: `ln C` needs `C_zz`, which only the law
-    ///   would know.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::continuum::Continuum;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
-    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStrain, "Elasticity")?
-    ///     .with_measure(StrainMeasure::GreenLagrange, "Elasticity")?;
-    /// // The law reads E and writes S: each component says what it holds.
-    /// assert_eq!(c.strain_reads(), ["E_xx", "E_yy", "E_zz", "E_xy"]);
-    /// assert_eq!(c.stress_names(), ["S_xx", "S_yy", "S_zz", "S_xy"]);
-    /// // F is no strain a law reads.
-    /// let plain = Continuum::new(fes.get(0)?, Kinematics::PlaneStrain, "Elasticity")?;
-    /// assert!(plain.with_measure(StrainMeasure::Gradient, "Elasticity").is_err());
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn with_measure(self, measure: StrainMeasure, label: &str) -> Result<Self> {
         match measure {
             StrainMeasure::Linear | StrainMeasure::GreenLagrange => {}
-            StrainMeasure::Hencky if self.kinematics == Kinematics::PlaneStress => {
+            StrainMeasure::Hencky if kinematics == Kinematics::PlaneStress => {
                 return Err(PyrucastError::Message(format!(
                     "{label}: the Hencky measure ½ ln C needs C_zz, which plane stress leaves \
                      to the law — use plane_strain, or green_lagrange under plane stress"
@@ -234,12 +213,38 @@ impl Continuum {
                 )));
             }
         }
-        Ok(Self { measure, ..self })
+        let symmetries = law.as_kind().symmetries();
+        if !symmetries.contains(&symmetry) {
+            let names: Vec<String> = symmetries.iter().map(ToString::to_string).collect();
+            return Err(PyrucastError::Message(format!(
+                "{label}: elastic constants of {symmetry} symmetry are not read by this law \
+                 — it reads {}",
+                names.join(", ")
+            )));
+        }
+        Ok(Self {
+            fespace,
+            kinematics,
+            measure,
+            symmetry,
+            law,
+        })
     }
 
-    /// The strain measure the law reads.
+    /// The strain measure the law reads — the choice a small-strain law makes
+    /// to enter large transformations.
+    ///
+    /// Hooke, J2 or Mazars relate a strain to its dual without saying which:
+    /// read on the Green–Lagrange `E` (small strains, large rotations) they
+    /// write the second Piola–Kirchhoff `S`; read on the Hencky `H = ½ ln C`
+    /// (large plastic strains) they write its dual `T`. Each pair is named for
+    /// what it holds — `E_*` / `S_*`, `H_*` / `T_*` — never renamed `eps_*` /
+    /// `sigma_*`, and the whole state stays on the reference configuration.
     ///
     /// ```
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
@@ -255,8 +260,11 @@ impl Continuum {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStrain, "Elasticity")?;
-    /// assert_eq!(c.measure(), StrainMeasure::Linear);
+    /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStrain, StrainMeasure::GreenLagrange, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
+    /// assert_eq!(c.measure(), StrainMeasure::GreenLagrange);
+    /// // The law reads E and writes S: each component says what it holds.
+    /// assert_eq!(c.strain_reads(), ["E_xx", "E_yy", "E_zz", "E_xy"]);
+    /// assert_eq!(c.stress_names(), ["S_xx", "S_yy", "S_zz", "S_xy"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     #[inline]
@@ -271,7 +279,7 @@ impl Continuum {
         match self.measure {
             StrainMeasure::GreenLagrange => "S",
             StrainMeasure::Hencky => "T",
-            // `with_measure` admits no other measure: anything else is linear.
+            // `new` admits no other measure: anything else is linear.
             _ => "sigma",
         }
     }
@@ -279,6 +287,10 @@ impl Continuum {
     /// The FE subspace this modelling stands on.
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
@@ -293,7 +305,7 @@ impl Continuum {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, "Elasticity")?;
+    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // The subspace returned is the one it was given: a handle, cloned, not
     /// // a new subspace.
     /// assert_eq!(c.fespace().read().cell_count(), 1);
@@ -306,6 +318,10 @@ impl Continuum {
     /// Dimension of the ambient space.
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
@@ -320,18 +336,22 @@ impl Continuum {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, "Elasticity")?;
+    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// assert_eq!(c.space_dim(), 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     #[inline]
     pub fn space_dim(&self) -> usize {
-        self.space_dim
+        self.kinematics.space_dim()
     }
 
     /// The kinematic hypothesis strains are measured under.
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
@@ -346,7 +366,7 @@ impl Continuum {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, "Elasticity")?;
+    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// assert_eq!(c.kinematics(), Kinematics::PlaneStress);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -355,10 +375,13 @@ impl Continuum {
         self.kinematics
     }
 
-    /// The strain components a law of this modelling reads, in Voigt order,
-    /// under the name of its measure (`eps`, `E` or `H`).
+    /// The symmetry of the elastic constants.
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
@@ -373,20 +396,55 @@ impl Continuum {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, "Elasticity")?;
+    /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Orthotropic, Law::Elastic(ElasticLaw::Linear))?;
+    /// assert_eq!(c.symmetry(), MaterialSymmetry::Orthotropic);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    #[inline]
+    pub fn symmetry(&self) -> MaterialSymmetry {
+        self.symmetry
+    }
+
+    /// The strain components a law of this modelling reads, in Voigt order,
+    /// under the name of its measure (`eps`, `E` or `H`).
+    ///
+    /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::continuum::Continuum;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
+    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // Four components in 2-D: the out-of-plane `zz` joins the plane ones
     /// // (the hoop on a body of revolution).
     /// assert_eq!(c.strain_reads(), ["eps_xx", "eps_yy", "eps_zz", "eps_xy"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn strain_reads(&self) -> Vec<String> {
-        voigt::strain_reads(self.measure.prefix(), self.space_dim)
+        voigt::strain_reads(self.measure.prefix(), self.space_dim())
     }
 
     /// The stress components a law of this modelling writes, in Voigt order,
     /// under the name of the dual of its measure (`sigma`, `S` or `T`).
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
@@ -401,12 +459,12 @@ impl Continuum {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, "Elasticity")?;
+    /// # let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// assert_eq!(c.stress_names(), ["sigma_xx", "sigma_yy", "sigma_zz", "sigma_xy"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn stress_names(&self) -> Vec<String> {
-        voigt_names(self.stress_prefix(), self.space_dim)
+        voigt_names(self.stress_prefix(), self.space_dim())
     }
 
     /// What a continuum-mechanics **matrix** kernel reads from the state field,
@@ -414,6 +472,10 @@ impl Continuum {
     /// damage, which run the very same kernels.
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
@@ -429,7 +491,7 @@ impl Continuum {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, "Elasticity")?;
+    /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // A stiffness reads no state; the geometric stiffness reads the stress.
     /// assert!(c.element_state_reads(MatrixKind::Stiffness).is_empty());
     /// assert_eq!(c.element_state_reads(MatrixKind::Geometric),
@@ -443,7 +505,7 @@ impl Continuum {
             // The current Cauchy stress, Voigt-named, closed by the hoop `σ_θθ`
             // on a body of revolution — the same list `Bᵀσ` reads.
             MatrixKind::Geometric => {
-                let mut names = internal_force::voigt_matrix_reads("sigma", self.space_dim);
+                let mut names = internal_force::voigt_matrix_reads("sigma", self.space_dim());
                 if self.kinematics.is_axisymmetric() {
                     names.push("sigma_zz".to_string());
                 }
@@ -460,8 +522,8 @@ impl Continuum {
     /// written into `ke` (flat row-major, side `space_dim·n_nodes`, **node-major
     /// / component-minor** dof order `dof = node·space_dim + component`). Pure
     /// and sequential — driven in parallel by
-    /// [`crate::models::kernel::assemble_block`]. Law-independent: the three
-    /// families call it, their iteration operator being the elastic stiffness.
+    /// [`crate::models::kernel::assemble_block`]. Law-independent: it is the
+    /// iteration operator of every law, the elastic stiffness.
     ///
     /// `D` is built at **every** Gauss point from that point's material: a
     /// material field may vary inside a cell — moduli depending on the
@@ -469,6 +531,9 @@ impl Continuum {
     /// integrates what the field holds, as the law does on the residual side.
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::models::tensor::Kinematics;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
@@ -495,7 +560,7 @@ impl Continuum {
     /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
     /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
     /// # use pyrucast::models::ElementLayout;
-    /// let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, "Elasticity")?;
+    /// let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // The element kernel, as the driver calls it. The stiffness matrix of
     /// // a free solid is **singular**: its rows sum to zero, a rigid-body
     /// // motion generating no force.
@@ -508,8 +573,7 @@ impl Continuum {
     /// let bloc = assemble_block(
     ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
     ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-    ///     |geoms, m, _s, ke| c.element_stiffness(
-    ///         &geoms[0], m, &lay, MaterialSymmetry::Isotropic, ke),
+    ///     |geoms, m, _s, ke| c.element_stiffness(&geoms[0], m, &lay, ke),
     /// )?;
     /// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
     /// assert!(total.abs() < 1e-6);
@@ -520,7 +584,6 @@ impl Continuum {
         geom: &CellGeom,
         material: &SubElementField,
         lay: &ElementLayout,
-        symmetry: MaterialSymmetry,
         ke: &mut [f64],
     ) -> Result<()> {
         // The same `Bᵀ D B` loop as the tangent, `D` being the elastic one of
@@ -531,7 +594,7 @@ impl Continuum {
                 symmetry::elastic_constitutive_into(
                     material.row(geom.cell, g),
                     &lay.material,
-                    symmetry,
+                    self.symmetry,
                     self.kinematics,
                     geom.space_dim,
                     d,
@@ -551,6 +614,10 @@ impl Continuum {
     /// law-independent.
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::element_field::SubElementField;
@@ -577,7 +644,7 @@ impl Continuum {
     /// #     zone.clone(), vec!["rho".into()], &[2.0])?);
     /// # use pyrucast::models::ElementLayout;
     /// # use pyrucast::containers::field::ABSENT_COMPONENT;
-    /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, "Elasticity")?;
+    /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // Mass reads only `rho`, the second **optional** component of the
     /// // continuum's contract (`["alpha", "rho"]`): `alpha` is absent here.
     /// let lay = ElementLayout {
@@ -638,6 +705,10 @@ impl Continuum {
     /// `state` per Gauss point. Pure, sequential and law-independent.
     ///
     /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::element_field::SubElementField;
@@ -669,7 +740,7 @@ impl Continuum {
     /// # let bidon = Handle::new(SubElementField::from_uniform_per_component(
     /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
     /// # use pyrucast::models::ElementLayout;
-    /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, "Elasticity")?;
+    /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // The convention reads `[σ_xx, σ_xy, σ_yy]`; the field above is stored
     /// // as `[σ_xx, σ_yy, σ_xy]`. That is all the table absorbs.
     /// let lay = ElementLayout {
@@ -754,19 +825,9 @@ impl Continuum {
         Ok(())
     }
 
-    /// The full delegation: `∫ Bᵀ D B` of one cell, where `D` comes from
-    /// `domain`'s `tangent_point`. That is all a continuum physics has to write
-    /// for its `element_tangent` — one line.
-    ///
-    /// Generic over `D`, hence monomorphised: the `tangent_point` called at
-    /// every Gauss point is a **static** call.
-    #[allow(clippy::too_many_arguments)]
-    /// The full delegation: `∫ Bᵀ D B` of one cell, where `D` comes from
-    /// `domain`'s `tangent_point`. That is all a continuum physics has to write
-    /// for its `element_tangent` — one line.
-    ///
-    /// Generic over `D`, hence monomorphised: the `tangent_point` called at
-    /// every Gauss point is a **static** call.
+    /// The consistent tangent of one cell, `∫ Bᵀ D B`, where `D` is the
+    /// [`tangent_point`](BehaviorSubModel::tangent_point) of this continuum's
+    /// law at each Gauss point — a direct call, since the type is known.
     ///
     /// ```
     /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -800,11 +861,11 @@ impl Continuum {
     /// assert_eq!(kt.to_dmatrix()?, k.to_dmatrix()?);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn element_tangent_of<B: crate::models::BehaviorSubModel + ?Sized>(
+    #[allow(clippy::too_many_arguments)]
+    pub fn element_tangent(
         &self,
-        behavior: &B,
         geoms: &[CellGeom],
-        lay: &crate::models::ZoneLayout,
+        lay: &ZoneLayout,
         start: &SubElementField,
         end: &SubElementField,
         material: &SubElementField,
@@ -815,7 +876,7 @@ impl Continuum {
         self.element_tangent_with(
             geom,
             |g, d| {
-                behavior.tangent_point(
+                self.tangent_point(
                     geom,
                     g,
                     lay,
@@ -889,5 +950,343 @@ impl Continuum {
             }
         }
         Ok(())
+    }
+}
+
+/// The law at the Gauss point of a [`Continuum`], by family. Each family's
+/// module answers, for its laws, what only the law knows: its material
+/// contract, the state it writes and reads, its point kernels.
+///
+/// ```
+/// # use pyrucast::models::continuum::Law;
+/// # use pyrucast::models::damage::law::DamageLaw;
+/// # use pyrucast::models::elasticity::law::ElasticLaw;
+/// # use pyrucast::models::plasticity::law::PlasticLaw;
+/// // One enum for the three families: the continuum around it is the same.
+/// let laws = [
+///     Law::Elastic(ElasticLaw::Linear),
+///     Law::Plastic(PlasticLaw::Isotropic),
+///     Law::Damage(DamageLaw::Mazars),
+/// ];
+/// assert!(matches!(laws[1], Law::Plastic(_)));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Law {
+    /// Elasticity.
+    Elastic(ElasticLaw),
+    /// Plasticity and viscoplasticity.
+    Plastic(PlasticLaw),
+    /// Damage.
+    Damage(DamageLaw),
+}
+
+impl Law {
+    /// The family's answers, for the questions asked once per zone. At the
+    /// Gauss point, [`Continuum`] matches on the variant instead, so that the
+    /// call is direct.
+    pub(crate) fn as_kind(&self) -> &dyn LawKind {
+        match self {
+            Self::Elastic(law) => law,
+            Self::Plastic(law) => law,
+            Self::Damage(law) => law,
+        }
+    }
+}
+
+/// What a family of laws answers to the continuum. Each method receives the
+/// continuum `c`, which gives the kinematics, the measure, the symmetry and
+/// the dimension: the law reads there what it needs.
+pub(crate) trait LawKind: Sync {
+    /// The family's name, which is the sub-model's label (`"Elasticity"`, …).
+    fn label(&self) -> &'static str;
+
+    /// The symmetries of the elastic constants this family reads. Default:
+    /// the isotropic one.
+    fn symmetries(&self) -> &'static [MaterialSymmetry] {
+        &[MaterialSymmetry::Isotropic]
+    }
+
+    /// The material components the law requires.
+    fn material_components(&self, c: &Continuum) -> Vec<String>;
+
+    /// The material components the law accepts without requiring them.
+    /// Default: none.
+    fn optional_material_components(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// What the law writes after the stresses. Default: nothing.
+    fn state_names(&self, _c: &Continuum) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// What the law reads in the state at the start of the step. Default:
+    /// nothing.
+    fn state_reads(&self, _c: &Continuum) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Seed the rest state where it is not zero. Default: nothing to seed.
+    fn fill_initial_state(
+        &self,
+        _state: &mut SubElementField,
+        _material: &SubElementField,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    /// Whether the law needs the time increment. Default: `false`.
+    fn requires_dt(&self) -> bool {
+        false
+    }
+
+    /// Where the law's consistent tangent comes from. Default: a closed form.
+    fn tangent_source(&self) -> TangentSource {
+        TangentSource::Analytic
+    }
+
+    /// Whether the law has a consistent tangent. Default: `false`.
+    fn has_tangent(&self) -> bool {
+        false
+    }
+
+    /// What the one-line summary writes after the kinematics. Default:
+    /// nothing.
+    fn detail(&self, _c: &Continuum) -> String {
+        String::new()
+    }
+
+    /// The law at one Gauss point: the state at the end of the step, written
+    /// into `out` — the stresses, then the [`state_names`](Self::state_names).
+    #[allow(clippy::too_many_arguments)]
+    fn integrate(
+        &self,
+        c: &Continuum,
+        lay: &ZoneLayout,
+        start: &[f64],
+        end: &[f64],
+        material: &[f64],
+        dt: f64,
+        out: &mut [f64],
+    ) -> Result<()>;
+
+    /// The consistent tangent at one Gauss point, in full 3-D, written into
+    /// `d`. Default: an error, for a law without one.
+    #[allow(clippy::too_many_arguments)]
+    fn tangent(
+        &self,
+        _c: &Continuum,
+        _lay: &ZoneLayout,
+        _start: &[f64],
+        _end: &[f64],
+        _material: &[f64],
+        _dt: f64,
+        _d: &mut [[f64; 6]; 6],
+    ) -> Result<()> {
+        Err(PyrucastError::Message(format!(
+            "{}: this law has no consistent tangent",
+            self.label()
+        )))
+    }
+}
+
+impl SubModelKind for Continuum {
+    fn label(&self) -> &'static str {
+        self.law.as_kind().label()
+    }
+
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        Some(&self.fespace)
+    }
+
+    fn primal_vars(&self) -> Vec<String> {
+        (0..self.space_dim()).map(primal_name).collect()
+    }
+
+    fn dual_vars(&self) -> Vec<String> {
+        (0..self.space_dim()).map(dual_name).collect()
+    }
+
+    fn physics(&self) -> &'static [Physics] {
+        &[Physics::Mechanical]
+    }
+
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
+        Some(self)
+    }
+
+    /// The kinematics, then what the law adds (a symmetry, a damage law).
+    fn detail(&self) -> String {
+        format!("{:?}{}", self.kinematics, self.law.as_kind().detail(self))
+    }
+
+    fn material_components(&self) -> Vec<String> {
+        self.law.as_kind().material_components(self)
+    }
+
+    fn optional_material_components(&self) -> &'static [&'static str] {
+        self.law.as_kind().optional_material_components()
+    }
+
+    /// The geometric stiffness reads the current stress; the tangent reads
+    /// nothing, being evaluated at the point.
+    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
+        Continuum::element_state_reads(self, kind)
+    }
+
+    fn matrices(&self) -> &'static [MatrixKind] {
+        use MatrixKind::{Geometric, Mass, Stiffness, Tangent};
+        if self.law.as_kind().has_tangent() {
+            &[Stiffness, Mass, Geometric, Tangent]
+        } else {
+            &[Stiffness, Mass, Geometric]
+        }
+    }
+
+    fn element_matrix(
+        &self,
+        kind: MatrixKind,
+        geoms: &[CellGeom],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        inputs: &KernelState,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        match (kind, inputs) {
+            (MatrixKind::Stiffness, _) => self.element_stiffness(&geoms[0], material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(&geoms[0], material, lay, ke),
+            (MatrixKind::Geometric, KernelState::State(stress)) => {
+                self.element_geometric(&geoms[0], stress, lay, ke)
+            }
+            (
+                MatrixKind::Tangent,
+                KernelState::Behavior {
+                    lay: zone,
+                    start,
+                    end,
+                    dt,
+                },
+            ) => self.element_tangent(geoms, zone, start, end, material, *dt, ke),
+            (kind, _) => Err(no_kernel(self.label(), kind)),
+        }
+    }
+
+    /// `∫ Bᵀ σ` reads the Voigt stresses — or, for a large-transformation
+    /// measure, the nominal stress `P` in full — closed by the hoop component
+    /// on a body of revolution.
+    fn internal_force_reads(&self) -> Vec<String> {
+        let space_dim = self.space_dim();
+        let (mut names, prefix) = if self.measure == StrainMeasure::Linear {
+            (
+                internal_force::voigt_matrix_reads("sigma", space_dim),
+                "sigma",
+            )
+        } else {
+            (internal_force::full_matrix_reads("P", space_dim), "P")
+        };
+        if self.kinematics.is_axisymmetric() {
+            names.push(format!("{prefix}_zz"));
+        }
+        names
+    }
+
+    fn internal_force_element(
+        &self,
+        geoms: &[CellGeom],
+        stress: &SubElementField,
+        lay: &[u32],
+        _material: &SubElementField,
+        _mat: &[u32],
+        fe: &mut [f64],
+    ) -> Result<()> {
+        if self.measure == StrainMeasure::Linear {
+            internal_force::continuum_internal_force_element(geoms, stress, lay, fe)
+        } else {
+            internal_force::continuum_internal_force_element_full(geoms, stress, lay, fe)
+        }
+    }
+}
+
+impl BehaviorSubModel for Continuum {
+    fn strain_operator(&self) -> StrainOperator {
+        StrainOperator::Deformation(self.measure)
+    }
+
+    fn deformation_reads(&self) -> Vec<String> {
+        self.strain_reads()
+    }
+
+    /// The stresses, then what the law writes after them.
+    fn behavior_output_components(&self) -> Vec<String> {
+        let mut names = self.stress_names();
+        names.extend(self.law.as_kind().state_names(self));
+        names
+    }
+
+    fn state_reads(&self) -> Vec<String> {
+        self.law.as_kind().state_reads(self)
+    }
+
+    /// The zero state, which the law seeds where its rest state is not zero.
+    fn initial_state(&self, material: &SubElementField) -> Result<SubElementField> {
+        let mut state =
+            SubElementField::new(self.fespace.clone(), self.behavior_output_components())?;
+        self.law
+            .as_kind()
+            .fill_initial_state(&mut state, material)?;
+        Ok(state)
+    }
+
+    fn requires_dt(&self) -> bool {
+        self.law.as_kind().requires_dt()
+    }
+
+    fn tangent_source(&self) -> TangentSource {
+        self.law.as_kind().tangent_source()
+    }
+
+    /// Every law of the continuum has an elastic part, of the continuum's
+    /// symmetry.
+    fn elastic_operator(&self) -> Option<&Continuum> {
+        Some(self)
+    }
+
+    /// A `match` on the family, at each Gauss point: each branch is a direct
+    /// call, which the compiler may inline, and every point of a zone takes
+    /// the same one.
+    fn integrate_point(
+        &self,
+        _geom: &CellGeom,
+        _g: usize,
+        lay: &ZoneLayout,
+        start: &[f64],
+        end: &[f64],
+        material: &[f64],
+        dt: f64,
+        out: &mut [f64],
+    ) -> Result<()> {
+        match &self.law {
+            Law::Elastic(law) => law.integrate(self, lay, start, end, material, dt, out),
+            Law::Plastic(law) => law.integrate(self, lay, start, end, material, dt, out),
+            Law::Damage(law) => law.integrate(self, lay, start, end, material, dt, out),
+        }
+    }
+
+    fn tangent_point(
+        &self,
+        _geom: &CellGeom,
+        _g: usize,
+        lay: &ZoneLayout,
+        start: &[f64],
+        end: &[f64],
+        material: &[f64],
+        dt: f64,
+        d: &mut [[f64; 6]; 6],
+    ) -> Result<()> {
+        match &self.law {
+            Law::Elastic(law) => law.tangent(self, lay, start, end, material, dt, d),
+            Law::Plastic(law) => law.tangent(self, lay, start, end, material, dt, d),
+            Law::Damage(law) => law.tangent(self, lay, start, end, material, dt, d),
+        }
     }
 }

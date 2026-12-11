@@ -921,6 +921,14 @@ pub trait SubModelKind: Sync {
         self.relations().is_some()
     }
 
+    /// Components the internal-force kernel reads from the state field, in
+    /// the slot order its indices assume — the counterpart of
+    /// [`BehaviorSubModel::deformation_reads`] on the `Bᵀσ` side. Default:
+    /// none.
+    fn internal_force_reads(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Local internal-force vector of one cell — the pure, sequential kernel
     /// that applies `Bᵀ` to the stress. It is the **transpose**
     /// of this physics' deformation operator `B` (the same `B` behind its
@@ -934,59 +942,21 @@ pub trait SubModelKind: Sync {
     /// output) borrowed in place. `geoms` holds one [`CellGeom`] per FE subspace
     /// of the stiffness [`layout`](Self::layout), in that order.
     ///
-    /// **Default**: the continuum-mechanics `f_{i,a} = Σ_g Σ_b (∂N_i/∂x_b) σ_ab`
-    /// — one [`crate::ops::node_field::divergence`](fn@crate::ops::node_field::divergence)
-    /// per row of the symmetric stress tensor `σ`, read in Voigt naming
-    /// (`sigma_xx`, `sigma_xy`, …). A displacement physics (elasticity, Mazars,
-    /// plasticity) gets it for free; a physics whose dual is not a displacement
-    /// vector (heat, bar, beam) overrides it.
-    /// Components this internal-force kernel reads from the state field, in the
-    /// slot order its indices assume — the counterpart of
-    /// [`BehaviorSubModel::deformation_reads`] on the `Bᵀσ` side.
-    ///
-    /// Default: the continuum stress tensor, plus the hoop `σ_θθ` on a body of
-    /// revolution, matching the default kernel below. A law reading a
-    /// large-transformation measure is answered on the reference configuration
-    /// instead, by the whole first Piola–Kirchhoff `P = F S` (`P_xx, P_xy, …`,
-    /// hoop `P_zz`) — prepared by
-    /// [`stress_measure`](fn@crate::ops::element_field::stress_measure), since
-    /// neither `S` nor `T` is what `Bᵀ` applies to there.
-    fn internal_force_reads(&self) -> Vec<String> {
-        let Some(layout) = matrix_layout(self, MatrixKind::Stiffness) else {
-            return Vec::new();
-        };
-        let space_dim = layout.fespaces[0].read().space_dim();
-        let (mut names, prefix) = if reads_finite_strain(self) {
-            (
-                continuum::internal_force::full_matrix_reads("P", space_dim),
-                "P",
-            )
-        } else {
-            (
-                continuum::internal_force::voigt_matrix_reads("sigma", space_dim),
-                "sigma",
-            )
-        };
-        if layout.fespaces[0].read().is_axisymmetric() {
-            names.push(format!("{prefix}_zz"));
-        }
-        names
-    }
-
+    /// Default: errors — only a physics whose stiffness is among its
+    /// [`matrices`](Self::matrices) is asked, and each of them writes its own.
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
-        stress: &SubElementField,
-        lay: &[u32],
+        _geoms: &[CellGeom],
+        _stress: &SubElementField,
+        _lay: &[u32],
         _material: &SubElementField,
         _mat: &[u32],
-        fe: &mut [f64],
+        _fe: &mut [f64],
     ) -> Result<()> {
-        if reads_finite_strain(self) {
-            continuum::internal_force::continuum_internal_force_element_full(geoms, stress, lay, fe)
-        } else {
-            continuum::internal_force::continuum_internal_force_element(geoms, stress, lay, fe)
-        }
+        Err(PyrucastError::Message(format!(
+            "{}: no internal-force kernel",
+            self.label()
+        )))
     }
 
     /// What this term applies its `Bᵀ` to, at the points of `subfespace` — read
@@ -1524,17 +1494,6 @@ pub enum StrainOperator {
     Shell(shell::ShellFormulation),
 }
 
-/// Whether `kind` carries a law reading a large-transformation measure
-/// (Green–Lagrange or Hencky): its residual is then written on the reference
-/// configuration with the first Piola–Kirchhoff stress.
-fn reads_finite_strain<K: SubModelKind + ?Sized>(kind: &K) -> bool {
-    matches!(
-        kind.as_behavior().map(|law| law.strain_operator()),
-        Some(StrainOperator::Deformation(measure))
-            if measure != crate::ops::element_field::StrainMeasure::Linear
-    )
-}
-
 /// The **law** capability: a pointwise constitutive evaluation producing a
 /// state, on top of a sub-model's integration on its
 /// [`fespace`](SubModelKind::fespace).
@@ -1661,15 +1620,15 @@ pub trait BehaviorSubModel: Sync {
     }
 
     /// The **elastic operator** of this law, when it has one: the continuum it
-    /// stands on and the symmetry of its elastic constants, which head its
-    /// material contract (`E`, `nu` for an isotropic law).
+    /// stands on, whose symmetry of the elastic constants heads its material
+    /// contract (`E`, `nu` for an isotropic law).
     ///
     /// It is what a plasticity law predicts with and a damage law degrades —
     /// the `D` of `σ = D:ε`, not the law's own response. Read by
     /// [`elastic_stress`](fn@crate::ops::element_field::elastic_stress) and
     /// [`elastic_strain`](fn@crate::ops::element_field::elastic_strain).
     /// Default: none — a conduction, a bar or a beam has no continuum `D`.
-    fn elastic_operator(&self) -> Option<(&continuum::Continuum, symmetry::MaterialSymmetry)> {
+    fn elastic_operator(&self) -> Option<&continuum::Continuum> {
         None
     }
 

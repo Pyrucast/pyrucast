@@ -9,7 +9,8 @@ use crate::error::Result;
 use crate::models::continuum::material::MatRead;
 use crate::models::plasticity::law::MAX_INTERNAL_VARS;
 use serde::{Deserialize, Serialize};
-/// Which damage law a [`Damage`](super::Damage) sub-model obeys.
+/// Which damage law a [`Continuum`](crate::models::continuum::Continuum) obeys,
+/// as [`Law::Damage`](crate::models::continuum::Law::Damage).
 ///
 /// The same attribute pattern as [`PlasticLaw`](crate::models::plasticity::law::PlasticLaw):
 /// the DOFs, the elastic operator and the incremental montage are shared, and
@@ -238,7 +239,7 @@ impl DamageLaw {
     /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
     /// // The law's state, beyond the `damage` reported for visualization.
     /// assert_eq!(DamageLaw::Mazars.internal_names(), vec!["kappa".to_string()]);
-    /// // Damage-TC en porte quatre : deux seuils et deux endommagements.
+    /// // Damage-TC carries four: two thresholds and two damages.
     /// assert_eq!(DamageLaw::DamageTc.internal_names().len(), 4);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```

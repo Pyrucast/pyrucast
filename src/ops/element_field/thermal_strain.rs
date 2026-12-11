@@ -132,7 +132,7 @@ pub fn thermal_strain(
         let zone = {
             let sub = sub_model.read();
             sub.as_kind().as_behavior().and_then(|b| {
-                b.elastic_operator().map(|(continuum, _)| {
+                b.elastic_operator().map(|continuum| {
                     (
                         continuum.fespace().clone(),
                         continuum.kinematics(),

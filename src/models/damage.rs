@@ -42,147 +42,25 @@ pub mod sic_sic;
 
 pub mod law;
 
-use crate::containers::element_field::SubElementField;
-use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::error::Result;
-use crate::handle::Handle;
 use crate::models::continuum::material::MatRead;
-use crate::models::continuum::Continuum;
+use crate::models::continuum::{Continuum, LawKind};
 use crate::models::owned_components;
 use crate::models::plasticity::law::MAX_INTERNAL_VARS;
-use crate::models::symmetry::MaterialSymmetry;
 use crate::models::tensor::Kinematics;
-use crate::models::tensor::{dual_name, primal_name};
 use crate::models::tensor::{stress_count, voigt_slots, voigt_stress};
 use crate::models::ZoneLayout;
-use crate::models::{no_kernel, KernelState};
-use crate::models::{
-    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
-};
-use crate::models::{ElementLayout, MatrixKind};
-use crate::ops::element_field::StrainMeasure;
 use law::DamageLaw;
-use serde::{Deserialize, Serialize};
 
-/// Damage on an FE subspace, under one law ([`DamageLaw`]). Same supports as
-/// [`crate::models::elasticity::Elasticity`]; material is supplied at
-/// assembly / integration time.
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Interpolation, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::SubModelKind;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>()).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # use pyrucast::models::damage::Damage;
-/// # use pyrucast::models::tensor::Kinematics;
-/// # use pyrucast::models::damage::law::DamageLaw;
-/// # use pyrucast::ops::element_field::StrainMeasure;
-/// // Mazars: one threshold and two branches, tension and compression.
-/// let d = Damage::new(
-///     zone.clone(), Kinematics::PlaneStress, DamageLaw::Mazars, StrainMeasure::Linear)?;
-/// assert!(d.material_components().contains(&"eps_d0".to_string()));
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Damage {
-    pub(crate) continuum: Continuum,
-    pub(crate) law: DamageLaw,
-}
-
-impl Damage {
-    /// Damage under the law `law`, on an FE subspace with the given 2-D/3-D
-    /// kinematics, the law reading `strain_measure`. Errors if
-    /// `kinematics` is inconsistent with the space dimension (same rule as
-    /// [`crate::models::elasticity::Elasticity::new`]), or if `strain_measure` is not
-    /// a law input.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::SubModelKind;
-    /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # use pyrucast::models::damage::Damage;
-    /// # use pyrucast::models::damage::law::DamageLaw;
-    /// // Mazars: one threshold, `eps_d0`, on top of elasticity.
-    /// let d = Damage::new(
-    ///     zone.clone(), Kinematics::PlaneStress, DamageLaw::Mazars, StrainMeasure::Linear)?;
-    /// assert!(d.material_components().contains(&"eps_d0".to_string()));
-    /// // Damage-TC tracks two damages, hence demands two strengths where
-    /// // Mazars asks for only one.
-    /// let tc = Damage::new(
-    ///     zone.clone(), Kinematics::PlaneStress, DamageLaw::DamageTc, StrainMeasure::Linear)?;
-    /// assert!(tc.material_components().contains(&"f_t".to_string()));
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn new(
-        fespace: Handle<SubFiniteElementSpace>,
-        kinematics: Kinematics,
-        law: DamageLaw,
-        strain_measure: StrainMeasure,
-    ) -> Result<Self> {
-        Ok(Self {
-            continuum: Continuum::new(fespace, kinematics, "Damage")?
-                .with_measure(strain_measure, "Damage")?,
-            law,
-        })
-    }
-}
-
-impl SubModelKind for Damage {
-    fn primal_vars(&self) -> Vec<String> {
-        (0..self.continuum.space_dim()).map(primal_name).collect()
-    }
-
-    fn dual_vars(&self) -> Vec<String> {
-        (0..self.continuum.space_dim()).map(dual_name).collect()
-    }
-
-    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
-        Some(self)
-    }
-
-    fn physics(&self) -> &'static [Physics] {
-        &[Physics::Mechanical]
-    }
-
+/// The damage family: the elastic stress, degraded by a damage the law
+/// updates from its history.
+impl LawKind for DamageLaw {
     fn label(&self) -> &'static str {
         "Damage"
     }
 
-    /// The kinematics and the damage law.
-    fn detail(&self) -> String {
-        format!("{:?}, {}", self.continuum.kinematics(), self.law)
-    }
-
-    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
-        Some(self.continuum.fespace())
-    }
-
-    fn material_components(&self) -> Vec<String> {
-        owned_components(self.law.material_components(self.continuum.space_dim()))
+    fn material_components(&self, c: &Continuum) -> Vec<String> {
+        owned_components((*self).material_components(c.space_dim()))
     }
 
     /// `alpha` (thermal expansion) and `rho` (density) — the same pair
@@ -203,122 +81,30 @@ impl SubModelKind for Damage {
         &["alpha", "rho"]
     }
 
-    /// The same kernels as elasticity, hence the same state reads.
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        self.continuum.element_state_reads(kind)
-    }
-
-    fn matrices(&self) -> &'static [MatrixKind] {
-        &[
-            MatrixKind::Stiffness,
-            MatrixKind::Mass,
-            MatrixKind::Geometric,
-        ]
-    }
-
-    fn element_matrix(
-        &self,
-        kind: MatrixKind,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        inputs: &KernelState,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
-            (MatrixKind::Geometric, KernelState::State(state)) => {
-                self.element_geometric(geoms, material, lay, state, ke)
-            }
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
-    }
-}
-
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
-/// per matrix kind.
-impl Damage {
-    fn element_stiffness(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &geoms[0];
-        // Iteration operator = elastic (undamaged) stiffness. The continuum's
-        // own kernel; it reads only `E` and `nu`.
-        let mat = material;
-        self.continuum.element_stiffness(
-            geom,
-            mat,
-            lay,
-            crate::models::symmetry::MaterialSymmetry::Isotropic,
-            ke,
-        )
-    }
-
-    fn element_mass(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &geoms[0];
-        let mat = material;
-        self.continuum.element_mass(geom, mat, lay, ke)
-    }
-
-    fn element_geometric(
-        &self,
-        geoms: &[CellGeom],
-        _material: &SubElementField,
-        lay: &ElementLayout,
-        state: &SubElementField,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &geoms[0];
-        let stress = state;
-        self.continuum.element_geometric(geom, stress, lay, ke)
-    }
-}
-
-impl BehaviorSubModel for Damage {
-    /// The **undamaged** isotropic `D`, the one the law degrades.
-    fn elastic_operator(&self) -> Option<(&Continuum, MaterialSymmetry)> {
-        Some((&self.continuum, MaterialSymmetry::Isotropic))
-    }
-
-    fn behavior_output_components(&self) -> Vec<String> {
-        let mut comps = self.continuum.stress_names();
-        comps.push("damage".into());
-        // The law's own history and per-direction damages.
-        comps.extend(self.law.internal_names());
-        comps
-    }
-
-    /// One damage step at a Gauss point. Output layout = stress (Voigt, `v`) +
-    /// the reported `damage` + the law's own internal variables.
-    fn deformation_reads(&self) -> Vec<String> {
-        self.continuum.strain_reads()
-    }
-
-    fn strain_operator(&self) -> StrainOperator {
-        StrainOperator::Deformation(self.continuum.measure())
+    /// The reported `damage`, then the law's own history and per-direction
+    /// damages.
+    fn state_names(&self, _c: &Continuum) -> Vec<String> {
+        let mut names = vec!["damage".to_string()];
+        names.extend((*self).internal_names());
+        names
     }
 
     /// The law's own internal variables — `κ` for Mazars, one per direction for
     /// a woven composite — read back from what this physics wrote last step.
-    fn state_reads(&self) -> Vec<String> {
-        self.law.internal_names()
+    fn state_reads(&self, _c: &Continuum) -> Vec<String> {
+        (*self).internal_names()
     }
 
-    fn integrate_point(
+    /// The damage law.
+    fn detail(&self, _c: &Continuum) -> String {
+        format!(", {self}")
+    }
+
+    /// One damage step at a Gauss point. Output layout = stress (Voigt, `v`) +
+    /// the reported `damage` + the law's own internal variables.
+    fn integrate(
         &self,
-        _geom: &CellGeom,
-        _g: usize,
+        c: &Continuum,
         lay: &ZoneLayout,
         start: &[f64],
         end: &[f64],
@@ -326,16 +112,10 @@ impl BehaviorSubModel for Damage {
         _dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
-        let d = self.continuum.space_dim();
+        let d = c.space_dim();
         let read = MatRead::new(material, &lay.material, &lay.optional_material);
         // `nu` is the second component of every damage contract.
-        let eps = read_strain(
-            end,
-            &lay.deformation,
-            d,
-            read.get(1),
-            self.continuum.kinematics(),
-        );
+        let eps = read_strain(end, &lay.deformation, d, read.get(1), c.kinematics());
         // Always present: the state at rest is materialized once, before the
         // first step, so no law has to recognise « no state yet » here.
         let mut vars = [0.0_f64; MAX_INTERNAL_VARS];
@@ -344,7 +124,7 @@ impl BehaviorSubModel for Damage {
             *v = start[lay.state[k] as usize];
         }
 
-        let update = self.law.update(&eps, &vars[..n_vars], &read, d)?;
+        let update = self.update(&eps, &vars[..n_vars], &read, d)?;
         let v = stress_count(d);
         for r in 0..v {
             out[r] = voigt_stress(&update.sigma, d, r);
@@ -359,9 +139,9 @@ impl BehaviorSubModel for Damage {
 
 // The constitutive cores live in [`crate::models::damage`]'s submodules, one
 // per law — shared helpers (Lamé, the elastic stress, the positive part) in the
-// module root below. What remains here is the physics: the DOFs, the layouts,
-// and the plumbing between the field components and the full-3-D strain the
-// laws work in.
+// module root below. What remains here is what the family answers to the
+// continuum, and the plumbing between the field components and the full-3-D
+// strain the laws work in.
 
 // ─── Field <-> array plumbing ────────────────────────────────────────────────
 
@@ -392,6 +172,11 @@ fn read_strain(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::containers::element_field::SubElementField;
+    use crate::models::continuum::Law;
+    use crate::models::symmetry::MaterialSymmetry;
+    use crate::models::{BehaviorRules, BehaviorSubModel, SubModelKind};
+    use crate::ops::element_field::StrainMeasure;
 
     /// The rest state of `d` on its material — the `start` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
@@ -406,7 +191,7 @@ mod tests {
     use crate::coords::Coords;
     use crate::handle::Handle;
 
-    fn unit_quad(kinematics: Kinematics) -> Damage {
+    fn unit_quad(kinematics: Kinematics) -> Continuum {
         let coords = Handle::new(Coords::new(2).unwrap());
         let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
         let b = Node::create_in(coords.clone(), &[1.0, 0.0]).unwrap();
@@ -415,18 +200,19 @@ mod tests {
         let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::QUA4));
         mesh.add_cell(&[a.id(), b.id(), c.id(), dd.id()]).unwrap();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-        Damage::new(
+        Continuum::new(
             fes.get(0).unwrap(),
             kinematics,
-            DamageLaw::Mazars,
             StrainMeasure::Linear,
+            MaterialSymmetry::Isotropic,
+            Law::Damage(DamageLaw::Mazars),
         )
         .unwrap()
     }
 
-    fn material(mz: &Damage) -> Handle<SubElementField> {
+    fn material(mz: &Continuum) -> Handle<SubElementField> {
         let mut mat = SubElementField::new(
-            mz.continuum.fespace().clone(),
+            mz.fespace().clone(),
             mazars::MATERIAL.iter().map(|s| s.to_string()).collect(),
         )
         .unwrap();
@@ -440,10 +226,8 @@ mod tests {
         Handle::new(mat)
     }
 
-    fn strain_field(mz: &Damage, eps_xx: f64) -> Handle<SubElementField> {
-        let mut s =
-            SubElementField::new(mz.continuum.fespace().clone(), mz.continuum.strain_reads())
-                .unwrap();
+    fn strain_field(mz: &Continuum, eps_xx: f64) -> Handle<SubElementField> {
+        let mut s = SubElementField::new(mz.fespace().clone(), mz.strain_reads()).unwrap();
         s.set_uniform("eps_xx", eps_xx).unwrap();
         Handle::new(s)
     }
@@ -567,16 +351,17 @@ mod tests {
         mesh.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>())
             .unwrap();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-        let mz = Damage::new(
+        let mz = Continuum::new(
             fes.get(0).unwrap(),
             Kinematics::Full3D,
-            DamageLaw::Mazars,
             StrainMeasure::Linear,
+            MaterialSymmetry::Isotropic,
+            Law::Damage(DamageLaw::Mazars),
         )
         .unwrap();
         let mat = material(&mz);
         let mut s = SubElementField::new(
-            mz.continuum.fespace().clone(),
+            mz.fespace().clone(),
             ["xx", "yy", "zz", "yz", "xz", "xy"]
                 .iter()
                 .map(|x| format!("eps_{x}"))

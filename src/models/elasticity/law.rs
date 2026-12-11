@@ -9,7 +9,8 @@ use crate::models::continuum::Continuum;
 use crate::models::symmetry::MaterialSymmetry;
 use serde::{Deserialize, Serialize};
 
-/// Which elastic law an [`Elasticity`](super::Elasticity) evaluates.
+/// Which elastic law a [`Continuum`]
+/// evaluates, as [`Law::Elastic`](crate::models::continuum::Law::Elastic).
 ///
 /// One variant for now. The axis exists because it is the one the two sibling
 /// physics already have, and because the next elastic law — a hyperelastic one —
@@ -115,7 +116,6 @@ pub(crate) trait StatelessLawKind: Sync {
         strain: &[f64; 6],
         mat: &MatRead,
         continuum: &Continuum,
-        symmetry: MaterialSymmetry,
         out: &mut [f64],
     ) -> Result<()>;
 }

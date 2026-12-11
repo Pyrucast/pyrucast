@@ -169,14 +169,14 @@ fn apply(
         let zone = {
             let sub = h.read();
             sub.as_kind().as_behavior().and_then(|b| {
-                b.elastic_operator().map(|(continuum, symmetry)| {
+                b.elastic_operator().map(|continuum| {
                     (
                         continuum.fespace().clone(),
                         continuum.space_dim(),
                         continuum.kinematics(),
                         continuum.strain_reads(),
                         continuum.stress_names(),
-                        symmetry,
+                        continuum.symmetry(),
                     )
                 })
             })
