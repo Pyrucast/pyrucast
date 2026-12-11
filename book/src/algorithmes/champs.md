@@ -368,12 +368,16 @@ thermomécanique **non couplée** :
 \varepsilon_{th} = \alpha\\,(T - T_{ref})\\,\big[\\,1,1,(1),0,0,0\\,\big].
 \\]
 
-Une zone par loi continue du modèle (élasticité, plasticité, endommagement),
-sur son espace EF ; un sous-modèle sans loi continue (conduction, barre,
-poutre, contrainte) n'en produit pas. `temperature` est un champ **par
-éléments** portant `"T"` (p. ex. produit par `interp_to_gauss`) ; `alpha` est
-lu dans le champ matériau, où il voyage comme composante **facultative** des
-lois continues (à côté de `E`/`nu`, cf. [Élasticité](../mecanique/elasticite.md)).
+Une zone par loi continue du modèle (élasticité, plasticité, endommagement)
+dont le matériau donne `alpha`, sur son espace EF. Les autres sous-modèles
+(une zone sans `alpha`, une conduction, une barre, une poutre, une contrainte)
+n'en produisent pas : si rien ne se dilate, le champ rendu est vide, et le
+soustraire ne change rien. `temperature` est un champ **par éléments** portant
+`"T"` (p. ex. produit par `interp_to_gauss`) ; `alpha` est lu dans le champ
+matériau, où il voyage comme composante **facultative** des lois continues (à
+côté de `E`/`nu`, cf. [Élasticité](../mecanique/elasticite.md)).
+`material_field` ignore un nom qu'aucune loi ne déclare : une faute de frappe
+sur `alpha` supprime la dilatation sans message.
 
 La sortie a **exactement la même disposition** que ce que `strain` donne à la
 loi : composantes normales à `α·ΔT`, cisaillements nuls et, en 2D, la

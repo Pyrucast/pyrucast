@@ -63,24 +63,6 @@ impl LawKind for DamageLaw {
         owned_components((*self).material_components(c.space_dim()))
     }
 
-    /// `alpha` (thermal expansion) and `rho` (density) — the same pair
-    /// [`elasticity`](crate::models::elasticity) accepts, and for the same
-    /// reasons.
-    ///
-    /// `alpha` is read by an **ancillary** operator,
-    /// [`thermal_strain`](fn@crate::ops::element_field::thermal_strain), which
-    /// subtracts the expansion before the mechanical law sees anything: the
-    /// return mapping never touches it. Leaving it out therefore excluded
-    /// thermal expansion from plasticity and damage for no reason at all —
-    /// `material_field` drops a component the physics does not declare, so the
-    /// operator then found no zone carrying it.
-    ///
-    /// `rho` is required only by the mass matrix, never by the
-    /// stiffness/behaviour assembly.
-    fn optional_material_components(&self) -> &'static [&'static str] {
-        &["alpha", "rho"]
-    }
-
     /// The reported `damage`, then the law's own history and per-direction
     /// damages.
     fn state_names(&self, _c: &Continuum) -> Vec<String> {

@@ -57,7 +57,7 @@ BehaviorSubModel  (une loi évaluée en chaque point de Gauss)
 ├── strain_operator / deformation_reads / behavior_output_components /
 │   integrate_point                           (requis)
 └── state_reads / initial_state / requires_dt / tangent_source /
-    elastic_operator / tangent_point          (avec défaut)
+    continuum / elastic_operator / tangent_point   (avec défaut)
 
 BehaviorRules: BehaviorSubModel + SubModelKind
 └── zone_layout / integrate_behavior   écrits une fois, compilés pour chaque physique
@@ -308,7 +308,11 @@ pub trait BehaviorSubModel: Sync {
     // temps ? », posées une fois, pas au point de Gauss :
     fn initial_state(&self, material: &SubElementField) -> Result<SubElementField> { /* des zéros */ }
     fn requires_dt(&self) -> bool { false }
-    // Le continuum dont les opérateurs élastiques lisent le `D` :
+    // Le continuum dont la contrainte est celle d'un milieu continu, que lit
+    // par exemple `von_mises` :
+    fn continuum(&self) -> Option<&Continuum> { None }
+    // Le même, s'il a des constantes élastiques dont les opérateurs élastiques
+    // tirent leur `D` :
     fn elastic_operator(&self) -> Option<&Continuum> { None }
     // Ce que coûtera la tangente : forme fermée ou différences finies :
     fn tangent_source(&self) -> TangentSource { TangentSource::Analytic }

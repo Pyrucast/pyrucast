@@ -102,7 +102,7 @@ use crate::models::tensor::{deviator, i1, von_mises_stress};
 const FRICTION: usize = 2;
 const COHESION: usize = 3;
 const DILATANCY: usize = 4;
-/// Positions in its **optional** contract, `["alpha", "rho", "beta", "delta",
+/// Positions in its **optional** contract, `["rho", "alpha", "beta", "delta",
 /// "H", "friction_ult", "beta_ult", "k_ult"]` — the six that turn the simple
 /// cone into the general surface, plus the two an ancillary operator reads.
 const OPT_BETA: usize = 2;
@@ -410,8 +410,8 @@ impl ReturnMapLawKind for DruckerPrager {
     /// writable in three numbers.
     fn optional_material_components(&self) -> &'static [&'static str] {
         &[
-            "alpha",
             "rho",
+            "alpha",
             "beta",
             "delta",
             "H",

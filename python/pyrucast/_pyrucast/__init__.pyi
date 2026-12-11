@@ -10741,7 +10741,7 @@ def tensor_dot(a: ElementField, b: ElementField, a_prefix: builtins.str, b_prefi
 
 def thermal_strain(model: Model, temperature: ElementField, materials: ElementField, t_ref: builtins.float) -> ElementField:
     r"""
-    Thermal strain `ε_th = α·(T − t_ref)` of every continuum law of `model`.
+    Thermal strain `ε_th = α·(T − t_ref)` of every zone of `model` that dilates.
     
     The strain of free dilation at the Gauss points, for uncoupled
     thermomechanics, written as each law reads its strain: its layout is the one
@@ -10769,18 +10769,21 @@ def thermal_strain(model: Model, temperature: ElementField, materials: ElementFi
       from `pyrucast.element_field.interp_to_gauss`.
     - `materials`: the material field; `alpha` is read on each law's FE space,
       an optional component of the continuum laws next to `E` and `nu`.
+      `pyrucast.element_field.material_field` drops a name no law declares: a
+      misspelt `alpha` gives no dilation, not an error.
     - `t_ref`: the reference temperature, where the strain is zero.
     
     # Returns
     
-    An `ElementField` with one zone per continuum law (elasticity, plasticity,
-    damage), on its FE space. A sub-model with no continuum law (a conduction,
-    a bar, a beam, a constraint) contributes no zone.
+    An `ElementField` with one zone per law that dilates: a continuum law
+    (elasticity, plasticity, damage) whose material gives `alpha`. Every other
+    sub-model contributes no zone; when nothing dilates the field is empty, and
+    subtracting it changes nothing.
     
     # Raises
     
-    - `RuntimeError` if `materials` has no zone carrying `alpha` on a continuum
-      law's FE space, or if `temperature` lacks `"T"` there.
+    - `RuntimeError` if `temperature` lacks `"T"` on the FE space of a zone that
+      dilates.
     """
 
 def timoshenko(fespace: FiniteElementSpace) -> Model:

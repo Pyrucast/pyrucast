@@ -100,32 +100,12 @@ impl LawKind for PlasticLaw {
         owned_components((*self).material_components())
     }
 
-    /// `alpha` (thermal expansion) and `rho` (density) — the same pair
-    /// [`elasticity`](crate::models::elasticity) accepts, and for the same
-    /// reasons.
-    ///
-    /// `alpha` is read by an **ancillary** operator,
-    /// [`thermal_strain`](fn@crate::ops::element_field::thermal_strain), which
-    /// subtracts the expansion before the mechanical law sees anything: the
-    /// return mapping never touches it. Leaving it out therefore excluded
-    /// thermal expansion from plasticity and damage for no reason at all —
-    /// `material_field` drops a component the physics does not declare, so the
-    /// operator then found no zone carrying it.
-    ///
-    /// `rho` is required only by the mass matrix, never by the
-    /// stiffness/behaviour assembly.
-    ///
-    /// One exception, and it is a **name** collision rather than a design:
-    /// Drucker-Prager already requires `alpha` for the pressure sensitivity of
-    /// its yield surface. There is one slot of that name, the required meaning
-    /// wins, and thermal expansion is therefore out of reach for that law
-    /// alone.
+    /// The pair of every continuum law, then the constitutive parameters a law
+    /// can do without: the general Drucker-Prager surface is nine numbers, of
+    /// which six default to the simple cone — see
+    /// [`crate::models::plasticity::drucker_prager`] —, so that a
+    /// three-parameter kinematics stays writable in three numbers.
     fn optional_material_components(&self) -> &'static [&'static str] {
-        // A law may accept constitutive parameters it can do without. The
-        // general Drucker-Prager surface is nine numbers, of which six default
-        // to the simple cone — see [`crate::models::plasticity::drucker_prager`].
-        // They ride the optional channel so that a three-parameter kinematics stays
-        // writable in three numbers.
         self.as_law().optional_material_components()
     }
 

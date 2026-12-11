@@ -18,8 +18,8 @@ mod linear;
 use crate::containers::model::SubModel;
 use crate::error::Result;
 use crate::models::continuum::material::MatRead;
-use crate::models::continuum::{elastic, voigt, Continuum, LawKind};
-use crate::models::symmetry::{self, MaterialSymmetry};
+use crate::models::continuum::{voigt, Continuum, LawKind};
+use crate::models::symmetry::MaterialSymmetry;
 use crate::models::tensor::Kinematics;
 use crate::models::ZoneLayout;
 use crate::ops::element_field::StrainMeasure;
@@ -43,14 +43,6 @@ impl LawKind for ElasticLaw {
     fn material_components(&self, c: &Continuum) -> Vec<String> {
         self.as_law()
             .material_components(c.symmetry(), c.space_dim())
-    }
-
-    /// `alpha` (thermal-expansion coefficient) — accepted through the material
-    /// field when doing thermomechanics, never required for a plain elastic
-    /// assembly. Consumed by
-    /// [`crate::ops::element_field::thermal_strain`](fn@crate::ops::element_field::thermal_strain).
-    fn optional_material_components(&self) -> &'static [&'static str] {
-        elastic::OPTIONAL_COMPONENTS
     }
 
     fn has_tangent(&self) -> bool {
@@ -99,15 +91,7 @@ impl LawKind for ElasticLaw {
         _dt: f64,
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
-        symmetry::elastic_constitutive_into(
-            material,
-            &lay.material,
-            c.symmetry(),
-            c.kinematics(),
-            c.space_dim(),
-            d,
-        )?;
-        Ok(())
+        self.elastic(c, &lay.material, material, d)
     }
 }
 
@@ -116,7 +100,7 @@ mod tests {
     use super::*;
     use crate::containers::element_field::SubElementField;
     use crate::containers::model::SubModel;
-    use crate::models::continuum::Law;
+    use crate::models::continuum::{elastic, Law};
     use crate::models::tensor::Kinematics;
     use crate::models::{BehaviorRules, BehaviorSubModel, SubModelKind};
     use crate::ops::element_field::StrainMeasure;

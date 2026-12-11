@@ -148,12 +148,12 @@ impl<'a> MatRead<'a> {
     ///     fes.get(0)?, vec!["E".into(), "nu".into(), "rho".into()],
     ///     &[210_000.0, 0.3, 7.8e-9])?;
     /// let idx = materiau.resolve_components(&["E", "nu"], "material")?;
-    /// // The optional contract is `["alpha", "rho"]`: `alpha` is missing, `rho` is not.
-    /// let opt = materiau.resolve_optional_components(&["alpha", "rho"]);
+    /// // The optional contract is `["rho", "alpha"]`: `rho` is there, `alpha` is missing.
+    /// let opt = materiau.resolve_optional_components(&["rho", "alpha"]);
     /// let mat = MatRead::new(materiau.point_values(0, 0)?, &idx, &opt);
-    /// assert_eq!(opt[0], ABSENT_COMPONENT);
-    /// assert_eq!(mat.optional(0, 1.2e-5), 1.2e-5); // alpha : le défaut
-    /// assert_eq!(mat.optional(1, 0.0), 7.8e-9);    // rho : la valeur fournie
+    /// assert_eq!(opt[1], ABSENT_COMPONENT);
+    /// assert_eq!(mat.optional(0, 0.0), 7.8e-9);    // rho: the value given
+    /// assert_eq!(mat.optional(1, 1.2e-5), 1.2e-5); // alpha: the default
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn optional(&self, k: usize, default: f64) -> f64 {

@@ -1616,6 +1616,15 @@ pub trait BehaviorSubModel: Sync {
         false
     }
 
+    /// The **continuum** this law stands on, when it has one: its FE subspace,
+    /// its kinematics, the strain it reads and the stress it writes. Read by
+    /// the operators of a continuum stress or strain, such as
+    /// [`von_mises`](fn@crate::ops::element_field::von_mises). Default: none —
+    /// a conduction, a bar or a beam has no continuum stress.
+    fn continuum(&self) -> Option<&continuum::Continuum> {
+        None
+    }
+
     /// The **elastic operator** of this law, when it has one: the continuum it
     /// stands on, whose symmetry of the elastic constants heads its material
     /// contract (`E`, `nu` for an isotropic law).
@@ -1624,7 +1633,9 @@ pub trait BehaviorSubModel: Sync {
     /// the `D` of `σ = D:ε`, not the law's own response. Read by
     /// [`elastic_stress`](fn@crate::ops::element_field::elastic_stress) and
     /// [`elastic_strain`](fn@crate::ops::element_field::elastic_strain).
-    /// Default: none — a conduction, a bar or a beam has no continuum `D`.
+    /// Default: none — a conduction, a bar or a beam has no continuum `D`, and
+    /// a continuum law whose material holds no elastic constants of pyrucast
+    /// gives none either.
     fn elastic_operator(&self) -> Option<&continuum::Continuum> {
         None
     }

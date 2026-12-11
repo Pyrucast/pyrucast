@@ -30,6 +30,7 @@ pub mod voigt;
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
+use crate::containers::matrix::Symmetry;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::damage::law::DamageLaw;
@@ -43,13 +44,14 @@ use crate::models::tensor::{dual_name, primal_name};
 use crate::models::tensor::{voigt_names, Kinematics};
 use crate::models::{
     no_kernel, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelState, MatrixKind,
-    Physics, StrainOperator, SubModelKind, TangentSource, ZoneLayout,
+    MatrixLayout, Physics, StrainOperator, SubModelKind, TangentSource, ZoneLayout,
 };
+use crate::named::Named;
 use crate::ops::element_field::StrainMeasure;
 use nalgebra::Matrix3;
 use serde::{Deserialize, Serialize};
 
-use elastic::RHO_SLOT;
+use elastic::{OPTIONAL_COMPONENTS, RHO_SLOT};
 use voigt::{b_matrix_into, voigt_size, VoigtRows};
 
 /// A continuum on one FE subspace, under one law: its geometry, the kinematic
@@ -110,9 +112,9 @@ impl Continuum {
     ///    axisymmetry — the `2πr` measure comes from the `Coords` while the
     ///    hoop row comes from the kinematics, so a mismatch would silently
     ///    pair a plane constitutive law with a revolved measure;
-    /// 4. a measure that is no strain a law reads (`linear`,
-    ///    `green_lagrange`, `hencky`), or Hencky under plane stress, which
-    ///    leaves `C_zz` to the law;
+    /// 4. a measure the law does not read — the families of pyrucast read
+    ///    `linear`, `green_lagrange` and `hencky` —, or Hencky under plane
+    ///    stress, which leaves `C_zz` to the law;
     /// 5. a symmetry the family does not read: elasticity reads all three,
     ///    plasticity and damage the isotropic one.
     ///
@@ -196,22 +198,20 @@ impl Continuum {
                 )
             }));
         }
-        match measure {
-            StrainMeasure::Linear | StrainMeasure::GreenLagrange => {}
-            StrainMeasure::Hencky if kinematics == Kinematics::PlaneStress => {
-                return Err(PyrucastError::Message(format!(
-                    "{label}: the Hencky measure ½ ln C needs C_zz, which plane stress leaves \
-                     to the law — use plane_strain, or green_lagrange under plane stress"
-                )));
-            }
-            StrainMeasure::Hencky => {}
-            other => {
-                return Err(PyrucastError::Message(format!(
-                    "{label}: `{}` is not a strain a law reads — the measures are `linear`, \
-                     `green_lagrange` and `hencky`",
-                    crate::named::Named::name(other)
-                )));
-            }
+        let measures = law.as_kind().measures();
+        if !measures.contains(&measure) {
+            let names: Vec<String> = measures.iter().map(|m| format!("`{}`", m.name())).collect();
+            return Err(PyrucastError::Message(format!(
+                "{label}: `{}` is not a strain this law reads — it reads {}",
+                measure.name(),
+                names.join(", ")
+            )));
+        }
+        if measure == StrainMeasure::Hencky && kinematics == Kinematics::PlaneStress {
+            return Err(PyrucastError::Message(format!(
+                "{label}: the Hencky measure ½ ln C needs C_zz, which plane stress leaves \
+                 to the law — use plane_strain, or green_lagrange under plane stress"
+            )));
         }
         let symmetries = law.as_kind().symmetries();
         if !symmetries.contains(&symmetry) {
@@ -539,15 +539,12 @@ impl Continuum {
         self.element_tangent_with(
             geom,
             |g, d| {
-                symmetry::elastic_constitutive_into(
-                    material.row(geom.cell, g),
-                    &lay.material,
-                    self.symmetry,
-                    self.kinematics,
-                    geom.space_dim,
-                    d,
-                )?;
-                Ok(())
+                let row = material.row(geom.cell, g);
+                match &self.law {
+                    Law::Elastic(law) => law.elastic(self, &lay.material, row, d),
+                    Law::Plastic(law) => law.elastic(self, &lay.material, row, d),
+                    Law::Damage(law) => law.elastic(self, &lay.material, row, d),
+                }
             },
             ke,
         )
@@ -593,11 +590,11 @@ impl Continuum {
     /// # use pyrucast::models::ElementLayout;
     /// # use pyrucast::containers::field::ABSENT_COMPONENT;
     /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
-    /// // Mass reads only `rho`, the second **optional** component of the
-    /// // continuum's contract (`["alpha", "rho"]`): `alpha` is absent here.
+    /// // Mass reads only `rho`, the first **optional** component of the
+    /// // continuum's contract (`["rho", "alpha"]`): `alpha` is absent here.
     /// let lay = ElementLayout {
     ///     material: vec![],
-    ///     optional_material: vec![ABSENT_COMPONENT, 0],
+    ///     optional_material: vec![0, ABSENT_COMPONENT],
     ///     state: vec![],
     /// };
     /// // The total mass is found in the sum of the entries, once per
@@ -622,8 +619,8 @@ impl Continuum {
         let n_nodes = geom.n_nodes;
         let space_dim = geom.space_dim;
         let dofs = space_dim * n_nodes;
-        // `rho` is the second optional component of the continuum contract
-        // (`["alpha", "rho"]`): absent, there is no mass to integrate.
+        // `rho` is the first optional component of every continuum law:
+        // absent, there is no mass to integrate.
         let i_rho = lay.optional_material[RHO_SLOT];
         if i_rho == ABSENT_COMPONENT {
             return Err(PyrucastError::Message(
@@ -948,6 +945,16 @@ pub(crate) trait LawKind: Sync {
     /// The family's name, which is the sub-model's label (`"Elasticity"`, …).
     fn label(&self) -> &'static str;
 
+    /// The strain measures the law reads. Default: the three strains a
+    /// small-strain law is read on.
+    fn measures(&self) -> &'static [StrainMeasure] {
+        &[
+            StrainMeasure::Linear,
+            StrainMeasure::GreenLagrange,
+            StrainMeasure::Hencky,
+        ]
+    }
+
     /// The symmetries of the elastic constants this family reads. Default:
     /// the isotropic one.
     fn symmetries(&self) -> &'static [MaterialSymmetry] {
@@ -957,10 +964,20 @@ pub(crate) trait LawKind: Sync {
     /// The material components the law requires.
     fn material_components(&self, c: &Continuum) -> Vec<String>;
 
-    /// The material components the law accepts without requiring them.
-    /// Default: none.
+    /// The material components the law accepts without requiring them: `rho`
+    /// first, which the mass matrix reads by its rank ([`RHO_SLOT`]), then
+    /// `alpha` if [`thermal_strain`](fn@crate::ops::element_field::thermal_strain)
+    /// is to write the dilation of this law. Default: that pair.
     fn optional_material_components(&self) -> &'static [&'static str] {
-        &[]
+        OPTIONAL_COMPONENTS
+    }
+
+    /// Whether the required material opens on the elastic constants of the
+    /// symmetry (`E`, `nu`, …) — what gives the continuum an
+    /// [`elastic_operator`](BehaviorSubModel::elastic_operator). Default:
+    /// `true`.
+    fn has_elastic_constants(&self) -> bool {
+        true
     }
 
     /// What the law writes after the stresses. Default: nothing.
@@ -998,10 +1015,39 @@ pub(crate) trait LawKind: Sync {
         false
     }
 
+    /// Whether the consistent tangent is symmetric, as the block is then
+    /// declared. Default: `true`.
+    fn symmetric_tangent(&self) -> bool {
+        true
+    }
+
     /// What the one-line summary writes after the kinematics. Default:
     /// nothing.
     fn detail(&self, _c: &Continuum) -> String {
         String::new()
+    }
+
+    /// The elastic modulus `D` at one Gauss point, written into `d` — the
+    /// stiffness is `∫ Bᵀ D B`. `material` is the row of the point, `idx` the
+    /// positions of the required components in it. Default: the elastic
+    /// constants of the symmetry.
+    #[inline]
+    fn elastic(
+        &self,
+        c: &Continuum,
+        idx: &[u32],
+        material: &[f64],
+        d: &mut [[f64; 6]; 6],
+    ) -> Result<()> {
+        symmetry::elastic_constitutive_into(
+            material,
+            idx,
+            c.symmetry(),
+            c.kinematics(),
+            c.space_dim(),
+            d,
+        )?;
+        Ok(())
     }
 
     /// The law at one Gauss point: the state at the end of the step, written
@@ -1137,6 +1183,17 @@ impl SubModelKind for Continuum {
         }
     }
 
+    fn layout(&self, kind: MatrixKind, galerkin: MatrixLayout) -> MatrixLayout {
+        if kind == MatrixKind::Tangent && !self.law.as_kind().symmetric_tangent() {
+            MatrixLayout {
+                symmetry: Symmetry::None,
+                ..galerkin
+            }
+        } else {
+            galerkin
+        }
+    }
+
     fn element_matrix(
         &self,
         kind: MatrixKind,
@@ -1239,10 +1296,13 @@ impl BehaviorSubModel for Continuum {
         self.law.as_kind().tangent_source()
     }
 
-    /// Every law of the continuum has an elastic part, of the continuum's
-    /// symmetry.
-    fn elastic_operator(&self) -> Option<&Continuum> {
+    fn continuum(&self) -> Option<&Continuum> {
         Some(self)
+    }
+
+    /// The elastic part of the law, of the continuum's symmetry.
+    fn elastic_operator(&self) -> Option<&Continuum> {
+        self.law.as_kind().has_elastic_constants().then_some(self)
     }
 
     /// A `match` on the family, at each Gauss point: each branch is a direct

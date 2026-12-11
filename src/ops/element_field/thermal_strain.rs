@@ -12,7 +12,9 @@
 //! from a nodal field); no interpolation happens here. The dilation coefficient
 //! `alpha` is read from the material field, where it travels as an **optional**
 //! component (see
-//! [`crate::models::SubModelKind::optional_material_components`]).
+//! [`crate::models::SubModelKind::optional_material_components`]): a law that
+//! does not declare it, or a zone whose material does not give it, has no
+//! dilation to write.
 //!
 //! The model says, law by law, what the dilation is written as: the strain
 //! measure the law reads (its value and its names) and the kinematics (whether
@@ -35,9 +37,10 @@ const TEMPERATURE: &str = "T";
 /// Thermal-expansion coefficient read from the material field.
 const ALPHA: &str = "alpha";
 
-/// Thermal strain `ε_th = α·(T − t_ref)` at the Gauss points of every continuum
-/// law of `model` (elasticity, plasticity, damage), in the strain each law
-/// reads.
+/// Thermal strain `ε_th = α·(T − t_ref)` at the Gauss points of every zone of
+/// `model` that dilates, in the strain each law reads: the zones of a
+/// continuum law accepting `alpha` (elasticity, plasticity, damage) whose
+/// material gives it.
 ///
 /// - `temperature` carries the component `"T"` at the Gauss points (per
 ///   element), e.g. from
@@ -45,7 +48,7 @@ const ALPHA: &str = "alpha";
 /// - `material` carries `"alpha"` (the material field built with an `alpha`
 ///   pair — an optional component of the continuum laws).
 ///
-/// The result has one zone per continuum law, on its FE space, in **tensor**
+/// The result has one zone per dilating law, on its FE space, in **tensor**
 /// convention with the component layout of
 /// [`deformation`](fn@crate::ops::element_field::deformation) under the
 /// measure the law reads (`<prefix>_<ai><aj>` for `i ≤ j`, then `<prefix>_zz`
@@ -61,11 +64,15 @@ const ALPHA: &str = "alpha";
 /// hoop); in plane stress it is zero, the law solving its own `ε_zz` under
 /// `σ_zz = 0`.
 ///
-/// A sub-model with no continuum law (a conduction, a bar, a beam, a
-/// constraint) contributes no zone.
+/// Every other sub-model contributes no zone: a zone without `alpha`, a law
+/// that does not accept it, a physics with no continuum law (a conduction, a
+/// bar, a beam, a constraint). A model that dilates nowhere gives an empty
+/// field, which subtracts nothing.
 ///
-/// Errors: `temperature` without `"T"` or `material` without `"alpha"` on a
-/// continuum law's FE space.
+/// [`material_field`](fn@crate::ops::element_field::material_field) drops a
+/// name no law declares: a misspelt `alpha` gives no dilation, not an error.
+///
+/// Errors: `temperature` without `"T"` on the FE space of a dilating zone.
 ///
 /// Runs on the shared parallel driver
 /// [`kernel::element_pointwise`](fn@crate::models::kernel::element_pointwise),
@@ -131,26 +138,36 @@ pub fn thermal_strain(
         // before any field lock is taken.
         let zone = {
             let sub = sub_model.read();
-            sub.as_kind().as_behavior().and_then(|b| {
-                b.elastic_operator().map(|continuum| {
+            let kind = sub.as_kind();
+            let accepts_alpha = kind.optional_material_components().contains(&ALPHA);
+            kind.as_behavior()
+                .and_then(|b| b.continuum())
+                .filter(|_| accepts_alpha)
+                .map(|continuum| {
                     (
                         continuum.fespace().clone(),
                         continuum.kinematics(),
                         continuum.measure(),
                     )
                 })
-            })
         };
         let Some((fespace, kinematics, measure)) = zone else {
-            continue; // no continuum law: no zone
+            continue; // a law that writes no dilation
         };
+        let given = material
+            .subs_for_fespace(&fespace)
+            .iter()
+            .any(|zone| zone.read().component_index(ALPHA).is_some());
+        if !given {
+            continue; // a material without alpha
+        }
         let zone = dilation_zone(&fespace, kinematics, measure, temperature, material, t_ref)?;
         out.add_sub(Handle::new(zone))?;
     }
     Ok(out)
 }
 
-/// [`thermal_strain`] on one continuum law's FE space.
+/// [`thermal_strain`] on the FE space of one zone whose material has `alpha`.
 fn dilation_zone(
     subfespace: &Handle<SubFiniteElementSpace>,
     kinematics: Kinematics,
@@ -388,13 +405,34 @@ mod tests {
         assert_eq!(thermal_strain(&heat, &temp, &mat, 20.0).unwrap().len(), 0);
     }
 
-    /// Missing `alpha` in the material ⇒ actionable error.
+    /// A zone whose material has no `alpha` writes nothing, beside a zone that
+    /// has one.
     #[test]
-    fn missing_alpha_errors() {
-        let fes = one_cell(2, false);
-        let (temp, mat) = fields(&fes, 50.0, None);
-        let m = elasticity(&fes, Kinematics::PlaneStrain, StrainMeasure::Linear);
-        let err = thermal_strain(&m, &temp, &mat, 20.0).unwrap_err();
-        assert!(format!("{err}").contains("alpha"), "unexpected: {err}");
+    fn a_zone_without_alpha_dilates_nothing() {
+        // Two zones of one body, on the same coordinates.
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let zone = |x: f64| {
+            let ids: Vec<_> = [[x, 0.0], [x + 1.0, 0.0], [x, 1.0]]
+                .iter()
+                .map(|p| Node::create_in(coords.clone(), p).unwrap().id())
+                .collect();
+            let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+            sm.add_cell(&ids).unwrap();
+            FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap()
+        };
+        let (plain, hot) = (zone(0.0), zone(2.0));
+        let (temp_plain, mat_plain) = fields(&plain, 70.0, None);
+        let (temp_hot, mat_hot) = fields(&hot, 70.0, Some(1e-5));
+        let law = |fes| elasticity(fes, Kinematics::PlaneStrain, StrainMeasure::Linear);
+        let alone = thermal_strain(&law(&plain), &temp_plain, &mat_plain, 20.0).unwrap();
+        assert_eq!(alone.len(), 0);
+
+        let both = law(&plain).union(&law(&hot)).unwrap();
+        let temp = temp_plain.union(&temp_hot).unwrap();
+        let mat = mat_plain.union(&mat_hot).unwrap();
+        let eps = thermal_strain(&both, &temp, &mat, 20.0).unwrap();
+        assert_eq!(eps.len(), 1);
+        let zone = eps.get(0).unwrap().read();
+        assert!(zone.support().same_object(&hot.get(0).unwrap()));
     }
 }

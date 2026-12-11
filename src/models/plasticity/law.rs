@@ -245,10 +245,10 @@ pub(crate) trait ReturnMapLawKind: Sync {
     /// an `unreachable!()` — a proof obligation the compiler did not check.
     /// Only von Mises overrides it.
     /// Optional material components the law accepts beyond the required ones.
-    /// `alpha` (thermal expansion) and `rho` (density) for every law; a law with
-    /// a richer surface adds its own.
+    /// `rho` (density) and `alpha` (thermal expansion) for every law; a law with
+    /// a richer surface adds its own after them.
     fn optional_material_components(&self) -> &'static [&'static str] {
-        &["alpha", "rho"]
+        crate::models::continuum::elastic::OPTIONAL_COMPONENTS
     }
 
     /// Where this law's tangent comes from. Default: `Numerical` — a law says
