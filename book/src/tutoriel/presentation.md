@@ -61,6 +61,7 @@ axisymétrie ou 3D :
   Blackburn, Chaboche) ;
 - endommagement de [Mazars](../mecanique/mazars.md),
   [Damage TC et SiC/SiC](../mecanique/endommagement.md) ;
+- toute loi compilée par [MFront](../mecanique/mfront.md) ;
 - dilatation thermique, [grandes transformations](../mecanique/grandes-transformations.md),
   dynamique.
 

@@ -23,6 +23,10 @@ env:
   # la moitié arm64, qui ne peut pas viser sous 11.0. On constate ce qui sort, et
   # tout écart devient une décision à prendre plutôt qu'un glissement à subir.
   MACOS_PLATFORM_TAG: macosx_10_12_universal2
+  # La version de TFEL qui compile les lois de `check_mfront`, et la somme de
+  # son archive : les deux changent ensemble.
+  TFEL_VERSION: '5.1.0'
+  TFEL_SHA256: '1afd98200de332e97e86d109ce0e1aaa8f18cc6c6c81daec3218809509cdfad7'
 
 jobs:
   check-version:
@@ -128,6 +132,37 @@ jobs:
             | sudo tar -xz -C /usr/local/bin
           mdbook --version && mdbook-mermaid --version
 
+      # TFEL, dont `check_mfront` emploie le compilateur `mfront`, n'a pas de
+      # paquet à jour : il est compilé ici, en quelques minutes. GitHub réserve
+      # le cache d'un tag à ce tag : il évite de recompiler quand on relance une
+      # publication, pas d'une version à la suivante.
+      - name: Reprendre TFEL du cache
+        id: tfel
+        uses: actions/cache@v6
+        with:
+          path: ~/tfel
+          key: tfel-${{ env.TFEL_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Compiler TFEL
+        if: steps.tfel.outputs.cache-hit != 'true'
+        # `portable-build` : la machine qui reprendra le cache n'a pas
+        # forcément le processeur de celle qui l'a rempli.
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/tfel.tar.gz" \
+            "https://github.com/thelfer/tfel/archive/refs/tags/TFEL-${TFEL_VERSION}.tar.gz"
+          echo "${TFEL_SHA256}  $RUNNER_TEMP/tfel.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/tfel"
+          tar -xzf "$RUNNER_TEMP/tfel.tar.gz" -C "$RUNNER_TEMP/tfel" --strip-components=1
+          cmake -S "$RUNNER_TEMP/tfel" -B "$RUNNER_TEMP/tfel-build" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/tfel" \
+            -Denable-portable-build=ON -Denable-testing=OFF -Denable-reference-doc=OFF \
+            -Denable-website=OFF
+          cmake --build "$RUNNER_TEMP/tfel-build" --parallel "$(nproc)"
+          cmake --install "$RUNNER_TEMP/tfel-build"
+      - name: Mettre mfront dans le PATH
+        run: |
+          echo "$HOME/tfel/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$HOME/tfel/lib" >> "$GITHUB_ENV"
+
       - name: Monter le venv
         # Les `check_*.sh` sourcent `_common.sh`, qui exige `.venv` à la racine
         # et refuse de tourner sans lui.
@@ -172,6 +207,9 @@ jobs:
       # Même statut pour l'interface medcoupling (roues Linux x86_64 et Windows).
       - name: check_medcoupling
         run: bash script/check_medcoupling.sh
+      # Même statut pour les lois MFront, compilées par le TFEL ci-dessus.
+      - name: check_mfront
+        run: bash script/check_mfront.sh
       - name: check_examples
         run: bash script/check_examples.sh
       - name: check_doc

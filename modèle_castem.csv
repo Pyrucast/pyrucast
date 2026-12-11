@@ -10,7 +10,7 @@ MECANIQUE - linéaire;ELASTIQUE MODAL;Représentation des déplacements sur une 
 MECANIQUE - linéaire;ELASTIQUE STATIQUE;Représentation par une solution élastique (base statique);—;—;—
 MECANIQUE - linéaire;ELASTIQUE IMPEDANCE;Support d'impédance (POI1 / SEG2) : raideur, amortisseur;—;—;—
 MECANIQUE - non linéaire externe;NON_LINEAIRE EQUIPLAS;Élasticité non linéaire identique en charge au plastique isotrope;—;—;—
-MECANIQUE - non linéaire externe;NON_LINEAIRE UTILISATEUR;Loi de comportement externe programmée par l'utilisateur (UMAT);—;—;— (une loi s'ajoute en Rust : voir « Ajouter une physique »)
+MECANIQUE - non linéaire externe;NON_LINEAIRE UTILISATEUR;Loi de comportement externe programmée par l'utilisateur (UMAT);mechanical;mfront;model.mfront (loi compilée par MFront) — ou en Rust : voir « Ajouter une physique »
 MECANIQUE - plasticité;PLASTIQUE ISOTROPE;von Mises à écrouissage isotrope (option par défaut);mechanical;isotropic;model.plasticity_isotropic (E, nu, sigma_y, H) — écrouissage isotrope linéaire
 MECANIQUE - plasticité;PLASTIQUE PARFAIT;von Mises sans écrouissage (J2, retour radial);mechanical;perfect;model.plasticity_perfect (tangente cohérente D_alg incluse)
 MECANIQUE - plasticité;PLASTIQUE CINEMATIQUE;von Mises à écrouissage cinématique linéaire;—;—;—
@@ -140,7 +140,7 @@ MECANIQUE - viscoplasticité externe;VISCO_EXTERNE GENERAL;Déformation inélast
 MECANIQUE - viscoplasticité externe;VISCO_EXTERNE DRUCKER_PRAGER;Critère de Drucker-Prager pour la loi viscoplastique externe;—;—;—
 MECANIQUE - viscoplasticité externe;VISCO_EXTERNE COHESION;Loi viscoplastique externe avec cohésion;—;—;—
 MECANIQUE - viscoplasticité externe;VISCO_EXTERNE CONSOLIDATION;Loi viscoplastique externe avec consolidation;—;—;—
-MECANIQUE - viscoplasticité externe;VISCO_EXTERNE UTILISATEUR;Loi viscoplastique externe programmée par l'utilisateur;—;—;—
+MECANIQUE - viscoplasticité externe;VISCO_EXTERNE UTILISATEUR;Loi viscoplastique externe programmée par l'utilisateur;mechanical;mfront;model.mfront (loi compilée par MFront)
 MECANIQUE - impédance;IMPEDANCE ELASTIQUE;Impédance purement élastique linéaire (POI1 / SEG2);—;—;—
 MECANIQUE - impédance;IMPEDANCE VOIGT;Frein visqueux en parallèle d'un ressort linéaire;—;—;—
 MECANIQUE - impédance;IMPEDANCE REUSS;Frein visqueux en série avec un ressort linéaire;—;—;—

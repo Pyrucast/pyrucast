@@ -230,9 +230,10 @@ lancent avant `mdbook build`).
 La vérification est découpée en **blocs indépendants**, chacun lançable seul :
 les cinq que `check_all` enchaîne (`check_format`, `check_rust`,
 `check_python`, `check_examples`, `check_doc`), et quatre qu'il ne lance pas
-(`check_clippy`, `check_gmsh`, `check_medcoupling`, `check_mfront`). Deux enchaîneurs les
-regroupent, `check_all` et `check_quick`. Chaque script existe en bash (`.sh`,
-Linux/macOS) et en PowerShell (`.ps1`, Windows), au comportement identique.
+(`check_clippy`, `check_gmsh`, `check_medcoupling`, `check_mfront`). Deux
+enchaîneurs les regroupent, `check_all` et `check_quick`. Chaque script existe
+en bash (`.sh`, Linux/macOS) et en PowerShell (`.ps1`, Windows), au comportement
+identique.
 
 Le tableau ci-dessous donne, commande par commande, ce qu'elle vérifie, où
 vivent les tests qu'elle exécute, ce qu'elle coûte, et quels scripts la
@@ -518,10 +519,10 @@ dangereux partout ailleurs.
 
 Les push sur `master` ne sont **pas vérifiés** : la vérification se fait là où
 elle est irréversible, au tag. Le job `verify` précède tout le reste et lance
-les cinq blocs de `check_all`, `check_gmsh` et `check_medcoupling` (après
-`check_python`, qui a construit le module), puis `check_clippy` —
-`set_new_version.sh` lance en local les cinq blocs de `check_all` et
-`check_clippy`.
+les cinq blocs de `check_all`, `check_gmsh`, `check_medcoupling` et
+`check_mfront` (après `check_python`, qui a construit le module), puis
+`check_clippy`. `set_new_version.sh` lance en local les cinq blocs de
+`check_all` et `check_clippy`.
 
 Un bloc par étape nommée, et non `check_all.sh` en une fois : l'interface
 Actions montre alors laquelle rougit sans qu'il faille dérouler tout le journal.

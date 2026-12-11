@@ -70,6 +70,10 @@ Une zone de maillage garde son compagnon POI1, la zone POI1 de ses nœuds que `m
 {{#include ../../tests/python/test_doc_sauvegarde.py:compagnon}}
 ```
 
+### La bibliothèque d'une loi MFront
+
+Un modèle [MFront](mecanique/mfront.md) est écrit avec le **chemin** de sa bibliothèque et le nom de sa loi, pas avec le code de la loi. La relecture rouvre la bibliothèque à ce chemin : elle échoue si le fichier a été déplacé, et elle exécute son code — ne relire que les archives dont on connaît l'origine.
+
 ### Les compteurs de références
 
 Ils ne sont pas écrits non plus, et c'est délibéré : un fichier contient *certains* des objets qui référencent un nœud, pas tous. Un compteur sauvé compterait des objets que le fichier ne contient pas.
@@ -102,7 +106,7 @@ racines                           les clefs que vous avez données
 
 Sauver deux fois les mêmes objets avec la même version de pyrucast produit **le même fichier, octet pour octet** : les clefs sont triées, donc les identifiants sont distribués dans un ordre déterministe. Un fichier d'archive se compare, se met sous gestion de version, se hache.
 
-Le fichier est le même sous Linux et sous Windows : entiers rangés dans un ordre d'octets fixé (petit-boutiste), entiers de taille machine (`usize`) écrits par leur valeur sur une longueur variable, `f64` IEEE-754, aucun chemin ni séparateur propre au système dans les données. Un fichier écrit sur une machine 64 bits se relit sur une machine 32 bits, sauf une valeur trop grande pour elle, qui est refusée plutôt que tronquée.
+Le fichier est le même sous Linux et sous Windows : entiers rangés dans un ordre d'octets fixé (petit-boutiste), entiers de taille machine (`usize`) écrits par leur valeur sur une longueur variable, `f64` IEEE-754, aucun chemin dans les données — sauf celui de la bibliothèque d'une [loi MFront](mecanique/mfront.md), propre à la machine. Un fichier écrit sur une machine 64 bits se relit sur une machine 32 bits, sauf une valeur trop grande pour elle, qui est refusée plutôt que tronquée.
 
 **Le numéro de format change à chaque modification incompatible du fichier.** Avant la version 1.0.0 de pyrucast, aucune conversion n'est proposée : un fichier d'un autre numéro est refusé par un message qui nomme les deux numéros, jamais décodé à moitié.
 
