@@ -1,0 +1,17 @@
+@DSL DefaultDSL;
+@Behaviour OrthotropicElasticity;
+@Description {
+  Orthotropic linear elasticity, written on the increment of the stress: it
+  reads the stress of the start of the step.
+}
+@ModellingHypotheses {".+"};
+@OrthotropicBehaviour;
+@RequireStiffnessTensor<Altered>;
+@ProvidesSymmetricTangentOperator;
+
+@Integrator {
+  sig += D * deto;
+  if (computeTangentOperator_) {
+    Dt = D;
+  }
+}

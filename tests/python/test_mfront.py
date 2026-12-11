@@ -126,6 +126,48 @@ def test_an_mfront_elasticity_is_the_elasticity_of_pyrucast(library, kinematics)
     _assert_same_components(mises, expected_mises, [(name, name)], 1e-12)
 
 
+@pytest.mark.parametrize("kinematics", KINEMATICS)
+def test_oblique_material_axes_are_those_of_pyrucast(library, kinematics):
+    # The law reads the stress of the start of the step: over two steps, each
+    # of the rotations is needed to find the orthotropic elasticity again.
+    nodes, fes = _cell(kinematics)
+    young, poisson, shear = (200e3, 90e3, 40e3), (0.3, 0.2, 0.25), (60e3, 30e3, 20e3)
+    axes = {"V1X": 0.8, "V1Y": 0.6}
+    if kinematics == "full_3d":
+        axes |= {"V1Z": 0.5, "V2X": -0.4, "V2Y": 0.9, "V2Z": 0.1}
+    pairs = [(1, 2), (2, 3), (1, 3)]
+    reference = pc.model.elasticity(fes, kinematics, "orthotropic")
+    given = pc.element_field.material_field(
+        reference,
+        [(f"E_{i + 1}", v) for i, v in enumerate(young)]
+        + [(f"nu_{i}{j}", v) for (i, j), v in zip(pairs, poisson, strict=True)]
+        + [(f"G_{i}{j}", v) for (i, j), v in zip(pairs, shear, strict=True)]
+        + list(axes.items()),
+    )
+    law = pc.model.mfront(fes, kinematics, library, "OrthotropicElasticity")
+    materials = pc.element_field.material_field(
+        law,
+        [(f"YoungModulus{i + 1}", v) for i, v in enumerate(young)]
+        + [(f"PoissonRatio{i}{j}", v) for (i, j), v in zip(pairs, poisson, strict=True)]
+        + [(f"ShearModulus{i}{j}", v) for (i, j), v in zip(pairs, shear, strict=True)]
+        + [("Temperature", 293.15), *axes.items()],
+    )
+
+    expected = _entries(reference.stiffness_matrix(given), nodes)
+    _assert_same_matrix(
+        _entries(law.stiffness_matrix(materials), nodes), expected, 1e-12
+    )
+    state = law.initial_state(materials)
+    for size in (1e-3, -2e-3):
+        end = law.strain(_displacement(nodes, fes, size), materials)
+        tangent = law.tangent_matrix(state, end, materials, dt=1.0)
+        _assert_same_matrix(_entries(tangent, nodes), expected, 1e-12)
+        state = law.integrate_behavior(state, end, materials, dt=1.0)
+        hooke = reference.integrate_behavior(reference.initial_state(given), end, given)
+        names = [(c, c) for c in _stress_names(hooke)]
+        _assert_same_components(state, hooke, names, 1e-12)
+
+
 @pytest.mark.parametrize("measure", ["linear", "hencky"])
 def test_a_hardening_follows_the_one_of_pyrucast_through_an_unloading(library, measure):
     # Loading, further loading, unloading: the state of one step is the start

@@ -38,6 +38,7 @@ loi MFront lit. `rho`, facultative, sert à la masse.
 | champ | composantes |
 |---|---|
 | matériau requis | les propriétés, puis les variables externes |
+| matériau d'une loi orthotrope | en plus, les axes `V1X`, `V1Y` (2-D) ou `V1X` … `V2Z` (3-D) |
 | matériau facultatif | `rho` |
 | contrainte | `sigma_*`, ou la duale de la mesure choisie |
 | état, écrit après la contrainte | la déformation ; les variables internes ; les variables externes ; `StoredEnergy` et `DissipatedEnergy` si la loi les calcule |
@@ -47,6 +48,16 @@ défaut celui de la variable. Un tenseur s'écrit composante par composante :
 `ElasticStrain_xx`, …, `ElasticStrain_xy`. MFront range le cisaillement d'un
 tenseur symétrique multiplié par √2 ; pyrucast convertit, et
 `ElasticStrain_xy` vaut bien \\(\varepsilon^e_{xy}\\).
+
+## Matériau orthotrope
+
+La symétrie n'est pas un argument : la bibliothèque la déclare
+(`@OrthotropicBehaviour`). Le matériau porte alors les axes d'orthotropie, comme
+pour l'[élasticité orthotrope](orthotropie.md). pyrucast tourne la déformation
+et la contrainte vers ces axes avant d'appeler la loi, puis ramène la contrainte
+et la tangente. Les **variables internes** restent dans les axes du matériau :
+`ElasticStrain_xx` y est la déformation élastique le long du premier axe, pas
+le long de `x`.
 
 ## Le début et la fin du pas
 
@@ -149,6 +160,6 @@ continu. La crate `rustfront` ouvre la bibliothèque et appelle la loi en un
 point ; `MFrontLaw` range les champs dans l'ordre de MFront.
 
 `tests/python/test_mfront.py` compare l'élasticité et l'écrouissage linéaire
-compilés par MFront aux lois de pyrucast, dans les quatre cinématiques, et un
-fluage à sa solution analytique. `bash script/check_mfront.sh` lance ces tests ;
+compilés par MFront aux lois de pyrucast, dans les quatre cinématiques et sur
+des axes obliques, et un fluage à sa solution analytique. `bash script/check_mfront.sh` lance ces tests ;
 ils demandent `mfront`.

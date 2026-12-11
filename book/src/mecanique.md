@@ -53,8 +53,9 @@ composante : `eps_xy` vaut \\(\varepsilon_{xy}\\), la moitié du glissement
 \\(\gamma_{xy}\\).
 
 Les lois plastiques et de fluage intègrent leur état en 3-D, quelle que soit
-la cinématique, et rendent en plus de la contrainte la déformation totale. La sortie d'un pas de toute loi non
-linéaire est complète : elle sert telle quelle de `start` au pas suivant.
+la cinématique, et rendent en plus de la contrainte la déformation totale. La
+sortie d'un pas de toute loi non linéaire est complète : elle sert telle quelle
+de `start` au pas suivant.
 
 Le matériau accepte deux composantes facultatives : `rho` (la masse) et
 `alpha` (la dilatation thermique, lue par

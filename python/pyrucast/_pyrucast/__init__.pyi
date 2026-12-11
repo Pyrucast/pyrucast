@@ -8867,12 +8867,15 @@ def mfront(fespace: FiniteElementSpace, kinematics: builtins.str, library: built
     The material takes the names of the MFront file: its properties
     (`YoungModulus`, …) and its external variables (`Temperature`, …), given at
     the end of the step; those of the start of the step are read in the state.
-    `rho` is optional, for a mass matrix.
+    An orthotropic law, which its library declares, adds the material axes
+    (`V1X`, `V1Y` in 2-D, `V1X` … `V2Z` in 3-D). `rho` is optional, for a mass
+    matrix.
     
     The state carries the stress and the strain under the names of every continuum
     law, the internal variables under their MFront names — a tensor component by
     component, `ElasticStrain_xx` … `ElasticStrain_xy` —, the external variables,
-    and the energies the law computes (`StoredEnergy`, `DissipatedEnergy`).
+    and the energies the law computes (`StoredEnergy`, `DissipatedEnergy`). The
+    internal variables of an orthotropic law are in the material axes.
     
     `dt` is required to integrate the law and to assemble its tangent: a library
     does not say whether its law depends on the rate.

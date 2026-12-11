@@ -38,14 +38,15 @@ use crate::containers::field::SubField;
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::models::continuum::{Continuum, LawKind};
-use crate::models::symmetry::MaterialSymmetry;
+use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::tensor::Kinematics;
 use crate::models::ZoneLayout;
 use crate::ops::element_field::StrainMeasure;
 use rustfront::voigt::{self, Shear};
 use rustfront::{
-    Behaviour, BehaviourData, BehaviourType, FinalState, Hypothesis, InitialState,
-    IntegrationOptions, IntegrationType, Settings, Symmetry, Variable, VariableType,
+    Behaviour, BehaviourData, BehaviourType, FinalState, Frame, Hypothesis, InitialState,
+    IntegrationOptions, IntegrationType, Rotated, Rotation, Settings, Symmetry, Variable,
+    VariableType,
 };
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -313,9 +314,6 @@ impl MFrontLaw {
                 )
             }
         }
-        if d.symmetry == Symmetry::Orthotropic {
-            return refuse("an orthotropic behaviour, which is not supported yet");
-        }
         let space_dim = hypothesis.space_dimension();
         let mut material = d
             .material_properties
@@ -416,7 +414,35 @@ impl MFrontLaw {
         })
     }
 
-    /// Put the inputs of the step into the arrays of MFront.
+    /// The material axes of one point of an orthotropic law, which the
+    /// components closing the material give; `None` for an isotropic law, which
+    /// has none.
+    fn axes(&self, idx: &[u32], material: &[f64]) -> Result<Option<Rotation>> {
+        let d = self.behaviour.description();
+        if d.symmetry == Symmetry::Isotropic {
+            return Ok(None);
+        }
+        let r = symmetry::frame_rotation(
+            |k| material[idx[k] as usize],
+            self.material.len(),
+            d.hypothesis.space_dimension(),
+        )?;
+        // By rows for MFront, where a nalgebra matrix gives its columns.
+        Rotation::new(r.transpose().into())
+            .map(Some)
+            .map_err(|e| failure(&e))
+    }
+
+    /// Rotate one array of a point, in place, to the frame `to`.
+    fn rotate(&self, what: Rotated, axes: &Rotation, to: Frame, values: &mut [f64]) -> Result<()> {
+        self.behaviour
+            .rotate(what, axes, to, values)
+            .map_err(|e| failure(&e))
+    }
+
+    /// Put the inputs of the step into the arrays of MFront, in the material
+    /// axes for an orthotropic law, and return these axes. The internal
+    /// variables are those the law wrote: they stay in its axes.
     fn read_step(
         &self,
         at: &Offsets,
@@ -424,12 +450,25 @@ impl MFrontLaw {
         [start, end, material]: [&[f64]; 3],
         s0: &mut [f64],
         s1: &mut [f64],
-    ) {
+    ) -> Result<Option<Rotation>> {
         gather(&self.state, &lay.state, start, s0);
-        // The strain is echoed right after the stress, in the order it is read.
-        let strain = &self.state[at.strain..at.internal];
-        gather(strain, &lay.deformation, end, s1);
+        // The state holds the strain right after the stress.
+        let strain = at.strain..at.internal;
+        gather(&self.state[strain.clone()], &lay.deformation, end, s1);
         gather(&self.material, &lay.material, material, s1);
+        let axes = self.axes(&lay.material, material)?;
+        if let Some(axes) = &axes {
+            self.rotate(
+                Rotated::Gradients,
+                axes,
+                Frame::Material,
+                &mut s0[strain.clone()],
+            )?;
+            self.rotate(Rotated::Gradients, axes, Frame::Material, &mut s1[strain])?;
+            let stress = &mut s0[..at.strain];
+            self.rotate(Rotated::ThermodynamicForces, axes, Frame::Material, stress)?;
+        }
+        Ok(axes)
     }
 
     /// Integrate from the state `s0` to the state `s1` over `dt`, writing the
@@ -528,11 +567,14 @@ impl LawKind for MFrontLaw {
         }
     }
 
-    /// The properties, then the external variables, under their MFront names.
+    /// The properties, then the external variables, under their MFront names,
+    /// then the material axes of an orthotropic law.
     fn material_components(&self, c: &Continuum) -> Vec<String> {
         let d = self.behaviour.description();
+        let frame = symmetry::frame_components(self.symmetry(), c.space_dim());
         names(&d.material_properties.list, c.space_dim())
             .chain(names(&d.external_state_variables.list, c.space_dim()))
+            .chain(frame.iter().map(|name| name.to_string()))
             .collect()
     }
 
@@ -633,6 +675,9 @@ impl LawKind for MFrontLaw {
             s0[external.clone()].copy_from_slice(&s1[external]);
             let wanted = IntegrationType::IntegrationElasticOperator;
             self.call(at, s0, s1, k, 0.0, wanted)?;
+            if let Some(axes) = &self.axes(idx, material)? {
+                self.rotate(Rotated::TangentOperator, axes, Frame::Global, k)?;
+            }
             self.write_modulus(k, d);
             Ok(())
         })
@@ -649,11 +694,20 @@ impl LawKind for MFrontLaw {
         out: &mut [f64],
     ) -> Result<()> {
         self.with_point(|at, s0, s1, k| {
-            self.read_step(at, lay, [start, end, material], s0, s1);
+            let axes = self.read_step(at, lay, [start, end, material], s0, s1)?;
             let wanted = IntegrationType::IntegrationNoTangentOperator;
             self.call(at, s0, s1, k, dt, wanted)?;
+            if let Some(axes) = &axes {
+                let stress = &mut s1[..at.strain];
+                self.rotate(Rotated::ThermodynamicForces, axes, Frame::Global, stress)?;
+            }
             for (value, slot) in out.iter_mut().zip(&self.state) {
                 *value = s1[slot.at] / slot.factor;
+            }
+            // The strain as it was read, not as it went through the axes.
+            let strain = &mut out[at.strain..at.internal];
+            for (value, &i) in strain.iter_mut().zip(&lay.deformation) {
+                *value = end[i as usize];
             }
             Ok(())
         })
@@ -670,9 +724,12 @@ impl LawKind for MFrontLaw {
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
         self.with_point(|at, s0, s1, k| {
-            self.read_step(at, lay, [start, end, material], s0, s1);
+            let axes = self.read_step(at, lay, [start, end, material], s0, s1)?;
             let wanted = IntegrationType::IntegrationConsistentTangentOperator;
             self.call(at, s0, s1, k, dt, wanted)?;
+            if let Some(axes) = &axes {
+                self.rotate(Rotated::TangentOperator, axes, Frame::Global, k)?;
+            }
             let v = self.write_modulus(k, d);
             if self.symmetrize_tangent {
                 for r in 0..v {
@@ -737,5 +794,5 @@ crate::physics_operator! {
         strain_measure: StrainMeasure = StrainMeasure::Linear,
         symmetrize_tangent: bool = false,
     ) via SubModel::mfront;
-    python: "A law compiled by MFront, spanning every subspace of `fespace`.\n\nThe law is read in a shared library, which\n`mfront --obuild --interface=generic Norton.mfront` writes (TFEL 5.1.0 or\nlater). Same unknowns as `pyrucast.model.elasticity`.\n\nThe material takes the names of the MFront file: its properties\n(`YoungModulus`, …) and its external variables (`Temperature`, …), given at\nthe end of the step; those of the start of the step are read in the state.\n`rho` is optional, for a mass matrix.\n\nThe state carries the stress and the strain under the names of every continuum\nlaw, the internal variables under their MFront names — a tensor component by\ncomponent, `ElasticStrain_xx` … `ElasticStrain_xy` —, the external variables,\nand the energies the law computes (`StoredEnergy`, `DissipatedEnergy`).\n\n`dt` is required to integrate the law and to assemble its tangent: a library\ndoes not say whether its law depends on the rate.\n\n# Parameters\n\n- `fespace`: the FE space; one sub-model per subspace.\n- `kinematics`: `\"plane_stress\"`, `\"plane_strain\"` or `\"axisymmetric\"` on a\n  2-D space, `\"full_3d\"` (also `\"solid\"`) on a 3-D one; the law must have been\n  compiled for the matching hypothesis of MFront.\n- `library`: the shared library, a path or a name the system searches for.\n  **Opening it runs its code**: give one that MFront wrote. After compiling the\n  law again, restart Python.\n- `behaviour`: the name of the law in the library.\n- `strain_measure`: the strain the law reads: `\"linear\"` (small strains, the\n  default), `\"green_lagrange\"` (large rotations) or `\"hencky\"` (large plastic\n  strains); the stress it writes is the dual, named after it (`sigma_*`,\n  `S_*`, `T_*`).\n- `symmetrize_tangent`: `True` replaces the consistent tangent by its symmetric\n  part, which a Cholesky factorises. `False`, the default, keeps the tangent of\n  MFront, factorised by LU.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`; the material is\nsupplied at assembly time.\n\n# Raises\n\n- `ValueError` for an unknown `kinematics` or `strain_measure`.\n- `RuntimeError` if the library or the law cannot be opened, if the law was not\n  compiled for this `kinematics`, if it is not the law of a continuum (a\n  cohesive zone, a point-wise model), or if `kinematics` does not match the\n  space."
+    python: "A law compiled by MFront, spanning every subspace of `fespace`.\n\nThe law is read in a shared library, which\n`mfront --obuild --interface=generic Norton.mfront` writes (TFEL 5.1.0 or\nlater). Same unknowns as `pyrucast.model.elasticity`.\n\nThe material takes the names of the MFront file: its properties\n(`YoungModulus`, …) and its external variables (`Temperature`, …), given at\nthe end of the step; those of the start of the step are read in the state.\nAn orthotropic law, which its library declares, adds the material axes\n(`V1X`, `V1Y` in 2-D, `V1X` … `V2Z` in 3-D). `rho` is optional, for a mass\nmatrix.\n\nThe state carries the stress and the strain under the names of every continuum\nlaw, the internal variables under their MFront names — a tensor component by\ncomponent, `ElasticStrain_xx` … `ElasticStrain_xy` —, the external variables,\nand the energies the law computes (`StoredEnergy`, `DissipatedEnergy`). The\ninternal variables of an orthotropic law are in the material axes.\n\n`dt` is required to integrate the law and to assemble its tangent: a library\ndoes not say whether its law depends on the rate.\n\n# Parameters\n\n- `fespace`: the FE space; one sub-model per subspace.\n- `kinematics`: `\"plane_stress\"`, `\"plane_strain\"` or `\"axisymmetric\"` on a\n  2-D space, `\"full_3d\"` (also `\"solid\"`) on a 3-D one; the law must have been\n  compiled for the matching hypothesis of MFront.\n- `library`: the shared library, a path or a name the system searches for.\n  **Opening it runs its code**: give one that MFront wrote. After compiling the\n  law again, restart Python.\n- `behaviour`: the name of the law in the library.\n- `strain_measure`: the strain the law reads: `\"linear\"` (small strains, the\n  default), `\"green_lagrange\"` (large rotations) or `\"hencky\"` (large plastic\n  strains); the stress it writes is the dual, named after it (`sigma_*`,\n  `S_*`, `T_*`).\n- `symmetrize_tangent`: `True` replaces the consistent tangent by its symmetric\n  part, which a Cholesky factorises. `False`, the default, keeps the tangent of\n  MFront, factorised by LU.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`; the material is\nsupplied at assembly time.\n\n# Raises\n\n- `ValueError` for an unknown `kinematics` or `strain_measure`.\n- `RuntimeError` if the library or the law cannot be opened, if the law was not\n  compiled for this `kinematics`, if it is not the law of a continuum (a\n  cohesive zone, a point-wise model), or if `kinematics` does not match the\n  space."
 }
