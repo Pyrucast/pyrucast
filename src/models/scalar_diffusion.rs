@@ -45,8 +45,8 @@
 //!
 //! ## The diffusivity
 //!
-//! It obeys any [`MaterialSymmetry`], under the prefix
-//! [`coefficient`](Quantity::coefficient) of the quantity (`k`, `D_H2`):
+//! It obeys any [`MaterialSymmetry`], under the prefix the quantity gives it
+//! (`k`, `D_H2`):
 //!
 //! | symmetry | material components |
 //! |---|---|
@@ -55,7 +55,7 @@
 //! | anisotropic | `k_11 … k_33` (symmetric) + the material axes |
 //!
 //! The transient term is the mass matrix, `∫ c Nᵢ Nⱼ`, its coefficient `c` the
-//! product of the quantity's [`mass_components`](Quantity::mass_components): the
+//! product of the optional material components: the
 //! volumetric heat capacity `ρ·c_p`, or the storage coefficient `poro` — the
 //! porosity for a species diffusing through a porous solid. They are optional:
 //! a steady assembly never asks for them.
@@ -81,7 +81,8 @@ const AXES: [&str; 3] = ["x", "y", "z"];
 const MAX_MASS_COMPONENTS: usize = 2;
 
 /// What diffuses: it names the unknown, its dual, the gradient the law reads,
-/// the flux it writes and the coefficients the material carries.
+/// the flux it writes and the coefficients the material carries (the table of
+/// the [module](self)).
 ///
 /// ```
 /// # use pyrucast::models::scalar_diffusion::Quantity;
@@ -90,7 +91,6 @@ const MAX_MASS_COMPONENTS: usize = 2;
 /// // The species names everything that belongs to it.
 /// let h2 = Quantity::Species("H2".into());
 /// assert_eq!((h2.primal(), h2.dual()), ("c_H2".to_string(), "j_H2".to_string()));
-/// assert_eq!(h2.coefficient(), "D_H2");
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Quantity {
@@ -127,102 +127,6 @@ impl Quantity {
         match self {
             Self::Heat => "q".to_string(),
             Self::Species(species) => format!("j_{species}"),
-        }
-    }
-
-    /// The gradient the law reads, one component per axis — what
-    /// [`gradient`](fn@crate::ops::element_field::gradient) names the gradient
-    /// of the [`primal`](Self::primal).
-    ///
-    /// ```
-    /// # use pyrucast::models::scalar_diffusion::Quantity;
-    /// assert_eq!(Quantity::Heat.gradient_names(2), ["grad_T_x", "grad_T_y"]);
-    /// assert_eq!(Quantity::Species("H2".into()).gradient_names(1), ["grad_c_H2_x"]);
-    /// ```
-    pub fn gradient_names(&self, space_dim: usize) -> Vec<String> {
-        let primal = self.primal();
-        AXES[..space_dim]
-            .iter()
-            .map(|axis| format!("grad_{primal}_{axis}"))
-            .collect()
-    }
-
-    /// The weak-form flux the law writes, one component per axis: `flux_*` for
-    /// heat, and for a species the name of its dual, so that a model carrying
-    /// both conduction and diffusion keeps two unambiguous flux fields.
-    ///
-    /// ```
-    /// # use pyrucast::models::scalar_diffusion::Quantity;
-    /// assert_eq!(Quantity::Heat.flux_names(2), ["flux_x", "flux_y"]);
-    /// assert_eq!(Quantity::Species("H2".into()).flux_names(2), ["j_H2_x", "j_H2_y"]);
-    /// ```
-    pub fn flux_names(&self, space_dim: usize) -> Vec<String> {
-        let prefix = match self {
-            Self::Heat => "flux".to_string(),
-            Self::Species(_) => self.dual(),
-        };
-        AXES[..space_dim]
-            .iter()
-            .map(|axis| format!("{prefix}_{axis}"))
-            .collect()
-    }
-
-    /// The prefix of the diffusivity contract: `k`, or `D_<species>` — followed
-    /// by the direction index when oriented (`k_1`, `D_H2_11`).
-    ///
-    /// ```
-    /// # use pyrucast::models::scalar_diffusion::Quantity;
-    /// assert_eq!(Quantity::Heat.coefficient(), "k");
-    /// assert_eq!(Quantity::Species("H2".into()).coefficient(), "D_H2");
-    /// ```
-    pub fn coefficient(&self) -> String {
-        match self {
-            Self::Heat => "k".to_string(),
-            Self::Species(species) => format!("D_{species}"),
-        }
-    }
-
-    /// The material components whose product is the coefficient of the mass
-    /// matrix: the density and the specific heat, or the storage coefficient.
-    ///
-    /// ```
-    /// # use pyrucast::models::scalar_diffusion::Quantity;
-    /// assert_eq!(Quantity::Heat.mass_components(), ["rho", "cp"]);
-    /// assert_eq!(Quantity::Species("H2".into()).mass_components(), ["poro"]);
-    /// ```
-    pub fn mass_components(&self) -> &'static [&'static str] {
-        match self {
-            Self::Heat => &["rho", "cp"],
-            Self::Species(_) => &["poro"],
-        }
-    }
-
-    /// The physics nature: thermal, or diffusion.
-    ///
-    /// ```
-    /// # use pyrucast::models::scalar_diffusion::Quantity;
-    /// # use pyrucast::models::Physics;
-    /// assert_eq!(Quantity::Heat.physics(), &[Physics::Thermal]);
-    /// assert_eq!(Quantity::Species("H2".into()).physics(), &[Physics::Diffusion]);
-    /// ```
-    pub fn physics(&self) -> &'static [Physics] {
-        match self {
-            Self::Heat => &[Physics::Thermal],
-            Self::Species(_) => &[Physics::Diffusion],
-        }
-    }
-
-    /// The sub-model's label: `HeatConduction`, or `Fick`.
-    ///
-    /// ```
-    /// # use pyrucast::models::scalar_diffusion::Quantity;
-    /// assert_eq!(Quantity::Heat.label(), "HeatConduction");
-    /// assert_eq!(Quantity::Species("H2".into()).label(), "Fick");
-    /// ```
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Heat => "HeatConduction",
-            Self::Species(_) => "Fick",
         }
     }
 }
@@ -322,7 +226,10 @@ impl ScalarDiffusion {
 
 impl SubModelKind for ScalarDiffusion {
     fn label(&self) -> &'static str {
-        self.quantity.label()
+        match self.quantity {
+            Quantity::Heat => "HeatConduction",
+            Quantity::Species(_) => "Fick",
+        }
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
@@ -338,7 +245,10 @@ impl SubModelKind for ScalarDiffusion {
     }
 
     fn physics(&self) -> &'static [Physics] {
-        self.quantity.physics()
+        match self.quantity {
+            Quantity::Heat => &[Physics::Thermal],
+            Quantity::Species(_) => &[Physics::Diffusion],
+        }
     }
 
     fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
@@ -350,23 +260,27 @@ impl SubModelKind for ScalarDiffusion {
         self.symmetry.to_string()
     }
 
-    /// The contract of the symmetry in this space, the diffusivity under the
-    /// quantity's [`coefficient`](Quantity::coefficient) — disjoint component
+    /// The contract of the symmetry in this space, the diffusivity named after
+    /// the quantity (`k`, or `D_<species>`) — disjoint component
     /// sets, so an isotropic and an orthotropic zone resolve separately on one
     /// mesh (see [`crate::ops::matrix::assemble_kind`]). The material axes
     /// `V1X…V2Z` keep their bare names: they are the medium's frame.
     fn material_components(&self) -> Vec<String> {
-        symmetry::transport_contract(
-            self.symmetry,
-            self.space_dim(),
-            &self.quantity.coefficient(),
-        )
+        let coefficient = match &self.quantity {
+            Quantity::Heat => "k".to_string(),
+            Quantity::Species(species) => format!("D_{species}"),
+        };
+        symmetry::transport_contract(self.symmetry, self.space_dim(), &coefficient)
     }
 
-    /// The [`mass_components`](Quantity::mass_components) — required only by
-    /// the mass matrix, never by the diffusion assembly.
+    /// The components whose product is the coefficient of the mass matrix: the
+    /// density and the specific heat, or the storage coefficient — required
+    /// only by the mass matrix, never by the diffusion assembly.
     fn optional_material_components(&self) -> &'static [&'static str] {
-        self.quantity.mass_components()
+        match self.quantity {
+            Quantity::Heat => &["rho", "cp"],
+            Quantity::Species(_) => &["poro"],
+        }
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {
@@ -398,7 +312,7 @@ impl SubModelKind for ScalarDiffusion {
     /// [`divergence`](fn@crate::ops::node_field::divergence) of the flux
     /// vector. Single dual variable, so `fe[i]` per node.
     fn internal_force_reads(&self) -> Vec<String> {
-        self.quantity.flux_names(self.space_dim())
+        BehaviorSubModel::behavior_output_components(self)
     }
 
     fn internal_force_element(
@@ -448,8 +362,8 @@ impl ScalarDiffusion {
         )
     }
 
-    /// `∫ c Nᵀ N`, `c` the product of the
-    /// [`mass_components`](Quantity::mass_components) read at the Gauss point.
+    /// `∫ c Nᵀ N`, `c` the product of the optional material components read at
+    /// the Gauss point.
     fn element_mass(
         &self,
         geom: &CellGeom,
@@ -460,7 +374,7 @@ impl ScalarDiffusion {
         // The mass components are the optional ones of the contract, in order:
         // the diffusion assembly never asks for them, the mass cannot do
         // without.
-        let names = self.quantity.mass_components();
+        let names = self.optional_material_components();
         let mut slots = [0_usize; MAX_MASS_COMPONENTS];
         for (k, name) in names.iter().enumerate() {
             slots[k] = match lay.optional_material[k] {
@@ -492,11 +406,22 @@ impl BehaviorSubModel for ScalarDiffusion {
     }
 
     fn deformation_reads(&self) -> Vec<String> {
-        self.quantity.gradient_names(self.space_dim())
+        let primal = self.quantity.primal();
+        AXES[..self.space_dim()]
+            .iter()
+            .map(|axis| format!("grad_{primal}_{axis}"))
+            .collect()
     }
 
     fn behavior_output_components(&self) -> Vec<String> {
-        self.quantity.flux_names(self.space_dim())
+        let prefix = match self.quantity {
+            Quantity::Heat => "flux".to_string(),
+            Quantity::Species(_) => self.quantity.dual(),
+        };
+        AXES[..self.space_dim()]
+            .iter()
+            .map(|axis| format!("{prefix}_{axis}"))
+            .collect()
     }
 
     /// The linear law at one Gauss point: the weak-form flux `K·∇u`.
@@ -573,8 +498,7 @@ mod tests {
         let grad = 1.5; // e.g. ΔT / L = 3 / 2
         let k = 1.5;
 
-        let mut def =
-            SubElementField::new(hc.fespace.clone(), Quantity::Heat.gradient_names(1)).unwrap();
+        let mut def = SubElementField::new(hc.fespace.clone(), hc.deformation_reads()).unwrap();
         def.set_uniform("grad_T_x", grad).unwrap();
         let def = Handle::new(def);
 

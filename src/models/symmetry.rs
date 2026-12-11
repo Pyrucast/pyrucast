@@ -1148,62 +1148,9 @@ pub fn transport_contract(
     names
 }
 
-/// The conductivity / diffusivity **tensor** of a cell in global axes, as a
-/// `space_dim × space_dim` matrix (the leading block of the 3-D tensor).
-///
-/// `prefix` names the physics' coefficient (`"k"`, `"D"`). Everything is read
-/// **at the Gauss point** `g` — the constants and, for orthotropy and
-/// anisotropy, the material axes: a material field may vary inside a cell, and
-/// the matrices integrate what the law reads.
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::SubElementField;
-/// # use pyrucast::containers::field::SubField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::tensor::Kinematics;
-/// # use pyrucast::models::symmetry::{self, MaterialSymmetry};
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let mut mat = SubElementField::from_uniform_per_component(
-/// #     fes.get(0).unwrap(),
-/// #     vec!["k_1".into(), "k_2".into(), "k_3".into(), "V1X".into(), "V1Y".into()],
-/// #     &[9.0, 1.0, 1.0, 0.0, 1.0]).unwrap();
-/// // Orthotrope, axes tournés d'un quart de tour : la conductivité forte
-/// // (k_1 = 9) ends up **on y**, not on x.
-/// let k = symmetry::transport_tensor(
-///     &mat, 0, 0, MaterialSymmetry::Orthotropic, 2, "k")?;
-/// assert!((k[(1, 1)] - 9.0).abs() < 1e-12);
-/// assert!((k[(0, 0)] - 1.0).abs() < 1e-12);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn transport_tensor(
-    material: &SubElementField,
-    cell: usize,
-    g: usize,
-    symmetry: MaterialSymmetry,
-    space_dim: usize,
-    prefix: &str,
-) -> Result<Matrix3<f64>> {
-    let names = transport_contract(symmetry, space_dim, prefix);
-    let mut read: Vec<f64> = Vec::with_capacity(names.len());
-    for n in &names {
-        read.push(material.value(cell, g, n)?);
-    }
-    transport_tensor_from(|k| read[k], symmetry, space_dim)
-}
-
-/// [`transport_tensor`] from a **material row** already read positionally: `v(k)`
-/// is the `k`-th component of the physics' transport contract — the conductivity
-/// constants, then the frame.
+/// The transport tensor `K` from a **material row** already read positionally:
+/// `v(k)` is the `k`-th component of the physics' transport contract
+/// ([`transport_contract`]) — the conductivity constants, then the frame.
 ///
 /// The form a constitutive kernel calls: no name, no allocation.
 /// ```

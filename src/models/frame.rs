@@ -111,7 +111,7 @@ fn matmul(a: &[[f64; 6]; 6], b: &[[f64; 6]; 6]) -> [[f64; 6]; 6] {
 /// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::frame;
 /// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
 ///     // The kernel takes the section constants, not the field: the physics
@@ -120,11 +120,11 @@ fn matmul(a: &[[f64; 6]; 6], b: &[[f64; 6]; 6]) -> [[f64; 6]; 6] {
 ///         &geoms[0], 210000.0 * 0.01, 210000.0 * 1e-05, Some(80000.0 * 0.008), ke),
 /// )?;
 /// // A plane frame: axial and bending, brought back to the global axes.
-/// assert_eq!((bloc.n_rows(), bloc.n_cols()), (6, 6));
+/// assert_eq!((block.n_rows(), block.n_cols()), (6, 6));
 /// // The raw sum of the entries is not zero: the DOFs mix translations and
 /// // rotations, and only the **translation** mode is rigid. The symmetry,
 /// // proper to any stiffness, is checked instead.
-/// let d = bloc.to_dmatrix()?;
+/// let d = block.to_dmatrix()?;
 /// assert!((&d - d.transpose()).amax() < 1e-6);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```

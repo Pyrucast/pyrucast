@@ -77,15 +77,15 @@ pub const NORMAL: &str = "n";
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// // The target: the model being loaded. It is the one that owns the "q" row.
-/// let cible = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// let charge = Flux::new(zone, &cible, "q")?;
+/// let target = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// let load = Flux::new(zone, &target, "q")?;
 /// // A load has no primal: it writes into the dual row of another physics
 /// // and introduces no unknown.
-/// assert!(charge.primal_vars().is_empty());
-/// assert_eq!(charge.dual_vars(), vec!["q".to_string()]);
+/// assert!(load.primal_vars().is_empty());
+/// assert_eq!(load.dual_vars(), vec!["q".to_string()]);
 /// // Its derivative is zero: no matrix, of any kind.
-/// assert!(charge.matrices().is_empty());
-/// assert_eq!(charge.material_components(), vec!["phi_q".to_string()]);
+/// assert!(load.matrices().is_empty());
+/// assert_eq!(load.material_components(), vec!["phi_q".to_string()]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Serialize, Deserialize)]

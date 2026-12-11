@@ -704,12 +704,12 @@ impl<'a> CellGeom<'a> {
     /// # let b = Node::create_in(coords.clone(), &[2.0]).unwrap();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # sm.add_cell(&[a.id(), b.id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // The **physical** second derivatives, what a beam's curvature demands.
     /// // Reserved for C¹ spaces on a segment — `Beam::new` without shear
     /// // refuses any other space, and that is where the question is settled, once, rather
     /// // than at every Gauss point.
-    /// let hermite = FiniteElementSpace::new(&maillage, Interpolation::Hermite3)?;
+    /// let hermite = FiniteElementSpace::new(&mesh, Interpolation::Hermite3)?;
     /// kernel::reduce_cells(&hermite.get(0)?, |geom| {
     ///     let mut buf = [0.0_f64; 8];
     ///     // Quatre fonctions de forme : deux valeurs, deux pentes.
@@ -1228,7 +1228,7 @@ impl<'a> CellGeom<'a> {
 /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
 /// // `c = 3` on a triangle of area ½: the shape functions sum to one, so the
 /// // entries sum to 3 × ½.
-/// let bloc = assemble_block(
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support,
 ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
 ///     &mat, None,
@@ -1237,7 +1237,7 @@ impl<'a> CellGeom<'a> {
 ///         Ok(())
 ///     },
 /// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|e| e.4).sum();
+/// let total: f64 = block.iter_entries()?.into_iter().map(|e| e.4).sum();
 /// assert!((total - 1.5).abs() < 1e-12);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -1334,13 +1334,13 @@ pub fn value_vector(geom: &CellGeom, s: impl Fn(usize, usize) -> f64, fe: &mut [
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
 /// let entries = |k: GradientCoefficient| -> pyrucast::Result<Vec<f64>> {
-///     let bloc = assemble_block(
+///     let block = assemble_block(
 ///         std::slice::from_ref(&zone), &support, &support,
 ///         vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
 ///         &mat, None,
 ///         |geoms, _m, _s, ke| kernel::gradient_matrix(&geoms[0], |_g| Ok(k), ke),
 ///     )?;
-///     Ok(bloc.iter_entries()?.into_iter().map(|e| e.4).collect())
+///     Ok(block.iter_entries()?.into_iter().map(|e| e.4).collect())
 /// };
 /// // `Scalar(k)` is `Tensor(k·I)`.
 /// let scalar = entries(GradientCoefficient::Scalar(2.0))?;
@@ -1390,13 +1390,13 @@ pub enum GradientCoefficient {
 /// // A conductivity along x only. At (1, 0), `∇N₁ = (1, 0)`: its diagonal
 /// // entry is the area of the triangle, ½.
 /// let k = GradientCoefficient::Tensor(Matrix3::from_diagonal(&Vector3::new(1.0, 0.0, 0.0)));
-/// let bloc = assemble_block(
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support,
 ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
 ///     &mat, None,
 ///     |geoms, _m, _s, ke| kernel::gradient_matrix(&geoms[0], |_g| Ok(k), ke),
 /// )?;
-/// let k11 = bloc.iter_entries()?.into_iter()
+/// let k11 = block.iter_entries()?.into_iter()
 ///     .find(|e| e.0 == n[1].id() && e.2 == n[1].id())
 ///     .map(|e| e.4);
 /// assert_eq!(k11, Some(0.5));

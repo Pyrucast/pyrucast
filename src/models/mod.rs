@@ -1315,9 +1315,9 @@ pub fn owned_components(names: &[&str]) -> Vec<String> {
 ///     material: vec![0, 1],
 ///     optional_material: Vec::new(),
 /// };
-/// let ligne = [10.0, 20.0, 30.0];
+/// let row = [10.0, 20.0, 30.0];
 /// // The convention's first component sits in third position.
-/// assert_eq!(ligne[lay.deformation[0] as usize], 30.0);
+/// assert_eq!(row[lay.deformation[0] as usize], 30.0);
 /// ```
 pub struct ZoneLayout {
     /// Position of each [`BehaviorSubModel::deformation_reads`] component.
@@ -1352,9 +1352,9 @@ pub struct ZoneLayout {
 ///     optional_material: Vec::new(),
 ///     state: Vec::new(),
 /// };
-/// let ligne = [0.3, 210_000.0];
+/// let row = [0.3, 210_000.0];
 /// // `E` is declared first, but stored second in that particular field.
-/// assert_eq!(ligne[lay.material[0] as usize], 210_000.0);
+/// assert_eq!(row[lay.material[0] as usize], 210_000.0);
 /// ```
 pub struct ElementLayout {
     /// Position of each **required** material component, in
@@ -1469,12 +1469,12 @@ pub(crate) fn matrix_layout(
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// let solid = SubModel::elasticity(zone.clone(), Kinematics::PlaneStrain, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// let thermique = SubModel::heat_conduction(zone, MaterialSymmetry::Isotropic)?;
-/// let entree = |m: &SubModel| m.as_kind().as_behavior().unwrap().strain_operator();
+/// let thermal = SubModel::heat_conduction(zone, MaterialSymmetry::Isotropic)?;
+/// let input = |m: &SubModel| m.as_kind().as_behavior().unwrap().strain_operator();
 /// // A solid reads the small-strain tensor of its displacement, conduction the
 /// // gradient of its temperature: the same `B·u`, two operators.
-/// assert_eq!(entree(&solid), StrainOperator::Deformation(StrainMeasure::Linear));
-/// assert_eq!(entree(&thermique), StrainOperator::Gradient);
+/// assert_eq!(input(&solid), StrainOperator::Deformation(StrainMeasure::Linear));
+/// assert_eq!(input(&thermal), StrainOperator::Gradient);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

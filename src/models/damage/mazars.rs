@@ -187,23 +187,23 @@ pub const MATERIAL: &[&str] = &["E", "nu", "eps_d0", "A_t", "B_t", "A_c", "B_c"]
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let materiau = SubElementField::from_uniform_per_component(
+/// # let material = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_d0".into(), "A_t".into(), "B_t".into(), "A_c".into(), "B_c".into()], &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
-/// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
+/// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // `kappa` is the law's memory: it **does not decrease**. Unloading after
 /// // damaging repairs nothing.
-/// let grand = [1e-3, 0.0, 0.0, 0.0, 0.0, 0.0];
-/// let charge = damage::mazars::update(&grand, &[0.0], &mat);
-/// let petit = [1e-5, 0.0, 0.0, 0.0, 0.0, 0.0];
-/// let decharge = damage::mazars::update(&petit, &charge.vars, &mat);
-/// assert_eq!(decharge.internal()[0], charge.internal()[0]);
+/// let large = [1e-3, 0.0, 0.0, 0.0, 0.0, 0.0];
+/// let loading = damage::mazars::update(&large, &[0.0], &mat);
+/// let small = [1e-5, 0.0, 0.0, 0.0, 0.0, 0.0];
+/// let unloading = damage::mazars::update(&small, &loading.vars, &mat);
+/// assert_eq!(unloading.internal()[0], loading.internal()[0]);
 /// // `damage` is recomputed from κ, hence equality up to rounding.
-/// assert!((decharge.damage - charge.damage).abs() < 1e-12);
+/// assert!((unloading.damage - loading.damage).abs() < 1e-12);
 /// // The stress, for its part, falls back: the stiffness is the damaged
 /// // material's, not the sound material's.
-/// assert!(decharge.sigma[0] < charge.sigma[0]);
+/// assert!(unloading.sigma[0] < loading.sigma[0]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {

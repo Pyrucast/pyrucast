@@ -307,7 +307,7 @@ pub(crate) fn target_pairs(
 ///     material: vec![0], optional_material: vec![], state: vec![],
 /// };
 /// // h ∫ Nᵢ Nⱼ dΓ, on the segment.
-/// let bloc = assemble_block(
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support,
 ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
 ///     &mat, None,
@@ -317,7 +317,7 @@ pub(crate) fn target_pairs(
 ///     },
 /// )?;
 /// // The entries sum to h × the segment's length.
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+/// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
 /// assert!((total - 2.0).abs() < 1e-12);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```

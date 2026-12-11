@@ -67,30 +67,26 @@ fn local_axes(d: [f64; 3]) -> [[f64; 3]; 3] {
 }
 
 /// Local 12×12 Timoshenko frame stiffness, DOF order per node
-/// `[u', v', w', θx', θy', θz']`. Without shear (`g`, `asy` or `asz` absent)
-/// the bending planes take `Φ = 0`.
-#[allow(clippy::too_many_arguments)]
+/// `[u', v', w', θx', θy', θz']`. Without shear (`gas` is `None`) the bending
+/// planes take `Φ = 0`.
 fn local_stiffness(
     ea: f64,
     gj: f64,
     e: f64,
     iy: f64,
     iz: f64,
-    g: Option<f64>,
-    asy: Option<f64>,
-    asz: Option<f64>,
+    gas: Option<(f64, f64)>,
     l: f64,
 ) -> [[f64; 12]; 12] {
     let mut k = [[0.0_f64; 12]; 12];
     let a = ea / l; // axial
     let t = gj / l; // torsion
-                    // Shear parameters for the two bending planes; none without shear (Φ = 0).
-    let phi = |i: f64, a_s: Option<f64>| match g.zip(a_s) {
-        Some((g, a_s)) => 12.0 * e * i / (g * a_s * l * l),
-        None => 0.0,
-    };
-    let phi_y = phi(iz, asy); // x'-y' plane (I_z, A_sy)
-    let phi_z = phi(iy, asz); // x'-z' plane (I_y, A_sz)
+
+    // The shear parameter of each bending plane: `Φ = 0` without shear.
+    let (gas_y, gas_z) = gas.unzip();
+    let phi = |i: f64, gas: Option<f64>| gas.map_or(0.0, |gas| 12.0 * e * i / (gas * l * l));
+    let phi_y = phi(iz, gas_y); // x'-y' plane (I_z, A_sy)
+    let phi_z = phi(iy, gas_z); // x'-z' plane (I_y, A_sz)
 
     let kv1 = 12.0 * e * iz / (l * l * l * (1.0 + phi_y));
     let kv2 = 6.0 * e * iz / (l * l * (1.0 + phi_y));
@@ -183,9 +179,9 @@ fn transpose(a: &[[f64; 12]; 12]) -> [[f64; 12]; 12] {
 /// Element kernel: local 3-D frame stiffness `K = Tᵀ K_loc T` of one 2-node
 /// element, written into `ke` (flat row-major 12×12, **node-major /
 /// variable-minor** dof order `dof = node·6 + var`). Pure and sequential —
-/// driven in parallel by [`crate::models::kernel::assemble_block`]. `g`,
-/// `a_sy` and `a_sz` are `None` for a section that does not deform in shear
-/// (`Φ = 0`).
+/// driven in parallel by [`crate::models::kernel::assemble_block`]. `gas` is
+/// the shear stiffness of the two bending planes, `(G·A_sy, G·A_sz)`; `None`
+/// is a section that does not deform in shear (`Φ = 0`).
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -211,7 +207,7 @@ fn transpose(a: &[[f64; 12]; 12]) -> [[f64; 12]; 12] {
 /// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(), "m_x".to_string(), "m_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(), "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::frame3d;
 /// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
 ///     // The kernel takes the section constants, not the field: the physics
@@ -219,17 +215,17 @@ fn transpose(a: &[[f64; 12]; 12]) -> [[f64; 12]; 12] {
 ///     |geoms, m, s, ke| {
 ///         frame3d::element_stiffness(
 ///             &geoms[0], 210000.0 * 0.01, 80000.0 * 2e-05, 210000.0,
-///             1e-05, 1e-05, Some(80000.0), Some(0.008), Some(0.008), ke);
+///             1e-05, 1e-05, Some((80000.0 * 0.008, 80000.0 * 0.008)), ke);
 ///         Ok(())
 ///     },
 /// )?;
 /// // A space frame: axial, torsion and bending about the two principal
 /// // axes — six DOFs per node.
-/// assert_eq!((bloc.n_rows(), bloc.n_cols()), (12, 12));
+/// assert_eq!((block.n_rows(), block.n_cols()), (12, 12));
 /// // The raw sum of the entries is not zero: the DOFs mix translations and
 /// // rotations, and only the **translation** mode is rigid. The symmetry,
 /// // proper to any stiffness, is checked instead.
-/// let d = bloc.to_dmatrix()?;
+/// let d = block.to_dmatrix()?;
 /// assert!((&d - d.transpose()).amax() < 1e-6);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -241,16 +237,14 @@ pub fn element_stiffness(
     e: f64,
     iy: f64,
     iz: f64,
-    g: Option<f64>,
-    a_sy: Option<f64>,
-    a_sz: Option<f64>,
+    gas: Option<(f64, f64)>,
     ke: &mut [f64],
 ) {
     let xa = geom.node_coord(0);
     let xb = geom.node_coord(1);
     let d = [xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2]];
     let l = norm(d);
-    let kl = local_stiffness(ea, gj, e, iy, iz, g, a_sy, a_sz, l);
+    let kl = local_stiffness(ea, gj, e, iy, iz, gas, l);
     let t = rotation(&local_axes(d));
     let kg = matmul(&transpose(&t), &matmul(&kl, &t)); // Tᵀ K_loc T
 
@@ -261,29 +255,17 @@ pub fn element_stiffness(
     }
 }
 
-/// Local 12×12 **consistent mass** (linear element): `(ρAL/6)[[2,1],[1,2]]` on
-/// each translation `u',v',w'`, and rotary inertia `(ρI L/6)[[2,1],[1,2]]` on
-/// each rotation — polar `I_p = I_y + I_z` for the torsion `θx'`, `I_y` for
-/// `θy'`, `I_z` for `θz'`. No translation–rotation coupling for the linear
-/// kinematics.
-/// `G·A_s`, or `None` when either constant is absent.
-fn gas(g: Option<f64>, a_s: Option<f64>) -> Option<f64> {
-    match (g, a_s) {
-        (Some(g), Some(a)) => Some(g * a),
-        _ => None,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
+/// Local 12×12 **consistent mass**: the linear field's `(ρAL/6)[[2,1],[1,2]]`
+/// on the axial translation `u'` and, with the polar `I_p = I_y + I_z`, on the
+/// torsion `θx'`; the exact element's mass, translations and rotary inertia, on
+/// the two bending planes. `gas` is as for [`element_stiffness`].
 fn local_mass(
     rho: f64,
     area: f64,
     iy: f64,
     iz: f64,
     e: f64,
-    g: Option<f64>,
-    a_sy: Option<f64>,
-    a_sz: Option<f64>,
+    gas: Option<(f64, f64)>,
     l: f64,
 ) -> [[f64; 12]; 12] {
     let mut m = [[0.0_f64; 12]; 12];
@@ -299,13 +281,14 @@ fn local_mass(
     }
     // The two bending planes take the exact element's mass, with the same index
     // maps and sign convention as the stiffness above.
-    let b_xy = crate::models::beam::mass_4x4(rho * area, rho * iz, e * iz, gas(g, a_sy), l);
+    let (gas_y, gas_z) = gas.unzip();
+    let b_xy = crate::models::beam::mass_4x4(rho * area, rho * iz, e * iz, gas_y, l);
     for (a, &ia) in [1usize, 5, 7, 11].iter().enumerate() {
         for (c, &ic) in [1usize, 5, 7, 11].iter().enumerate() {
             m[ia][ic] += b_xy[a][c];
         }
     }
-    let b_xz = crate::models::beam::mass_4x4(rho * area, rho * iy, e * iy, gas(g, a_sz), l);
+    let b_xz = crate::models::beam::mass_4x4(rho * area, rho * iy, e * iy, gas_z, l);
     let sign = [1.0, -1.0, 1.0, -1.0];
     for (a, &ia) in [2usize, 4, 8, 10].iter().enumerate() {
         for (c, &ic) in [2usize, 4, 8, 10].iter().enumerate() {
@@ -332,8 +315,9 @@ fn local_geometric(n: f64, l: f64) -> [[f64; 12]; 12] {
 }
 
 /// Element kernel: local 3-D frame **consistent mass** `M = Tᵀ M_loc T` (Cast3M
-/// `MASS`), from density `rho`, area `A` and second moments `I_y`, `I_z`. Same
-/// `ke` layout as [`element_stiffness`].
+/// `MASS`), from density `rho`, area `A` and second moments `I_y`, `I_z`; `e`
+/// and `gas`, as for [`element_stiffness`], shape the exact element's mass of
+/// the two bending planes. Same `ke` layout as [`element_stiffness`].
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -364,7 +348,7 @@ fn local_geometric(n: f64, l: f64) -> [[f64; 12]; 12] {
 ///     |geoms, m, s, ke| {
 ///         frame3d::element_mass(
 ///             &geoms[0], 3.0, 0.01, 1e-05, 1e-05, 210000.0,
-///             Some(80000.0), Some(0.008), Some(0.008), ke);
+///             Some((80000.0 * 0.008, 80000.0 * 0.008)), ke);
 ///         Ok(())
 ///     },
 /// )?;
@@ -379,16 +363,14 @@ pub fn element_mass(
     iy: f64,
     iz: f64,
     e: f64,
-    g: Option<f64>,
-    a_sy: Option<f64>,
-    a_sz: Option<f64>,
+    gas: Option<(f64, f64)>,
     ke: &mut [f64],
 ) {
     let xa = geom.node_coord(0);
     let xb = geom.node_coord(1);
     let d = [xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2]];
     let l = norm(d);
-    let ml = local_mass(rho, area, iy, iz, e, g, a_sy, a_sz, l);
+    let ml = local_mass(rho, area, iy, iz, e, gas, l);
     let t = rotation(&local_axes(d));
     write_12x12(ke, &matmul(&transpose(&t), &matmul(&ml, &t)));
 }

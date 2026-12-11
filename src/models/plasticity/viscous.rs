@@ -258,22 +258,22 @@ fn scale_deviator(
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let materiau = SubElementField::from_uniform_per_component(
+/// # let material = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "K".into(), "n".into()], &[210000.0, 0.3, 300.0, 4.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
-/// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
-/// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
+/// # let mat = MatParams::new(material.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
+/// # let rest = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
 /// #                         vars: &[] };
 /// // Fluage secondaire : **aucun seuil**, la moindre contrainte coule.
 /// let trial = [100.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-/// let pas = plasticity::viscous::norton(&trial, &repos, &mat, 1.0)?;
-/// assert!(pas.p > 0.0);
+/// let step = plasticity::viscous::norton(&trial, &rest, &mat, 1.0)?;
+/// assert!(step.p > 0.0);
 /// // The rate goes as (q/K)^n: ten times longer, far more creep.
-/// let long = plasticity::viscous::norton(&trial, &repos, &mat, 10.0)?;
-/// assert!(long.p > pas.p);
+/// let long = plasticity::viscous::norton(&trial, &rest, &mat, 10.0)?;
+/// assert!(long.p > step.p);
 /// // A zero time step makes nothing flow.
-/// assert_eq!(plasticity::viscous::norton(&trial, &repos, &mat, 0.0)?.p, 0.0);
+/// assert_eq!(plasticity::viscous::norton(&trial, &rest, &mat, 0.0)?.p, 0.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn norton(

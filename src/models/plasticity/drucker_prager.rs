@@ -220,32 +220,32 @@ impl Params {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let materiau = SubElementField::from_uniform_per_component(
+/// # let material = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "friction".into(), "k".into(), "psi".into()], &[210000.0, 0.3, 0.5, 100.0, 0.2]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
-/// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
-/// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
+/// # let mat = MatParams::new(material.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
+/// # let rest = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
 /// #                         vars: &[] };
 /// // Pressure sensitive: a hydrostatic tension yields, where von Mises would
 /// // let it pass indefinitely. The return lands on the cone's **apex**, at
 /// // I₁ = k/α, whatever the intensity.
 /// for s in [200.0, 1000.0] {
-///     let pas = plasticity::drucker_prager::return_map(
-///         &[s, s, s, 0.0, 0.0, 0.0], &repos, &mat)?;
-///     assert!((tensor::i1(&pas.sigma) - 200.0).abs() < 1e-9);
+///     let step = plasticity::drucker_prager::return_map(
+///         &[s, s, s, 0.0, 0.0, 0.0], &rest, &mat)?;
+///     assert!((tensor::i1(&step.sigma) - 200.0).abs() < 1e-9);
 ///     // The apex produces no **deviatoric** flow: `p`, which accumulates
 ///     // it, stays zero, while ε_p swells in volume.
-///     assert_eq!(pas.p, 0.0);
-///     assert!(tensor::i1(&pas.eps_p) > 0.0);
+///     assert_eq!(step.p, 0.0);
+///     assert!(tensor::i1(&step.eps_p) > 0.0);
 /// }
 ///
 /// // Off the apex, `p` grows, and the flow is **non-associated**: the
 /// // dilatancy `psi` differs from the friction, so ε_p is not isochoric.
-/// let pas = plasticity::drucker_prager::return_map(
-///     &[400.0, 0.0, 0.0, 0.0, 0.0, 0.0], &repos, &mat)?;
-/// assert!(pas.p > 0.0);
-/// assert!(tensor::i1(&pas.eps_p) > 0.0);
+/// let step = plasticity::drucker_prager::return_map(
+///     &[400.0, 0.0, 0.0, 0.0, 0.0, 0.0], &rest, &mat)?;
+/// assert!(step.p > 0.0);
+/// assert!(tensor::i1(&step.eps_p) > 0.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn return_map(trial: &[f64; 6], start: &PrevState, mat: &MatParams) -> Result<PlasticStep> {

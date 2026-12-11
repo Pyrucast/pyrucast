@@ -729,8 +729,8 @@ impl SubModel {
     /// # use pyrucast::atoms::Interpolation;
     /// // The deflection is interpolated with cubic Hermite: a Lagrange basis
     /// // would carry an affine deflection, of identically zero curvature.
-    /// let poutres = FiniteElementSpace::new(&Mesh::from_submesh(b), Interpolation::Hermite3)?;
-    /// let m = SubModel::bernoulli(poutres.get(0)?)?;
+    /// let beams = FiniteElementSpace::new(&Mesh::from_submesh(b), Interpolation::Hermite3)?;
+    /// let m = SubModel::bernoulli(beams.get(0)?)?;
     /// assert!(m.has_behavior());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -963,9 +963,9 @@ impl SubModel {
     /// # use pyrucast::atoms::Interpolation;
     /// // The exact interpolation depends on the material through
     /// // Φ = 12EI/(G·A_s·L²): it belongs to the formulation, not to the space.
-    /// let poutres =
+    /// let beams =
     ///     FiniteElementSpace::new(&Mesh::from_submesh(b), Interpolation::ModelEmbedded)?;
-    /// let m = SubModel::timoshenko(poutres.get(0)?)?;
+    /// let m = SubModel::timoshenko(beams.get(0)?)?;
     /// assert_eq!(m.physics(), &[Physics::Mechanical]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```

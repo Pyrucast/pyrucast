@@ -87,9 +87,7 @@ fn material_zone(
     let fespace = sub.fespace().ok_or_else(|| {
         PyrucastError::Message("material_field: this sub-model does not need material data".into())
     })?;
-    let required = sub
-        .material_components()
-        .expect("fespace().is_some() ⇒ material_components() is Some");
+    let required = sub.as_kind().material_components();
     let (components, values): (Vec<String>, Vec<f64>) = required
         .iter()
         .map(String::as_str)

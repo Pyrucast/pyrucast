@@ -81,13 +81,13 @@ enum Direction {
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// // A plasticity: its elastic operator is the isotropic D, and `sigma_y`
 /// // plays no part in it.
-/// let plaque = model::plasticity_perfect(&fes, Kinematics::PlaneStress, StrainMeasure::Linear)?;
-/// let materiau = element_field::material_field(&plaque, &[("E", 200.0), ("nu", 0.0), ("sigma_y", 1.0)])?;
+/// let plate = model::plasticity_perfect(&fes, Kinematics::PlaneStress, StrainMeasure::Linear)?;
+/// let material = element_field::material_field(&plate, &[("E", 200.0), ("nu", 0.0), ("sigma_y", 1.0)])?;
 /// let eps = ElementField::new(
 ///     &fes, vec!["eps_xx".into(), "eps_xy".into(), "eps_yy".into(), "eps_zz".into()])?;
 /// eps.get(0)?.write().set_uniform("eps_xx", 1e-3)?;
 /// // Far beyond the yield stress, yet purely elastic: σ = E·ε with ν = 0.
-/// let sigma = element_field::elastic_stress(&plaque, &eps, &materiau)?;
+/// let sigma = element_field::elastic_stress(&plate, &eps, &material)?;
 /// assert!((sigma.get(0)?.read().value(0, 0, "sigma_xx")? - 0.2).abs() < 1e-12);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```

@@ -890,14 +890,14 @@ impl<'a> MatParams<'a> {
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
     /// # use pyrucast::containers::field::ABSENT_COMPONENT;
-    /// let materiau = SubElementField::from_uniform_per_component(
+    /// let material = SubElementField::from_uniform_per_component(
     ///     fes.get(0)?, vec!["E".into(), "nu".into(), "sigma_y".into(), "H".into()],
     ///     &[210_000.0, 0.3, 250.0, 1_000.0])?;
-    /// let idx = materiau.resolve_components(
+    /// let idx = material.resolve_components(
     ///     PlasticLaw::Perfect.material_components(), "material")?;
     /// // Deux facultatives : `H`, fournie, et `rho`, absente.
-    /// let opt = materiau.resolve_optional_components(&["H", "rho"]);
-    /// let m = MatParams::new(materiau.point_values(0, 0)?, &idx, &opt);
+    /// let opt = material.resolve_optional_components(&["H", "rho"]);
+    /// let m = MatParams::new(material.point_values(0, 0)?, &idx, &opt);
     /// assert_eq!(m.optional(0, 0.0), 1_000.0);
     /// assert_eq!(m.optional(1, 7_800.0), 7_800.0); // le défaut
     /// assert_eq!(opt[1], ABSENT_COMPONENT);
@@ -1103,19 +1103,19 @@ impl PlasticStep {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let materiau = SubElementField::from_uniform_per_component(
+    /// # let material = SubElementField::from_uniform_per_component(
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
-    /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
-    /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
+    /// # let mat = MatParams::new(material.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
+    /// # let rest = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
     /// #                         vars: &[] };
     /// // An **elastic** step: the trial stress holds, nothing evolves.
     /// let trial = [100.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-    /// let pas = PlasticStep::elastic(&trial, &repos);
-    /// assert_eq!((pas.sigma, pas.eps_p, pas.p), (trial, repos.eps_p, repos.p));
+    /// let step = PlasticStep::elastic(&trial, &rest);
+    /// assert_eq!((step.sigma, step.eps_p, step.p), (trial, rest.eps_p, rest.p));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn elastic(trial: &[f64; 6], start: &PrevState) -> Self {
@@ -1192,28 +1192,28 @@ impl PlasticStep {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let materiau = SubElementField::from_uniform_per_component(
+/// # let material = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(),
 /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
 /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
-/// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
-/// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
+/// # let mat = MatParams::new(material.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
+/// # let rest = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
 /// #                         vars: &[] };
 /// // σ_trial = C:(ε(B) − ε_p(A)): the elastic strain, at the moduli of B.
 /// let eps_b = [1e-3, 0.0, 0.0, 0.0, 0.0, 0.0];
-/// let trial = law::elastic_predictor(&eps_b, &repos, mat.lambda, mat.mu);
+/// let trial = law::elastic_predictor(&eps_b, &rest, mat.lambda, mat.mu);
 /// // Starting from rest, it is C:ε.
 /// let direct = elastic::elastic_stress(&eps_b, mat.lambda, mat.mu);
 /// assert!((trial[0] - direct[0]).abs() < 1e-9);
 /// // A plastic strain at A is taken off, whatever stress A carried: the
 /// // stress is secant in the elastic strain, not accumulated.
-/// let plastique = PrevState { eps: [0.0; 6], sigma: [123.0; 6],
+/// let plastic = PrevState { eps: [0.0; 6], sigma: [123.0; 6],
 ///                             eps_p: [4e-4, 0.0, 0.0, 0.0, 0.0, 0.0], p: 4e-4, vars: &[] };
-/// let apres = law::elastic_predictor(&eps_b, &plastique, mat.lambda, mat.mu);
-/// let attendu = elastic::elastic_stress(&[6e-4, 0.0, 0.0, 0.0, 0.0, 0.0], mat.lambda, mat.mu);
-/// assert!((apres[0] - attendu[0]).abs() < 1e-9);
+/// let after = law::elastic_predictor(&eps_b, &plastic, mat.lambda, mat.mu);
+/// let expected = elastic::elastic_stress(&[6e-4, 0.0, 0.0, 0.0, 0.0, 0.0], mat.lambda, mat.mu);
+/// assert!((after[0] - expected[0]).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn elastic_predictor(eps_b: &[f64; 6], start: &PrevState, lambda: f64, mu: f64) -> [f64; 6] {

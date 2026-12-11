@@ -222,8 +222,21 @@ impl SubModelKind for AcousticFluid {
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
+            // `K_ij = Σ_g N_i N_j |J|_g w_g/(ρc²)` on `p` alone.
             (MatrixKind::Stiffness, _) => {
-                self.element_stiffness(geoms, material, lay, ke);
+                let geom = &geoms[0];
+                let (rho, c) = (
+                    lay.material[RHO] as usize,
+                    lay.material[SOUND_SPEED] as usize,
+                );
+                value_matrix(
+                    geom,
+                    |g| {
+                        let row = material.row(geom.cell, g);
+                        1.0 / (row[rho] * row[c] * row[c])
+                    },
+                    ke,
+                );
                 Ok(())
             }
             (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
@@ -232,32 +245,9 @@ impl SubModelKind for AcousticFluid {
     }
 }
 
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
-/// per matrix kind.
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, those
+/// too long to write in its `match`.
 impl AcousticFluid {
-    /// `K_ij = Σ_g N_i N_j |J|_g w_g/(ρc²)` on `p` alone.
-    fn element_stiffness(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) {
-        let geom = &geoms[0];
-        let (rho, c) = (
-            lay.material[RHO] as usize,
-            lay.material[SOUND_SPEED] as usize,
-        );
-        value_matrix(
-            geom,
-            |g| {
-                let row = material.row(geom.cell, g);
-                1.0 / (row[rho] * row[c] * row[c])
-            },
-            ke,
-        );
-    }
-
     /// `M = [[0, Q₀/c²], [Q₀/c², −ρH]]` on `(p, φ)`, node-major
     /// (`ke[(2i+v)·2n + 2j+w]`). Fails only on a degenerate cell, whose shape
     /// gradients do not exist.

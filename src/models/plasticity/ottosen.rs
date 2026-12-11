@@ -154,19 +154,19 @@ fn numerical_normal(sigma: &[f64; 6], mat: &MatParams, scale: f64) -> Result<[f6
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let materiau = SubElementField::from_uniform_per_component(
+/// # let material = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "a".into(), "b".into(), "k_1".into(), "k_2".into(), "sigma_c".into()], &[30000.0, 0.2, 1.2759, 3.1962, 11.7365, 0.9801, 30.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
-/// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
-/// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
+/// # let mat = MatParams::new(material.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
+/// # let rest = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
 /// #                         vars: &[] };
 /// // A trial off the surface is brought back onto it: the yield function
 /// // vanishes at the solution.
 /// let trial = [40.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-/// let pas = plasticity::ottosen::return_map(&trial, &repos, &mat)?;
-/// assert!(plasticity::ottosen::yield_function(&pas.sigma, &mat)?.abs() < 1e-4);
-/// assert!(pas.p > 0.0);
+/// let step = plasticity::ottosen::return_map(&trial, &rest, &mat)?;
+/// assert!(plasticity::ottosen::yield_function(&step.sigma, &mat)?.abs() < 1e-4);
+/// assert!(step.p > 0.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn return_map(trial: &[f64; 6], start: &PrevState, mat: &MatParams) -> Result<PlasticStep> {

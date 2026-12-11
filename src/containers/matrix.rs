@@ -371,12 +371,12 @@ pub enum KernelInputs {
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let mat = element_field::material_field(&modele, &[("k", 1.0)]).unwrap();
+/// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let mat = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
 /// // A **computed** block materializes no value: it carries the recipe
 /// // that the global assembler unwinds cell by cell, straight into the CSR.
-/// let recette = ComputedRecipe {
-///     submodel: modele.get(0)?,
+/// let recipe = ComputedRecipe {
+///     submodel: model.get(0)?,
 ///     fespaces: vec![zone.clone()],
 ///     material: Some(mat.get(0)?),
 ///     kind: MatrixKind::Stiffness,
@@ -385,7 +385,7 @@ pub enum KernelInputs {
 /// };
 /// let z = SubMatrix::computed(
 ///     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
-///     DofOrdering::NodesThenVars, Symmetry::Full, recette)?;
+///     DofOrdering::NodesThenVars, Symmetry::Full, recipe)?;
 /// assert!(z.is_computed());
 /// // Its structure is complete — hence the structural queries that
 /// // work — but it counts **no** stored entry.

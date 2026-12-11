@@ -63,22 +63,6 @@ impl Kinematics {
     pub fn is_axisymmetric(self) -> bool {
         self == Self::Axisymmetric
     }
-
-    /// The dimension of the space this kinematics lives in: 2 for the plane
-    /// and axisymmetric ones, 3 for the solid.
-    ///
-    /// ```
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// assert_eq!(Kinematics::PlaneStress.space_dim(), 2);
-    /// assert_eq!(Kinematics::Axisymmetric.space_dim(), 2);
-    /// assert_eq!(Kinematics::Full3D.space_dim(), 3);
-    /// ```
-    pub fn space_dim(self) -> usize {
-        match self {
-            Self::PlaneStress | Self::PlaneStrain | Self::Axisymmetric => 2,
-            Self::Full3D => 3,
-        }
-    }
 }
 
 impl crate::named::Named for Kinematics {

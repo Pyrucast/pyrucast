@@ -274,8 +274,8 @@ impl std::fmt::Display for ShellFormulation {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>()).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # use pyrucast::models::shell::{Shell, ShellFormulation};
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -317,8 +317,8 @@ impl Shell {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>()).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # use pyrucast::models::shell::{Shell, ShellFormulation};
     /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -564,33 +564,23 @@ impl SubModelKind for Shell {
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
+            (MatrixKind::Stiffness, _) => match self.formulation {
+                ShellFormulation::Thick => {
+                    thick::element_stiffness(&geoms[0], &geoms[1], material, lay, self.symmetry, ke)
+                }
+                ShellFormulation::Kirchhoff => {
+                    kirchhoff::element_stiffness(&geoms[0], material, lay, self.symmetry, ke)
+                }
+            },
             (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
 }
 
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
-/// per matrix kind.
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, those
+/// too long to write in its `match`.
 impl Shell {
-    fn element_stiffness(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        match self.formulation {
-            ShellFormulation::Thick => {
-                thick::element_stiffness(&geoms[0], &geoms[1], material, lay, self.symmetry, ke)
-            }
-            ShellFormulation::Kirchhoff => {
-                kirchhoff::element_stiffness(&geoms[0], material, lay, self.symmetry, ke)
-            }
-        }
-    }
-
     /// `M[(i,a),(j,a)] = Σ_g ρ h N_i N_j |J|_g w_g` on each translation `a`,
     /// node-major over `u_x, u_y, u_z` (the layout of
     /// the mass [`layout`](SubModelKind::layout)). `rho` is optional in the

@@ -238,15 +238,11 @@ pub fn assemble_kind(
                     // component-disjoint material zones (e.g. thermal `k` +
                     // mechanical `E`/`nu` on one mesh) resolves each physics'
                     // own zone without an explicit consolidate.
-                    let m = match sub.material_components() {
-                        Some(required) => materials.sub_for_fespace_with(
-                            fespace,
-                            &required,
-                            sub.optional_material_components(),
-                        )?,
-                        None => materials.sub_for_fespace(fespace)?,
-                    };
-                    Some(m)
+                    Some(materials.sub_for_fespace_with(
+                        fespace,
+                        &sub.as_kind().material_components(),
+                        sub.optional_material_components(),
+                    )?)
                 }
                 None => None,
             };
@@ -574,8 +570,8 @@ pub fn geometric(model: &Model, materials: &ElementField, stress: &ElementField)
 /// // without any modulus field having been materialized to carry it there.
 /// let strain = ElementField::new(
 ///     &fes, vec!["eps_xx".into(), "eps_yy".into(), "eps_zz".into(), "eps_xy".into()]).unwrap();
-/// let repos = element_field::behavior::initial_state(&model, &materials).unwrap();
-/// let kt = matrix::tangent(&model, &repos, &strain, &materials, None).unwrap();
+/// let rest = element_field::behavior::initial_state(&model, &materials).unwrap();
+/// let kt = matrix::tangent(&model, &rest, &strain, &materials, None).unwrap();
 /// let k = matrix::stiffness(&model, &materials).unwrap();
 ///
 /// assert_eq!(kt.to_dmatrix().unwrap(), k.to_dmatrix().unwrap());

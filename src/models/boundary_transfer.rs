@@ -193,7 +193,21 @@ impl SubModelKind for BoundaryTransfer {
         lay: &ElementLayout,
         fe: &mut [f64],
     ) -> Result<()> {
-        self.ambient_element(geoms, material, lay, fe);
+        // The ambient term `∫ h·a_ext·N dΓ` — the half of the film law that
+        // does not depend on `u`, and so belongs on the right of the equals
+        // sign rather than in the matrix. It reads the head of the material
+        // layout, the coefficients, and its tail, the ambients: the product
+        // `h·a_ext` is what the weak form integrates, not either factor alone.
+        let geom = &geoms[0];
+        let n = self.components.len();
+        value_vector(
+            geom,
+            |g, v| {
+                let row = material.row(geom.cell, g);
+                row[lay.material[v] as usize] * row[lay.material[n + v] as usize]
+            },
+            fe,
+        );
         Ok(())
     }
 
@@ -274,57 +288,15 @@ impl SubModelKind for BoundaryTransfer {
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
+            // The film matrix — the exchange kernel with both sides on the same
+            // cell, which is exactly what an interface's diagonal block is.
             (MatrixKind::Stiffness, _) => {
-                self.element_stiffness(geoms, material, lay, ke);
+                let coefficients = &lay.material[..self.components.len()];
+                exchange_matrix(&geoms[0], material, coefficients, 1.0, ke);
                 Ok(())
             }
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
-    }
-}
-
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
-/// per matrix kind.
-impl BoundaryTransfer {
-    /// The film matrix — the exchange kernel with both sides on the same cell,
-    /// which is exactly what an interface's diagonal block is.
-    fn element_stiffness(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) {
-        let coefficients = &lay.material[..self.components.len()];
-        exchange_matrix(&geoms[0], material, coefficients, 1.0, ke);
-    }
-}
-
-impl BoundaryTransfer {
-    /// The ambient term `∫ h·a_ext·N dΓ` of one cell — the half of the film law
-    /// that does not depend on `u`, and so belongs on the right of the equals
-    /// sign rather than in the matrix.
-    ///
-    /// It reads the tail of the material layout, the ambients, and the head of
-    /// it, the coefficients: the product `h·a_ext` is what the weak form
-    /// integrates, not either factor alone.
-    fn ambient_element(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        fe: &mut [f64],
-    ) {
-        let geom = &geoms[0];
-        let n = self.components.len();
-        value_vector(
-            geom,
-            |g, v| {
-                let row = material.row(geom.cell, g);
-                row[lay.material[v] as usize] * row[lay.material[n + v] as usize]
-            },
-            fe,
-        );
     }
 }
 

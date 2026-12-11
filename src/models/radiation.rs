@@ -142,8 +142,8 @@ const OUTPUT_FLUX: &str = "flux";
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>()).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # use pyrucast::models::radiation::Radiation;
 /// # use pyrucast::ops::model;
@@ -184,8 +184,8 @@ impl Radiation {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>()).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # use pyrucast::models::radiation::Radiation;
     /// # use pyrucast::ops::model;
@@ -277,8 +277,29 @@ impl SubModelKind for Radiation {
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
+            // The **linearised** radiative film, about the far-field
+            // temperature: `h_r = 4σεT_∞³`, a constant. See the module docs for
+            // why the linearisation is taken there rather than at the current
+            // state.
             (MatrixKind::Stiffness, _) => {
-                self.element_stiffness(geoms, material, lay, ke);
+                let geom = &geoms[0];
+                value_matrix(
+                    geom,
+                    |g| {
+                        // `emis`, `T_inf`, and the Stefan-Boltzmann constant when
+                        // it was supplied — all by index, exactly as
+                        // `integrate_point` reads them.
+                        let row = material.row(geom.cell, g);
+                        let sigma = match lay.optional_material[0] {
+                            ABSENT_COMPONENT => STEFAN_BOLTZMANN,
+                            i => row[i as usize],
+                        };
+                        let emissivity = row[lay.material[0] as usize];
+                        let t_inf = row[lay.material[1] as usize];
+                        4.0 * sigma * emissivity * t_inf.powi(3)
+                    },
+                    ke,
+                );
                 Ok(())
             }
             (
@@ -295,39 +316,9 @@ impl SubModelKind for Radiation {
     }
 }
 
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
-/// per matrix kind.
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, those
+/// too long to write in its `match`.
 impl Radiation {
-    /// La tangente radiative lit le coefficient que le comportement a produit.
-    /// The **linearised** radiative film, about the far-field temperature:
-    /// `h_r = 4σεT_∞³`, a constant. See the module docs for why the
-    /// linearisation is taken there rather than at the current state.
-    fn element_stiffness(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) {
-        let geom = &geoms[0];
-        value_matrix(
-            geom,
-            |g| {
-                // `emis`, `T_inf`, and the Stefan-Boltzmann constant when it was
-                // supplied — all by index, exactly as `integrate_point` reads them.
-                let row = material.row(geom.cell, g);
-                let sigma = match lay.optional_material[0] {
-                    ABSENT_COMPONENT => STEFAN_BOLTZMANN,
-                    i => row[i as usize],
-                };
-                let emis = row[lay.material[0] as usize];
-                let t_inf = row[lay.material[1] as usize];
-                4.0 * sigma * emis * t_inf.powi(3)
-            },
-            ke,
-        );
-    }
-
     /// The consistent tangent `4σεT³ ∫ N_i N_j`, evaluated point by point.
     // A tangent reads the geometry, both layouts, both states, the
     // material and the step.
@@ -403,10 +394,10 @@ impl BehaviorSubModel for Radiation {
             ABSENT_COMPONENT => STEFAN_BOLTZMANN,
             i => material[i as usize],
         };
-        let emis = material[lay.material[0] as usize];
+        let emissivity = material[lay.material[0] as usize];
         let t_inf = material[lay.material[1] as usize];
         let t = end[lay.deformation[0] as usize];
-        out[0] = sigma * emis * (t.powi(4) - t_inf.powi(4));
+        out[0] = sigma * emissivity * (t.powi(4) - t_inf.powi(4));
         Ok(())
     }
 
@@ -428,10 +419,10 @@ impl BehaviorSubModel for Radiation {
             ABSENT_COMPONENT => STEFAN_BOLTZMANN,
             i => material[i as usize],
         };
-        let emis = material[lay.material[0] as usize];
+        let emissivity = material[lay.material[0] as usize];
         let t = end[lay.deformation[0] as usize];
         // A scalar transport: the "modulus" fits in a single slot.
-        d[0][0] = 4.0 * sigma * emis * t.powi(3);
+        d[0][0] = 4.0 * sigma * emissivity * t.powi(3);
         Ok(())
     }
 }

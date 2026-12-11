@@ -272,18 +272,6 @@ impl Continuum {
         self.measure
     }
 
-    /// The prefix of the stress the law writes, the dual of its measure:
-    /// `sigma` (Cauchy, small strains), `S` (second Piola–Kirchhoff, dual of
-    /// Green–Lagrange) or `T` (dual of Hencky).
-    pub(crate) fn stress_prefix(&self) -> &'static str {
-        match self.measure {
-            StrainMeasure::GreenLagrange => "S",
-            StrainMeasure::Hencky => "T",
-            // `new` admits no other measure: anything else is linear.
-            _ => "sigma",
-        }
-    }
-
     /// The FE subspace this modelling stands on.
     ///
     /// ```
@@ -315,7 +303,8 @@ impl Continuum {
         &self.fespace
     }
 
-    /// Dimension of the ambient space.
+    /// Dimension of the ambient space, which the kinematics gives: 2 for the
+    /// plane and axisymmetric ones, 3 for the solid.
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -342,7 +331,10 @@ impl Continuum {
     /// ```
     #[inline]
     pub fn space_dim(&self) -> usize {
-        self.kinematics.space_dim()
+        match self.kinematics {
+            Kinematics::PlaneStress | Kinematics::PlaneStrain | Kinematics::Axisymmetric => 2,
+            Kinematics::Full3D => 3,
+        }
     }
 
     /// The kinematic hypothesis strains are measured under.
@@ -464,58 +456,14 @@ impl Continuum {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn stress_names(&self) -> Vec<String> {
-        voigt_names(self.stress_prefix(), self.space_dim())
-    }
-
-    /// What a continuum-mechanics **matrix** kernel reads from the state field,
-    /// by [`MatrixKind`] — the shared declaration of elasticity, plasticity and
-    /// damage, which run the very same kernels.
-    ///
-    /// ```
-    /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # use pyrucast::models::elasticity::law::ElasticLaw;
-    /// # use pyrucast::models::continuum::Law;
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::continuum::Continuum;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::MatrixKind;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
-    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
-    /// // A stiffness reads no state; the geometric stiffness reads the stress.
-    /// assert!(c.element_state_reads(MatrixKind::Stiffness).is_empty());
-    /// assert_eq!(c.element_state_reads(MatrixKind::Geometric),
-    ///            ["sigma_xx", "sigma_xy", "sigma_yy"]);
-    /// // Nor does the tangent: it is evaluated at the point, not re-read.
-    /// assert!(c.element_state_reads(MatrixKind::Tangent).is_empty());
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        match kind {
-            // The current Cauchy stress, Voigt-named, closed by the hoop `σ_θθ`
-            // on a body of revolution — the same list `Bᵀσ` reads.
-            MatrixKind::Geometric => {
-                let mut names = internal_force::voigt_matrix_reads("sigma", self.space_dim());
-                if self.kinematics.is_axisymmetric() {
-                    names.push("sigma_zz".to_string());
-                }
-                names
-            }
-            // A stiffness, a mass and — since the tangent is evaluated at the
-            // point rather than re-read from a field — a tangent read nothing
-            // but the material.
-            MatrixKind::Stiffness | MatrixKind::Mass | MatrixKind::Tangent => Vec::new(),
-        }
+        // Cauchy for small strains, second Piola–Kirchhoff for Green–Lagrange,
+        // `T` for Hencky; `new` admits no other measure.
+        let prefix = match self.measure {
+            StrainMeasure::GreenLagrange => "S",
+            StrainMeasure::Hencky => "T",
+            _ => "sigma",
+        };
+        voigt_names(prefix, self.space_dim())
     }
 
     /// Element kernel: local stiffness `K_e = Σ_g (Bᵀ D B) |J| w` of one cell,
@@ -570,12 +518,12 @@ impl Continuum {
     /// // `SubModel::element_layout`, which accepts any order.
     /// let lay = ElementLayout { material: vec![0, 1], optional_material: vec![], state: vec![] };
     /// let (duals, primals) = vars();
-    /// let bloc = assemble_block(
+    /// let block = assemble_block(
     ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
     ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
     ///     |geoms, m, _s, ke| c.element_stiffness(&geoms[0], m, &lay, ke),
     /// )?;
-    /// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+    /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
     /// assert!(total.abs() < 1e-6);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -655,12 +603,12 @@ impl Continuum {
     /// // The total mass is found in the sum of the entries, once per
     /// // direction: ρ × area × space_dim.
     /// let (duals, primals) = vars();
-    /// let bloc = assemble_block(
+    /// let block = assemble_block(
     ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
     ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
     ///     |geoms, m, _s, ke| c.element_mass(&geoms[0], m, &lay, ke),
     /// )?;
-    /// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+    /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
     /// assert!((total - 2.0 * 0.5 * 2.0).abs() < 1e-9);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -731,13 +679,13 @@ impl Continuum {
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
     /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
     /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let etat = Handle::new(SubElementField::from_uniform_per_component(
+    /// # let stress = Handle::new(SubElementField::from_uniform_per_component(
     /// #     zone.clone(),
     /// #     vec!["sigma_xx".into(), "sigma_yy".into(), "sigma_xy".into()],
     /// #     &[100.0, 0.0, 0.0])?);
     /// # // The geometric stiffness reads no material; the assembler wants one,
     /// # // so it is given a useless one rather than an Option.
-    /// # let bidon = Handle::new(SubElementField::from_uniform_per_component(
+    /// # let dummy = Handle::new(SubElementField::from_uniform_per_component(
     /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
     /// # use pyrucast::models::ElementLayout;
     /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
@@ -752,13 +700,13 @@ impl Continuum {
     /// // stress state, not from the material. Under tension it is positive
     /// // definite; its sign is what decides the critical load.
     /// let (duals, primals) = vars();
-    /// let bloc = assemble_block(
+    /// let block = assemble_block(
     ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
-    ///     DofOrdering::NodesThenVars, Symmetry::Full, &bidon, Some(&etat),
+    ///     DofOrdering::NodesThenVars, Symmetry::Full, &dummy, Some(&stress),
     ///     |geoms, _m, s, ke| c.element_geometric(&geoms[0], s.unwrap(), &lay, ke),
     /// )?;
     /// // It too is singular: the rigid modes cost nothing in it.
-    /// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+    /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
     /// assert!(total.abs() < 1e-9);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -847,17 +795,17 @@ impl Continuum {
     /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::QUA4));
     /// # mesh.add_cell(&[n[0].id(), n[1].id(), n[2].id(), n[3].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&mesh)?;
-    /// # let modele = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// # let materiaux = element_field::material_field(
-    /// #     &modele, &[("E", 210_000.0), ("nu", 0.3)])?;
+    /// # let model = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+    /// # let materials = element_field::material_field(
+    /// #     &model, &[("E", 210_000.0), ("nu", 0.3)])?;
     /// # let eps = ElementField::new(
     /// #     &fes, vec!["eps_xx".into(), "eps_yy".into(), "eps_zz".into(), "eps_xy".into()])?;
     /// // End to end: the tangent of a linear law **is** its stiffness, and it
     /// // reaches it by the common path — without any field of moduli having
     /// // been materialised to carry it there.
-    /// # let repos = element_field::behavior::initial_state(&modele, &materiaux)?;
-    /// let kt = matrix::tangent(&modele, &repos, &eps, &materiaux, None)?;
-    /// let k = matrix::stiffness(&modele, &materiaux)?;
+    /// # let rest = element_field::behavior::initial_state(&model, &materials)?;
+    /// let kt = matrix::tangent(&model, &rest, &eps, &materials, None)?;
+    /// let k = matrix::stiffness(&model, &materials)?;
     /// assert_eq!(kt.to_dmatrix()?, k.to_dmatrix()?);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1130,8 +1078,54 @@ impl SubModelKind for Continuum {
 
     /// The geometric stiffness reads the current stress; the tangent reads
     /// nothing, being evaluated at the point.
+    /// What a continuum-mechanics **matrix** kernel reads from the state field,
+    /// by [`MatrixKind`].
+    ///
+    /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::continuum::Continuum;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # use pyrucast::models::{MatrixKind, SubModelKind};
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
+    /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
+    /// // A stiffness reads no state; the geometric stiffness reads the stress.
+    /// assert!(c.element_state_reads(MatrixKind::Stiffness).is_empty());
+    /// assert_eq!(c.element_state_reads(MatrixKind::Geometric),
+    ///            ["sigma_xx", "sigma_xy", "sigma_yy"]);
+    /// // Nor does the tangent: it is evaluated at the point, not re-read.
+    /// assert!(c.element_state_reads(MatrixKind::Tangent).is_empty());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
     fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        Continuum::element_state_reads(self, kind)
+        match kind {
+            // The current Cauchy stress, Voigt-named, closed by the hoop `σ_θθ`
+            // on a body of revolution — the same list `Bᵀσ` reads.
+            MatrixKind::Geometric => {
+                let mut names = internal_force::voigt_matrix_reads("sigma", self.space_dim());
+                if self.kinematics.is_axisymmetric() {
+                    names.push("sigma_zz".to_string());
+                }
+                names
+            }
+            // A stiffness, a mass and — since the tangent is evaluated at the
+            // point rather than re-read from a field — a tangent read nothing
+            // but the material.
+            MatrixKind::Stiffness | MatrixKind::Mass | MatrixKind::Tangent => Vec::new(),
+        }
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {

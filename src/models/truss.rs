@@ -87,8 +87,8 @@ fn strain_names(prefix: &str, space_dim: usize) -> Vec<String> {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>()).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # use pyrucast::models::truss::Truss;
 /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -137,8 +137,8 @@ impl Truss {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>()).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # use pyrucast::models::truss::Truss;
     /// # use pyrucast::models::BehaviorSubModel;
@@ -176,13 +176,13 @@ impl Truss {
                 )))
             }
         }
-        let (axisymmetric, et) = {
+        let (axisymmetric, element_type) = {
             let s = fespace.read();
             (s.is_axisymmetric(), s.element_type())
         };
-        if et != ElementType::SEG2 {
+        if element_type != ElementType::SEG2 {
             return Err(PyrucastError::Message(format!(
-                "Truss: a bar needs SEG2 elements, got {et}"
+                "Truss: a bar needs SEG2 elements, got {element_type}"
             )));
         }
         // A segment in a meridian plane sweeps a cone of revolution, not a bar:
@@ -329,7 +329,7 @@ impl SubModelKind for Truss {
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(geoms, material, lay, ke),
+            (MatrixKind::Stiffness, _) => element_stiffness(&geoms[0], material, lay, ke),
             (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
             (MatrixKind::Geometric, KernelState::State(state)) => {
                 self.element_geometric(geoms, material, lay, state, ke)
@@ -339,19 +339,9 @@ impl SubModelKind for Truss {
     }
 }
 
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
-/// per matrix kind.
+/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, those
+/// too long to write in its `match`.
 impl Truss {
-    fn element_stiffness(
-        &self,
-        geoms: &[CellGeom],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        element_stiffness(&geoms[0], material, lay, ke)
-    }
-
     fn element_mass(
         &self,
         geoms: &[CellGeom],
