@@ -29,7 +29,7 @@ use crate::containers::element_field::ElementField;
 use crate::containers::field::add_partials;
 use crate::containers::field::SubField;
 use crate::containers::mesh::SubMesh;
-use crate::containers::model::Model;
+use crate::containers::model::{Model, SubModel};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
@@ -96,79 +96,10 @@ pub fn internal_forces(
 ) -> Result<NodeField> {
     let mut out = NodeField::empty();
     for sub_h in model {
-        // Build the zone(s) under a read guard, then drop it before `add_sub`,
-        // which takes the aggregate's write lock.
-        let built = {
-            let sub = sub_h.read();
-            let kind = sub.as_kind();
-            let mut zones = Vec::new();
-            for c in kind.internal_force_contribution() {
-                match c {
-                    ResidualContribution::Literal(field) => {
-                        zones.push(field);
-                    }
-                    ResidualContribution::Relations => {
-                        let relations = kind.relations().ok_or_else(|| {
-                            PyrucastError::Message(format!(
-                                "{}: declares a constraint force but imposes no relation",
-                                kind.label()
-                            ))
-                        })?;
-                        zones.push(relations.internal_forces(solution));
-                    }
-                    ResidualContribution::Computed(layout) => {
-                        // The operator resolves what the term reads, exactly as
-                        // `assemble_kind` resolves the material before asking
-                        // for a block. The sub-model resolved nothing, which is
-                        // why its declaration could not fail.
-                        let fespace = kind.fespace().ok_or_else(|| {
-                            PyrucastError::Message(format!(
-                                "{}: declares a computed internal force but no material \
-                                 subspace to integrate it on",
-                                kind.label()
-                            ))
-                        })?;
-                        let material = materials.sub_for_fespace_with(
-                            fespace,
-                            &kind.material_components(),
-                            kind.optional_material_components(),
-                        )?;
-                        // What the term applies `Bᵀ` to: the law's output when
-                        // there is a law, the primal itself at the Gauss points
-                        // when there is none. A boundary transfer is of the
-                        // second kind — its `∫ h·a·N` reads `a`, not a stress.
-                        // Resolved once for the zone, before the parallel region.
-                        let names = kind.internal_force_reads();
-                        let per_point = match kind.as_behavior() {
-                            Some(_) => state.sub_for_fespace_reading(fespace, &names)?,
-                            None => kind.residual_input(&layout.fespaces[0], solution)?,
-                        };
-                        let guard = per_point.read();
-                        let mat_guard = material.read();
-                        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                        let lay = guard.resolve_components(&refs, "state")?;
-                        let mat_names = kind.material_components();
-                        let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
-                        let mat = mat_guard.resolve_components(&mat_refs, "material")?;
-                        let zone = kernel::scatter_to_nodes(
-                            &layout.fespaces,
-                            &SubMesh::to_poi1(&layout.fespaces[0].read().submesh()),
-                            layout.dual_vars,
-                            |geoms, fe| {
-                                kind.internal_force_element(
-                                    geoms, &guard, &lay, &mat_guard, &mat, fe,
-                                )
-                            },
-                        )?;
-                        let mut one = NodeField::empty();
-                        one.add_sub(Handle::new(zone))?;
-                        zones.push(one);
-                    }
-                }
-            }
-            zones
-        };
-        for zone in built {
+        // Built under a read guard, dropped before `add_partials`, which may
+        // take the aggregate's write lock.
+        let zones = sub_h.read().internal_forces(state, solution, materials)?;
+        for zone in zones {
             out = add_partials(&out, &zone)?;
         }
     }
@@ -178,6 +109,82 @@ pub fn internal_forces(
     // The rest is added node by node here, or a reader would see one partial
     // sum.
     out.summed()
+}
+
+impl SubModel {
+    /// This sub-model's term on the left of `Σ f_int = Σ f_ext`, one field per
+    /// zone, by its
+    /// [`internal_force_contribution`](crate::models::SubModelKind::internal_force_contribution):
+    /// its relations applied to the solution, or `Bᵀ` integrated on a block.
+    pub(crate) fn internal_forces(
+        &self,
+        state: &ElementField,
+        solution: &NodeField,
+        materials: &ElementField,
+    ) -> Result<Vec<NodeField>> {
+        let kind = self.as_kind();
+        let mut zones = Vec::new();
+        for c in kind.internal_force_contribution() {
+            match c {
+                ResidualContribution::Relations => {
+                    let relations = kind.relations().ok_or_else(|| {
+                        PyrucastError::Message(format!(
+                            "{}: declares a constraint force but imposes no relation",
+                            kind.label()
+                        ))
+                    })?;
+                    zones.push(relations.internal_forces(solution));
+                }
+                ResidualContribution::Computed(layout) => {
+                    // The operator resolves what the term reads, exactly as
+                    // `assemble_kind` resolves the material before asking
+                    // for a block. The sub-model resolved nothing, which is
+                    // why its declaration could not fail.
+                    let fespace = kind.fespace().ok_or_else(|| {
+                        PyrucastError::Message(format!(
+                            "{}: declares a computed internal force but no material \
+                             subspace to integrate it on",
+                            kind.label()
+                        ))
+                    })?;
+                    let material = materials.sub_for_fespace_with(
+                        fespace,
+                        &kind.material_components(),
+                        kind.optional_material_components(),
+                    )?;
+                    // What the term applies `Bᵀ` to: the law's output when
+                    // there is a law, the primal itself at the Gauss points
+                    // when there is none. A boundary transfer is of the
+                    // second kind — its `∫ h·a·N` reads `a`, not a stress.
+                    // Resolved once for the zone, before the parallel region.
+                    let names = kind.internal_force_reads();
+                    let per_point = match kind.as_behavior() {
+                        Some(_) => state.sub_for_fespace_reading(fespace, &names)?,
+                        None => kind.residual_input(&layout.fespaces[0], solution)?,
+                    };
+                    let guard = per_point.read();
+                    let mat_guard = material.read();
+                    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+                    let lay = guard.resolve_components(&refs, "state")?;
+                    let mat_names = kind.material_components();
+                    let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
+                    let mat = mat_guard.resolve_components(&mat_refs, "material")?;
+                    let zone = kernel::scatter_to_nodes(
+                        &layout.fespaces,
+                        &SubMesh::to_poi1(&layout.fespaces[0].read().submesh()),
+                        layout.dual_vars,
+                        |geoms, fe| {
+                            kind.internal_force_element(geoms, &guard, &lay, &mat_guard, &mat, fe)
+                        },
+                    )?;
+                    let mut one = NodeField::empty();
+                    one.add_sub(Handle::new(zone))?;
+                    zones.push(one);
+                }
+            }
+        }
+        Ok(zones)
+    }
 }
 
 // ─── Unit tests ────────────────────────────────────────────────────────────

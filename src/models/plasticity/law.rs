@@ -1165,7 +1165,7 @@ impl PlasticStep {
 /// moduli of the end of the step.
 ///
 /// That is the convention every law of pyrucast follows (see
-/// [`Behavior`](crate::models::Behavior)): the stress at B is the material at
+/// [`BehaviorSubModel`](crate::models::BehaviorSubModel)): the stress at B is the material at
 /// B applied to the elastic strain at B. With constant moduli it equals the
 /// incremental `σ(A) + C:Δε`; when they move between A and B — a modulus that
 /// depends on temperature — it keeps the stress **secant**, `σ = E(T)·ε_e`,

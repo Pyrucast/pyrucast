@@ -1010,7 +1010,7 @@ mod tests {
     ///
     /// It reuses the [`Contribution`] seam so it stays honest: a `Literal`
     /// contribution (Dirichlet's C / Cᵀ) is taken as-is, while a `Computed` one
-    /// is materialised through its physics' `build_stiffness_blocks` — the very
+    /// is materialised through its sub-model's `stiffness_blocks` — the very
     /// literal kernel the scatter path is being checked against.
     fn assemble_literal_reference(model: &Model, materials: &ElementField) -> Result<Matrix> {
         let mut k = Matrix::empty();
@@ -1035,7 +1035,7 @@ mod tests {
                                     phys.label()
                                 ))
                             })?;
-                            blocks.extend(phys.build_stiffness_blocks(mat)?);
+                            blocks.extend(sub.stiffness_blocks(mat)?);
                         }
                         Contribution::Literal(bs) => blocks.extend(bs),
                         // The literal path exists as the bit-for-bit equivalence

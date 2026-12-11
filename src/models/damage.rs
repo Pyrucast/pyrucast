@@ -44,7 +44,6 @@ pub mod law;
 
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::dump::DumpOptions;
 use crate::error::Result;
 use crate::handle::Handle;
 use crate::models::continuum::material::MatRead;
@@ -57,7 +56,9 @@ use crate::models::tensor::{dual_name, primal_name};
 use crate::models::tensor::{stress_count, voigt_slots, voigt_stress};
 use crate::models::ZoneLayout;
 use crate::models::{no_kernel, KernelState};
-use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
+use crate::models::{
+    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
+};
 use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
 use law::DamageLaw;
@@ -159,7 +160,7 @@ impl SubModelKind for Damage {
         (0..self.continuum.space_dim()).map(dual_name).collect()
     }
 
-    fn as_behavior(&self) -> Option<&dyn Behavior> {
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
         Some(self)
     }
 
@@ -171,17 +172,9 @@ impl SubModelKind for Damage {
         "Damage"
     }
 
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let primal = self.primal_vars().join(", ");
-        let dual = self.dual_vars().join(", ");
-        let submesh = self.continuum.fespace.read().submesh();
-        let n = submesh.read().node_index().len();
-        format!(
-            "SubModel<Damage({:?}, {})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
-             support: {n} node(s)",
-            self.continuum.kinematics(),
-            self.law
-        )
+    /// The kinematics and the damage law.
+    fn detail(&self) -> String {
+        format!("{:?}, {}", self.continuum.kinematics(), self.law)
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
@@ -292,7 +285,7 @@ impl Damage {
     }
 }
 
-impl Behavior for Damage {
+impl BehaviorSubModel for Damage {
     /// The **undamaged** isotropic `D`, the one the law degrades.
     fn elastic_operator(&self) -> Option<(&Continuum, MaterialSymmetry)> {
         Some((&self.continuum, MaterialSymmetry::Isotropic))
@@ -402,7 +395,7 @@ mod tests {
 
     /// The rest state of `d` on its material — the `prev` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
-    fn rest<B: Behavior>(b: &B, mat: &Handle<SubElementField>) -> Handle<SubElementField> {
+    fn rest<B: BehaviorSubModel>(b: &B, mat: &Handle<SubElementField>) -> Handle<SubElementField> {
         Handle::new(b.initial_state(&mat.read()).unwrap())
     }
     use crate::aggregate::Aggregate;

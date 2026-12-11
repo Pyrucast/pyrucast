@@ -46,14 +46,15 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::MAX_CELL_DOFS;
 use crate::models::owned_components;
 use crate::models::ZoneLayout;
 use crate::models::{no_kernel, KernelState};
-use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
+use crate::models::{
+    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
+};
 use crate::models::{ElementLayout, MatrixKind};
 use serde::{Deserialize, Serialize};
 
@@ -205,7 +206,7 @@ impl SubModelKind for Bernoulli {
         self.model.dual().iter().map(|s| s.to_string()).collect()
     }
 
-    fn as_behavior(&self) -> Option<&dyn Behavior> {
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
         Some(self)
     }
 
@@ -250,15 +251,9 @@ impl SubModelKind for Bernoulli {
         "Bernoulli"
     }
 
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let primal = self.primal_vars().join(", ");
-        let dual = self.dual_vars().join(", ");
-        let n = self.fespace.read().submesh().read().node_index().len();
-        format!(
-            "SubModel<Bernoulli({})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
-             support: {n} node(s)",
-            self.model
-        )
+    /// The beam model: 1-D, plane or space frame.
+    fn detail(&self) -> String {
+        self.model.to_string()
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
@@ -437,7 +432,7 @@ impl Bernoulli {
     }
 }
 
-impl Behavior for Bernoulli {
+impl BehaviorSubModel for Bernoulli {
     fn behavior_output_components(&self) -> Vec<String> {
         behavior_of(self.model)
             .iter()

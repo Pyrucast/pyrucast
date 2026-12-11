@@ -61,7 +61,6 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::{Model, SubModel};
-use crate::dump::DumpOptions;
 use crate::error::Result;
 use crate::handle::Handle;
 use crate::models::kernel::{value_matrix, value_vector};
@@ -70,7 +69,9 @@ use crate::models::transfer::component_of;
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
 use crate::models::{no_kernel, KernelState, MatrixKind};
-use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
+use crate::models::{
+    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
+};
 use serde::{Deserialize, Serialize};
 
 /// Column DOF name (temperature) — shared with heat conduction.
@@ -215,7 +216,7 @@ impl SubModelKind for Radiation {
         vec![DUAL_VAR.to_string()]
     }
 
-    fn as_behavior(&self) -> Option<&dyn Behavior> {
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
         Some(self)
     }
 
@@ -248,14 +249,6 @@ impl SubModelKind for Radiation {
 
     fn label(&self) -> &'static str {
         "Radiation"
-    }
-
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let n = self.fespace.read().submesh().read().node_index().len();
-        format!(
-            "SubModel<Radiation>\n  primal var(s): {PRIMAL_VAR}\n  \
-             dual var(s):   {DUAL_VAR}\n  support: {n} node(s)"
-        )
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
@@ -376,7 +369,7 @@ impl Radiation {
     }
 }
 
-impl Behavior for Radiation {
+impl BehaviorSubModel for Radiation {
     fn behavior_output_components(&self) -> Vec<String> {
         vec![OUTPUT_FLUX.to_string()]
     }

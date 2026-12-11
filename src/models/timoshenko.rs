@@ -48,13 +48,15 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::beam::{self, bending_4x4, mass_4x4, BeamModel};
 use crate::models::owned_components;
 use crate::models::ZoneLayout;
-use crate::models::{frame, frame3d, Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
+use crate::models::{
+    frame, frame3d, BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator,
+    SubModelKind,
+};
 use crate::models::{no_kernel, KernelState};
 use crate::models::{ElementLayout, MatrixKind};
 use serde::{Deserialize, Serialize};
@@ -190,7 +192,7 @@ impl SubModelKind for Timoshenko {
         self.model.dual().iter().map(|s| s.to_string()).collect()
     }
 
-    fn as_behavior(&self) -> Option<&dyn Behavior> {
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
         Some(self)
     }
 
@@ -204,7 +206,7 @@ impl SubModelKind for Timoshenko {
     /// section forces first, conjugate to the leading rows of `B`, then the
     /// shear ratios its interpolation is built on.
     fn internal_force_reads(&self) -> Vec<String> {
-        Behavior::behavior_output_components(self)
+        BehaviorSubModel::behavior_output_components(self)
     }
 
     fn internal_force_element(
@@ -241,15 +243,9 @@ impl SubModelKind for Timoshenko {
         "Timoshenko"
     }
 
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let primal = self.primal_vars().join(", ");
-        let dual = self.dual_vars().join(", ");
-        let n = self.fespace.read().submesh().read().node_index().len();
-        format!(
-            "SubModel<Timoshenko({})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
-             support: {n} node(s)",
-            self.model
-        )
+    /// The beam model: 1-D, plane or space frame.
+    fn detail(&self) -> String {
+        self.model.to_string()
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
@@ -427,7 +423,7 @@ impl Timoshenko {
     }
 }
 
-impl Behavior for Timoshenko {
+impl BehaviorSubModel for Timoshenko {
     /// The section forces — **and** the shear ratio `Φ` of each bending plane.
     ///
     /// `Φ` is not a section force, and nothing else in this crate keeps in the
@@ -644,7 +640,7 @@ mod tests {
         // 1-D: the bare block.
         let (beam, a, _) = one_beam(&[0.0], &[l]);
         let mat = material(&beam, &[("E", e), ("I", i), ("G", g), ("A_s", a_s)]);
-        let k = &beam.build_stiffness_blocks(&mat).unwrap()[0];
+        let k = &SubModel::Timoshenko(beam).stiffness_blocks(&mat).unwrap()[0];
         assert!((k.get(a, "f_w", a, "w").unwrap() - series).abs() < 1e-9);
 
         // 2-D: the same block, rotated, and decoupled from the axial term.
@@ -653,7 +649,7 @@ mod tests {
             &frame,
             &[("E", e), ("A", 4.0), ("I", i), ("G", g), ("A_s", a_s)],
         );
-        let k = &frame.build_stiffness_blocks(&mat).unwrap()[0];
+        let k = &SubModel::Timoshenko(frame).stiffness_blocks(&mat).unwrap()[0];
         assert!((k.get(a2, "f_y", a2, "u_y").unwrap() - series).abs() < 1e-9);
         assert!((k.get(a2, "f_x", a2, "u_x").unwrap() - e * 4.0 / l).abs() < 1e-9);
         assert!(k.get(a2, "f_x", a2, "u_y").unwrap().abs() < 1e-9);
@@ -670,7 +666,7 @@ mod tests {
             &frame,
             &[("E", e), ("A", area), ("I", 2.0), ("G", 5.0), ("A_s", 2.0)],
         );
-        let k = &frame.build_stiffness_blocks(&mat).unwrap()[0];
+        let k = &SubModel::Timoshenko(frame).stiffness_blocks(&mat).unwrap()[0];
         assert!((k.get(a, "f_y", a, "u_y").unwrap() - e * area / l).abs() < 1e-9);
         assert!(k.get(a, "f_y", a, "u_x").unwrap().abs() < 1e-9);
     }
@@ -681,9 +677,9 @@ mod tests {
     #[test]
     fn a_pure_bending_beam_declares_no_geometric_stiffness() {
         let (b1, _, _) = one_beam(&[0.0], &[2.0]);
-        assert!(b1.matrix_layout(MatrixKind::Geometric).is_none());
+        assert!(!b1.matrices().contains(&MatrixKind::Geometric));
         let (b2, _, _) = one_beam(&[0.0, 0.0], &[2.0, 0.0]);
-        assert!(b2.matrix_layout(MatrixKind::Geometric).is_some());
+        assert!(b2.matrices().contains(&MatrixKind::Geometric));
     }
 }
 

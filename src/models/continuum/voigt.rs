@@ -33,7 +33,7 @@ pub(crate) fn voigt_size(space_dim: usize) -> usize {
 
 /// The strain components a continuum law reads, **in Voigt order** — the
 /// convention its indices assume, declared for
-/// [`crate::models::Behavior::deformation_reads`] — under `prefix`, that of the
+/// [`crate::models::BehaviorSubModel::deformation_reads`] — under `prefix`, that of the
 /// strain measure the law reads (`eps`, `E` or `H`).
 ///
 /// The 2-D `zz` is produced by

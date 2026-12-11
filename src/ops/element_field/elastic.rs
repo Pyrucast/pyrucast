@@ -5,7 +5,7 @@
 //! `D` is the operator each continuum law **predicts with**, not the law's own
 //! response: the Hooke matrix of an elasticity in its symmetry, the isotropic
 //! `D` behind a plasticity's elastic predictor, the undamaged `D` a damage law
-//! degrades (see [`Behavior::elastic_operator`](crate::models::Behavior::elastic_operator)). That is what an incremental
+//! degrades (see [`BehaviorSubModel::elastic_operator`](crate::models::BehaviorSubModel::elastic_operator)). That is what an incremental
 //! solver needs it for — turning an imposed strain increment (thermal, given)
 //! into the stress it would cause if nothing yielded, or bringing a stress back
 //! to the elastic strain that carries it under another set of moduli.
@@ -58,7 +58,7 @@ enum Direction {
 /// Returns one zone per continuum sub-model, its components the stresses that
 /// law writes (`sigma_xx`, `sigma_yy`, `sigma_zz`, `sigma_xy` in 2-D — `sigma_zz`
 /// zero in plane stress, whatever `eps_zz` says). `D` is the
-/// operator of [`Behavior::elastic_operator`](crate::models::Behavior::elastic_operator): for a damage law, the undamaged
+/// operator of [`BehaviorSubModel::elastic_operator`](crate::models::BehaviorSubModel::elastic_operator): for a damage law, the undamaged
 /// one.
 ///
 /// ```

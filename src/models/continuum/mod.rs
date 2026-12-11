@@ -502,7 +502,7 @@ impl Continuum {
     /// //
     /// // `E` then `nu`: the field is stored in the contract's order, so the
     /// // table is the identity. A real assembly would have it resolved by
-    /// // `SubModelKind::element_layout`, which accepts any order.
+    /// // `SubModel::element_layout`, which accepts any order.
     /// let lay = ElementLayout { material: vec![0, 1], optional_material: vec![], state: vec![] };
     /// let (duals, primals) = vars();
     /// let bloc = assemble_block(
@@ -800,7 +800,7 @@ impl Continuum {
     /// assert_eq!(kt.to_dmatrix()?, k.to_dmatrix()?);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn element_tangent_of<B: crate::models::Behavior + ?Sized>(
+    pub fn element_tangent_of<B: crate::models::BehaviorSubModel + ?Sized>(
         &self,
         behavior: &B,
         geoms: &[CellGeom],

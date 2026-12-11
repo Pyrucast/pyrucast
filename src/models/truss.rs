@@ -26,14 +26,15 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::owned_components;
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::ZoneLayout;
 use crate::models::{no_kernel, KernelState};
-use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
+use crate::models::{
+    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
+};
 use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -99,8 +100,6 @@ fn strain_names(prefix: &str, space_dim: usize) -> Vec<String> {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Truss {
     pub(crate) fespace: Handle<SubFiniteElementSpace>,
-    /// Spatial dimension (number of displacement components per node).
-    pub(crate) space_dim: usize,
     /// The strain measure the law reads — `linear`, or `green_lagrange` in
     /// large displacements ([`new`](Self::new)).
     pub(crate) measure: StrainMeasure,
@@ -142,7 +141,7 @@ impl Truss {
     /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # use pyrucast::models::truss::Truss;
-    /// # use pyrucast::models::Behavior;
+    /// # use pyrucast::models::BehaviorSubModel;
     /// # use pyrucast::ops::element_field::StrainMeasure;
     /// let bar = Truss::new(zone.clone(), StrainMeasure::Linear)?;
     /// assert_eq!(bar.material_components(), vec!["E".to_string(), "A".to_string()]);
@@ -177,9 +176,9 @@ impl Truss {
                 )))
             }
         }
-        let (space_dim, axisymmetric, et) = {
+        let (axisymmetric, et) = {
             let s = fespace.read();
-            (s.space_dim(), s.is_axisymmetric(), s.element_type())
+            (s.is_axisymmetric(), s.element_type())
         };
         if et != ElementType::SEG2 {
             return Err(PyrucastError::Message(format!(
@@ -197,7 +196,6 @@ impl Truss {
         }
         Ok(Self {
             fespace,
-            space_dim,
             measure: strain_measure,
         })
     }
@@ -208,16 +206,24 @@ impl Truss {
     }
 }
 
+impl Truss {
+    /// The dimension of the space, read on the subspace: the names of the
+    /// components need it, never a Gauss point, which reads `geom.space_dim`.
+    fn space_dim(&self) -> usize {
+        self.fespace.read().space_dim()
+    }
+}
+
 impl SubModelKind for Truss {
     fn primal_vars(&self) -> Vec<String> {
-        (0..self.space_dim).map(primal_name).collect()
+        (0..self.space_dim()).map(primal_name).collect()
     }
 
     fn dual_vars(&self) -> Vec<String> {
-        (0..self.space_dim).map(dual_name).collect()
+        (0..self.space_dim()).map(dual_name).collect()
     }
 
-    fn as_behavior(&self) -> Option<&dyn Behavior> {
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
         Some(self)
     }
 
@@ -234,7 +240,7 @@ impl SubModelKind for Truss {
     /// `f_A = −P`, `f_B = +P`, on the reference configuration.
     fn internal_force_reads(&self) -> Vec<String> {
         if self.finite() {
-            nominal_force_names(self.space_dim)
+            nominal_force_names(self.space_dim())
         } else {
             vec![AXIAL_FORCE.to_string()]
         }
@@ -250,7 +256,7 @@ impl SubModelKind for Truss {
         fe: &mut [f64],
     ) -> Result<()> {
         let geom = &geoms[0];
-        let d = self.space_dim;
+        let d = geom.space_dim;
         let row = stress.row(geom.cell, 0);
         if self.finite() {
             for a in 0..d {
@@ -281,16 +287,6 @@ impl SubModelKind for Truss {
 
     fn label(&self) -> &'static str {
         "Truss"
-    }
-
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let primal = self.primal_vars().join(", ");
-        let dual = self.dual_vars().join(", ");
-        let n = self.fespace.read().submesh().read().node_index().len();
-        format!(
-            "SubModel<Truss>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
-             support: {n} node(s)"
-        )
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
@@ -378,7 +374,7 @@ impl Truss {
     }
 }
 
-impl Behavior for Truss {
+impl BehaviorSubModel for Truss {
     /// The axial force `n`, or the second Piola–Kirchhoff one `S_n` when the
     /// law reads Green–Lagrange.
     fn behavior_output_components(&self) -> Vec<String> {
@@ -395,7 +391,7 @@ impl Behavior for Truss {
     /// Under Green–Lagrange, on the reference configuration, the same
     /// projection reads `t₀·E·t₀` and writes `S_n`.
     fn deformation_reads(&self) -> Vec<String> {
-        strain_names(self.measure.prefix(), self.space_dim)
+        strain_names(self.measure.prefix(), self.space_dim())
     }
 
     fn strain_operator(&self) -> StrainOperator {
@@ -413,7 +409,7 @@ impl Behavior for Truss {
         _dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
-        let d = self.space_dim;
+        let d = geom.space_dim;
         // On the stack: this kernel runs at every Gauss point.
         let mut c = [0.0_f64; 3];
         cell_cosine(geom, d, &mut c)?;
@@ -688,7 +684,7 @@ mod tests {
 
     /// The rest state of `d` on its material — the `prev` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
-    fn rest<B: Behavior>(b: &B, mat: &Handle<SubElementField>) -> Handle<SubElementField> {
+    fn rest<B: BehaviorSubModel>(b: &B, mat: &Handle<SubElementField>) -> Handle<SubElementField> {
         Handle::new(b.initial_state(&mat.read()).unwrap())
     }
     use crate::aggregate::Aggregate;
@@ -765,7 +761,7 @@ mod tests {
         let (e, area) = (210.0, 2.0);
         let (truss, a, b, len, c) = inclined_bar(3.0, 4.0);
         let mat = material(&truss, e, area);
-        let blocks = truss.build_stiffness_blocks(&mat).unwrap();
+        let blocks = SubModel::Truss(truss).stiffness_blocks(&mat).unwrap();
         let k = &blocks[0];
         let k_ax = e * area / len;
         let tol = 1e-9;

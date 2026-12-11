@@ -130,6 +130,7 @@
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::element_field::SubElementField;
+use crate::containers::field::SubField;
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::matrix::AssemblyPattern;
 use crate::containers::mesh::Mesh;
@@ -143,7 +144,8 @@ use crate::models::tensor::Kinematics;
 use crate::models::{
     acoustic_fluid, bernoulli, boundary_transfer, contact, damage, elasticity, fick,
     fluid_structure, flux, heat_conduction, interface_transfer, plasticity, radiation, shell,
-    timoshenko, truss, MatrixKind, Physics, RelationSense, SubModelKind,
+    timoshenko, truss, ElementLayout, MatrixKind, MatrixLayout, Physics, RelationSense,
+    SubModelKind,
 };
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -1564,7 +1566,7 @@ impl SubModel {
 
     /// Material component names this sub-model expects, or `None` if it
     /// doesn't need material data. Thin pass-through of
-    /// [`SubModelKind::material_components`](crate::models::SubModelKind::material_components).
+    /// [`SubModelKind::material_components`].
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -1600,7 +1602,7 @@ impl SubModel {
 
     /// Optional material component names this sub-model accepts (never required).
     /// Thin pass-through of
-    /// [`SubModelKind::optional_material_components`](crate::models::SubModelKind::optional_material_components).
+    /// [`SubModelKind::optional_material_components`].
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -1866,6 +1868,126 @@ impl SubModel {
             })?
             .initial_state(&material.read())
     }
+
+    /// The layout of this sub-model's `kind` block, or `None` if `kind` is not
+    /// among its [`matrices`](crate::models::SubModelKind::matrices): the
+    /// Galerkin layout — the FE subspace, the dual variables in rows, the
+    /// primal ones in columns — as the physics'
+    /// [`layout`](crate::models::SubModelKind::layout) adjusts it.
+    ///
+    /// ```
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::containers::model::SubModel;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::MatrixKind;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// let volume = SubModel::heat_conduction(fes.get(0)?, MaterialSymmetry::Isotropic)?;
+    /// let capacity = volume.matrix_layout(MatrixKind::Mass).unwrap();
+    /// assert_eq!(capacity.dual_vars, vec!["q".to_string()]);
+    /// // Conduction has no geometric stiffness.
+    /// assert!(volume.matrix_layout(MatrixKind::Geometric).is_none());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn matrix_layout(&self, kind: MatrixKind) -> Option<MatrixLayout> {
+        crate::models::matrix_layout(self.as_kind(), kind)
+    }
+
+    /// Resolve this sub-model's matrix conventions against the fields it will be
+    /// handed — **the upstream half of index-based reading**, and the only place
+    /// a matrix kernel's component names are matched at all.
+    ///
+    /// The mirror of [`zone_layout`](crate::models::BehaviorRules::zone_layout).
+    /// The driver calls it once per zone, before the parallel region, and
+    /// hands the result to every cell.
+    pub(crate) fn element_layout(
+        &self,
+        kind: MatrixKind,
+        material: &SubElementField,
+        state: Option<&SubElementField>,
+    ) -> Result<ElementLayout> {
+        let phys = self.as_kind();
+        let mat_names = phys.material_components();
+        let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
+        let state_names = phys.element_state_reads(kind);
+        let state_refs: Vec<&str> = state_names.iter().map(String::as_str).collect();
+        let state_lay = match (state, state_refs.is_empty()) {
+            (_, true) => Vec::new(),
+            (Some(s), false) => s.resolve_components(&state_refs, "state")?,
+            // The assembler supplies a state for exactly the kinds that read
+            // one; a kernel declaring reads without one is a wiring mistake,
+            // caught here rather than at a Gauss point.
+            (None, false) => {
+                return Err(PyrucastError::Message(format!(
+                    "{kind:?}: this kernel reads {state_refs:?} from the state field, \
+                     and none was supplied"
+                )))
+            }
+        };
+        Ok(ElementLayout {
+            material: material.resolve_components(&mat_refs, "material")?,
+            optional_material: material
+                .resolve_optional_components(phys.optional_material_components()),
+            state: state_lay,
+        })
+    }
+
+    /// Build and fill the stiffness block of this sub-model, the literal way:
+    /// its values computed here rather than scattered into a global matrix.
+    ///
+    /// A single block on the stiffness layout, filled by
+    /// [`element_matrix`](crate::models::SubModelKind::element_matrix) via
+    /// [`kernel::assemble_block`](crate::models::kernel::assemble_block): the
+    /// bit-for-bit reference the tests hold the computed (scatter) path to.
+    #[cfg(test)]
+    pub(crate) fn stiffness_blocks(
+        &self,
+        material: &Handle<SubElementField>,
+    ) -> Result<Vec<crate::containers::matrix::SubMatrix>> {
+        let phys = self.as_kind();
+        let Some(layout) = self.matrix_layout(MatrixKind::Stiffness) else {
+            return Err(PyrucastError::Message(format!(
+                "{}: no stiffness among this sub-model's matrices",
+                phys.label()
+            )));
+        };
+        // Resolved once for the zone, before the parallel region: the closure
+        // below captures the table, so no cell ever matches a component name.
+        let lay = self.element_layout(MatrixKind::Stiffness, &material.read(), None)?;
+        let support =
+            crate::containers::mesh::SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
+        let block = crate::models::kernel::assemble_block(
+            &layout.fespaces,
+            &support,
+            &support,
+            layout.dual_vars,
+            layout.primal_vars,
+            layout.ordering,
+            layout.symmetry,
+            material,
+            None,
+            |geoms, m, _state, ke| {
+                phys.element_matrix(
+                    MatrixKind::Stiffness,
+                    geoms,
+                    m,
+                    &lay,
+                    &crate::models::KernelState::MaterialOnly,
+                    ke,
+                )
+            },
+        )?;
+        Ok(vec![block])
+    }
 }
 
 impl fmt::Debug for SubModel {
@@ -1877,21 +1999,43 @@ impl fmt::Debug for SubModel {
     }
 }
 
+/// One line: the label, and the [`detail`](crate::models::SubModelKind::detail)
+/// between parentheses when the physics gives one.
 impl fmt::Display for SubModel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.as_kind().display())
+        let kind = self.as_kind();
+        match kind.detail() {
+            detail if detail.is_empty() => write!(f, "SubModel<{}>", kind.label()),
+            detail => write!(f, "SubModel<{}({detail})>", kind.label()),
+        }
     }
 }
 
+/// The [`Display`](fmt::Display) line, then the unknowns, the support and the
+/// natures covered — written here rather than in each physics: a single place,
+/// and none of them can forget a line.
 impl crate::dump::Dump for SubModel {
-    fn render(&self, opts: &crate::dump::DumpOptions) -> String {
-        // The natures covered, written here rather than in each physics: a
-        // single place, and none of them can forget it.
-        format!(
-            "{}\n  physics: {:?}",
-            self.as_kind().render(opts).trim_end(),
-            self.as_kind().physics()
-        )
+    fn render(&self, _opts: &crate::dump::DumpOptions) -> String {
+        let kind = self.as_kind();
+        // A load has no unknown of its own: say so rather than leave a blank.
+        let names = |vars: Vec<String>| {
+            if vars.is_empty() {
+                "none".to_string()
+            } else {
+                vars.join(", ")
+            }
+        };
+        let mut out = format!(
+            "{self}\n  primal var(s): {}\n  dual var(s):   {}",
+            names(kind.primal_vars()),
+            names(kind.dual_vars())
+        );
+        if let Some(fespace) = kind.fespace() {
+            let n = fespace.read().submesh().read().node_index().len();
+            out.push_str(&format!("\n  support: {n} node(s)"));
+        }
+        out.push_str(&format!("\n  physics: {:?}", kind.physics()));
+        out
     }
 }
 

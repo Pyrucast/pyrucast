@@ -16,7 +16,7 @@
 //! The geometric producers — `deformation`, `gradient`, `interp_to_gauss`,
 //! `beam_deformation`, `shell_deformation` — know an FE space, not a model.
 //! Which one a law needs, and on which unknowns, is the law's own fact
-//! ([`Behavior::strain_operator`](crate::models::Behavior::strain_operator));
+//! ([`BehaviorSubModel::strain_operator`](crate::models::BehaviorSubModel::strain_operator));
 //! this operator asks each law, then runs its producer on that law's space.
 
 use crate::aggregate::Aggregate;

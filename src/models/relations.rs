@@ -42,7 +42,6 @@ use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, FNV_SEED};
 use crate::containers::matrix::{DofOrdering, SubMatrix, Symmetry};
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::{NodeField, SubNodeField};
-use crate::dump::DumpOptions;
 use crate::handle::{Handle, ReadGuard};
 use crate::models::transfer::constraint_physics;
 use crate::models::{Physics, RelationSense, SubModelKind, IMPOSED, MULTIPLIER};
@@ -522,26 +521,15 @@ impl SubModelKind for Relations {
         "Relations"
     }
 
-    fn display(&self) -> String {
+    /// The sense, the counts, and the constrained components.
+    fn detail(&self) -> String {
+        let on: Vec<&str> = self.components.iter().map(|(p, _)| p.as_str()).collect();
         format!(
-            "SubModel<Relations>: {} relation(s), {} term(s)",
-            self.relation_count(),
-            self.terms.len()
-        )
-    }
-
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let mut out = format!(
-            "SubModel<Relations>\n  primal var(s): {MULTIPLIER} (multiplier)\n  dual var(s):   \
-             {IMPOSED} (imposed value / g)\n  sense: {}\n  relations: {}\n  terms: {}\n  \
-             components:",
+            "{}, {} relation(s), {} term(s), on {}",
             self.sense,
             self.relation_count(),
-            self.terms.len()
-        );
-        for (primal, dual) in &self.components {
-            out.push_str(&format!("\n    {primal} (dual {dual})"));
-        }
-        out
+            self.terms.len(),
+            on.join(", ")
+        )
     }
 }

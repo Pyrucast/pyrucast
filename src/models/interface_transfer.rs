@@ -76,7 +76,6 @@ use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, Symmetry, FNV_
 use crate::containers::mesh::SubMesh;
 use crate::containers::model::Model;
 use crate::coords::Coords;
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::value_vector;
@@ -383,14 +382,9 @@ impl SubModelKind for InterfaceTransfer {
         "InterfaceTransfer"
     }
 
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let primal = self.primal_vars().join(", ");
-        let dual = self.dual_vars().join(", ");
-        let cells = self.side_a.read().cell_count();
-        format!(
-            "SubModel<InterfaceTransfer>\n  primal var(s): {primal}\n  \
-             dual var(s):   {dual}\n  interface: {cells} facing cell pair(s)"
-        )
+    /// How many cell pairs face each other.
+    fn detail(&self) -> String {
+        format!("{} facing cell pair(s)", self.side_a.read().cell_count())
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {

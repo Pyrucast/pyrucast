@@ -6,7 +6,7 @@
 //! contributes to no matrix at all. It has a
 //! [`fespace`](crate::models::SubModelKind::fespace) — it integrates on an FE
 //! subspace and reads its density there — without being a
-//! [`Behavior`](crate::models::Behavior): there is no law to evaluate, only a
+//! [`BehaviorSubModel`](crate::models::BehaviorSubModel): there is no law to evaluate, only a
 //! given value to weight by the shape functions.
 //!
 //! As a sub-model it enters `r = Σ rᵢ` like every other term, and is archived
@@ -25,18 +25,13 @@
 
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
-use crate::containers::matrix::DofOrdering;
-use crate::containers::matrix::Symmetry;
 use crate::containers::model::{Model, SubModel};
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::{value_vector, MAX_CELL_DOFS};
 use crate::models::tensor::dual_name;
 use crate::models::transfer::{owner_physics, physics_slice};
-use crate::models::{
-    CellGeom, ElementLayout, MatrixLayout, Physics, ResidualContribution, SubModelKind,
-};
+use crate::models::{CellGeom, ElementLayout, Load, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// The material component carrying the density of a distributed load, named
@@ -89,7 +84,7 @@ pub const NORMAL: &str = "n";
 /// assert!(charge.primal_vars().is_empty());
 /// assert_eq!(charge.dual_vars(), vec!["q".to_string()]);
 /// // Its derivative is zero: no matrix, of any kind.
-/// assert!(charge.matrix_layout(MatrixKind::Stiffness).is_none());
+/// assert!(charge.matrices().is_empty());
 /// assert_eq!(charge.material_components(), vec!["phi_q".to_string()]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -214,18 +209,6 @@ impl Flux {
             self.normal_rows.clone()
         }
     }
-
-    /// Layout of the term: the subspace it integrates on, whose nodes it
-    /// scatters to, and the rows it feeds.
-    fn layout(&self) -> MatrixLayout {
-        MatrixLayout {
-            fespaces: vec![self.fespace.clone()],
-            dual_vars: self.rows(),
-            primal_vars: Vec::new(),
-            ordering: DofOrdering::NodesThenVars,
-            symmetry: Symmetry::None,
-        }
-    }
 }
 
 impl SubModelKind for Flux {
@@ -244,8 +227,8 @@ impl SubModelKind for Flux {
         physics_slice(self.physics)
     }
 
-    fn external_force_contribution(&self) -> Vec<ResidualContribution> {
-        vec![ResidualContribution::Computed(self.layout())]
+    fn load(&self) -> Load {
+        Load::Cells
     }
 
     /// `f_i = Σ_g φ(g) N_i(g) |J|_g w_g` — the consistent nodal load, weighted
@@ -273,13 +256,9 @@ impl SubModelKind for Flux {
         "Flux"
     }
 
-    fn render(&self, _opts: &DumpOptions) -> String {
-        format!(
-            "Flux<{}> on {} cell(s) → {}",
-            self.physics.name(),
-            self.fespace.read().cell_count(),
-            self.dual
-        )
+    /// The nature of the load.
+    fn detail(&self) -> String {
+        self.physics.name().to_string()
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {

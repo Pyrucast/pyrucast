@@ -69,7 +69,6 @@ use crate::containers::finite_element_space::{
     Interpolation, QuadratureRule, SubFiniteElementSpace,
 };
 use crate::containers::model::SubModel;
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::{value_matrix, MAX_CELL_DOFS, MAX_CELL_NODES};
@@ -78,7 +77,9 @@ use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
 use crate::models::{no_kernel, KernelState, MatrixKind};
-use crate::models::{Behavior, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind};
+use crate::models::{
+    BehaviorRules, BehaviorSubModel, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind,
+};
 use serde::{Deserialize, Serialize};
 
 /// Primal DOF names — three translations and three rotations, as for a space
@@ -402,7 +403,7 @@ impl SubModelKind for Shell {
         DUAL.iter().map(|s| s.to_string()).collect()
     }
 
-    fn as_behavior(&self) -> Option<&dyn Behavior> {
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
         Some(self)
     }
 
@@ -415,7 +416,7 @@ impl SubModelKind for Shell {
     /// The read list is the behaviour's own output, in its own order, so the
     /// `k`-th force is conjugate to the `k`-th row of `B`.
     fn internal_force_reads(&self) -> Vec<String> {
-        Behavior::behavior_output_components(self)
+        BehaviorSubModel::behavior_output_components(self)
     }
 
     /// The two quadratures again, on the other side of the same `B`: membrane,
@@ -492,15 +493,9 @@ impl SubModelKind for Shell {
         "Shell"
     }
 
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let primal = self.primal_vars().join(", ");
-        let dual = self.dual_vars().join(", ");
-        let n = self.fespace.read().submesh().read().node_index().len();
-        format!(
-            "SubModel<Shell({}, {})>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
-             support: {n} node(s)",
-            self.formulation, self.symmetry
-        )
+    /// The formulation and the symmetry of the elastic constants.
+    fn detail(&self) -> String {
+        format!("{}, {}", self.formulation, self.symmetry)
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
@@ -641,7 +636,7 @@ impl Shell {
     }
 }
 
-impl Behavior for Shell {
+impl BehaviorSubModel for Shell {
     /// Membrane and bending always; the two shear forces only where the
     /// formulation has a shear strain to derive them from. A discrete Kirchhoff
     /// element does not: its `Q` is a **reaction**, recovered from the gradient

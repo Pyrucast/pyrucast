@@ -67,12 +67,12 @@ use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::{NodeField, SubNodeField};
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::relations::{Relations, Term};
 use crate::models::tensor::primal_name;
 use crate::models::transfer::component_of;
+use crate::models::Load;
 use crate::models::{Physics, RelationSense, SubModelKind, IMPOSED, MULTIPLIER};
 use crate::ops::geom::project_points_at;
 use crate::ops::mesh::barycenter;
@@ -391,16 +391,14 @@ impl SubModelKind for Contact {
     /// Its right-hand side: `−g` at each relation's multiplier node, component
     /// `imposed` — the gap is geometry this sub-model knows, so it carries it as
     /// a load rather than leave it to be remembered.
-    fn external_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
+    fn load(&self) -> Load {
         let mut gaps = SubNodeField::from_poi1(self.relations.multipliers(), vec![IMPOSED.into()])
             .expect("the multipliers of a contact are a POI1 support");
         // The support's node order is the relations' order: a positional write.
         for (value, gap) in gaps.values_mut().iter_mut().zip(&self.gaps) {
             *value = -gap;
         }
-        vec![crate::models::ResidualContribution::Literal(
-            NodeField::from_sub(gaps),
-        )]
+        Load::Literal(NodeField::from_sub(gaps))
     }
 
     /// A constraint on the mechanics, and a contact.
@@ -417,29 +415,24 @@ impl SubModelKind for Contact {
         "Contact"
     }
 
-    fn display(&self) -> String {
-        format!(
-            "SubModel<Contact>: {} slave node(s), {} component(s)",
-            self.gaps.len(),
-            self.relations.components().len()
-        )
-    }
-
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let mut out = format!(
-            "SubModel<Contact>\n  primal var(s): {MULTIPLIER} (multiplier)\n  dual var(s):   \
-             {IMPOSED} (imposed value / −g₀)\n  slave nodes: {}\n  components:",
-            self.gaps.len()
-        );
-        for (primal, dual) in self.relations.components() {
-            out.push_str(&format!("\n    {primal} (dual {dual})"));
-        }
-        out.push_str(if self.smooth_normals {
-            "\n  normal: smoothed at the master nodes"
+    /// The slave nodes, the constrained components and the normal.
+    fn detail(&self) -> String {
+        let on: Vec<&str> = self
+            .relations
+            .components()
+            .iter()
+            .map(|(p, _)| p.as_str())
+            .collect();
+        let normal = if self.smooth_normals {
+            "normal smoothed at the master nodes"
         } else {
-            "\n  normal: the master facet's"
-        });
-        out
+            "the master facet's normal"
+        };
+        format!(
+            "{} slave node(s), on {}, {normal}",
+            self.gaps.len(),
+            on.join(", ")
+        )
     }
 }
 

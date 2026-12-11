@@ -52,7 +52,6 @@
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::{Model, SubModel};
-use crate::dump::DumpOptions;
 use crate::error::Result;
 use crate::handle::Handle;
 use crate::models::kernel::value_vector;
@@ -60,6 +59,7 @@ use crate::models::transfer::{
     ambient_name, coefficient_name, exchange_matrix, physics_slice, target_pairs,
 };
 use crate::models::ElementLayout;
+use crate::models::Load;
 use crate::models::{no_kernel, KernelState, MatrixKind};
 use crate::models::{CellGeom, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
@@ -182,11 +182,8 @@ impl SubModelKind for BoundaryTransfer {
     }
 
     /// The ambient, integrated on the same boundary as the film it belongs to.
-    fn external_force_contribution(&self) -> Vec<crate::models::ResidualContribution> {
-        self.matrix_layout(MatrixKind::Stiffness)
-            .map(crate::models::ResidualContribution::Computed)
-            .into_iter()
-            .collect()
+    fn load(&self) -> Load {
+        Load::Cells
     }
 
     fn external_force_element(
@@ -244,16 +241,6 @@ impl SubModelKind for BoundaryTransfer {
 
     fn label(&self) -> &'static str {
         "BoundaryTransfer"
-    }
-
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let primal = self.primal_vars().join(", ");
-        let dual = self.dual_vars().join(", ");
-        let n = self.fespace.read().submesh().read().node_index().len();
-        format!(
-            "SubModel<BoundaryTransfer>\n  primal var(s): {primal}\n  \
-             dual var(s):   {dual}\n  support: {n} node(s)"
-        )
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {

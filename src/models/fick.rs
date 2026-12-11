@@ -48,7 +48,6 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::{gradient_matrix, gradient_vector, value_matrix, GradientCoefficient};
@@ -56,7 +55,9 @@ use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
 use crate::models::{no_kernel, KernelState, MatrixKind};
-use crate::models::{Behavior, CellGeom, Physics, StrainOperator, SubModelKind};
+use crate::models::{
+    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
+};
 use serde::{Deserialize, Serialize};
 
 /// Column DOF name of a species — `c_H2`.
@@ -265,7 +266,7 @@ impl SubModelKind for Fick {
         vec![dual_var(&self.species)]
     }
 
-    fn as_behavior(&self) -> Option<&dyn Behavior> {
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> {
         Some(self)
     }
 
@@ -301,15 +302,9 @@ impl SubModelKind for Fick {
         "Fick"
     }
 
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let primal = self.primal_vars().join(", ");
-        let dual = self.dual_vars().join(", ");
-        let n = self.fespace.read().submesh().read().node_index().len();
-        format!(
-            "SubModel<Fick({})>\n  primal var(s): {primal}\n  \
-             dual var(s):   {dual}\n  support: {n} node(s)",
-            self.symmetry
-        )
+    /// The symmetry of the diffusivity.
+    fn detail(&self) -> String {
+        self.symmetry.to_string()
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
@@ -426,7 +421,7 @@ impl Fick {
     }
 }
 
-impl Behavior for Fick {
+impl BehaviorSubModel for Fick {
     fn behavior_output_components(&self) -> Vec<String> {
         flux_components(self.space_dim, &self.species)
     }

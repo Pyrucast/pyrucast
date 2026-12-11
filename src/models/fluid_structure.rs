@@ -41,7 +41,6 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
-use crate::dump::DumpOptions;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::acoustic_fluid::POTENTIAL;
@@ -279,16 +278,6 @@ impl SubModelKind for FluidStructure {
 
     fn label(&self) -> &'static str {
         "FluidStructure"
-    }
-
-    fn render(&self, _opts: &DumpOptions) -> String {
-        let primal = self.primal_vars().join(", ");
-        let dual = self.dual_vars().join(", ");
-        let n = self.fespace.read().submesh().read().node_index().len();
-        format!(
-            "SubModel<FluidStructure>\n  primal var(s): {primal}\n  dual var(s):   {dual}\n  \
-             support: {n} node(s)"
-        )
     }
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {

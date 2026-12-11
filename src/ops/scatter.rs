@@ -509,8 +509,7 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                     _ => None,
                 };
                 // Resolved **once for the block**, before the parallel region: the closures
-                // capture the tables, so no cell
-                // compare jamais un nom de composante.
+                // capture the tables, so no cell ever compares a component name.
                 let (lay, zone) = {
                     let mat = material.read();
                     let zone = match &behavior_guards {
@@ -526,7 +525,7 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                         None => None,
                     };
                     (
-                        phys.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
+                        sm.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
                         zone,
                     )
                 };
@@ -694,8 +693,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     _ => None,
                 };
                 // Resolved **once for the block**, before the parallel region: the closures
-                // capture the tables, so no cell
-                // compare jamais un nom de composante.
+                // capture the tables, so no cell ever compares a component name.
                 let (lay, zone) = {
                     let mat = material.read();
                     let zone = match &behavior_guards {
@@ -711,7 +709,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         None => None,
                     };
                     (
-                        phys.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
+                        sm.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
                         zone,
                     )
                 };

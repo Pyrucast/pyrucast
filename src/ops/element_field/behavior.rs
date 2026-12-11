@@ -28,7 +28,7 @@ use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::model::{Model, SubModel};
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::Behavior;
+use crate::models::BehaviorRules;
 
 /// Integrate the constitutive law of `model`, stepping A → B.
 ///
@@ -223,7 +223,7 @@ fn law_material(h: &Handle<SubModel>, materials: &ElementField) -> Result<Handle
 /// The names that single out a law's **previous state** among the zones of its
 /// subspace: what it reads back, or — a law with no history — what it writes,
 /// which its own previous output carries.
-pub(crate) fn previous_state_names(law: &dyn Behavior) -> Vec<String> {
+pub(crate) fn previous_state_names(law: &dyn BehaviorRules) -> Vec<String> {
     let reads = law.state_reads();
     if reads.is_empty() {
         law.behavior_output_components()
