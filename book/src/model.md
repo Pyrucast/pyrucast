@@ -284,11 +284,12 @@ l'affichage) passe par `as_kind()`, qui rend la struct de la variante en
 
 `SubModelKind` (`src/models/mod.rs`) est ce que toute physique déclare : ses
 variables, ses natures (`physics()`, un `&'static [Physics]`), son nom
-(`label()`), ses blocs pour chaque genre de matrice, ses termes de forces
-internes et externes, son affichage. Deux traits la complètent selon la
-physique, rendus par `as_domain` et `as_behavior` (`None` par défaut) :
-`Domain` pour le matériau et les matrices élémentaires, `Behavior` pour la loi
-de comportement. Une contrainte rend ses relations par `relations()`, un
+(`label()`), son sous-espace (`fespace()`), son matériau, ses matrices et leurs
+noyaux, ses termes de forces internes et externes, ce que son affichage ajoute
+(`detail()`). Une physique qui a une loi au point la rend par `as_behavior`
+(`None` par défaut), sous le trait `BehaviorSubModel`. Les règles
+d'assemblage, elles, sont des méthodes de `SubModel`, écrites une fois. Une
+contrainte rend ses relations par `relations()`, un
 `Relations` d'où découlent ses nœuds-multiplicateurs et ses blocs. Le chapitre [Ajouter une physique](ajouter-une-physique.md)
 détaille ces traits. Un bloc de matrice monté à la main reçoit ses natures par
 `SubMatrix::set_physics`, que Python n'expose pas.

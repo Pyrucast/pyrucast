@@ -121,7 +121,7 @@ En axisymétrie, ce sont les composantes orthoradiales.
 La sortie du comportement est la contrainte, suivie de l'état. Matériau
 facultatif pour les trois lois : `rho`, `alpha`.
 
-| loi | matériau requis | état, écrit après la contrainte | état relu (`prev`) |
+| loi | matériau requis | état, écrit après la contrainte | état relu (`start`) |
 |---|---|---|---|
 | `damage_tc` | `E`, `nu`, `f_t`, `f_c`, `A_t`, `A_c` | `damage`, `r_plus`, `r_minus`, `d_plus`, `d_minus` | `r_plus`, `r_minus`, `d_plus`, `d_minus` |
 | `damage_sic_sic` | `E`, `nu`, `eps_0_1`, `eps_c_1`, `d_max_1`, `eps_0_2`, `eps_c_2`, `d_max_2`, `eps_0_3`, `eps_c_3`, `d_max_3`, et les axes : `V1X`, `V1Y` en plan et en axisymétrie ; `V1X`, `V1Y`, `V1Z`, `V2X`, `V2Y`, `V2Z` en 3-D | `damage`, `kappa_1`, `kappa_2`, `kappa_3`, `d_1`, `d_2`, `d_3` | `kappa_1`, `kappa_2`, `kappa_3`, `d_1`, `d_2`, `d_3` |

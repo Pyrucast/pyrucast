@@ -76,10 +76,10 @@ La sortie du comportement est la contrainte, suivie de l'état :
 | matériau requis | `E`, `nu`, `eps_d0`, `A_t`, `B_t`, `A_c`, `B_c` |
 | matériau facultatif | `rho`, `alpha` |
 | état, écrit après la contrainte | `damage`, `kappa` |
-| état relu (`prev`) | `kappa` |
+| état relu (`start`) | `kappa` |
 
 La contrainte ne dépend que de la déformation totale et de \\(\kappa\\) : il
-n'y a pas d'incrément. Au premier pas, `prev` est l'état de repos,
+n'y a pas d'incrément. Au premier pas, `start` est l'état de repos,
 `element_field.initial_state(modele, materiaux)`, où `kappa` vaut 0 : la loi
 prenant le maximum avec le seuil, cela revient à
 \\(\kappa = \varepsilon_{d0}\\).
@@ -104,8 +104,9 @@ Une maille étirée à deux fois le seuil :
 
 ## Côté Rust
 
-`Damage` (`src/models/damage.rs`) porte sa loi en attribut (`DamageLaw`), comme
-`Plasticity` : Mazars, [Damage TC et SiC/SiC](endommagement.md). Mazars vit dans
+L'endommagement est un `Continuum` (`src/models/continuum/`) qui tient une loi
+de la famille `DamageLaw` (`src/models/damage.rs`), comme la plasticité tient
+une `PlasticLaw` : Mazars, [Damage TC et SiC/SiC](endommagement.md). Mazars vit dans
 `src/models/damage/mazars.rs` ; la décomposition spectrale passe par
 `nalgebra`. `tests/damage_laws.rs` vérifie que Mazars ne rend qu'un
 endommagement scalaire.

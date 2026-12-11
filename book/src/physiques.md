@@ -74,9 +74,10 @@ Chaque physique nomme ses variables :
 - l'**entrée du comportement** est ce que `strain(modele, solution, materiaux)`
   calcule depuis la solution : un gradient, une déformation, des courbures ;
 - la **sortie du comportement** est ce que rend
-  `integrate_behavior(modele, entrée, prev, materiaux, dt)` : le flux, la
-  contrainte ou les efforts, puis l'**état** que la loi relira au pas suivant
-  (`prev`) ;
+  `integrate_behavior(modele, start, end, materiaux, dt)`, du début de pas
+  (`start`, l'état convergé) à sa fin (`end`, qui porte l'entrée) : le flux, la
+  contrainte ou les efforts, puis l'**état** que la loi relira au pas suivant,
+  comme `start` ;
 - les **forces internes** (`pyrucast.node_field.internal_forces`) sont ce
   que la sortie exerce sur les duales : `∫ Bᵀσ`, où `B` est l'opérateur qui
   produit l'entrée depuis la solution. Chaque page dit comment sa physique les
@@ -170,14 +171,13 @@ communes une fois, puis la théorie et le matériau loi par loi.
 
 Une physique est un `struct` de `src/models/` qui implémente le trait
 `SubModelKind` : ses variables (`primal_vars`, `dual_vars`), ses tags
-(`physics`), son nom (`label`), et ses capacités, qu'elle expose par trois
-méthodes :
+(`physics`), son nom (`label`), son sous-espace (`fespace`, où elle lit aussi
+son matériau), ses composantes matériau requises et facultatives, et les
+matrices qu'elle calcule maille par maille (`matrices`, `element_matrix`). Deux
+méthodes disent le reste :
 
-- `as_domain()` rend `Some(&dyn Domain)` pour un domaine : le sous-espace où
-  lire le matériau (`material_fespace`), les composantes requises et
-  facultatives, les matrices élémentaires ;
-- `as_behavior()` rend `Some(&dyn Behavior)` pour un domaine qui porte une
-  loi : son entrée (`deformation_reads`, produite par `strain_operator`), sa
+- `as_behavior()` rend sa loi au point (trait `BehaviorSubModel`), pour une
+  physique qui en porte une : son entrée (`deformation_reads`, produite par `strain_operator`), sa
   sortie (`behavior_output_components`), l'état qu'elle relit (`state_reads`),
   sa tangente au point (`tangent_point`, `tangent_source`), et `requires_dt`
   pour une loi qui dépend du pas de temps ;
@@ -185,9 +185,10 @@ méthodes :
   tenues chacune par un nœud multiplicateur. Ce n'est pas un trait : toutes
   les contraintes stockent la même chose.
 
-Le code générique (assembleur, comportement, sauvegarde) ne passe que par ce
-trait : `SubModel::as_kind` est le seul `match` sur les physiques. Les
-matrices qu'une physique apporte se déclarent par `matrix_layout(kind)`, une
-par genre (`MatrixKind` : raideur, masse, géométrique, tangente) ; une
-contrainte ou un transfert d'interface rend ses blocs par `contributions`.
+Le code générique (assembleur, comportement, sauvegarde) ne passe que par ces
+traits : `SubModel::as_kind` est le seul `match` sur les physiques, et les
+règles d'assemblage sont des méthodes de `SubModel`, écrites une fois. Chaque
+matrice déclarée par `matrices()` (`MatrixKind` : raideur, masse, géométrique,
+tangente) a le layout de Galerkin, qu'une physique peut ajuster (`layout`) ; un
+transfert d'interface rend ses blocs par `contributions`.
 Pour en écrire une, voir [Ajouter une physique](ajouter-une-physique.md).

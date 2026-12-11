@@ -10,7 +10,7 @@ le `BSIG` de cast3m (`∫ Bᵀ σ`).
 {{#pyalgo element_field.initial_state}}
 
 L'**état de repos** du modèle : ce que porte chaque loi avant que rien ne se
-soit passé. C'est l'état de A du premier pas, à donner comme `prev` à
+soit passé. C'est l'état de A du premier pas, à donner comme `start` à
 `integrate_behavior` et à [`matrix.tangent`](../reference/matrix.md#matrix-tangent).
 
 Il a une zone par sous-modèle portant une loi, sur son sous-espace de
@@ -23,7 +23,7 @@ part de `f_0`. C'est pourquoi le matériau est un argument. Les sous-modèles de
 contrainte, qui n'ont pas de loi, sont ignorés. La méthode
 `modele.initial_state(materiaux)` fait de même.
 
-## `integrate_behavior(model, deformation, prev, materials, dt=None)` → `ElementField`
+## `integrate_behavior(model, start, end, materials, dt=None)` → `ElementField`
 
 {{#pyalgo element_field.integrate_behavior}}
 
@@ -34,29 +34,29 @@ matrice), `integrate_behavior` produit la **réponse ponctuelle exacte** comme
 C'est un **montage incrémental A → B** : la loi intègre le comportement entre
 l'état convergé du **début de pas A** et la déformation de **fin de pas B**.
 
-1. l'**entrée de déformation** `ε(B)` est produite par
+1. `start` est l'**état de A** : la **sortie du pas précédent**, soit la
+   contrainte `σ(A)`, les variables internes `VAR(A)` et la déformation `ε(A)`.
+   Au **premier pas**, c'est l'état de repos `initial_state(model, materials)`,
+   A étant la configuration de référence ;
+2. `end` est l'**état de B**, où la loi lit sa déformation `ε(B)`, produite par
    [`strain(model, u, materials)`](champs.md#le-b-du-modèle--strainmodel-solution-materials--elementfield),
    qui applique à chaque loi le producteur qu'elle déclare —
    [`deformation`](champs.md) (`ε`), [`gradient`](champs.md) (`∇T`…),
    [`beam_deformation`](champs.md) (`κ, γ`), [`shell_deformation`](champs.md)
    (`ε, κ, γ`). Ces producteurs géométriques ne dépendent que de l'espace EF et
    restent disponibles pour construire une entrée à la main ;
-2. `prev` est l'**état de A** : la **sortie du pas précédent**, soit la
-   contrainte `σ(A)`, les variables internes `VAR(A)` et la déformation `ε(A)`.
-   Au **premier pas**, c'est l'état de repos `initial_state(model, materials)`,
-   A étant la configuration de référence ;
 3. `dt` est l'**incrément de temps**, `None` pour une loi indépendante du
    temps ; une loi de [fluage ou de viscoplasticité](../mecanique/fluage.md)
    lève une erreur sans lui ;
 4. `integrate_behavior` prend ces entrées plus le **matériau par zone** et
    applique la loi de chaque physique **point par point** ;
 5. il renvoie l'**état matériau de B** : le flux / la contrainte dual(e) plus les
-   variables internes mises à jour `VAR1` — le champ à **réinjecter comme `prev`
+   variables internes mises à jour `VAR1` — le champ à **réinjecter comme `start`
    au pas suivant**.
 
 Les sous-modèles de **contrainte** (Dirichlet…) sont ignorés : un sous-modèle
-participe ssi il déclare un espace EF de comportement. Les zones de déformation,
-de matériau et d'état précédent sont appariées par sous-espace EF.
+participe ssi il porte une loi. Les zones de `start`, de `end` et de matériau
+sont appariées par sous-espace EF.
 
 > **Pourquoi le montage incrémental ?** Fournir l'état de A séparément de la
 > déformation de B (plutôt que fusionnés dans un même champ) rend le fil d'état

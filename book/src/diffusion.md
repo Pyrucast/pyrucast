@@ -103,14 +103,15 @@ interface entre deux corps est un [transfert d'interface](echanges.md#transfert-
 
 ## Côté Rust
 
-`Fick` (`src/models/fick.rs`) garde son sous-espace, sa `MaterialSymmetry` et
-le nom de l'espèce. Ses calculs par maille sont ceux de la conduction, les
-fonctions communes `gradient_matrix`, `value_matrix` et `gradient_vector` de
+La diffusion est un `ScalarDiffusion` (`src/models/scalar_diffusion.rs`), comme
+la conduction : il garde son sous-espace, sa `MaterialSymmetry` et ce qui
+diffuse, ici une espèce, `Quantity::Species("H2")`. Ses calculs par maille sont
+donc ceux de la conduction, les fonctions communes `gradient_matrix`, `value_matrix` et `gradient_vector` de
 `models::kernel`, avec la diffusivité et le coefficient de stockage pour
 coefficients ; il partage aussi avec elle la construction du tenseur orienté
 (`symmetry::transport_tensor_from`). Les noms se construisent
-depuis l'espèce : `fick::primal_var("H2")` rend `c_H2`, `fick::dual_var` rend
-`j_H2`.
+depuis l'espèce : `Quantity::Species("H2".into()).primal()` rend `c_H2`,
+`dual()` rend `j_H2`.
 
 ```rust,ignore
 {{#include ../../tests/fick.rs:example}}

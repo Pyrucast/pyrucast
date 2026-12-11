@@ -105,12 +105,12 @@ La sortie du comportement est la contrainte, suivie de l'état :
 | matériau requis | `E`, `nu`, `sigma_y` ; plus `H` pour `plasticity_isotropic` |
 | matériau facultatif | `rho`, `alpha` |
 | état, écrit après la contrainte | la déformation plastique `eps_p_xx`, `eps_p_yy`, `eps_p_zz`, `eps_p_yz`, `eps_p_xz`, `eps_p_xy` ; la déformation plastique cumulée `p` ; la déformation totale `eps_xx`, `eps_yy`, `eps_zz`, `eps_yz`, `eps_xz`, `eps_xy` |
-| état relu (`prev`) | toute la sortie du pas précédent : la contrainte et l'état |
+| état relu (`start`) | toute la sortie du pas précédent : la contrainte et l'état |
 
 La déformation plastique et la déformation totale ont toujours six
-composantes, quelle que soit la cinématique. Au premier pas, `prev` est l'état
+composantes, quelle que soit la cinématique. Au premier pas, `start` est l'état
 de repos, `element_field.initial_state(modele, materiaux)`, où tout est nul.
-Ensuite, la sortie d'un pas se passe telle quelle comme `prev` au pas suivant.
+Ensuite, la sortie d'un pas se passe telle quelle comme `start` au pas suivant.
 
 ## Ce qu'elle produit
 
@@ -119,7 +119,7 @@ Ensuite, la sortie d'un pas se passe telle quelle comme `prev` au pas suivant.
 | raideur | élastique |
 | masse | exige `rho` |
 | géométrique | sous la contrainte `sigma_*` |
-| tangente | analytique, \\(D_\text{alg}\\) ; demande la déformation et `prev` |
+| tangente | analytique, \\(D_\text{alg}\\) ; demande les deux états du pas, `start` et `end` |
 | forces internes | \\(\int B^{\mathsf T}\sigma\\) |
 
 ## Exemple
@@ -144,8 +144,8 @@ exemple, une console cisaillée jusqu'à plastifier à l'encastrement.
 
 ## Côté Rust
 
-`Plasticity` (`src/models/plasticity.rs`) porte la loi d'écoulement en
-attribut : une même physique sert les dix lois de cette page, de la page
+La plasticité est un `Continuum` (`src/models/continuum/`) qui tient une loi de
+la famille `PlasticLaw` (`src/models/plasticity.rs`) : une même physique sert les dix lois de cette page, de la page
 [Drucker-Prager et Ottosen](lois-plastiques.md), de la page
 [Fluage](fluage.md) et la loi de Gurson. Les deux lois de von Mises vivent dans
 `src/models/plasticity/von_mises.rs` ; `H = 0` redonne la loi parfaite par le

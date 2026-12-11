@@ -262,8 +262,8 @@ L'orientation de la normale d'une pression et son signe sont décrits dans
 `BoundaryTransfer` (`src/models/boundary_transfer.rs`) et `InterfaceTransfer`
 (`src/models/interface_transfer.rs`) s'appuient sur `src/models/transfer.rs`,
 qui porte leur noyau commun, `exchange_matrix`, la vérification des variables
-contre la cible et le choix du tag (`owner_physics`). Ils implémentent
-`Domain` sans `Behavior`. Ce qu'ils lisent pour leurs forces internes est la
+contre la cible et le choix du tag (`owner_physics`). Ils intègrent sur leur
+sous-espace (`fespace()`) sans loi au point. Ce qu'ils lisent pour leurs forces internes est la
 primale interpolée aux points de Gauss (`residual_input`), et non un état.
 
 Le transfert d'interface rend ses quatre blocs par `contributions` : deux
@@ -271,7 +271,7 @@ blocs ordinaires et deux blocs de couplage (`Contribution::Coupling`), dont les
 lignes et les colonnes vivent sur deux sous-espaces différents.
 
 `Flux` (`src/models/flux.rs`) ne contribue à aucune matrice ; il déclare
-seulement son terme de forces externes (`external_force_contribution`).
+seulement son terme de forces externes : `load()` rend `Load::Cells`.
 
 Le test de la fondation élastique compare le déplacement d'une barre poussée
 sur un ressort réparti à \\(u = q / (E/L + h)\\), sur quatre décades de

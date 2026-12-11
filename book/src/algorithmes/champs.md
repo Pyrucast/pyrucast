@@ -631,7 +631,7 @@ Chaque loi lit **ses** inconnues de `solution` par leur nom : une même solution
 inconnue absente vaut zéro. Les sous-modèles sans loi (contraintes, charges,
 échanges) ne produisent rien. `materials` n'est lu que par les poutres, dont la
 répartition flexion / cisaillement dépend de `Φ = 12EI/(G·A_s·L²)`. Ce que la
-loi déclare, c'est son producteur (`Behavior::strain_operator`, méthode
+loi déclare, c'est son producteur (`BehaviorSubModel::strain_operator`, méthode
 **requise** : une physique nouvelle ne peut pas l'oublier) ; l'opérateur tient
 la vue de la solution une fois pour toutes les lois.
 
@@ -671,7 +671,7 @@ l'intègre.
 
 **Un modèle couplé se passe de `consolidate`.** Deux lois sur un même maillage
 (thermique et mécanique) donnent deux zones sur un même espace. Chaque
-consommateur — `integrate_behavior` (entrée et état précédent),
+consommateur — `integrate_behavior` (les états de début et de fin de pas),
 `internal_forces`, `tangent`, `geometric` — prend la zone qui porte ce qu'il lit,
 comme le matériau est déjà résolu par ses composantes.
 

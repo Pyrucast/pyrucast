@@ -114,9 +114,9 @@ est exacte, \\(F\\,L^3/(3 E I)\\) :
 
 ## Côté Rust
 
-`Bernoulli` (`src/models/bernoulli.rs`) refuse à la construction un espace
-qui n'est pas `HERMITE3`. Son \\(B\\) est celui de `src/models/beam.rs`, partagé
-avec Timoshenko pour les forces internes. `tests/hermite.rs` compare la
+La poutre de Bernoulli est un `Beam` (`src/models/beam.rs`) sans cisaillement :
+Timoshenko avec \\(\Phi = 0\\). Elle refuse à la construction un espace qui
+n'est pas `HERMITE3`, et partage avec Timoshenko ses noyaux et son \\(B\\). `tests/hermite.rs` compare la
 raideur intégrée à la forme fermée, à la précision machine ; le test
 ci-dessous compare la console sous charge et sous moment en bout, la traction
 et la torsion aux formules du cours, à `1e-12` :

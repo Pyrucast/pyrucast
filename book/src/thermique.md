@@ -118,7 +118,8 @@ Une conductivité orthotrope, d'axe principal `(0,6 ; 0,8)` :
 
 ## Côté Rust
 
-`HeatConduction` (`src/models/heat_conduction.rs`) garde son sous-espace et sa
+La conduction est un `ScalarDiffusion` (`src/models/scalar_diffusion.rs`) de la
+chaleur, `Quantity::Heat`, qui garde son sous-espace et sa
 `MaterialSymmetry`. Ses calculs par maille passent par les fonctions communes de
 `models::kernel` : `gradient_matrix` pour la conductivité, `value_matrix` pour
 la capacité et `gradient_vector` pour les forces internes. La conduction ne leur

@@ -161,9 +161,10 @@ son bord droit. La solution est exacte : \\(u_x = S\\,x/E\\),
 
 ## Côté Rust
 
-`Elasticity` (`src/models/elasticity.rs`) délègue sa cinématique à un
-`Continuum` (`src/models/continuum/`), qui porte \\(B\\) pour chaque
-hypothèse et le noyau de forces internes ; la matrice \\(D\\) vient de
+L'élasticité est un `Continuum` (`src/models/continuum/`) qui tient une loi de
+la famille `ElasticLaw` (`src/models/elasticity.rs`). Le continuum porte
+\\(B\\) pour chaque hypothèse, la symétrie des constantes élastiques et le
+noyau de forces internes ; la matrice \\(D\\) vient de
 `src/models/symmetry.rs`, l'isotropie gardant ses formes fermées.
 
 ```rust,ignore

@@ -8,66 +8,59 @@ chapitre.
 
 ## Le principe en une phrase
 
-L'énum [`SubModel`](model.md) ne sert qu'au **stockage** et à la
-**sérialisation** ; **tout le comportement** vit dans une struct par
-physique (sous `src/models/`) qui implémente le trait `SubModelKind`. Un unique
-point de dispatch, `SubModel::as_kind()`, relie les deux. Le code
-générique (l'agrégat `Model`, l'assembleur, `Dump`) ne fait **jamais** de
-`match` sur toutes les variantes ; seul `update_contact` reconnaît la sienne,
+L'énum [`SubModel`](model.md) liste les physiques ; **ce qui change d'une
+physique à l'autre** vit dans une struct par physique (sous `src/models/`) qui
+implémente le trait `SubModelKind`. Un unique point de dispatch,
+`SubModel::as_kind()`, relie les deux. **Les règles d'assemblage** sont des
+méthodes de l'énum, écrites une fois : aucune physique ne peut les redéfinir.
+Le code générique (l'agrégat `Model`, l'assembleur, `Dump`) ne fait **jamais**
+de `match` sur toutes les variantes ; seul `update_contact` reconnaît la sienne,
 `SubModel::Contact`.
 
 ```text
-SubModel  (enum : stockage + sérialisation bincode)
-├── HeatConduction(HeatConduction)
+SubModel  (enum : les physiques, stockées et archivées)
+├── ScalarDiffusion(ScalarDiffusion)       conduction et Fick
 ├── BoundaryTransfer(BoundaryTransfer)
 ├── Relations(Relations)
 ├── Contact(Contact)
 ├── Truss(Truss)
-├── Elasticity(Elasticity)
-├── Plasticity(Plasticity)
-├── Damage(Damage)
-├── Timoshenko(Timoshenko)
-├── Fick(Fick)
+├── Continuum(Continuum)                   élasticité, plasticité, endommagement
+├── Beam(Beam)                             Bernoulli et Timoshenko
 ├── InterfaceTransfer(InterfaceTransfer)
 ├── Radiation(Radiation)
-├── Bernoulli(Bernoulli)
 ├── Shell(Shell)
 ├── Flux(Flux)
 ├── AcousticFluid(AcousticFluid)
 ├── FluidStructure(FluidStructure)
-└── as_kind(&self) -> &dyn SubModelKind   ← le seul match sur toutes les variantes
+├── as_kind(&self) -> &dyn SubModelKind    ← le seul match sur toutes les variantes
+└── les règles : has_behavior, requires_dt, matrix_layout, element_layout,
+    stiffness_blocks, initial_state, integrate_behavior, internal_forces,
+    external_forces, et les Dump et Display du conteneur
 
-SubModelKind  (trait de base : le dénominateur commun de tout sous-modèle)
-├── primal_vars / dual_vars                      ── les variables (requises)
-├── physics       -> &'static [Physics]          ── la nature (requise)
-├── as_domain     -> Option<&dyn Domain>         (défaut : None)
-├── as_behavior   -> Option<&dyn Behavior>       (défaut : None)
-├── relations     -> Option<&Relations>          (défaut : None)
-├── matrix_element(kind, …)                      (le pont vers les noyaux, fourni)
-├── stiffness_layout / mass_layout /             (blocs calculés ; défaut : None)
-│   geometric_layout / tangent_layout
-│   └── matrix_layout(kind)                      (le choix par genre, fourni)
-├── tangent_is_stiffness                         (défaut : vrai s'il tient des relations)
-├── contributions(kind, material)                (défaut : dérivé du layout ou des relations)
-├── build_stiffness_blocks(material)             (défaut : dérivé du layout)
-├── internal_force_reads / internal_force_element (défaut : continuum Bᵀσ)
-├── residual_input                               (défaut : le primal interpolé)
-├── internal_force_contribution                  (défaut : Computed(layout), ou Relations)
-├── external_force_element                       (défaut : erreur)
-├── external_force_contribution                  (défaut : rien)
-└── label / render (requis), display (fourni)
+SubModelKind  (ce qui change d'une physique à l'autre)
+├── label / primal_vars / dual_vars / physics / fespace   (requis)
+├── relations      -> Option<&Relations>                  (défaut : None)
+├── as_behavior    -> Option<&dyn BehaviorRules>          (défaut : None)
+├── detail         -> String     ce que l'affichage écrit entre parenthèses
+├── material_components / optional_material_components / element_state_reads
+├── matrices       -> &'static [MatrixKind]   les matrices calculées maille par maille
+├── layout(kind, galerkin)                    (défaut : galerkin)
+├── element_matrix(kind, …) / coupling_element      les noyaux (défaut : erreur)
+├── tangent_is_stiffness                      (défaut : vrai s'il tient des relations)
+├── contributions(kind)                       (défaut : la règle commune)
+├── internal_force_reads / internal_force_element   (défaut : rien / erreur)
+├── residual_input                            (défaut : le primal interpolé)
+├── internal_force_contribution               (défaut : la règle commune)
+└── load / external_force_element             (défaut : rien / erreur)
 
-Sous-traits « capacité » (une struct n'implémente que ceux qui la concernent) :
-├── Domain      { material_fespace (requis), material_components,
-│                 optional_material_components, element_state_reads,
-│                 element_layout, element_matrix, element_mass,
-│                 element_geometric, coupling_element }
-└── Behavior: Domain
-                { behavior_fespace, behavior_output_components,
-                  deformation_reads, strain_operator, integrate_point (requis) ;
-                  state_reads, zone_layout, element_tangent, initial_state,
-                  requires_dt, elastic_operator, tangent_source,
-                  tangent_point, integrate_behavior (fournis) }
+BehaviorSubModel  (une loi évaluée en chaque point de Gauss)
+├── strain_operator / deformation_reads / behavior_output_components /
+│   integrate_point                           (requis)
+└── state_reads / initial_state / requires_dt / tangent_source /
+    elastic_operator / tangent_point          (avec défaut)
+
+BehaviorRules: BehaviorSubModel + SubModelKind
+└── zone_layout / integrate_behavior   écrits une fois, compilés pour chaque physique
 ```
 
 ## Les étapes
@@ -76,7 +69,8 @@ Ajouter une physique de forme courante — celle qui couvre un espace éléments
 finis — coûte **un fichier** et quelques lignes de raccordement :
 
 1. **`src/models/<ma_physique>.rs`** (nouveau) — une struct portant ses
-   sous-espaces EF, un `impl SubModelKind` (et des capacités qui la concernent), un
+   sous-espaces EF, un `impl SubModelKind` (et `BehaviorSubModel` si elle a une
+   loi au point), un
    constructeur `new(...)`, ses tests, et une invocation de
    `physics_operator!` qui déclare l'opérateur public avec sa documentation
    (calque sur `truss.rs`, le cas le plus court).
@@ -158,9 +152,9 @@ cette structure et non d'après la physique :
 
 | trait | ce que le sous-modèle fait avant d'appeler la loi | signature | énuméré |
 |---|---|---|---|
-| `StatelessLawKind` | rien : la loi ne voit ni état, ni `dt` | `stress(strain, mat, continuum, symmetry, out)` | `ElasticLaw` |
-| `ReturnMapLawKind` | le prédicteur élastique | `return_map(trial, prev, mat, dt)` | `PlasticLaw` |
-| `DirectUpdateLawKind` | rien : la loi reçoit ε et l'état de A | `update(eps, prev, mat, space_dim)` | `DamageLaw` |
+| `StatelessLawKind` | rien : la loi ne voit ni état, ni `dt` | `stress(strain, mat, continuum, out)` | `ElasticLaw` |
+| `ReturnMapLawKind` | le prédicteur élastique | `return_map(trial, start, mat, dt)` | `PlasticLaw` |
+| `DirectUpdateLawKind` | rien : la loi reçoit ε et l'état de A | `update(eps, start, mat, space_dim)` | `DamageLaw` |
 
 C'est bien la structure qui décide, pas le nom : `ViscoplasticLemaitreChaboche`
 est physiquement « viscoplasticité **+ endommagement** » et siège du côté
@@ -168,195 +162,234 @@ plastique, parce qu'elle est de forme retour radial. Une loi hyperélastique
 relève de `StatelessLawKind` ; une loi viscoélastique, de
 `DirectUpdateLawKind`.
 
+Chaque énuméré est une famille de [`Continuum`](#une-physique-plusieurs-variantes),
+une variante de `Law`, et répond au continuum par le trait `LawKind` : une loi
+de plus dans une famille ne touche ni `Law` ni `LawKind`.
+
 Tout le reste est générique et **ne change pas**.
 
 ## Le trait `SubModelKind`
 
-Défini dans `src/models/mod.rs`. Le trait de base ne porte que le **dénominateur
-commun** de tout sous-modèle ; chaque **capacité optionnelle** est un **sous-trait
-séparé**, que rend une méthode d'accès `as_domain()` ou `as_behavior()`, `None`
-par défaut. Ces sous-traits nomment chacun **un** fait, et un seul : `Domain` —
-*j'intègre sur un espace EF, avec du matériau* —, `Behavior` — *et j'ai une loi
-évaluée en chaque point*. Les relations imposées par multiplicateurs n'ont pas
-de trait : toutes les contraintes stockent la même chose, un `Relations`, que
-rend `relations()` (`None` par défaut). `Behavior` a `Domain` pour supertrait : toute loi s'intègre, toute
-intégration n'a pas de loi — un transfert de bord intègre `∫ h NᵀN` et n'a
-aucune loi. Une struct n'implémente **que** la capacité qui la concerne : elle
-n'a donc jamais de méthode « présente mais qui échouerait ». Un domaine typique
-implémente `primal_vars`, `dual_vars`, `physics`, `as_domain` + `Domain`, le
-noyau `element_matrix`, `stiffness_layout`, `label` et `render`. Il **n'écrit
-pas** `build_stiffness_blocks` : le défaut le dérive de `stiffness_layout` +
-`element_matrix`.
-
-Seules cinq méthodes du trait de base sont **sans défaut** : `primal_vars`,
-`dual_vars`, `physics`, `label` et `render`. Tout le reste se redéfinit à la
-carte.
+Défini dans `src/models/mod.rs`, il pose à chaque physique les questions dont la
+réponse change de l'une à l'autre. Cinq méthodes sont **sans défaut** : `label`,
+`primal_vars`, `dual_vars`, `physics` et `fespace`. Les autres ont un défaut, que
+la physique redéfinit à la carte.
 
 ```text
 pub trait SubModelKind: Sync {
+    fn label(&self) -> &'static str;
     fn primal_vars(&self) -> Vec<String>;
     fn dual_vars(&self) -> Vec<String>;
-    // Nature(s) de la physique — slice constante, pendant de `label` ; sert
-    // aux sélecteurs `Model::filter` / `Matrix::filter` (match par appartenance) :
+    // Nature(s) de la physique, pendant de `label` ; sert aux sélecteurs
+    // `Model::filter` / `Matrix::filter` (choix par appartenance) :
     fn physics(&self) -> &'static [Physics];
+    // L'espace EF où le terme intègre, maille par maille, et lit son
+    // matériau ; None pour un terme sans maille (Relations, Contact) :
+    fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>>;
 
-    // Méthodes d'accès aux capacités — None (défaut) ⇒ la struct n'a pas cette
-    // capacité. Une struct qui l'a les redéfinit pour rendre `Some(self)` :
-    fn as_domain(&self)     -> Option<&dyn Domain>     { None }
-    fn as_behavior(&self)   -> Option<&dyn Behavior>   { None }
     // Les relations qu'il impose par multiplicateurs de Lagrange, s'il en
     // tient ; ses blocs, sa tangente et ses forces internes en découlent :
-    fn relations(&self)     -> Option<&Relations>      { None }
+    fn relations(&self) -> Option<&Relations> { None }
+    // Sa loi au point de Gauss, s'il en a une (voir plus bas) :
+    fn as_behavior(&self) -> Option<&dyn BehaviorRules> { None }
+    // Ce que l'affichage écrit entre parenthèses, après le nom :
+    fn detail(&self) -> String { String::new() }
 
-    // Le pont vers les noyaux de matrice, qui vivent sur `Domain` et `Behavior`
-    // (voir plus bas) — fourni, on ne l'écrit pas :
-    fn matrix_element(&self, kind: MatrixKind, geoms: &[CellGeom],
-        material: &SubElementField, lay: &ElementLayout,
-        inputs: &KernelState, ke: &mut [f64]) -> Result<()> { /* as_domain() puis route */ }
-
-    // Contributions telles que l'assembleur les consomme (défaut : les blocs de
-    // relations() en Literal pour Stiffness, rien sinon ; à défaut de relations,
-    // Computed(layout) si matrix_layout(kind), sinon — pour Stiffness seulement —
-    // Literal(build_stiffness_blocks), une erreur pour Tangent, rien sinon) :
-    fn contributions(&self, kind: MatrixKind, material: Option<&Handle<SubElementField>>)
-        -> Result<Vec<Contribution>> { /* défaut : dérivé de matrix_layout */ }
-    fn build_stiffness_blocks(&self, material: &Handle<SubElementField>)
-        -> Result<Vec<SubMatrix>> { /* défaut : dérivé de stiffness_layout + element_matrix */ }
-
-    // Déclarations structurelles du bloc *calculé*, une par MatrixKind ;
-    // None (défaut) ⇒ pas de terme de ce genre pour cette physique :
-    fn stiffness_layout(&self)  -> Option<MatrixLayout> { None }
-    fn mass_layout(&self)       -> Option<MatrixLayout> { None }
-    fn geometric_layout(&self)  -> Option<MatrixLayout> { None }
-    fn tangent_layout(&self)    -> Option<MatrixLayout> { None }
-    // Physique linéaire sans noyau de tangente (ou contrainte) : sa tangente EST
-    // sa raideur. Défaut : vrai s'il tient des relations ; sinon, ni
-    // tangent_layout ni ceci : la tangente échoue.
-    fn tangent_is_stiffness(&self) -> bool { self.relations().is_some() }
-    fn matrix_layout(&self, kind: MatrixKind) -> Option<MatrixLayout> { /* fourni */ }
-
-    // Forces internes f = ∫ Bᵀ σ — le transposé de B. `lay` et `mat` disent où
-    // chaque composante lue se trouve dans l'état et dans le matériau :
-    fn internal_force_reads(&self) -> Vec<String> { /* défaut : σ du continuum */ }
-    fn internal_force_element(&self, geoms: &[CellGeom], stress: &SubElementField,
-        lay: &[u32], material: &SubElementField, mat: &[u32],
-        fe: &mut [f64]) -> Result<()> { /* défaut : continuum */ }
-    // Ce à quoi le terme applique son Bᵀ quand il n'a pas de loi (défaut : le
-    // primal interpolé aux points) :
-    fn residual_input(&self, subfespace: &Handle<SubFiniteElementSpace>,
-        solution: &NodeField) -> Result<Handle<SubElementField>> { /* fourni */ }
-    // Les recettes du résidu, de part et d'autre de Σ f_int = Σ f_ext :
-    fn internal_force_contribution(&self) -> Vec<ResidualContribution> { /* Relations, ou Computed(layout) */ }
-    fn external_force_element(&self, geoms: &[CellGeom], material: &SubElementField,
-        lay: &ElementLayout, fe: &mut [f64]) -> Result<()> { /* défaut : erreur */ }
-    fn external_force_contribution(&self) -> Vec<ResidualContribution> { Vec::new() }
-
-    fn label(&self) -> &'static str;
-    fn display(&self) -> String { format!("SubModel<{}>", self.label()) }
-    fn render(&self, opts: &DumpOptions) -> String;
-}
-
-// Capacités optionnelles — implémentées à part, jamais sur le trait de base.
-// Un DOMAINE lit un matériau et intègre sur un espace EF. Rien de plus :
-// avoir une loi est l'affaire de `Behavior`, juste en dessous.
-pub trait Domain: Sync {
-    fn material_fespace(&self) -> Handle<SubFiniteElementSpace>;
-    // Les constantes exigées, dans l'ordre où le noyau les indexera ;
-    // une liste vide dit « aucune composante contrainte » :
+    // Les constantes exigées, dans l'ordre où le noyau les lira, et celles
+    // acceptées sans être exigées (voir plus bas) :
     fn material_components(&self) -> Vec<String> { Vec::new() }
-    // Composantes acceptées mais non exigées (alpha) — cf. plus bas :
     fn optional_material_components(&self) -> &'static [&'static str] { &[] }
-
-    // Ce que le noyau de matrice lit dans l'état, par genre (défaut : rien —
-    // une raideur ou une masse ne lit que le matériau, déjà déclaré ci-dessus) :
+    // Ce que le noyau de `kind` lit dans l'état (défaut : rien ; la raideur
+    // géométrique lit la contrainte courante) :
     fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> { Vec::new() }
-    fn element_layout(&self, kind: MatrixKind, material: &SubElementField,
-        state: Option<&SubElementField>) -> Result<ElementLayout> { /* fourni */ }
 
-    // Les noyaux de matrice élémentaire (une cellule) — purs et séquentiels.
-    // `geoms` : un CellGeom par espace EF du layout (geoms[0] pour le cas usuel,
-    // plusieurs pour un élément multi-quadrature — la coque épaisse).
-    // `lay` dit où chaque composante se trouve, résolu une fois par zone.
-    // Tous ont un défaut qui échoue : « cette physique n'a pas ce terme ».
-    fn element_matrix(&self, geoms: &[CellGeom], material: &SubElementField,
-        lay: &ElementLayout, ke: &mut [f64]) -> Result<()>;                // ∫ Bᵀ D B
-    fn element_mass(&self, geoms: &[CellGeom], material: &SubElementField,
-        lay: &ElementLayout, ke: &mut [f64]) -> Result<()>;                // ∫ ρ Nᵀ N
-    fn element_geometric(&self, geoms: &[CellGeom], material: &SubElementField,
-        lay: &ElementLayout, state: &SubElementField, ke: &mut [f64]) -> Result<()>;  // ∫ Gᵀ σ̂ G
+    // Les matrices calculées maille par maille, et le layout de chacune :
+    fn matrices(&self) -> &'static [MatrixKind] { &[] }
+    fn layout(&self, kind: MatrixKind, galerkin: MatrixLayout) -> MatrixLayout { galerkin }
+    // La matrice `kind` d'une maille, pure et séquentielle : la physique fait
+    // le `match` sur `kind` et appelle son noyau. Défaut : une erreur qui
+    // nomme la physique :
+    fn element_matrix(&self, kind: MatrixKind, geoms: &[CellGeom],
+        material: &SubElementField, lay: &ElementLayout,
+        inputs: &KernelState, ke: &mut [f64]) -> Result<()> { /* erreur */ }
+    // Le bloc entre les deux maillages d'une interface (défaut : erreur) :
     fn coupling_element(&self, kind: MatrixKind, row_geoms: &[CellGeom],
         col_geoms: &[CellGeom], material: &SubElementField,
-        lay: &ElementLayout, ke: &mut [f64]) -> Result<()>;                // interface
+        lay: &ElementLayout, ke: &mut [f64]) -> Result<()> { /* erreur */ }
+    // Physique linéaire sans noyau de tangente (ou contrainte) : sa tangente
+    // EST sa raideur. Défaut : vrai s'il tient des relations :
+    fn tangent_is_stiffness(&self) -> bool { self.relations().is_some() }
+    // Les blocs tels que l'assembleur les consomme. Défaut : la règle
+    // commune ; seule l'interface la redéfinit :
+    fn contributions(&self, kind: MatrixKind) -> Result<Vec<Contribution>> { /* règle commune */ }
+
+    // Forces internes f = ∫ Bᵀ σ, le transposé de B. `lay` et `mat` disent où
+    // chaque composante lue se trouve dans l'état et dans le matériau :
+    fn internal_force_reads(&self) -> Vec<String> { Vec::new() }
+    fn internal_force_element(&self, geoms: &[CellGeom], stress: &SubElementField,
+        lay: &[u32], material: &SubElementField, mat: &[u32],
+        fe: &mut [f64]) -> Result<()> { /* erreur */ }
+    // Ce à quoi le terme applique son Bᵀ quand il n'a pas de loi (défaut : le
+    // primal interpolé aux points de Gauss) :
+    fn residual_input(&self, subfespace: &Handle<SubFiniteElementSpace>,
+        solution: &NodeField) -> Result<Handle<SubElementField>> { /* interpolation */ }
+    // Ce que les forces internes intègrent. Défaut : la règle commune ;
+    // seule l'interface la redéfinit :
+    fn internal_force_contribution(&self) -> Vec<ResidualContribution> { /* règle commune */ }
+
+    // Ce que le terme pose au second membre, et son noyau par maille :
+    fn load(&self) -> Load { Load::None }
+    fn external_force_element(&self, geoms: &[CellGeom], material: &SubElementField,
+        lay: &ElementLayout, fe: &mut [f64]) -> Result<()> { /* erreur */ }
 }
 
-// Une LOI évaluée en chaque point de Gauss.
-pub trait Behavior: Domain {
-    fn behavior_fespace(&self) -> Handle<SubFiniteElementSpace>;
-    fn behavior_output_components(&self) -> Vec<String>;
-    // Ce que le noyau lit, dans l'ordre de ses indices :
-    fn deformation_reads(&self) -> Vec<String>;
-    // Et le `B` qui le produit depuis la solution — `Deformation(mesure)`,
-    // `Gradient`, `Value`, `Beam`, `Shell(formulation)` ; `strain` l'exécute :
-    fn strain_operator(&self) -> StrainOperator;
-    fn state_reads(&self) -> Vec<String> { Vec::new() }
-    fn zone_layout(&self, deformation: &SubElementField, prev: &SubElementField,
-        material: &SubElementField) -> Result<ZoneLayout> { /* fourni */ }
-    // L'état au repos, et la question « cette loi exige-t-elle un pas de
-    // temps ? » — posées une fois, pas au point de Gauss :
-    fn initial_state(&self, material: &SubElementField) -> Result<SubElementField> { /* des zéros */ }
-    fn requires_dt(&self) -> bool { false }
-    fn elastic_operator(&self) -> Option<(&Continuum, MaterialSymmetry)> { None }
-    // Ce que coûtera la tangente : forme fermée ou différences finies :
-    fn tangent_source(&self) -> TangentSource { TangentSource::Analytic }
-    // La loi de comportement en UN point de Gauss, montage incrémental A → B.
-    // Chaque entrée est LA LIGNE de ce point, empruntée au tampon du champ ;
-    // `lay` dit où chaque composante s'y trouve (résolu une fois par zone) :
-    fn integrate_point(&self, geom: &CellGeom, g: usize, lay: &ZoneLayout,
-        deformation: &[f64], prev: &[f64], material: &[f64],
-        dt: f64, out: &mut [f64]) -> Result<()>;
-    fn integrate_behavior(&self, deformation: &Handle<SubElementField>,
-        prev: &Handle<SubElementField>, material: &Handle<SubElementField>,
-        dt: f64) -> Result<SubElementField> { /* fourni : résout la zone, pilote integrate_point */ }
-    // La tangente cohérente — défaut qui échoue :
-    fn tangent_point(&self, geom: &CellGeom, g: usize, lay: &ZoneLayout,
-        deformation: &[f64], prev: &[f64], material: &[f64], dt: f64,
-        d: &mut [[f64; 6]; 6]) -> Result<()>;                                // D_alg en un point
-    fn element_tangent(&self, geoms: &[CellGeom], lay: &ZoneLayout,
-        deformation: &SubElementField, prev: &SubElementField,
-        material: &SubElementField, dt: f64, ke: &mut [f64]) -> Result<()>;  // ∫ Bᵀ D_alg B
+pub enum Load {
+    None,                // rien : tout le terme répond aux inconnues
+    Cells,               // une densité intégrée maille par maille par external_force_element
+    Literal(NodeField),  // un champ que le terme a rempli lui-même (le −g du contact)
 }
 ```
 
-Les deux capacités `Domain` et `Behavior` portent chacune une voie, et elles ont
-la même forme : la physique déclare ce qu'elle lit, la zone le traduit en
-positions une fois, le noyau indexe. Un noyau ne compare jamais un nom de
-composante.
+**Pourquoi un noyau absent est une erreur, et pas une matrice nulle.** Les
+règles n'appellent un noyau que pour ce que la physique déclare :
+`element_matrix` pour un genre de `matrices()`, `external_force_element` quand
+`load()` vaut `Cells`. On ne rencontre donc cette erreur que si une physique
+déclare une matrice sans écrire son noyau. Une matrice nulle passerait sans
+rien dire (une masse oubliée donne des fréquences fausses) ; l'erreur nomme la
+physique au premier assemblage.
+
+**`contributions` et `internal_force_contribution` restent dans le trait**, avec
+la règle commune pour défaut, parce qu'une seule physique la change :
+l'interface (`InterfaceTransfer`) intègre sur deux faces, avec un bloc par côté
+et deux blocs de couplage. Plutôt qu'une question de plus au trait pour cette
+seule physique, elle décrit ses blocs elle-même. La règle commune des blocs,
+dans cet ordre :
+
+- un terme qui tient des relations : leurs blocs `C` / `Cᵀ`, à la raideur
+  seulement ;
+- un genre de `matrices()` : un bloc calculé maille par maille, sur le layout
+  que rend `SubModel::matrix_layout` ;
+- une tangente demandée à une physique qui a une raideur, sans noyau de
+  tangente ni tangente égale à sa raideur : une erreur ;
+- sinon, rien.
+
+### Le layout de Galerkin, et `layout`
+
+La règle `SubModel::matrix_layout(kind)` construit le layout d'un genre de
+`matrices()` : l'espace `fespace()`, les `dual_vars()` en lignes, les
+`primal_vars()` en colonnes. C'est le layout **de Galerkin**, que la plupart des
+physiques gardent tel quel. Deux le changent selon la matrice, en
+redéfinissant `layout(kind, galerkin)` à partir de celui-là :
+
+- le fluide acoustique : la raideur porte sur `p` seul, la masse sur `p` et
+  `phi` ;
+- la coque : la raideur ajoute l'espace de cisaillement à ses espaces, et la
+  masse ne porte que sur les trois translations.
+
+### Le trait `BehaviorSubModel` : une loi au point de Gauss
+
+Une physique qui a une loi évaluée en chaque point de Gauss implémente aussi
+`BehaviorSubModel`, et la rend par `as_behavior()`. Un transfert de bord intègre
+`∫ h NᵀN` sur son espace sans avoir de loi : il ne l'implémente pas.
+
+```text
+pub trait BehaviorSubModel: Sync {
+    // Le `B` qui produit l'entrée de la loi depuis la solution —
+    // `Deformation(mesure)`, `Gradient`, `Value`, `Beam`, `Shell(formulation)` ;
+    // `element_field.strain` l'exécute :
+    fn strain_operator(&self) -> StrainOperator;
+    // Ce que la loi lit dans l'état de fin de pas, dans l'ordre de ses indices :
+    fn deformation_reads(&self) -> Vec<String>;
+    // Ce qu'elle écrit : l'état en fin de pas :
+    fn behavior_output_components(&self) -> Vec<String>;
+    // Ce qu'elle relit dans l'état de début de pas (défaut : rien) :
+    fn state_reads(&self) -> Vec<String> { Vec::new() }
+    // L'état au repos, et la question « cette loi exige-t-elle un pas de
+    // temps ? », posées une fois, pas au point de Gauss :
+    fn initial_state(&self, material: &SubElementField) -> Result<SubElementField> { /* des zéros */ }
+    fn requires_dt(&self) -> bool { false }
+    // Le continuum dont les opérateurs élastiques lisent le `D` :
+    fn elastic_operator(&self) -> Option<&Continuum> { None }
+    // Ce que coûtera la tangente : forme fermée ou différences finies :
+    fn tangent_source(&self) -> TangentSource { TangentSource::Analytic }
+    // La loi en UN point de Gauss, du début du pas (`start`) à sa fin (`end`).
+    // Chaque entrée est la ligne de ce point, empruntée au tampon du champ ;
+    // `lay` dit où chaque composante s'y trouve (résolu une fois par zone) :
+    fn integrate_point(&self, geom: &CellGeom, g: usize, lay: &ZoneLayout,
+        start: &[f64], end: &[f64], material: &[f64],
+        dt: f64, out: &mut [f64]) -> Result<()>;
+    // La tangente cohérente en un point. Défaut : une erreur :
+    fn tangent_point(&self, geom: &CellGeom, g: usize, lay: &ZoneLayout,
+        start: &[f64], end: &[f64], material: &[f64], dt: f64,
+        d: &mut [[f64; 6]; 6]) -> Result<()> { /* erreur */ }
+}
+
+// Les règles d'une loi, écrites une fois et compilées pour chaque physique.
+// L'implémentation générique est la seule : une physique qui écrirait la
+// sienne entrerait en conflit avec elle, et ne compilerait pas.
+pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
+    fn zone_layout(&self, start: &SubElementField, end: &SubElementField,
+        material: &SubElementField) -> Result<ZoneLayout> { /* … */ }
+    fn integrate_behavior(&self, start: &Handle<SubElementField>,
+        end: &Handle<SubElementField>, material: &Handle<SubElementField>,
+        dt: f64) -> Result<SubElementField> { /* résout la zone, pilote integrate_point */ }
+}
+impl<T: BehaviorSubModel + SubModelKind> BehaviorRules for T {}
+```
+
+**Pourquoi `integrate_behavior` n'est pas une règle de l'énum comme les
+autres.** Écrite dans l'énum, elle ne verrait la loi qu'à travers un `&dyn
+BehaviorSubModel` : l'appel à `integrate_point` passerait par la table
+virtuelle en chaque point de Gauss, et le compilateur ne pourrait pas l'insérer
+dans la boucle. `BehaviorRules` la compile pour chaque physique, où la loi a son
+type exact : l'appel en chaque point est direct, et le seul appel virtuel est
+l'entrée dans `integrate_behavior`, une fois par zone.
+
+### Deux voies de lecture, une même forme
+
+La voie du point de Gauss et celle de la matrice ont la même forme : la
+physique déclare ce qu'elle lit, la zone le traduit en positions une fois, le
+noyau indexe. Un noyau ne compare jamais un nom de composante.
 
 | | déclare | résout (1× par zone) | consomme |
 |---|---|---|---|
-| voie **point de Gauss** (`Behavior`) | `deformation_reads` / `state_reads` / `material_components` | `zone_layout` → `ZoneLayout` | `integrate_point`, `tangent_point` |
-| voie **matrice** (`Domain`) | `material_components` / `element_state_reads` | `element_layout` → `ElementLayout` | `element_matrix`, `element_mass`, `element_geometric`, `coupling_element` |
+| voie **point de Gauss** (`BehaviorSubModel`) | `deformation_reads` / `state_reads` / `material_components` | `zone_layout` → `ZoneLayout` | `integrate_point`, `tangent_point` |
+| voie **matrice** (`SubModelKind`) | `material_components` / `element_state_reads` | la règle `element_layout` de `SubModel` → `ElementLayout` | `element_matrix`, `coupling_element` |
 
-Conséquences pratiques — pour donner une capacité à une physique, implémenter le
-sous-trait **et** redéfinir la méthode d'accès correspondante pour rendre
-`Some(self)` :
+Conséquences pratiques :
 
-- **Domaine** (physique sur une région) : `impl Domain` + `as_domain()`. Déclarer
-  `material_fespace()` (+ `material_components()`) — l'assembleur
-  (`src/ops/matrix.rs`) sélectionne et valide le `SubElementField`
-  automatiquement — et les noyaux de matrice qu'on a. Tous sont **fournis** et
-  échouent par défaut : une physique peut intégrer sans produire de matrice d'un
-  genre donné, voire aucune.
-- **Comportement** (une loi au point) : `impl Behavior` + `as_behavior()`.
-  Déclarer `behavior_fespace()` + `behavior_output_components()` +
-  `deformation_reads()` + `strain_operator()` (quel producteur géométrique
-  fabrique cette entrée depuis la solution : c'est ce qu'exécute
-  `element_field::strain`) + `integrate_point(...)`, la loi de constitution **en
-  un point de Gauss**. `integrate_behavior` est **fourni** : il résout la zone, puis
-  pilote ce noyau en parallèle sur toutes les cellules. Un élément linéaire en a
-  bien une, simplement triviale (`N = E·A·ε`) ; un transfert de bord, lui, n'en a
-  pas — son `h·a` est le coefficient de son propre opérateur appliqué en un
-  point, et son résidu suit de l'opérateur.
+- **Un terme intégré sur un espace EF** : `fespace()` rend son sous-espace —
+  l'assembleur (`src/ops/matrix.rs`) y sélectionne et valide le
+  `SubElementField` de matériau d'après `material_components()` —, `matrices()`
+  dit quelles matrices il calcule, et `element_matrix` fait le `match` sur le
+  genre :
+
+  ```text
+  fn element_matrix(&self, kind: MatrixKind, geoms: &[CellGeom], material: &SubElementField,
+                    lay: &ElementLayout, inputs: &KernelState, ke: &mut [f64]) -> Result<()> {
+      match (kind, inputs) {
+          (MatrixKind::Stiffness, _) => self.element_stiffness(&geoms[0], material, lay, ke),
+          (MatrixKind::Mass, _) => self.element_mass(&geoms[0], material, lay, ke),
+          (MatrixKind::Geometric, KernelState::State(state)) => {
+              self.element_geometric(&geoms[0], lay, state, ke)
+          }
+          (kind, _) => Err(no_kernel(self.label(), kind)),
+      }
+  }
+  ```
+
+  Le `match` a lieu une fois par maille, et toutes les mailles d'une zone
+  prennent la même branche.
+- **Une loi au point** : `impl BehaviorSubModel`, et `as_behavior()` qui rend
+  `Some(self)`. Déclarer `behavior_output_components()`, `deformation_reads()`,
+  `strain_operator()` (quel producteur géométrique fabrique l'entrée depuis la
+  solution : c'est ce qu'exécute `element_field::strain`) et
+  `integrate_point(...)`, la loi **en un point de Gauss**. `integrate_behavior`
+  est **fourni** par `BehaviorRules` : il résout la zone, puis pilote ce noyau en
+  parallèle sur toutes les mailles. Un élément linéaire a bien une loi,
+  simplement triviale (`N = E·A·ε`) ; un transfert de bord, lui, n'en a pas —
+  son `h·a` est le coefficient de son propre opérateur appliqué en un point, et
+  son résidu suit de l'opérateur.
 
   **Une convention fixe la forme de la loi** : la contrainte en B est le
   matériau de B appliqué à la déformation élastique de B,
@@ -375,47 +408,85 @@ sous-trait **et** redéfinir la méthode d'accès correspondante pour rendre
   autre ordre est refusé avec un message qui nomme le champ et l'écart. Les
   branchements qui restent sont ceux de la physique.
 
-  **La modélisation, elle, ne s'écrit pas ici.** Une physique du continu tient
-  un `Continuum` (`src/models/continuum/`) au lieu de redéclarer sa géométrie :
-  il porte le sous-espace EF, la dimension et la cinématique,
-  valide les trois cohérences à la construction (élément solide et non variété
-  plongée, cinématique possible dans cet espace, accord géométrie ↔
-  axisymétrie), et fournit les noyaux `element_stiffness`, `element_mass`,
-  `element_geometric` et `element_tangent_of` ainsi que la nomenclature Voigt.
-  Élasticité, plasticité et endommagement s'en servent toutes trois — c'est ce
-  qui rend le produit *modélisation × loi* réel plutôt qu'une délégation d'une
-  physique vers sa voisine.
+  **La modélisation, elle, ne s'écrit pas ici.** Une loi du continu est une loi
+  de `Continuum` (`src/models/continuum/`) : il porte le sous-espace EF, la
+  cinématique, la mesure de déformation et la symétrie des constantes
+  élastiques, valide leurs cohérences à la construction (élément solide et non
+  variété plongée, cinématique possible dans cet espace, accord géométrie ↔
+  axisymétrie, symétrie lue par la loi), et fournit ses noyaux ainsi que la
+  nomenclature Voigt. Voir [Une physique, plusieurs
+  variantes](#une-physique-plusieurs-variantes).
 - **Contrainte** (multiplicateurs de Lagrange) : pas de struct à écrire. Une
   contrainte est une fonction qui construit un `Relations` (voir
   [plus bas](#une-contrainte--une-fonction-qui-écrit-des-relations)) ; un
   sous-modèle qui en tient un, comme `Contact`, redéfinit `relations()` pour le
   rendre. `SubModel::multiplier_nodes()` et `SubModel::multiplier_mesh()` en
   découlent.
-- **Terme de masse, raideur géométrique, tangente cohérente** : déclarer le
-  `*_layout` correspondant et écrire le noyau `element_*` (voir ci-dessous).
+- **Terme de masse, raideur géométrique, tangente cohérente** : l'ajouter à
+  `matrices()` et écrire sa branche d'`element_matrix` (voir ci-dessous).
 - **Tangente d'une physique linéaire** : pas de noyau à écrire. Déclarer
   `tangent_is_stiffness()` à `true` suffit, et une demande de tangente assemble
   alors la raideur de ce sous-modèle, exactement. C'est le cas de la conduction,
   de Fick, des échanges, des barres, poutres et coques, et de toutes les
   contraintes, dont les relations sont linéaires. Une physique qui ne déclare ni
-  ceci ni `tangent_layout` fait **échouer** la tangente : un bloc nul ferait
-  diverger le Newton loin de la cause.
+  ceci ni `Tangent` dans ses `matrices()` fait **échouer** la tangente : un bloc
+  nul ferait diverger le Newton loin de la cause.
 
-Un sous-modèle de **relations** n'implémente ni `Domain` ni `Behavior` : il n'a
-pas d'`element_matrix` — leur absence est un **fait de compilation**, pas une
-erreur à l'exécution. Ses blocs, sa tangente et ses forces internes sortent
-des défauts que `relations()` déclenche.
+Un sous-modèle de **relations** n'a ni espace EF ni loi : il ne déclare aucune
+matrice, et ses blocs, sa tangente et ses forces internes sortent des défauts
+que `relations()` déclenche.
+
+### Une physique, plusieurs variantes
+
+Quand plusieurs physiques ont le même opérateur `B`, les mêmes inconnues et les
+mêmes noyaux de maille, elles forment une seule variante de `SubModel`. Ce qui
+les distingue décide de la forme :
+
+- **Si elles diffèrent par le code de la loi au point**, une struct tient le
+  milieu et un énum tient la loi. C'est `Continuum` : il tient l'espace, la
+  cinématique, la mesure, la symétrie des constantes élastiques, et une `Law`
+  — `Law::Elastic`, `Law::Plastic` ou `Law::Damage`. Chaque famille répond au
+  continuum par le trait interne `LawKind` : son nom, ses constantes, son état,
+  les symétries qu'elle accepte, son intégration et sa tangente au point. Au
+  point de Gauss, `Continuum` fait un `match` sur la famille, pour que le noyau
+  de la loi soit appelé directement.
+- **Si elles ne diffèrent que par des données** (des noms, des coefficients,
+  un paramètre), une struct tient le milieu et ces données, sans trait de plus.
+  C'est `ScalarDiffusion`, qui tient une `Quantity` — la chaleur (`T`, `q`, `k`,
+  une capacité `rho · cp`) ou une espèce (`c_<s>`, `j_<s>`, `D_<s>`, une capacité
+  `poro`) —, et `Beam`, dont le booléen `shear` dit si la section se déforme en
+  cisaillement : Bernoulli est Timoshenko avec `Φ = 0`.
+
+`label()` rend toujours le nom de la physique (`"HeatConduction"`, `"Fick"`,
+`"Elasticity"`, `"Bernoulli"`…), et chaque opérateur garde son nom, en Rust
+comme en Python.
+
+### Les calculs communs : `models::kernel`
+
+Toutes les matrices de maille ont la forme `∫ Bᵀ D B`, tous les résidus la
+forme `∫ Bᵀ σ`. Pour `B = N` et `B = ∇N`, le calcul est écrit une fois, dans
+une fonction de `models::kernel` que les physiques appellent avec leur
+coefficient :
+
+| fonction | ce qu'elle ajoute | appelée par |
+|---|---|---|
+| `value_matrix(geom, c, ke)` | `∫ Nᵢ c Nⱼ` | capacités et masses, échanges, rayonnement, fluide acoustique |
+| `value_vector(geom, s, fe)` | `∫ s_v Nᵢ` | forces internes des échanges, du rayonnement et du fluide acoustique ; charge répartie |
+| `gradient_matrix(geom, k, ke)` | `∫ ∇Nᵢᵀ K ∇Nⱼ` | conduction et Fick, fluide acoustique, raideur géométrique du continuum |
+| `gradient_vector(geom, q, fe)` | `∫ q · ∇Nᵢ` | forces internes de la conduction et de Fick, opérateur `divergence` |
+
+Le coefficient est une fonction du point de Gauss `g` : un appelant qui lit un
+champ passe `|g| champ.row(geom.cell, g)[lay[k] as usize]`.
 
 ### La nature : `physics()`
 
 `physics()` rend une **slice constante** de `Physics` (`Mechanical`, `Thermal`,
 `Constraint`, `Other`, `Diffusion`, `Radiation`, `Contact`) : la classification
-grossière de la physique, indépendante des capacités `Domain` / `Behavior` et
-des relations. Elle est **requise** — chaque physique déclare sa nature à son
+grossière de la physique, indépendante de sa loi et de ses relations. Elle est **requise** — chaque physique déclare sa nature à son
 site de définition, une physique couplée en déclarant plusieurs. Cette
 information voyage avec chaque bloc assemblé jusqu'à la `SubMatrix`, et
 alimente les sélecteurs `Model::filter` / `Matrix::filter`, qui retiennent un
-bloc par **appartenance**. Un `HeatConduction` rend `&[Physics::Thermal]`, des
+bloc par **appartenance**. La conduction rend `&[Physics::Thermal]`, des
 relations sur `T` `&[Physics::Constraint, Physics::Thermal]`.
 
 ### Un genre de matrice = un layout + un noyau
@@ -427,19 +498,18 @@ L'assemblage ne dépend pas du genre de matrice. L'énum `MatrixKind`
 tourner **la même machinerie** — recette, dispersion par coloration, cache de
 motif creux par genre — avec un noyau élémentaire différent :
 
-| `MatrixKind` | intégrale | layout | noyau |
-|---|---|---|---|
-| `Stiffness` | `∫ Bᵀ D B` | `stiffness_layout` | `element_matrix` |
-| `Mass` | `∫ ρ Nᵀ N` | `mass_layout` | `element_mass` |
-| `Geometric` | `∫ Gᵀ σ̂ G` | `geometric_layout` | `element_geometric` |
-| `Tangent` | `∫ Bᵀ D_alg B` | `tangent_layout` | `element_tangent` |
+| `MatrixKind` | intégrale | ce que reçoit `element_matrix` |
+|---|---|---|
+| `Stiffness` | `∫ Bᵀ D B` | `KernelState::MaterialOnly` |
+| `Mass` | `∫ ρ Nᵀ N` | `KernelState::MaterialOnly` |
+| `Geometric` | `∫ Gᵀ σ̂ G` | `KernelState::State` : la contrainte courante |
+| `Tangent` | `∫ Bᵀ D_alg B` | `KernelState::Behavior` : les deux états du pas |
 
-Ajouter un terme à une physique, c'est donc **deux méthodes** : le `*_layout`
-(souvent le même que celui de la raideur — mêmes espaces EF, mêmes
-variables : seul le noyau diffère) et le `element_*`. Une physique sans
-terme d'un genre ne redéfinit rien : son layout reste `None`, elle ne contribue
-pas, et `ops::matrix::mass(...)` sur un modèle qui la contient l'ignore
-simplement. Côté opérateurs, un point d'entrée par genre —
+Ajouter un terme à une physique, c'est donc **deux lignes** : son genre dans
+`matrices()`, et sa branche dans `element_matrix`. Le layout est celui de
+Galerkin, sauf si `layout(kind, galerkin)` le change. Une physique sans terme
+d'un genre ne le déclare pas : elle ne contribue pas, et
+`ops::matrix::mass(...)` sur un modèle qui la contient l'ignore simplement. Côté opérateurs, un point d'entrée par genre —
 `ops::matrix::{stiffness, mass, geometric, tangent}`, plus `lump` qui condense
 une masse — les quatre premiers adossés au même `assemble_kind`.
 
@@ -451,7 +521,7 @@ La **tangente**, elle, ne reçoit aucun champ d'état préparé : `D_alg` est é
 `integrate_point`, et seulement quand on appelle `ops::matrix::tangent`.
 L'intégration du comportement ne paie donc jamais une tangente qu'on ne
 demande pas, et aucun champ de modules (6 à 21 réels par point) n'est stocké.
-`Behavior::tangent_source()` dit d'avance ce qu'elle coûtera : `Analytic` pour
+`BehaviorSubModel::tangent_source()` dit d'avance ce qu'elle coûtera : `Analytic` pour
 une forme fermée, `Numerical` pour une dérivée par différences centrées, soit
 douze retours radiaux par point de Gauss.
 
@@ -459,14 +529,12 @@ douze retours radiaux par point de Gauss.
 
 `ops::node_field::internal_forces` lit la recette de chaque sous-modèle,
 `internal_force_contribution()` : par défaut un
-`ResidualContribution::Computed` sur le `stiffness_layout`, dont le noyau est
+`ResidualContribution::Computed` sur le layout de la raideur, dont le noyau est
 `internal_force_element`, piloté en parallèle sur les espaces EF du layout et
-dispersé aux nœuds du premier. Le noyau élémentaire par défaut est celui de
-la mécanique des milieux continus — `f_{i,a} = Σ_g Σ_b (∂N_i/∂x_b) σ_ab`, lu en
+dispersé aux nœuds du premier. Chaque physique qui a une raideur écrit ce
+noyau ; celui du continuum est `f_{i,a} = Σ_g Σ_b (∂N_i/∂x_b) σ_ab`, lu en
 nommage Voigt (`sigma_xx`, `sigma_xy`, …), terme de cerceau compris en
-axisymétrie. Une physique dont le dual n'est **pas** un vecteur déplacement
-(thermique, barre, poutre, coque, échange) redéfinit `internal_force_element`.
-Un sous-modèle qui tient des relations déclare, par défaut,
+axisymétrie. Un sous-modèle qui tient des relations déclare, par défaut,
 `ResidualContribution::Relations` : ses relations, appliquées à la solution
 courante. Pour une loi linéaire, le résultat vaut
 `K·u`.
@@ -483,30 +551,29 @@ Le noyau reçoit la géométrie, l'**état** et le matériau. Le `B` d'un contin
 est le gradient symétrique, il ignore tout module ; un échange, lui, lit son
 coefficient `h` dans le matériau. Une physique dont le `B` dépend d'une
 grandeur dérivée du matériau la fait porter par son état :
-[`Timoshenko`](mecanique/timoshenko.md) ajoute `Φ` (`phi`, ou `phi_y` et `phi_z`
-en 3-D) aux efforts de son comportement, parce que le résidu le relit à
-**chaque** itération de Newton.
+la poutre de [Timoshenko](mecanique/timoshenko.md), un `Beam` avec cisaillement,
+ajoute `Φ` (`phi`, ou `phi_y` et `phi_z` en 3-D) aux efforts de son
+comportement, parce que le résidu le relit à **chaque** itération de Newton.
 
 ### Le parallélisme est gratuit (et invisible)
 
 Les noyaux qu'une physique écrit — `integrate_point` (un point de Gauss),
-`element_matrix`, `element_mass`, `element_geometric` (la matrice élémentaire
-d'une cellule), `internal_force_element` — sont **séquentiels et purs** : ils ne
+`element_matrix` (la matrice élémentaire d'une maille), `internal_force_element`
+— sont **séquentiels et purs** : ils ne
 voient ni rayon, ni un handle, ni un verrou. Les *drivers* de `models::kernel`
 portent la parallélisation et le zéro-copie au-dessus d'eux. Voir
 [Parallélisme](developper/parallelisme.md).
 
-Concrètement, une physique de continuum déclare son layout (espaces EF,
-variables, ordre des DDL) : le défaut de `contributions()` en tire une
-`Contribution::Computed`, et l'assembleur global bâtit un bloc **calculé** puis
-disperse le noyau élémentaire directement dans le CSR, en parallèle par
-coloration des cellules — sans construire de matrice COO intermédiaire. La voie
-**littérale** (`build_stiffness_blocks`) est le second défaut du trait, dérivée
-du même couple `stiffness_layout` + `element_matrix` via `kernel::assemble_block`
-; elle sert de référence d'équivalence dans les tests et de voie de secours pour
-un sous-modèle sans layout, mais une physique volumique ne l'écrit pas.
+Concrètement, une physique de continuum déclare ses `matrices()` : le défaut de
+`contributions()` en tire une `Contribution::Computed` sur le layout de chacune,
+et l'assembleur global bâtit un bloc **calculé** puis disperse le noyau
+élémentaire directement dans le CSR, en parallèle par coloration des cellules —
+sans construire de matrice COO intermédiaire. La voie **littérale**, la règle
+`stiffness_blocks` de `SubModel`, remplit le bloc de raideur par le même
+`element_matrix` via `kernel::assemble_block` ; elle sert de référence
+d'équivalence dans les tests, et une physique ne l'écrit pas.
 
-Un sous-modèle qui tient des relations (aucun layout, rien d'intégré sur une
+Un sous-modèle qui tient des relations (aucune matrice, rien d'intégré sur une
 cellule) passe par le défaut de `contributions()` : `Vec::new()` pour tout
 genre autre que `Stiffness`, et ses blocs C / Cᵀ en `Contribution::Literal`
 pour celui-là — l'assembleur reste sans aucun cas particulier « contrainte ».
@@ -625,16 +692,17 @@ méthode de trait.
 
 ### Le comportement : le montage incrémental A → B
 
-`integrate_point` intègre le pas **A → B** en un point de Gauss :
+`integrate_point` intègre le pas **A → B** en un point de Gauss, entre deux
+états, dans cet ordre :
 
-- `deformation` — la cinématique de **fin de pas** ε(B), produite par
-  l'opérateur que désigne `strain_operator` : `deformation`, `gradient`,
-  `interp_to_gauss`, `beam_deformation` ou `shell_deformation` ;
-- `prev` — l'**état convergé au début du pas** A : le flux/contrainte σ(A), les
+- `start` — l'**état convergé au début du pas** A : le flux/contrainte σ(A), les
   variables internes en A, et pour les lois incrémentales la cinématique
   ε(A). Il existe toujours : au premier pas, c'est l'état de repos que fabrique
   `initial_state` (zéro partout, sauf ce que la loi fait partir d'une constante
   du matériau) ;
+- `end` — l'état de **fin de pas**, où la loi lit sa cinématique ε(B),
+  produite par l'opérateur que désigne `strain_operator` : `deformation`,
+  `gradient`, `interp_to_gauss`, `beam_deformation` ou `shell_deformation` ;
 - `material` — les données matériau du point, vides pour une physique qui n'en
   déclare pas ;
 - `dt` — l'incrément de temps, `0.0` pour une loi indépendante du temps ; une
@@ -643,7 +711,7 @@ méthode de trait.
 
 Le noyau écrit dans `out` les composantes déclarées par
 `behavior_output_components()` : l'état matériau en B — σ(B), les variables
-internes en B, et l'éventuelle ε(B) recopiée. La sortie devient le `prev` du
+internes en B, et l'éventuelle ε(B) recopiée. La sortie devient le `start` du
 pas suivant. La tangente cohérente n'y est pas : `tangent_point` l'évalue au
 point, à la demande de `matrix.tangent`.
 
@@ -662,20 +730,16 @@ opérateur.
 ```text
 #[derive(Serialize, Deserialize)]
 pub enum SubModel {
-    HeatConduction(heat_conduction::HeatConduction),
+    ScalarDiffusion(ScalarDiffusion),
     BoundaryTransfer(boundary_transfer::BoundaryTransfer),
-    Relations(relations::Relations),
+    Relations(Relations),
     Contact(contact::Contact),
     Truss(truss::Truss),
-    Elasticity(elasticity::Elasticity),
-    Plasticity(plasticity::Plasticity),
-    Damage(damage::Damage),
-    Timoshenko(timoshenko::Timoshenko),
+    Continuum(Continuum),
+    Beam(Beam),
     // Les nouvelles variantes vont en fin de liste : bincode écrit l'indice.
-    Fick(fick::Fick),
     InterfaceTransfer(interface_transfer::InterfaceTransfer),
     Radiation(radiation::Radiation),
-    Bernoulli(bernoulli::Bernoulli),
     Shell(shell::Shell),
     Flux(flux::Flux),
     AcousticFluid(acoustic_fluid::AcousticFluid),
@@ -685,7 +749,7 @@ pub enum SubModel {
 impl SubModel {
     pub fn as_kind(&self) -> &dyn SubModelKind {
         match self {
-            SubModel::HeatConduction(p) => p,
+            SubModel::ScalarDiffusion(p) => p,
             SubModel::BoundaryTransfer(p) => p,
             // une ligne par variante, dans le même ordre
             SubModel::Flux(p) => p,
@@ -694,19 +758,21 @@ impl SubModel {
 }
 ```
 
-`Debug`, `Display`, `Dump`, les méthodes déléguantes de `SubModel` et
-l'assembleur appellent tous `self.as_kind().<méthode>()` — ils sont
-écrits une fois pour toutes.
+`Debug`, `Display`, `Dump`, les règles de `SubModel` et l'assembleur
+appellent tous `self.as_kind().<méthode>()` — ils sont écrits une fois pour
+toutes. `Dump` et `Display` écrivent l'en-tête et les lignes communes autour
+de `detail()`, ce que la physique ajoute entre parenthèses.
 
 ## Ce qui est générique (rien à toucher)
 
 - `src/ops/matrix.rs` : `stiffness()` / `mass()` / `geometric()` / `tangent()`
-  délèguent tous à `assemble_kind()`, qui boucle sur `contributions(kind, …)` et
-  pilote le matériau via `as_domain()` (`Domain`). Aucun `match` par variante.
+  délèguent tous à `assemble_kind()`, qui boucle sur `contributions(kind)` et
+  sélectionne le matériau sur `fespace()`. Aucun `match` par variante.
 - `src/ops/element_field/behavior.rs` et `material_field.rs`, avec leur wrapper
   `src/py/ops/element_field.rs`.
-- `src/ops/node_field/internal_forces.rs` et `external_forces.rs` : passent par
-  `internal_force_contribution()` et `external_force_contribution()`.
+- `src/ops/node_field/internal_forces.rs` et `external_forces.rs` : les règles
+  `internal_forces` et `external_forces` de `SubModel`, qui passent par
+  `internal_force_contribution()` et `load()`.
 - `src/py/ops/matrix.rs` : les assembleurs délèguent à `model.inner`.
 
 ## Pour finir
@@ -735,10 +801,10 @@ n'est modifiée. Un enum où chaque méthode ferait son propre `match` forcerait
 lui, à éditer chacune de ces méthodes à chaque physique ajoutée.
 
 La même propriété tient sur l'autre axe : un **genre de matrice** est une
-variante de `MatrixKind`, avec sa méthode de layout et son noyau dans les
-traits, son point d'entrée dans `ops::matrix`, et un `*_layout` et un
-`element_*` par physique concernée — le cache de motif et la dispersion ne font
-pas de cas par genre.
+variante de `MatrixKind`, avec son point d'entrée dans `ops::matrix`, et, par
+physique concernée, sa place dans `matrices()` et sa branche
+d'`element_matrix` — le cache de motif et la dispersion ne font pas de cas
+par genre.
 
 ### Pourquoi garder l'enum (et pas `Box<dyn SubModelKind>`)
 
@@ -774,9 +840,10 @@ l'opérateur (`flux`), `<Nom>` celui de la struct et de la variante (`Flux`).
 - [ ] Créer le fichier de la physique et y définir la struct `<Nom>` et son
   constructeur `new(...)` (`src/models/<nom>.rs`).
 - [ ] Implémenter `SubModelKind` pour `<Nom>` : ses variables, sa nature, son
-  affichage, ses layouts (`src/models/<nom>.rs`).
-- [ ] Implémenter ses capacités (`Domain`, `Behavior`) et les rendre par
-  `as_domain()` / `as_behavior()` (`src/models/<nom>.rs`).
+  espace (`fespace`), ses matrices et leur noyau (`matrices`, `element_matrix`)
+  (`src/models/<nom>.rs`).
+- [ ] Si elle a une loi au point, implémenter `BehaviorSubModel` et la rendre
+  par `as_behavior()` (`src/models/<nom>.rs`).
 - [ ] Écrire ses tests (`src/models/<nom>.rs`).
 - [ ] Déclarer son opérateur avec `physics_operator!` (`via SubModel::<nom>`),
   avec sa doc Rust et sa docstring Python (`src/models/<nom>.rs`).

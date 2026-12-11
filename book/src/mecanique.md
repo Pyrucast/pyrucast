@@ -53,7 +53,7 @@ est rangé dans `eps_xy`.
 Les lois plastiques et de fluage intègrent leur état en 3-D, quelle que soit
 la cinématique, et rendent en plus de la contrainte la déformation totale et,
 pour les modèles plans, `sigma_zz`. La sortie d'un pas de toute loi non
-linéaire est complète : elle sert telle quelle de `prev` au pas suivant.
+linéaire est complète : elle sert telle quelle de `start` au pas suivant.
 
 Le matériau accepte deux composantes facultatives : `rho` (la masse) et
 `alpha` (la dilatation thermique, lue par

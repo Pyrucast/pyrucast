@@ -145,7 +145,7 @@ La sortie du comportement est la contrainte, suivie de l'état :
 | matériau requis | Drucker-Prager : `E`, `nu`, `friction`, `k`, `psi` ; Ottosen : `E`, `nu`, `a`, `b`, `k_1`, `k_2`, `sigma_c` |
 | matériau facultatif | `rho`, `alpha` ; Drucker-Prager : `beta`, `delta`, `H`, `friction_ult`, `beta_ult`, `k_ult` |
 | état, écrit après la contrainte | la déformation plastique `eps_p_xx`, `eps_p_yy`, `eps_p_zz`, `eps_p_yz`, `eps_p_xz`, `eps_p_xy` ; la déformation plastique cumulée `p` ; la déformation totale `eps_xx`, `eps_yy`, `eps_zz`, `eps_yz`, `eps_xz`, `eps_xy` |
-| état relu (`prev`) | toute la sortie du pas précédent : la contrainte et l'état |
+| état relu (`start`) | toute la sortie du pas précédent : la contrainte et l'état |
 
 ## Ce qu'elles produisent
 

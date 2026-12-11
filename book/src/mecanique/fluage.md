@@ -123,7 +123,7 @@ cinq lois, puis de l'état propre à chacune :
 |---|---|
 | matériau facultatif | `rho`, `alpha` |
 | état commun | la déformation plastique `eps_p_xx`, `eps_p_yy`, `eps_p_zz`, `eps_p_yz`, `eps_p_xz`, `eps_p_xy` ; la déformation plastique cumulée `p` ; la déformation totale `eps_xx`, `eps_yy`, `eps_zz`, `eps_yz`, `eps_xz`, `eps_xy` |
-| état relu (`prev`) | toute la sortie du pas précédent |
+| état relu (`start`) | toute la sortie du pas précédent |
 
 | loi | matériau requis | état propre, après l'état commun |
 |---|---|---|

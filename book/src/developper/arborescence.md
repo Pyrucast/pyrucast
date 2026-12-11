@@ -73,13 +73,12 @@ src/
 │   └── evolution.rs    # Evolution / SubEvolution (valeur tabulée, interpolée)
 │
 ├── models/             # LES PHYSIQUES (une struct + impl SubModelKind par fichier)
-│   ├── mod.rs              # traits SubModelKind / Domain / Behavior,
+│   ├── mod.rs              # traits SubModelKind / BehaviorSubModel,
 │   │                       #   MatrixKind, macro physics_operator!
 │   ├── kernel.rs           # LES DRIVERS parallèles au-dessus des noyaux purs
 │   ├── tensor.rs           # notation de Voigt, hypothèse cinématique (Kinematics)
 │   ├── symmetry.rs         # symétrie matériau (isotrope, orthotrope, anisotrope)
-│   ├── heat_conduction.rs
-│   ├── fick.rs             # diffusion (loi de Fick)
+│   ├── scalar_diffusion.rs # conduction et diffusion (loi de Fick)
 │   ├── radiation.rs        # rayonnement vers l'infini (Stefan-Boltzmann)
 │   ├── boundary_transfer.rs# échange de surface avec une ambiante (Robin / film)
 │   ├── interface_transfer.rs # échange à travers une interface entre deux maillages
@@ -87,9 +86,9 @@ src/
 │   ├── flux.rs             # charge répartie ∫ φ N
 │   ├── acoustic_fluid.rs   # fluide acoustique en pression et potentiel (p, φ)
 │   ├── fluid_structure.rs  # paroi mouillée : la masse ρ_f ∫ N n N entre u et φ
-│   ├── continuum/          # LA MODÉLISATION continue, partagée par les trois
-│   │   │                   #   familles mécaniques — pas une physique
-│   │   ├── mod.rs          #     Continuum + les noyaux K, M, Kg, Kt
+│   ├── continuum/          # LA physique continue, qui tient une loi de l'une
+│   │   │                   #   des trois familles mécaniques
+│   │   ├── mod.rs          #     Continuum, Law, LawKind + les noyaux K, M, Kg, Kt
 │   │   ├── voigt.rs        #     nomenclature ε / σ / D_alg, lecture par indice
 │   │   ├── elastic.rs      #     l'opérateur élastique (D, λ, μ) — prédicteur
 │   │   │                   #     de la plasticité, module sain de l'endommagement
@@ -97,21 +96,20 @@ src/
 │   │   ├── finite_strain.rs#     transport des mesures de contrainte (grandes transformations)
 │   │   └── internal_force.rs #   Bᵀσ, aussi appelé sans sous-modèle
 │   ├── truss.rs
-│   ├── elasticity.rs       # LA physique élastique, pour toute loi sans état
+│   ├── elasticity.rs       # la famille élastique, pour toute loi sans état
 │   ├── elasticity/
 │   │   ├── law.rs          #     ElasticLaw (identité) + StatelessLawKind
 │   │   └── linear.rs       #     σ = D:ε
-│   ├── plasticity.rs       # LA physique élastoplastique, pour toute loi
+│   ├── plasticity.rs       # la famille élastoplastique, pour toute loi
 │   ├── plasticity/
 │   │   ├── law.rs          #     PlasticLaw (identité) + ReturnMapLawKind
 │   │   └── von_mises.rs, drucker_prager.rs, ottosen.rs, viscous.rs, gurson.rs
-│   ├── damage.rs           # LA physique d'endommagement, pour toute loi
+│   ├── damage.rs           # la famille d'endommagement, pour toute loi
 │   ├── damage/
 │   │   ├── law.rs          #     DamageLaw (identité) + DirectUpdateLawKind
 │   │   └── mazars.rs, damage_tc.rs, sic_sic.rs
-│   ├── beam.rs             # ce que partagent les deux théories de poutre
-│   ├── bernoulli.rs        # poutre d'Euler-Bernoulli
-│   ├── timoshenko.rs       # poutre de Timoshenko
+│   ├── beam.rs             # LA physique de poutre : Timoshenko, et Bernoulli
+│   │                       #   sans cisaillement
 │   ├── frame.rs            #   ses noyaux en configuration plane (portique)
 │   ├── frame3d.rs          #   ses noyaux en configuration spatiale
 │   ├── shell.rs            # LA physique de coque, pour toute formulation

@@ -110,8 +110,9 @@ de cisaillement : la flèche gagne \\(F\\,L/(G A_s)\\).
 
 ## Côté Rust
 
-`Timoshenko` (`src/models/timoshenko.rs`) partage avec Bernoulli le \\(B\\) de
-`src/models/beam.rs`. Le test compare une console à
+La poutre de Timoshenko est un `Beam` (`src/models/beam.rs`) avec cisaillement ;
+elle partage avec Bernoulli, qui en est le cas \\(\Phi = 0\\), ses noyaux et son
+\\(B\\). Le test compare une console à
 \\(P L^3/(3 E I) + P L/(G A_s)\\) :
 
 ```rust,ignore
