@@ -1332,6 +1332,9 @@ impl BehaviorSubModel for Continuum {
     /// A `match` on the family, at each Gauss point: each branch is a direct
     /// call, which the compiler may inline, and every point of a zone takes
     /// the same one.
+    // `#[inline]`, as on `tangent_point`: the compiler does not inline four
+    // branches by itself, and each point of every law would pay one more call.
+    #[inline]
     fn integrate_point(
         &self,
         _geom: &CellGeom,
@@ -1351,6 +1354,7 @@ impl BehaviorSubModel for Continuum {
         }
     }
 
+    #[inline]
     fn tangent_point(
         &self,
         _geom: &CellGeom,

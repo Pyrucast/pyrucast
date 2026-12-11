@@ -279,6 +279,13 @@ fn full_slots(offset: usize, space_dim: usize) -> impl Iterator<Item = Slot> {
     })
 }
 
+/// The material axes of one point, in the two forms they are read in: by
+/// columns, to rotate `F` here, and as the rotation MFront takes, checked once.
+struct Axes {
+    columns: Matrix3<f64>,
+    rotation: Rotation,
+}
+
 /// Read the components `idx` of `row` into the arrays of MFront.
 #[inline]
 fn gather(slots: &[Slot], idx: &[u32], row: &[f64], arrays: &mut [f64]) {
@@ -482,33 +489,28 @@ impl MFrontLaw {
         })
     }
 
-    /// The material axes of one point of an orthotropic law, in columns, which
-    /// the components closing the material give; `None` for an isotropic law,
+    /// The material axes of one point of an orthotropic law, which the
+    /// components closing the material give; `None` for an isotropic law,
     /// which has none.
-    fn axes(&self, idx: &[u32], material: &[f64]) -> Result<Option<Matrix3<f64>>> {
+    fn axes(&self, idx: &[u32], material: &[f64]) -> Result<Option<Axes>> {
         let d = self.behaviour.description();
         if d.symmetry == Symmetry::Isotropic {
             return Ok(None);
         }
-        symmetry::frame_rotation(
+        let columns = symmetry::frame_rotation(
             |k| material[idx[k] as usize],
             self.material.len(),
             d.hypothesis.space_dimension(),
-        )
-        .map(Some)
+        )?;
+        // By rows for MFront, where a nalgebra matrix gives its columns.
+        let rotation = Rotation::new(columns.transpose().into()).map_err(|e| failure(&e))?;
+        Ok(Some(Axes { columns, rotation }))
     }
 
     /// Rotate one array of a point, in place, to the frame `to`.
-    fn rotate(
-        &self,
-        what: Rotated,
-        axes: &Matrix3<f64>,
-        to: Frame,
-        values: &mut [f64],
-    ) -> Result<()> {
-        // By rows for MFront, where a nalgebra matrix gives its columns.
-        Rotation::new(axes.transpose().into())
-            .and_then(|r| self.behaviour.rotate(what, &r, to, values))
+    fn rotate(&self, what: Rotated, axes: &Axes, to: Frame, values: &mut [f64]) -> Result<()> {
+        self.behaviour
+            .rotate(what, &axes.rotation, to, values)
             .map_err(|e| failure(&e))
     }
 
@@ -516,7 +518,7 @@ impl MFrontLaw {
     ///
     /// `Rᵀ F R` is computed here: the rotation MFront generates for a law under
     /// `@StrainMeasure` takes `F` for a symmetric strain (TFEL 5.1.0).
-    fn strain_to_material(&self, axes: &Matrix3<f64>, strain: &mut [f64]) -> Result<()> {
+    fn strain_to_material(&self, axes: &Axes, strain: &mut [f64]) -> Result<()> {
         if !self.finite_strain() {
             return self.rotate(Rotated::Gradients, axes, Frame::Material, strain);
         }
@@ -525,7 +527,7 @@ impl MFrontLaw {
         for &(i, j) in entries {
             f[(i, j)] = strain[STORED[i][j]];
         }
-        let f = axes.transpose() * f * axes;
+        let f = axes.columns.transpose() * f * axes.columns;
         for &(i, j) in entries {
             strain[STORED[i][j]] = f[(i, j)];
         }
@@ -542,7 +544,7 @@ impl MFrontLaw {
         [start, end, material]: [&[f64]; 3],
         s0: &mut [f64],
         s1: &mut [f64],
-    ) -> Result<Option<Matrix3<f64>>> {
+    ) -> Result<Option<Axes>> {
         gather(&self.state, &lay.state, start, s0);
         // The state holds the strain right after the stress.
         let strain = at.strain..at.internal;
