@@ -65,7 +65,7 @@ repos = pyrucast.element_field.initial_state(
     modele, materiaux
 )  # the starting state of the law
 effort = pyrucast.element_field.integrate_behavior(
-    modele, deformation, repos, materiaux
+    modele, repos, deformation, materiaux
 )
 print(effort.components(), effort[0].value(0, 0, "n"))  # ['n'] 1000.0
 # ANCHOR_END: model-truss
@@ -99,7 +99,7 @@ print(round(u.value(haut_droit, "u_y"), 12))  # -0.00015 = −ν·S/E
 
 eps = pyrucast.element_field.strain(modele, u, materiaux)
 repos = pyrucast.element_field.initial_state(modele, materiaux)
-sigma = pyrucast.element_field.integrate_behavior(modele, eps, repos, materiaux)
+sigma = pyrucast.element_field.integrate_behavior(modele, repos, eps, materiaux)
 print(sigma.components())  # ['sigma_xx', 'sigma_yy', 'sigma_zz', 'sigma_xy']
 print(round(sigma[0].value(0, 0, "sigma_xx"), 9))  # 100.0
 # ANCHOR_END: model-elasticity
@@ -175,7 +175,7 @@ eps = pyrucast.element_field.strain(modele, u, materiaux)
 repos = pyrucast.element_field.initial_state(
     modele, materiaux
 )  # first step: the rest state
-etat = pyrucast.element_field.integrate_behavior(modele, eps, repos, materiaux)
+etat = pyrucast.element_field.integrate_behavior(modele, repos, eps, materiaux)
 s = {nom: etat[0].value(0, 0, nom) for nom in ("sigma_xx", "sigma_yy", "sigma_xy")}
 q = math.sqrt(
     s["sigma_xx"] ** 2
@@ -187,10 +187,8 @@ print(round(q, 3))  # 250.0: the equivalent stress is capped at σ_y
 print(etat[0].value(0, 0, "p") > 0)  # True: plastic strain
 
 # The next step starts again from this state.
-etat = pyrucast.element_field.integrate_behavior(modele, eps, etat, materiaux)
-Kt = pyrucast.matrix.tangent(
-    modele, materiaux, eps, prev=etat
-)  # the algorithmic modulus
+etat = pyrucast.element_field.integrate_behavior(modele, etat, eps, materiaux)
+Kt = pyrucast.matrix.tangent(modele, etat, eps, materiaux)  # the algorithmic modulus
 # ANCHOR_END: model-plasticity_perfect
 
 assert abs(q - 250.0) < 1e-3
@@ -206,7 +204,7 @@ materiaux = pyrucast.element_field.material_field(
 )
 eps = pyrucast.element_field.strain(modele, u, materiaux)
 etat = pyrucast.element_field.integrate_behavior(
-    modele, eps, pyrucast.element_field.initial_state(modele, materiaux), materiaux
+    modele, pyrucast.element_field.initial_state(modele, materiaux), eps, materiaux
 )
 s = {nom: etat[0].value(0, 0, nom) for nom in ("sigma_xx", "sigma_yy", "sigma_xy")}
 q = math.sqrt(
@@ -229,9 +227,9 @@ materiaux = pyrucast.element_field.material_field(
 )
 eps = pyrucast.element_field.strain(modele, u, materiaux)
 repos = pyrucast.element_field.initial_state(modele, materiaux)
-etat = pyrucast.element_field.integrate_behavior(modele, eps, repos, materiaux)
+etat = pyrucast.element_field.integrate_behavior(modele, repos, eps, materiaux)
 Kt = pyrucast.matrix.tangent(
-    modele, materiaux, eps, repos
+    modele, repos, eps, materiaux
 )  # by perturbation, symmetrized
 print(Kt.symmetric)  # True
 # ANCHOR_END: model-drucker_prager
@@ -249,13 +247,13 @@ materiaux = pyrucast.element_field.material_field(
 eps = pyrucast.element_field.strain(modele, u, materiaux)  # strain held
 repos = pyrucast.element_field.initial_state(modele, materiaux)
 try:
-    pyrucast.element_field.integrate_behavior(modele, eps, repos, materiaux)
+    pyrucast.element_field.integrate_behavior(modele, repos, eps, materiaux)
 except RuntimeError as erreur:
     print(erreur)  # Plasticity: this law is rate-dependent and needs a time increment…
 
-etat = pyrucast.element_field.integrate_behavior(modele, eps, repos, materiaux, dt=1.0)
+etat = pyrucast.element_field.integrate_behavior(modele, repos, eps, materiaux, dt=1.0)
 sigma_1 = etat[0].value(0, 0, "sigma_xx")
-etat = pyrucast.element_field.integrate_behavior(modele, eps, etat, materiaux, dt=1.0)
+etat = pyrucast.element_field.integrate_behavior(modele, etat, eps, materiaux, dt=1.0)
 print(etat[0].value(0, 0, "sigma_xx") < sigma_1)  # True: the stress relaxes
 # ANCHOR_END: model-creep_norton
 
@@ -280,7 +278,7 @@ materiaux = pyrucast.element_field.material_field(
 )
 eps = pyrucast.element_field.strain(modele, u, materiaux)
 etat = pyrucast.element_field.integrate_behavior(
-    modele, eps, pyrucast.element_field.initial_state(modele, materiaux), materiaux
+    modele, pyrucast.element_field.initial_state(modele, materiaux), eps, materiaux
 )
 print(
     round(etat[0].value(0, 0, "kappa"), 6)
@@ -301,7 +299,7 @@ materiaux = pyrucast.element_field.material_field(
 )
 eps = pyrucast.element_field.strain(modele, u, materiaux)
 etat = pyrucast.element_field.integrate_behavior(
-    modele, eps, pyrucast.element_field.initial_state(modele, materiaux), materiaux
+    modele, pyrucast.element_field.initial_state(modele, materiaux), eps, materiaux
 )
 print(
     etat[0].value(0, 0, "d_plus") > 0, etat[0].value(0, 0, "d_minus")

@@ -128,8 +128,8 @@ def integrate_increment(problem, solution, step, behaviour_start):
         strain = strain - step.imposed_strain
     behaviour = element_field.integrate_behavior(
         problem.mechanics_domain,
-        strain,
         behaviour_start,
+        strain,
         step.materials,
         dt=step.t_end - step.t_start,
     )
@@ -269,7 +269,7 @@ def iteration_operator(
     with on_current:
         if tangent:
             operator = matrix.tangent(
-                mechanics, step.materials, strain, behaviour, dt=dt
+                mechanics, behaviour, strain, step.materials, dt=dt
             )
         else:
             operator = matrix.stiffness(mechanics, step.materials)

@@ -179,24 +179,24 @@ fn numerical_normal(sigma: &[f64; 6], f: f64, mat: &MatParams, scale: f64) -> Re
 /// assert!(pas.internal()[0] >= repos.vars[0]); // la porosité ne décroît pas
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn return_map(trial: &[f64; 6], prev: &PrevState, mat: &MatParams) -> Result<PlasticStep> {
+pub fn return_map(trial: &[f64; 6], start: &PrevState, mat: &MatParams) -> Result<PlasticStep> {
     let sigma_y = mat.get(SIGMA_Y);
     // The porosity at A — the law's own variable, always carried: the state at
     // rest is seeded with `f_0` by `initial_internal_sources`, so there is no
     // « first step » to recognise here. A material starting as a perfect solid
     // would have no void to grow and would never damage.
-    let f_a = prev.var(0);
+    let f_a = start.var(0);
 
     if yield_function(trial, f_a, mat)? <= 0.0 {
-        let mut step = PlasticStep::elastic(trial, prev);
+        let mut step = PlasticStep::elastic(trial, start);
         step.vars[0] = f_a;
         step.n_vars = 1;
         return Ok(step);
     }
 
     let mut sigma = *trial;
-    let mut eps_p = prev.eps_p;
-    let mut p = prev.p;
+    let mut eps_p = start.eps_p;
+    let mut p = start.p;
     let mut f = f_a;
 
     for _ in 0..100 {
@@ -263,11 +263,11 @@ impl ReturnMapLawKind for Gurson {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         _dt: f64,
     ) -> Result<PlasticStep> {
-        return_map(trial, prev, mat)
+        return_map(trial, start, mat)
     }
 }
 

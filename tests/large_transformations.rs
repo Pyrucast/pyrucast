@@ -123,7 +123,7 @@ fn rotation(theta: f64) -> [[f64; 2]; 2] {
 /// The law's state at `u`: what `strain` and `integrate` give.
 fn state(m: &Model, mat: &ElementField, u: &NodeField) -> Result<(ElementField, ElementField)> {
     let eps = strain(m, u, mat)?;
-    let s = integrate(m, &eps, &initial_state(m, mat)?, mat, None)?;
+    let s = integrate(m, &initial_state(m, mat)?, &eps, mat, None)?;
     Ok((eps, s))
 }
 

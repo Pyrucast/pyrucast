@@ -469,14 +469,14 @@ impl BehaviorSubModel for Timoshenko {
         geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
         let m = |k: usize| material[lay.material[k] as usize];
-        let e = |k: usize| deformation[lay.deformation[k] as usize];
+        let e = |k: usize| end[lay.deformation[k] as usize];
         // The span: the only geometry `Φ` needs, and it is right there.
         let l = beam::span(geom.node_coord(0), geom.node_coord(1));
         match self.model {

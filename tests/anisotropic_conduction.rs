@@ -253,8 +253,8 @@ fn uniform_flux(
     let gradient = pyrucast::ops::element_field::gradient(&temperature, fes)?;
     let flux = pyrucast::ops::element_field::behavior::integrate(
         model,
-        &gradient,
         &pyrucast::ops::element_field::behavior::initial_state(model, materials)?,
+        &gradient,
         materials,
         None,
     )?;

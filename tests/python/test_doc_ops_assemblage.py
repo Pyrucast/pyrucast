@@ -167,7 +167,7 @@ for noeud, x in zip(noeuds, [0.0, 1.0, 1.0, 0.0]):
 strain = pyrucast.element_field.deformation(u, fes)
 # First step: the state at A is the state at rest.
 rest = pyrucast.element_field.initial_state(model, materials)
-Kt = pyrucast.matrix.tangent(model, materials, strain, rest)
+Kt = pyrucast.matrix.tangent(model, rest, strain, materials)
 # ANCHOR_END: matrix-tangent
 assert Kt.n_rows == Kt.n_cols
 

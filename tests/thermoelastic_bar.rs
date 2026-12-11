@@ -106,8 +106,8 @@ fn thermoelastic_constrained_bar_stress() -> Result<()> {
     let eps_th = thermal_strain(&model, &t_elem, &materials, T_REF)?;
     let sig_th = pyrucast::ops::element_field::behavior::integrate(
         &model,
-        &eps_th,
         &pyrucast::ops::element_field::behavior::initial_state(&model, &materials)?,
+        &eps_th,
         &materials,
         None,
     )?;
@@ -130,7 +130,7 @@ fn thermoelastic_constrained_bar_stress() -> Result<()> {
     let eps_mech = eps.merge_field(&eps_th, |a, b| a - b)?;
     let rest = pyrucast::ops::element_field::behavior::initial_state(&model, &materials)?;
     let sigma = pyrucast::ops::element_field::behavior::integrate(
-        &model, &eps_mech, &rest, &materials, None,
+        &model, &rest, &eps_mech, &materials, None,
     )?;
 
     // ── Vérification : σ_xx = −E·α·ΔT, σ_yy = 0 ────────────────────────────
@@ -218,7 +218,7 @@ fn thermal_expansion_reaches_plasticity_and_damage() -> Result<()> {
         let eps_th = thermal_strain(&model, &t_elem, &materials, T_REF)?;
         let rest = pyrucast::ops::element_field::behavior::initial_state(&model, &materials)?;
         let sigma = pyrucast::ops::element_field::behavior::integrate(
-            &model, &eps_th, &rest, &materials, None,
+            &model, &rest, &eps_th, &materials, None,
         )?;
         let sub = sigma.get(0)?.read();
         for g in 0..sub.gauss_count() {

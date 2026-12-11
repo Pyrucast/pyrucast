@@ -3602,7 +3602,7 @@ class Model:
         
         `RuntimeError` if the number of lists is not the number of sub-models.
         """
-    def integrate_behavior(self, deformation: ElementField, prev: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
+    def integrate_behavior(self, start: ElementField, end: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
         r"""
         Integrate the constitutive laws of `model` over a step from A to B.
         
@@ -3610,25 +3610,25 @@ class Model:
         strain at its end, B, and returns the state at B, point by point. For a
         linear law the result is consistent with the assembled stiffness
         (`∫ Bᵀ·flux = K·u`); a non-linear law gives its exact response. Constraint
-        sub-models, which have no law, are skipped; the zones of `deformation`,
-        `prev` and `materials` are paired by FE subspace.
+        sub-models, which have no law, are skipped; the zones of `start`, `end`
+        and `materials` are paired by FE subspace.
         
         # Parameters
         
         - `model`: the laws to integrate.
-        - `deformation`: the input of the laws at the end of the step, `ε(B)` —
-          from `pyrucast.element_field.strain`, or a producer such as
-          `pyrucast.element_field.deformation` or `pyrucast.element_field.gradient`.
-        - `prev`: the state at A, the output of the previous step (stress, internal
+        - `start`: the state at A, the output of the previous step (stress, internal
           variables, strain at A); on a first step,
           `pyrucast.element_field.initial_state(model, materials)`.
+        - `end`: the input of the laws at the end of the step, `ε(B)` —
+          from `pyrucast.element_field.strain`, or a producer such as
+          `pyrucast.element_field.deformation` or `pyrucast.element_field.gradient`.
         - `materials`: the material field, zone by zone.
         - `dt`: the time increment; `None` when no law depends on the rate.
         
         # Returns
         
         The material state at B of every sub-model carrying a law: the dual flux or
-        stress and the updated internal variables — to give back as `prev` at the
+        stress and the updated internal variables — to give back as `start` at the
         next step.
         
         # Raises
@@ -3637,9 +3637,9 @@ class Model:
         """
     def initial_state(self, materials: ElementField) -> ElementField:
         r"""
-        The rest state of `model`, the `prev` of a first step.
+        The rest state of `model`, the `start` of a first step.
         
-        What each law carries before anything happened, to give as `prev` to
+        What each law carries before anything happened, to give as `start` to
         `pyrucast.element_field.integrate_behavior` and `pyrucast.matrix.tangent`.
         Nearly every law rests at zero; a law whose internal variable starts from a
         material constant seeds it from `materials` (Gurson's porosity from `f_0`).
@@ -3729,7 +3729,7 @@ class Model:
         
         `RuntimeError` if `stress` lacks a `sigma_*` component on a mechanical zone.
         """
-    def tangent_matrix(self, materials: ElementField, deformation: ElementField, prev: ElementField, dt: typing.Optional[builtins.float] = None) -> Matrix:
+    def tangent_matrix(self, start: ElementField, end: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> Matrix:
         r"""
         Assemble the consistent (algorithmic) tangent `K_t = ∫ Bᵀ D_alg B` of `model`.
         
@@ -3740,16 +3740,16 @@ class Model:
         
         A linear physics (conduction, diffusion, exchanges, trusses, beams, shells)
         and the constraints have no law to differentiate: their tangent is their
-        stiffness, assembled without reading `deformation`.
+        stiffness, assembled without reading `end`.
         
         # Parameters
         
         - `model`: the physics and the constraints to assemble.
-        - `materials`: the material data, zone by zone, as for [`stiffness`].
-        - `deformation`: the input of the laws at the end of the step, `ε(B)` — from
-          `element_field.deformation`.
-        - `prev`: the state at A, the converged output of the previous step; on a
+        - `start`: the state at A, the converged output of the previous step; on a
           first step, `element_field.initial_state(model, materials)`.
+        - `end`: the input of the laws at the end of the step, `ε(B)` — from
+          `element_field.deformation`.
+        - `materials`: the material data, zone by zone, as for [`stiffness`].
         - `dt`: the time increment; `None` when no law depends on the rate.
         
         # Returns
@@ -8216,9 +8216,9 @@ def heat_conduction(fespace: FiniteElementSpace, symmetry: builtins.str = 'isotr
 
 def initial_state(model: Model, materials: ElementField) -> ElementField:
     r"""
-    The rest state of `model`, the `prev` of a first step.
+    The rest state of `model`, the `start` of a first step.
     
-    What each law carries before anything happened, to give as `prev` to
+    What each law carries before anything happened, to give as `start` to
     `pyrucast.element_field.integrate_behavior` and `pyrucast.matrix.tangent`.
     Nearly every law rests at zero; a law whose internal variable starts from a
     material constant seeds it from `materials` (Gurson's porosity from `f_0`).
@@ -8270,7 +8270,7 @@ def integral(field: typing.Any, component: builtins.str, fespace: typing.Optiona
     the number of threads.
     """
 
-def integrate_behavior(model: Model, deformation: ElementField, prev: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
+def integrate_behavior(model: Model, start: ElementField, end: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
     r"""
     Integrate the constitutive laws of `model` over a step from A to B.
     
@@ -8278,25 +8278,25 @@ def integrate_behavior(model: Model, deformation: ElementField, prev: ElementFie
     strain at its end, B, and returns the state at B, point by point. For a
     linear law the result is consistent with the assembled stiffness
     (`∫ Bᵀ·flux = K·u`); a non-linear law gives its exact response. Constraint
-    sub-models, which have no law, are skipped; the zones of `deformation`,
-    `prev` and `materials` are paired by FE subspace.
+    sub-models, which have no law, are skipped; the zones of `start`, `end`
+    and `materials` are paired by FE subspace.
     
     # Parameters
     
     - `model`: the laws to integrate.
-    - `deformation`: the input of the laws at the end of the step, `ε(B)` —
-      from `pyrucast.element_field.strain`, or a producer such as
-      `pyrucast.element_field.deformation` or `pyrucast.element_field.gradient`.
-    - `prev`: the state at A, the output of the previous step (stress, internal
+    - `start`: the state at A, the output of the previous step (stress, internal
       variables, strain at A); on a first step,
       `pyrucast.element_field.initial_state(model, materials)`.
+    - `end`: the input of the laws at the end of the step, `ε(B)` —
+      from `pyrucast.element_field.strain`, or a producer such as
+      `pyrucast.element_field.deformation` or `pyrucast.element_field.gradient`.
     - `materials`: the material field, zone by zone.
     - `dt`: the time increment; `None` when no law depends on the rate.
     
     # Returns
     
     The material state at B of every sub-model carrying a law: the dual flux or
-    stress and the updated internal variables — to give back as `prev` at the
+    stress and the updated internal variables — to give back as `start` at the
     next step.
     
     # Raises
@@ -10625,7 +10625,7 @@ def tan(field: typing.Any) -> typing.Any:
     `TypeError` if `field` is none of the four field types.
     """
 
-def tangent(model: Model, materials: ElementField, deformation: ElementField, prev: ElementField, dt: typing.Optional[builtins.float] = None) -> Matrix:
+def tangent(model: Model, start: ElementField, end: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> Matrix:
     r"""
     Assemble the consistent (algorithmic) tangent `K_t = ∫ Bᵀ D_alg B` of `model`.
     
@@ -10636,16 +10636,16 @@ def tangent(model: Model, materials: ElementField, deformation: ElementField, pr
     
     A linear physics (conduction, diffusion, exchanges, trusses, beams, shells)
     and the constraints have no law to differentiate: their tangent is their
-    stiffness, assembled without reading `deformation`.
+    stiffness, assembled without reading `end`.
     
     # Parameters
     
     - `model`: the physics and the constraints to assemble.
-    - `materials`: the material data, zone by zone, as for [`stiffness`].
-    - `deformation`: the input of the laws at the end of the step, `ε(B)` — from
-      `element_field.deformation`.
-    - `prev`: the state at A, the converged output of the previous step; on a
+    - `start`: the state at A, the converged output of the previous step; on a
       first step, `element_field.initial_state(model, materials)`.
+    - `end`: the input of the laws at the end of the step, `ε(B)` — from
+      `element_field.deformation`.
+    - `materials`: the material data, zone by zone, as for [`stiffness`].
     - `dt`: the time increment; `None` when no law depends on the rate.
     
     # Returns

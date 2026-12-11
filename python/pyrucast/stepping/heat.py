@@ -99,7 +99,7 @@ def _laws(problem, temperature, materials, dt, prev):
     with _on_current(problem):
         strain = element_field.strain(problem.heat_domain, temperature, materials)
         return element_field.integrate_behavior(
-            problem.heat_domain, strain, prev, materials, dt=dt
+            problem.heat_domain, prev, strain, materials, dt=dt
         )
 
 
@@ -144,7 +144,7 @@ def _operator(problem, materials, temperature, weight, capacity_over_dt, prev):
     the tangent ``K`` alone, which the Dupont scheme also reads."""
     with _on_current(problem):
         strain = element_field.strain(problem.heat_domain, temperature, materials)
-        tangent = matrix.tangent(problem.heat_domain, materials, strain, prev)
+        tangent = matrix.tangent(problem.heat_domain, prev, strain, materials)
     operator = tangent * weight + capacity_over_dt
     if problem.heat_constraints is not None:
         operator = operator + matrix.stiffness(problem.heat_constraints, materials)

@@ -844,25 +844,25 @@ pub fn material_field_per_sub_model(
 /// strain at its end, B, and returns the state at B, point by point. For a
 /// linear law the result is consistent with the assembled stiffness
 /// (`∫ Bᵀ·flux = K·u`); a non-linear law gives its exact response. Constraint
-/// sub-models, which have no law, are skipped; the zones of `deformation`,
-/// `prev` and `materials` are paired by FE subspace.
+/// sub-models, which have no law, are skipped; the zones of `start`, `end`
+/// and `materials` are paired by FE subspace.
 ///
 /// # Parameters
 ///
 /// - `model`: the laws to integrate.
-/// - `deformation`: the input of the laws at the end of the step, `ε(B)` —
-///   from `pyrucast.element_field.strain`, or a producer such as
-///   `pyrucast.element_field.deformation` or `pyrucast.element_field.gradient`.
-/// - `prev`: the state at A, the output of the previous step (stress, internal
+/// - `start`: the state at A, the output of the previous step (stress, internal
 ///   variables, strain at A); on a first step,
 ///   `pyrucast.element_field.initial_state(model, materials)`.
+/// - `end`: the input of the laws at the end of the step, `ε(B)` —
+///   from `pyrucast.element_field.strain`, or a producer such as
+///   `pyrucast.element_field.deformation` or `pyrucast.element_field.gradient`.
 /// - `materials`: the material field, zone by zone.
 /// - `dt`: the time increment; `None` when no law depends on the rate.
 ///
 /// # Returns
 ///
 /// The material state at B of every sub-model carrying a law: the dual flux or
-/// stress and the updated internal variables — to give back as `prev` at the
+/// stress and the updated internal variables — to give back as `start` at the
 /// next step.
 ///
 /// # Raises
@@ -871,27 +871,27 @@ pub fn material_field_per_sub_model(
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
-#[pyo3(signature = (model, deformation, prev, materials, dt=None))]
+#[pyo3(signature = (model, start, end, materials, dt=None))]
 pub fn integrate_behavior(
     model: PyRef<PyModel>,
-    deformation: PyRef<PyElementField>,
-    prev: PyRef<PyElementField>,
+    start: PyRef<PyElementField>,
+    end: PyRef<PyElementField>,
     materials: PyRef<PyElementField>,
     dt: Option<f64>,
 ) -> PyResult<PyElementField> {
     let ef = crate::ops::element_field::behavior::integrate(
         &model.inner,
-        &deformation.inner,
-        &prev.inner,
+        &start.inner,
+        &end.inner,
         &materials.inner,
         dt,
     )?;
     Ok(PyElementField { inner: ef })
 }
 
-/// The rest state of `model`, the `prev` of a first step.
+/// The rest state of `model`, the `start` of a first step.
 ///
-/// What each law carries before anything happened, to give as `prev` to
+/// What each law carries before anything happened, to give as `start` to
 /// `pyrucast.element_field.integrate_behavior` and `pyrucast.matrix.tangent`.
 /// Nearly every law rests at zero; a law whose internal variable starts from a
 /// material constant seeds it from `materials` (Gurson's porosity from `f_0`).

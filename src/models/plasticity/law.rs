@@ -207,7 +207,7 @@ pub(crate) trait ReturnMapLawKind: Sync {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<PlasticStep>;
@@ -261,7 +261,7 @@ pub(crate) trait ReturnMapLawKind: Sync {
     fn analytic_tangent(
         &self,
         _trial: &[f64; 6],
-        _prev: &PrevState,
+        _start: &PrevState,
         _mat: &MatParams,
     ) -> Option<Result<[[f64; 6]; 6]>> {
         None
@@ -276,17 +276,17 @@ pub(crate) trait ReturnMapLawKind: Sync {
     fn incremental_step(
         &self,
         eps_b: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         kinematics: Kinematics,
         dt: f64,
     ) -> Result<(PlasticStep, [f64; 6])> {
         if kinematics == Kinematics::PlaneStress {
-            return self.plane_stress_step(eps_b, prev, mat, dt);
+            return self.plane_stress_step(eps_b, start, mat, dt);
         }
         // Solid / plane strain / axisymmetric: ε(B) is fully prescribed.
-        let trial = elastic_predictor(eps_b, prev, mat.lambda, mat.mu);
-        Ok((self.return_map(&trial, prev, mat, dt)?, *eps_b))
+        let trial = elastic_predictor(eps_b, start, mat.lambda, mat.mu);
+        Ok((self.return_map(&trial, start, mat, dt)?, *eps_b))
     }
 
     /// Plane stress, around any law: solve `σ_zz(B) = 0` for `ε_zz(B)` by the secant
@@ -298,7 +298,7 @@ pub(crate) trait ReturnMapLawKind: Sync {
     fn plane_stress_step(
         &self,
         eps_in_b: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<(PlasticStep, [f64; 6])> {
@@ -307,14 +307,14 @@ pub(crate) trait ReturnMapLawKind: Sync {
             eps_b[2] = ezz;
             eps_b[3] = 0.0;
             eps_b[4] = 0.0;
-            let trial = elastic_predictor(&eps_b, prev, mat.lambda, mat.mu);
-            Ok((self.return_map(&trial, prev, mat, dt)?, eps_b))
+            let trial = elastic_predictor(&eps_b, start, mat.lambda, mat.mu);
+            Ok((self.return_map(&trial, start, mat, dt)?, eps_b))
         };
         // Initial guess: ε_zz(A) plus the elastic plane-stress out-of-plane
         // increment −ν/(1−ν)·(Δε_xx + Δε_yy).
         let nu_term = mat.lambda / (mat.lambda + 2.0 * mat.mu); // = ν/(1−ν)
         let mut z0 =
-            prev.eps[2] - nu_term * (eps_in_b[0] - prev.eps[0] + eps_in_b[1] - prev.eps[1]);
+            start.eps[2] - nu_term * (eps_in_b[0] - start.eps[0] + eps_in_b[1] - start.eps[1]);
         let mut z1 = z0 + 1e-6_f64.max(z0.abs() * 1e-3);
         let mut f0 = eval(z0)?.0.sigma[2];
         let mut f1 = eval(z1)?.0.sigma[2];
@@ -346,11 +346,11 @@ pub(crate) trait ReturnMapLawKind: Sync {
     fn consistent_tangent(
         &self,
         eps_b: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<[[f64; 6]; 6]> {
-        let d = self.raw_consistent_tangent(eps_b, prev, mat, dt)?;
+        let d = self.raw_consistent_tangent(eps_b, start, mat, dt)?;
         // `D_alg` travels through the state field as its **upper triangle**
         // (`ktan_i_j`, i ≤ j) and is read back mirrored, so the format can only
         // carry a symmetric tangent. Non-associated flow produces a genuinely
@@ -369,15 +369,15 @@ pub(crate) trait ReturnMapLawKind: Sync {
     fn raw_consistent_tangent(
         &self,
         eps_b: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<[[f64; 6]; 6]> {
-        let trial = elastic_predictor(eps_b, prev, mat.lambda, mat.mu);
-        if let Some(analytic) = self.analytic_tangent(&trial, prev, mat) {
+        let trial = elastic_predictor(eps_b, start, mat.lambda, mat.mu);
+        if let Some(analytic) = self.analytic_tangent(&trial, start, mat) {
             return analytic;
         }
-        self.finite_difference_tangent(eps_b, prev, mat, dt)
+        self.finite_difference_tangent(eps_b, start, mat, dt)
     }
 
     /// `∂σ/∂ε` by central differences on the return map, in engineering Voigt.
@@ -388,7 +388,7 @@ pub(crate) trait ReturnMapLawKind: Sync {
     fn finite_difference_tangent(
         &self,
         eps_b: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<[[f64; 6]; 6]> {
@@ -405,8 +405,8 @@ pub(crate) trait ReturnMapLawKind: Sync {
             let run = |sign: f64| -> Result<[f64; 6]> {
                 let mut e = *eps_b;
                 e[j] += sign * h;
-                let trial = elastic_predictor(&e, prev, mat.lambda, mat.mu);
-                Ok(self.return_map(&trial, prev, mat, dt)?.sigma)
+                let trial = elastic_predictor(&e, start, mat.lambda, mat.mu);
+                Ok(self.return_map(&trial, start, mat, dt)?.sigma)
             };
             let (sp, sm) = (run(1.0)?, run(-1.0)?);
             // Engineering shear: γ = 2ε, so a column against a tensor shear is twice
@@ -710,7 +710,7 @@ impl PlasticLaw {
     pub fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: Option<f64>,
     ) -> Result<PlasticStep> {
@@ -724,7 +724,7 @@ impl PlasticLaw {
             )));
         }
         self.as_law()
-            .return_map(trial, prev, mat, dt.unwrap_or(0.0))
+            .return_map(trial, start, mat, dt.unwrap_or(0.0))
     }
 }
 
@@ -1118,8 +1118,8 @@ impl PlasticStep {
     /// assert_eq!((pas.sigma, pas.eps_p, pas.p), (trial, repos.eps_p, repos.p));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn elastic(trial: &[f64; 6], prev: &PrevState) -> Self {
-        Self::new(*trial, prev.eps_p, prev.p, prev.vars)
+    pub fn elastic(trial: &[f64; 6], start: &PrevState) -> Self {
+        Self::new(*trial, start.eps_p, start.p, start.vars)
     }
 
     /// A step carrying `vars` as its internal state.
@@ -1216,8 +1216,8 @@ impl PlasticStep {
 /// assert!((apres[0] - attendu[0]).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn elastic_predictor(eps_b: &[f64; 6], prev: &PrevState, lambda: f64, mu: f64) -> [f64; 6] {
-    let elastic: [f64; 6] = std::array::from_fn(|i| eps_b[i] - prev.eps_p[i]);
+pub fn elastic_predictor(eps_b: &[f64; 6], start: &PrevState, lambda: f64, mu: f64) -> [f64; 6] {
+    let elastic: [f64; 6] = std::array::from_fn(|i| eps_b[i] - start.eps_p[i]);
     elastic_stress(&elastic, lambda, mu)
 }
 

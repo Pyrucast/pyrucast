@@ -16,13 +16,13 @@
 //! A → B: the end-of-step strain `ε(B)` comes in as `deformation`, while the
 //! converged state at the start of the step A — the stress `σ(A)`, the plastic
 //! strain `ε_p(A)`, the cumulated `p(A)` and the strain `ε(A)` — comes in as
-//! `prev` (the previous step's output, or the **rest state** on the first step,
+//! `start` (the previous step's output, or the **rest state** on the first step,
 //! where A is the reference configuration). The elastic predictor is
 //! `σ_trial = C:(ε(B) − ε_p(A))`, the moduli of B applied to the elastic strain
 //! — the convention of every law (see [`BehaviorSubModel`]),
 //! which keeps the stress secant when the moduli depend on temperature. With
 //! constant moduli it is the incremental `σ(A) + C:Δε`. The output echoes the
-//! full-3-D `ε(B)` so it is a complete `prev` for the next step.
+//! full-3-D `ε(B)` so it is a complete `start` for the next step.
 //!
 //! State is always carried in **full 3-D** (six `eps_p_*` components) regardless
 //! of the 2-D/3-D kinematics, which keeps the radial return identical across plane
@@ -89,7 +89,7 @@ fn state_names() -> Vec<String> {
 }
 
 /// Extra state echoed for the incremental montage so the output is a **complete
-/// `prev`**: the full-3-D end-of-step strain `ε(B)` (six components, so `ε(A)`
+/// `start`**: the full-3-D end-of-step strain `ε(B)` (six components, so `ε(A)`
 /// is recoverable next step), under the name of the measure the law reads
 /// (`eps`, `E`, `H`). The stress needs no echo: its Voigt dual carries every
 /// non-zero component, the out-of-plane `zz` included in 2-D.
@@ -201,8 +201,8 @@ impl Plasticity {
     fn with_law_inputs<R>(
         &self,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        prev: &[f64],
+        start: &[f64],
+        end: &[f64],
         material: &[f64],
         f: impl FnOnce(&MatParams, &[f64; 6], &PrevState) -> Result<R>,
     ) -> Result<R> {
@@ -211,7 +211,7 @@ impl Plasticity {
 
         // End-of-step strain ε(B), and the Voigt slots it shares with σ.
         let slots = voigt_slots(d);
-        let eps_b = read_tensor(deformation, &lay.deformation, slots);
+        let eps_b = read_tensor(end, &lay.deformation, slots);
 
         // The state at A, in `state_reads` order: ε(A), σ(A), ε_p(A), p, then
         // the law's own variables.
@@ -220,13 +220,13 @@ impl Plasticity {
         let mut vars = [0.0_f64; MAX_INTERNAL_VARS];
         let n_vars = lay.state.len() - i_vars;
         for (k, v) in vars[..n_vars].iter_mut().enumerate() {
-            *v = prev[lay.state[i_vars + k] as usize];
+            *v = start[lay.state[i_vars + k] as usize];
         }
         let prev_state = PrevState {
-            eps: read_tensor(prev, &lay.state[..6], &[0, 1, 2, 3, 4, 5]),
-            sigma: read_tensor(prev, &lay.state[i_sigma..], slots),
-            eps_p: read_tensor(prev, &lay.state[i_eps_p..], &[0, 1, 2, 3, 4, 5]),
-            p: prev[lay.state[i_p] as usize],
+            eps: read_tensor(start, &lay.state[..6], &[0, 1, 2, 3, 4, 5]),
+            sigma: read_tensor(start, &lay.state[i_sigma..], slots),
+            eps_p: read_tensor(start, &lay.state[i_eps_p..], &[0, 1, 2, 3, 4, 5]),
+            p: start[lay.state[i_p] as usize],
             vars: &vars[..n_vars],
         };
         f(&params, &eps_b, &prev_state)
@@ -329,11 +329,11 @@ impl SubModelKind for Plasticity {
                 MatrixKind::Tangent,
                 KernelState::Behavior {
                     lay: zone,
-                    deformation,
-                    prev,
+                    start,
+                    end,
                     dt,
                 },
-            ) => self.element_tangent(geoms, zone, deformation, prev, material, *dt, ke),
+            ) => self.element_tangent(geoms, zone, start, end, material, *dt, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
@@ -397,14 +397,14 @@ impl Plasticity {
         &self,
         geoms: &[CellGeom],
         lay: &ZoneLayout,
-        deformation: &SubElementField,
-        prev: &SubElementField,
+        start: &SubElementField,
+        end: &SubElementField,
         material: &SubElementField,
         dt: f64,
         ke: &mut [f64],
     ) -> Result<()> {
         self.continuum
-            .element_tangent_of(self, geoms, lay, deformation, prev, material, dt, ke)
+            .element_tangent_of(self, geoms, lay, start, end, material, dt, ke)
     }
 }
 
@@ -429,7 +429,7 @@ impl BehaviorSubModel for Plasticity {
     /// through `initial_internal_sources`.
     ///
     /// Seeding them here, once per zone before the first step, is what lets the
-    /// return map read `prev.var(0)` unconditionally: no law has to recognise a
+    /// return map read `start.var(0)` unconditionally: no law has to recognise a
     /// first step at a Gauss point.
     /// True for the creep and viscoplastic laws, whose answer depends on how
     /// long the step lasted.
@@ -492,53 +492,47 @@ impl BehaviorSubModel for Plasticity {
         _geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        prev: &[f64],
+        start: &[f64],
+        end: &[f64],
         material: &[f64],
         dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
-        self.with_law_inputs(
-            lay,
-            deformation,
-            prev,
-            material,
-            |params, eps_b, prev_state| {
-                let d = self.continuum.space_dim();
-                let (step, eps_b_full) = self.law.as_law().incremental_step(
-                    eps_b,
-                    prev_state,
-                    params,
-                    self.continuum.kinematics(),
-                    dt,
-                )?;
+        self.with_law_inputs(lay, start, end, material, |params, eps_b, prev_state| {
+            let d = self.continuum.space_dim();
+            let (step, eps_b_full) = self.law.as_law().incremental_step(
+                eps_b,
+                prev_state,
+                params,
+                self.continuum.kinematics(),
+                dt,
+            )?;
 
-                let v = stress_count(d);
-                for r in 0..v {
-                    out[r] = voigt_stress(&step.sigma, d, r);
-                }
-                out[v..v + 6].copy_from_slice(&step.eps_p); // ε_p(B)
-                out[v + 6] = step.p; // p(B)
+            let v = stress_count(d);
+            for r in 0..v {
+                out[r] = voigt_stress(&step.sigma, d, r);
+            }
+            out[v..v + 6].copy_from_slice(&step.eps_p); // ε_p(B)
+            out[v + 6] = step.p; // p(B)
 
-                // Echo the full-3-D end-of-step strain ε(B), so `prev` carries
-                // ε(A) next step (in plane stress this includes the solved
-                // out-of-plane ε_zz).
-                out[v + 7..v + 13].copy_from_slice(&eps_b_full);
-                let base = v + 13;
-                // The law's own internal variables, right after the common state.
-                for (i, value) in step.internal().iter().enumerate() {
-                    out[base + i] = *value;
-                }
-                Ok(())
-            },
-        )
+            // Echo the full-3-D end-of-step strain ε(B), so `start` carries
+            // ε(A) next step (in plane stress this includes the solved
+            // out-of-plane ε_zz).
+            out[v + 7..v + 13].copy_from_slice(&eps_b_full);
+            let base = v + 13;
+            // The law's own internal variables, right after the common state.
+            for (i, value) in step.internal().iter().enumerate() {
+                out[base + i] = *value;
+            }
+            Ok(())
+        })
     }
 
     /// The algorithmic modulus `D_alg` at the point — the derivative of the
     /// **step** `ε(B) ↦ σ(B)` at frozen state A, not a tangent to a surface at a
     /// point. That is why it receives exactly `integrate_point`'s inputs: both
     /// ends of the step are in its definition, and a law differentiated by finite
-    /// differences literally replays its radial return from `prev`.
+    /// differences literally replays its radial return from `start`.
     ///
     /// It is called only by `ops::matrix::tangent`, never by COMP: that is the
     /// whole point of the split, since eight laws out of ten pay for it twelve
@@ -548,35 +542,29 @@ impl BehaviorSubModel for Plasticity {
         _geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        prev: &[f64],
+        start: &[f64],
+        end: &[f64],
         material: &[f64],
         dt: f64,
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
-        self.with_law_inputs(
-            lay,
-            deformation,
-            prev,
-            material,
-            |params, eps_b, prev_state| {
-                // The step first: in plane stress, it is the step that resolves the
-                // out-of-plane component the tangent then evaluates.
-                let (_, eps_b_full) = self.law.as_law().incremental_step(
-                    eps_b,
-                    prev_state,
-                    params,
-                    self.continuum.kinematics(),
-                    dt,
-                )?;
-                let d3 =
-                    self.law
-                        .as_law()
-                        .consistent_tangent(&eps_b_full, prev_state, params, dt)?;
-                crate::models::symmetry::reduce_to_model_into(&d3, self.continuum.kinematics(), d);
-                Ok(())
-            },
-        )
+        self.with_law_inputs(lay, start, end, material, |params, eps_b, prev_state| {
+            // The step first: in plane stress, it is the step that resolves the
+            // out-of-plane component the tangent then evaluates.
+            let (_, eps_b_full) = self.law.as_law().incremental_step(
+                eps_b,
+                prev_state,
+                params,
+                self.continuum.kinematics(),
+                dt,
+            )?;
+            let d3 = self
+                .law
+                .as_law()
+                .consistent_tangent(&eps_b_full, prev_state, params, dt)?;
+            crate::models::symmetry::reduce_to_model_into(&d3, self.continuum.kinematics(), d);
+            Ok(())
+        })
     }
 }
 
@@ -617,7 +605,7 @@ mod tests {
     use super::*;
     use crate::containers::model::SubModel;
 
-    /// The rest state of `d` on its material — the `prev` of a first step,
+    /// The rest state of `d` on its material — the `start` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
     fn rest<B: BehaviorSubModel>(b: &B, mat: &Handle<SubElementField>) -> Handle<SubElementField> {
         Handle::new(b.initial_state(&mat.read()).unwrap())
@@ -714,7 +702,7 @@ mod tests {
         strain.set_uniform("eps_xx", 1e-4).unwrap();
         let strain = Handle::new(strain);
         let out = pl
-            .integrate_behavior(&strain, &rest(&pl, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&pl, &mat), &strain, &mat, 0.0)
             .unwrap();
         // Confined uniaxial *strain* (only ε_xx ≠ 0): σ_xx = (λ+2μ)·ε.
         let (lambda, mu) = crate::models::continuum::elastic::lame(e, nu);
@@ -742,7 +730,7 @@ mod tests {
         strain.set_uniform("eps_xx", 1e-2).unwrap();
         let strain = Handle::new(strain);
         let out = pl
-            .integrate_behavior(&strain, &rest(&pl, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&pl, &mat), &strain, &mat, 0.0)
             .unwrap();
         for g in 0..out.gauss_count() {
             let s = [
@@ -778,7 +766,7 @@ mod tests {
         strain.set_uniform("eps_zz", 0.5).unwrap();
         let strain = Handle::new(strain);
         let out = pl
-            .integrate_behavior(&strain, &rest(&pl, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&pl, &mat), &strain, &mat, 0.0)
             .unwrap();
         // Linear plane stress uniaxial-strain: σ_xx = E/(1-ν²)·ε, σ_yy = ν·σ_xx,
         // and the solved ε_zz = −ν/(1−ν)·ε echoed in the state.
@@ -805,7 +793,7 @@ mod tests {
                 .unwrap();
         strain.set_uniform("eps_zz", -1e-4).unwrap();
         let out = pl
-            .integrate_behavior(&Handle::new(strain), &rest(&pl, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&pl, &mat), &Handle::new(strain), &mat, 0.0)
             .unwrap();
         let comps = pl.behavior_output_components();
         assert_eq!(comps[..4], ["sigma_xx", "sigma_yy", "sigma_zz", "sigma_xy"]);
@@ -830,7 +818,7 @@ mod tests {
         Handle::new(s)
     }
 
-    /// Internal state round-trips through `prev`: feeding the previous step's
+    /// Internal state round-trips through `start`: feeding the previous step's
     /// output back changes the result (history dependence) and `p` grows.
     #[test]
     fn state_round_trip_is_history_dependent() {
@@ -839,25 +827,25 @@ mod tests {
         let mat = material(&pl, e, nu, sy);
         // First load past yield, from the rest state (reference config A).
         let st1 = pl
-            .integrate_behavior(&uniaxial(&pl, 5e-3), &rest(&pl, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&pl, &mat), &uniaxial(&pl, 5e-3), &mat, 0.0)
             .unwrap();
         let p1 = st1.value(0, 0, "p").unwrap();
         assert!(p1 > 0.0);
 
-        // Second step: larger ε(B); the state of A is fed via `prev` (the step-1
+        // Second step: larger ε(B); the state of A is fed via `start` (the step-1
         // output), *not* merged into the deformation field.
-        let prev = Handle::new(st1);
+        let start = Handle::new(st1);
         let st2 = pl
-            .integrate_behavior(&uniaxial(&pl, 6e-3), &prev, &mat, 0.0)
+            .integrate_behavior(&start, &uniaxial(&pl, 6e-3), &mat, 0.0)
             .unwrap();
         // Cumulated plastic strain only grows.
         assert!(st2.value(0, 0, "p").unwrap() >= p1);
     }
 
     /// Iso-result: on a **proportional** (monotone uniaxial) path, the
-    /// incremental montage in N steps — threading `prev` — reproduces the
+    /// incremental montage in N steps — threading `start` — reproduces the
     /// single-step total-strain integration to round-off. Guards the whole
-    /// prev-threading + the elastic predictor.
+    /// start-threading + the elastic predictor.
     #[test]
     fn incremental_matches_single_step_on_proportional_path() {
         let pl = unit_hex();
@@ -867,21 +855,21 @@ mod tests {
 
         // Single step 0 → ε_final.
         let single = pl
-            .integrate_behavior(&uniaxial(&pl, eps_final), &rest(&pl, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&pl, &mat), &uniaxial(&pl, eps_final), &mat, 0.0)
             .unwrap();
 
-        // Ten proportional increments, threading `prev` — which starts at the
+        // Ten proportional increments, threading `start` — which starts at the
         // rest state rather than at « nothing yet ».
         let nsteps = 10;
-        let mut prev = rest(&pl, &mat);
+        let mut start = rest(&pl, &mat);
         for i in 1..=nsteps {
             let val = eps_final * i as f64 / nsteps as f64;
             let out = pl
-                .integrate_behavior(&uniaxial(&pl, val), &prev, &mat, 0.0)
+                .integrate_behavior(&start, &uniaxial(&pl, val), &mat, 0.0)
                 .unwrap();
-            prev = Handle::new(out);
+            start = Handle::new(out);
         }
-        let multi = prev.read();
+        let multi = start.read();
         for comp in [
             "sigma_xx", "sigma_yy", "sigma_zz", "p", "eps_p_xx", "eps_p_yy",
         ] {
@@ -905,15 +893,15 @@ mod tests {
 
         // Load well past yield.
         let loaded = Handle::new(
-            pl.integrate_behavior(&uniaxial(&pl, 1e-2), &rest(&pl, &mat), &mat, 0.0)
+            pl.integrate_behavior(&rest(&pl, &mat), &uniaxial(&pl, 1e-2), &mat, 0.0)
                 .unwrap(),
         );
         let p1 = loaded.read().value(0, 0, "p").unwrap();
         assert!(p1 > 0.0);
 
-        // Small unload (still far past yield), threading the loaded state as `prev`.
+        // Small unload (still far past yield), threading the loaded state as `start`.
         let unloaded = pl
-            .integrate_behavior(&uniaxial(&pl, 9.9e-3), &loaded, &mat, 0.0)
+            .integrate_behavior(&loaded, &uniaxial(&pl, 9.9e-3), &mat, 0.0)
             .unwrap();
         // Elastic: p unchanged.
         assert!(

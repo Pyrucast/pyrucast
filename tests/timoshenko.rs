@@ -135,8 +135,8 @@ fn timoshenko_section_forces_cantilever() -> Result<()> {
     let rest = pyrucast::ops::element_field::behavior::initial_state(&model, &materials)?;
     let forces = pyrucast::ops::element_field::behavior::integrate(
         &model,
-        &deformation,
         &rest,
+        &deformation,
         &materials,
         None,
     )?;

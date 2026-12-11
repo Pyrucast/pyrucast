@@ -503,9 +503,7 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                     _ => None,
                 };
                 let behavior_guards = match &recipe.inputs {
-                    KernelInputs::Behavior {
-                        deformation, prev, ..
-                    } => Some((deformation.read(), prev.read())),
+                    KernelInputs::Behavior { start, end, .. } => Some((start.read(), end.read())),
                     _ => None,
                 };
                 // Resolved **once for the block**, before the parallel region: the closures
@@ -513,14 +511,14 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                 let (lay, zone) = {
                     let mat = material.read();
                     let zone = match &behavior_guards {
-                        Some((def, prev)) => {
+                        Some((start, end)) => {
                             let behavior = phys.as_behavior().ok_or_else(|| {
                                 PyrucastError::Message(format!(
                                     "{}: a behaviour recipe needs a law",
                                     phys.label()
                                 ))
                             })?;
-                            Some(behavior.zone_layout(def, prev, &mat)?)
+                            Some(behavior.zone_layout(start, end, &mat)?)
                         }
                         None => None,
                     };
@@ -532,11 +530,11 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                 let inputs = match (&recipe.inputs, &state_guard, &behavior_guards, &zone) {
                     (KernelInputs::MaterialOnly, ..) => KernelState::MaterialOnly,
                     (KernelInputs::State(_), Some(g), ..) => KernelState::State(g),
-                    (KernelInputs::Behavior { dt, .. }, _, Some((def, prev)), Some(z)) => {
+                    (KernelInputs::Behavior { dt, .. }, _, Some((start, end)), Some(z)) => {
                         KernelState::Behavior {
                             lay: z,
-                            deformation: def,
-                            prev,
+                            start,
+                            end,
                             dt: *dt,
                         }
                     }
@@ -687,9 +685,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     _ => None,
                 };
                 let behavior_guards = match &recipe.inputs {
-                    KernelInputs::Behavior {
-                        deformation, prev, ..
-                    } => Some((deformation.read(), prev.read())),
+                    KernelInputs::Behavior { start, end, .. } => Some((start.read(), end.read())),
                     _ => None,
                 };
                 // Resolved **once for the block**, before the parallel region: the closures
@@ -697,14 +693,14 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                 let (lay, zone) = {
                     let mat = material.read();
                     let zone = match &behavior_guards {
-                        Some((def, prev)) => {
+                        Some((start, end)) => {
                             let behavior = phys.as_behavior().ok_or_else(|| {
                                 PyrucastError::Message(format!(
                                     "{}: a behaviour recipe needs a law",
                                     phys.label()
                                 ))
                             })?;
-                            Some(behavior.zone_layout(def, prev, &mat)?)
+                            Some(behavior.zone_layout(start, end, &mat)?)
                         }
                         None => None,
                     };
@@ -716,11 +712,11 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                 let inputs = match (&recipe.inputs, &state_guard, &behavior_guards, &zone) {
                     (KernelInputs::MaterialOnly, ..) => KernelState::MaterialOnly,
                     (KernelInputs::State(_), Some(g), ..) => KernelState::State(g),
-                    (KernelInputs::Behavior { dt, .. }, _, Some((def, prev)), Some(z)) => {
+                    (KernelInputs::Behavior { dt, .. }, _, Some((start, end)), Some(z)) => {
                         KernelState::Behavior {
                             lay: z,
-                            deformation: def,
-                            prev,
+                            start,
+                            end,
                             dt: *dt,
                         }
                     }

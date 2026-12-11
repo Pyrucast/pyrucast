@@ -84,16 +84,16 @@ const H: usize = 3;
 /// ```
 pub fn return_map(
     trial: &[f64; 6],
-    prev: &PrevState,
+    start: &PrevState,
     mat: &MatParams,
     hardening: f64,
 ) -> PlasticStep {
     let sigma_y0 = mat.get(SIGMA_Y);
     let q = von_mises_stress(trial);
-    let yield_now = sigma_y0 + hardening * prev.p;
+    let yield_now = sigma_y0 + hardening * start.p;
     let f = q - yield_now;
     if f <= 0.0 || q == 0.0 {
-        return PlasticStep::elastic(trial, prev); // elastic
+        return PlasticStep::elastic(trial, start); // elastic
     }
     // Consistency: q − 3μΔp = σ_y + H(p + Δp).
     let dp = f / (3.0 * mat.mu + hardening);
@@ -105,13 +105,13 @@ pub fn return_map(
     let factor = 1.5 * dp / q;
 
     let mut sigma = [0.0; 6];
-    let mut eps_p = prev.eps_p;
+    let mut eps_p = start.eps_p;
     for i in 0..6 {
         let s_new = s_trial[i] * scale;
         sigma[i] = if i < 3 { s_new + mean } else { s_new };
         eps_p[i] += factor * s_trial[i];
     }
-    PlasticStep::new(sigma, eps_p, prev.p + dp, &[])
+    PlasticStep::new(sigma, eps_p, start.p + dp, &[])
 }
 
 /// The consistent tangent `D_alg = ∂σ(B)/∂ε(B)` of the radial return, evaluated
@@ -226,11 +226,11 @@ impl ReturnMapLawKind for Perfect {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         _dt: f64,
     ) -> Result<PlasticStep> {
-        Ok(return_map(trial, prev, mat, 0.0))
+        Ok(return_map(trial, start, mat, 0.0))
     }
 
     fn tangent_source(&self) -> crate::models::TangentSource {
@@ -240,10 +240,10 @@ impl ReturnMapLawKind for Perfect {
     fn analytic_tangent(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
     ) -> Option<Result<[[f64; 6]; 6]>> {
-        Some(Ok(tangent(trial, mat, 0.0, prev.p)))
+        Some(Ok(tangent(trial, mat, 0.0, start.p)))
     }
 }
 
@@ -258,11 +258,11 @@ impl ReturnMapLawKind for Isotropic {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         _dt: f64,
     ) -> Result<PlasticStep> {
-        Ok(return_map(trial, prev, mat, mat.get(H)))
+        Ok(return_map(trial, start, mat, mat.get(H)))
     }
 
     fn tangent_source(&self) -> crate::models::TangentSource {
@@ -272,10 +272,10 @@ impl ReturnMapLawKind for Isotropic {
     fn analytic_tangent(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
     ) -> Option<Result<[[f64; 6]; 6]>> {
-        Some(Ok(tangent(trial, mat, mat.get(H), prev.p)))
+        Some(Ok(tangent(trial, mat, mat.get(H), start.p)))
     }
 }
 

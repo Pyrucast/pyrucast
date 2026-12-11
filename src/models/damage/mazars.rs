@@ -206,7 +206,7 @@ pub const MATERIAL: &[&str] = &["E", "nu", "eps_d0", "A_t", "B_t", "A_c", "B_c"]
 /// assert!(decharge.sigma[0] < charge.sigma[0]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn update(eps: &[f64; 6], prev: &[f64], mat: &MatRead) -> DamageUpdate {
+pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
     let p = MazarsParams {
         e: mat.get(E),
         nu: mat.get(NU),
@@ -216,7 +216,7 @@ pub fn update(eps: &[f64; 6], prev: &[f64], mat: &MatRead) -> DamageUpdate {
         a_c: mat.get(A_C),
         b_c: mat.get(B_C),
     };
-    let kappa_old = prev.first().copied().unwrap_or(0.0);
+    let kappa_old = start.first().copied().unwrap_or(0.0);
     let (sigma, damage, kappa) = mazars_update(eps, kappa_old, &p);
     DamageUpdate::new(sigma, damage, &[kappa])
 }
@@ -236,11 +236,11 @@ impl DirectUpdateLawKind for Mazars {
     fn update(
         &self,
         eps: &[f64; 6],
-        prev: &[f64],
+        start: &[f64],
         mat: &MatRead,
         _space_dim: usize,
     ) -> Result<DamageUpdate> {
-        Ok(update(eps, prev, mat))
+        Ok(update(eps, start, mat))
     }
 }
 

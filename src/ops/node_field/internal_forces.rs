@@ -251,8 +251,8 @@ mod tests {
         let strain = deformation(&u, &fes, StrainMeasure::Linear).unwrap();
         let stress = integrate(
             &model,
-            &strain,
             &initial_state(&model, &materials).unwrap(),
+            &strain,
             &materials,
             None,
         )
@@ -309,8 +309,8 @@ mod tests {
         let strain = deformation(&u, &fes, StrainMeasure::Linear).unwrap();
         let stress = integrate(
             &model,
-            &strain,
             &initial_state(&model, &materials).unwrap(),
+            &strain,
             &materials,
             None,
         )
@@ -372,8 +372,8 @@ mod tests {
         let strain = deformation(&u, &fes, StrainMeasure::Linear).unwrap();
         let stress = integrate(
             &model,
-            &strain,
             &initial_state(&model, &materials).unwrap(),
+            &strain,
             &materials,
             None,
         )
@@ -431,8 +431,8 @@ mod tests {
         let strain = deformation(&u, &fes, StrainMeasure::Linear).unwrap();
         let stress = integrate(
             &model,
-            &strain,
             &initial_state(&model, &materials).unwrap(),
+            &strain,
             &materials,
             None,
         )

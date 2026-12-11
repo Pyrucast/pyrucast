@@ -139,16 +139,16 @@ pub fn geometric(
 ///
 /// A linear physics (conduction, diffusion, exchanges, trusses, beams, shells)
 /// and the constraints have no law to differentiate: their tangent is their
-/// stiffness, assembled without reading `deformation`.
+/// stiffness, assembled without reading `end`.
 ///
 /// # Parameters
 ///
 /// - `model`: the physics and the constraints to assemble.
-/// - `materials`: the material data, zone by zone, as for [`stiffness`].
-/// - `deformation`: the input of the laws at the end of the step, `ε(B)` — from
-///   `element_field.deformation`.
-/// - `prev`: the state at A, the converged output of the previous step; on a
+/// - `start`: the state at A, the converged output of the previous step; on a
 ///   first step, `element_field.initial_state(model, materials)`.
+/// - `end`: the input of the laws at the end of the step, `ε(B)` — from
+///   `element_field.deformation`.
+/// - `materials`: the material data, zone by zone, as for [`stiffness`].
 /// - `dt`: the time increment; `None` when no law depends on the rate.
 ///
 /// # Returns
@@ -168,21 +168,16 @@ pub fn geometric(
 #[py_op(method_on = PyModel, name = "tangent_matrix")]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
-#[pyo3(signature = (model, materials, deformation, prev, dt=None))]
+#[pyo3(signature = (model, start, end, materials, dt=None))]
 pub fn tangent(
     model: PyRef<PyModel>,
+    start: PyRef<PyElementField>,
+    end: PyRef<PyElementField>,
     materials: PyRef<PyElementField>,
-    deformation: PyRef<PyElementField>,
-    prev: PyRef<PyElementField>,
     dt: Option<f64>,
 ) -> PyResult<PyMatrix> {
-    let m = crate::ops::matrix::tangent(
-        &model.inner,
-        &materials.inner,
-        &deformation.inner,
-        &prev.inner,
-        dt,
-    )?;
+    let m =
+        crate::ops::matrix::tangent(&model.inner, &start.inner, &end.inner, &materials.inner, dt)?;
     Ok(PyMatrix { inner: m })
 }
 

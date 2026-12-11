@@ -103,7 +103,7 @@ pub(crate) trait StatelessLawKind: Sync {
     /// `σ = f(ε)` at one Gauss point, written into `out`.
     ///
     /// `strain` is the engineering-Voigt strain already lifted out of the row;
-    /// `mat` is this cell's material, read by position. No `prev`, no `dt`: that
+    /// `mat` is this cell's material, read by position. No `start`, no `dt`: that
     /// absence **is** the family.
     ///
     /// The `Result` is not ceremonial — an orthotropic or anisotropic contract

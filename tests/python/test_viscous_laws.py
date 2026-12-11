@@ -62,8 +62,8 @@ def test_a_viscous_law_refuses_to_integrate_without_dt():
     with pytest.raises(RuntimeError, match="rate-dependent"):
         pyrucast.element_field.integrate_behavior(
             model,
-            strain,
             pyrucast.element_field.initial_state(model, materials),
+            strain,
             materials,
         )
 
@@ -78,8 +78,8 @@ def test_holding_a_strain_relaxes_the_stress():
     for dt in (1e-4, 1e-3, 1e-2, 1e-1):
         state = pyrucast.element_field.integrate_behavior(
             model,
-            strain,
             pyrucast.element_field.initial_state(model, materials),
+            strain,
             materials,
             dt=dt,
         )
@@ -131,8 +131,8 @@ def test_chaboche_carries_a_back_stress_in_its_state():
     )
     state = pyrucast.element_field.integrate_behavior(
         model,
-        _strain(c, nodes, fes, 3e-3),
         pyrucast.element_field.initial_state(model, materials),
+        _strain(c, nodes, fes, 3e-3),
         materials,
         dt=1e-2,
     )
@@ -166,8 +166,8 @@ def test_lemaitre_chaboche_adds_damage():
     strain = _strain(c, nodes, fes, 4e-3)
     state = pyrucast.element_field.integrate_behavior(
         model,
-        strain,
         pyrucast.element_field.initial_state(model, materials),
+        strain,
         materials,
         dt=1e-2,
     )
@@ -178,7 +178,7 @@ def test_lemaitre_chaboche_adds_damage():
     # Damage never heals, and never exceeds D_c.
     for _ in range(6):
         state = pyrucast.element_field.integrate_behavior(
-            model, strain, state, materials, dt=1e-2
+            model, state, strain, materials, dt=1e-2
         )
         current = state[0].value(0, 0, "damage")
         assert current >= first - 1e-15
@@ -201,8 +201,8 @@ def _creep_step(model, material):
     materials = pyrucast.element_field.material_field(model, material)
     state = pyrucast.element_field.integrate_behavior(
         model,
-        _strain(c, nodes, fes, EXX),
         pyrucast.element_field.initial_state(model, materials),
+        _strain(c, nodes, fes, EXX),
         materials,
         dt=DT,
     )

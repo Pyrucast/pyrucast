@@ -105,8 +105,8 @@ pub enum AssemblyInputs<'a> {
     State(&'a ElementField),
     /// Consistent tangent: exactly what `behavior::integrate` receives.
     Behavior {
-        deformation: &'a ElementField,
-        prev: &'a ElementField,
+        start: &'a ElementField,
+        end: &'a ElementField,
         dt: Option<f64>,
     },
 }
@@ -124,11 +124,7 @@ impl AssemblyInputs<'_> {
                 let reads = sub.as_kind().element_state_reads(MatrixKind::Geometric);
                 KernelInputs::State(sf.sub_for_fespace_reading(subfespace, &reads)?)
             }
-            Self::Behavior {
-                deformation,
-                prev,
-                dt,
-            } => {
+            Self::Behavior { start, end, dt } => {
                 let dt = match (dt, sub.requires_dt()) {
                     (Some(dt), _) => *dt,
                     (None, false) => 0.0,
@@ -147,14 +143,10 @@ impl AssemblyInputs<'_> {
                     ))
                 })?;
                 // Two laws sharing the subspace: each takes the zone it reads.
-                let deformation =
-                    deformation.sub_for_fespace_reading(subfespace, &law.deformation_reads())?;
-                let prev = prev.sub_for_fespace_reading(subfespace, &previous_state_names(law))?;
-                KernelInputs::Behavior {
-                    deformation,
-                    prev,
-                    dt,
-                }
+                let start =
+                    start.sub_for_fespace_reading(subfespace, &previous_state_names(law))?;
+                let end = end.sub_for_fespace_reading(subfespace, &law.deformation_reads())?;
+                KernelInputs::Behavior { start, end, dt }
             }
         })
     }
@@ -548,10 +540,10 @@ pub fn geometric(model: &Model, materials: &ElementField, stress: &ElementField)
 /// convergence for a non-linear law.
 ///
 /// `D_alg` is evaluated **at the Gauss point**, from the inputs
-/// [`crate::ops::element_field::behavior::integrate`] takes: the end-of-step
-/// `deformation`, the state at A `prev` —
+/// [`crate::ops::element_field::behavior::integrate`] takes: the state at A
+/// `start` —
 /// [`initial_state`](fn@crate::ops::element_field::behavior::initial_state) on
-/// a first step — and `dt`. No modulus field is materialized: it would have had
+/// a first step — the end of the step `end`, and `dt`. No modulus field is materialized: it would have had
 /// this assembler as its only reader. `materials` resolves each zone exactly
 /// like [`stiffness`].
 ///
@@ -583,27 +575,23 @@ pub fn geometric(model: &Model, materials: &ElementField, stress: &ElementField)
 /// let strain = ElementField::new(
 ///     &fes, vec!["eps_xx".into(), "eps_yy".into(), "eps_zz".into(), "eps_xy".into()]).unwrap();
 /// let repos = element_field::behavior::initial_state(&model, &materials).unwrap();
-/// let kt = matrix::tangent(&model, &materials, &strain, &repos, None).unwrap();
+/// let kt = matrix::tangent(&model, &repos, &strain, &materials, None).unwrap();
 /// let k = matrix::stiffness(&model, &materials).unwrap();
 ///
 /// assert_eq!(kt.to_dmatrix().unwrap(), k.to_dmatrix().unwrap());
 /// ```
 pub fn tangent(
     model: &Model,
+    start: &ElementField,
+    end: &ElementField,
     materials: &ElementField,
-    deformation: &ElementField,
-    prev: &ElementField,
     dt: Option<f64>,
 ) -> Result<Matrix> {
     assemble_kind(
         model,
         materials,
         MatrixKind::Tangent,
-        AssemblyInputs::Behavior {
-            deformation,
-            prev,
-            dt,
-        },
+        AssemblyInputs::Behavior { start, end, dt },
     )
 }
 
@@ -846,12 +834,12 @@ impl Model {
     /// See [`matrix::tangent`](fn@crate::ops::matrix::tangent).
     pub fn tangent_matrix(
         &self,
+        start: &ElementField,
+        end: &ElementField,
         materials: &ElementField,
-        deformation: &ElementField,
-        prev: &ElementField,
         dt: Option<f64>,
     ) -> Result<Matrix> {
-        tangent(self, materials, deformation, prev, dt)
+        tangent(self, start, end, materials, dt)
     }
 }
 

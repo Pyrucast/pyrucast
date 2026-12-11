@@ -320,12 +320,12 @@ pub enum KernelInputs {
     MaterialOnly,
     /// Geometric stiffness: the current stress.
     State(Handle<SubElementField>),
-    /// Consistent tangent: exactly what `behavior::integrate` is given. `prev`
+    /// Consistent tangent: exactly what `behavior::integrate` is given. `start`
     /// is **not** an `Option` — the rest state is materialised at the operator
     /// boundary, so below that line there is always a real field.
     Behavior {
-        deformation: Handle<SubElementField>,
-        prev: Handle<SubElementField>,
+        start: Handle<SubElementField>,
+        end: Handle<SubElementField>,
         dt: f64,
     },
 }

@@ -32,17 +32,17 @@ use crate::models::BehaviorRules;
 
 /// Integrate the constitutive law of `model`, stepping A → B.
 ///
-/// `deformation` is the **end-of-step** behaviour input ε(B) (from
-/// [`crate::ops::element_field::gradient`](fn@crate::ops::element_field::gradient) / [`crate::ops::element_field::deformation`](fn@crate::ops::element_field::deformation));
-/// `prev` is the **state at A** — the converged output of the previous step
+/// `start` is the **state at A** — the converged output of the previous step
 /// (σ(A), `VAR(A)`, ε(A)), or the rest state [`initial_state`] on the first
-/// step; `materials` supplies the per-zone material data; `dt` is the time increment (`None` if
+/// step; `end` is the **end-of-step** behaviour input ε(B) (from
+/// [`crate::ops::element_field::gradient`](fn@crate::ops::element_field::gradient) / [`crate::ops::element_field::deformation`](fn@crate::ops::element_field::deformation));
+/// `materials` supplies the per-zone material data; `dt` is the time increment (`None` if
 /// rate-independent). For each behaviour-bearing sub-model, the matching
-/// deformation, previous-state and material sub-fields are paired by FE
+/// start, end and material sub-fields are paired by FE
 /// subspace, and the physics's law is integrated point-by-point. Returns the
 /// material-state aggregate at B (dual flux/stress + updated state `VAR1`), one
 /// sub-field per behaviour-bearing sub-model in model order — the aggregate to
-/// feed back as `prev` at the next step.
+/// feed back as `start` at the next step.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -76,22 +76,22 @@ use crate::models::BehaviorRules;
 /// eps.get(0)?.write().set_uniform("eps_xx", 1e-3)?;
 /// // The first step starts from the rest state.
 /// let rest = element_field::behavior::initial_state(&model, &materials)?;
-/// let sig = element_field::behavior::integrate(&model, &eps, &rest, &materials, None)?;
+/// let sig = element_field::behavior::integrate(&model, &rest, &eps, &materials, None)?;
 /// let expected = 210e3 / (1.0 - 0.09) * 1e-3;
 /// assert!((sig.get(0)?.read().value(0, 0, "sigma_xx")? - expected).abs() < 1e-6);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn integrate(
     model: &Model,
-    deformation: &ElementField,
-    prev: &ElementField,
+    start: &ElementField,
+    end: &ElementField,
     materials: &ElementField,
     dt: Option<f64>,
 ) -> Result<ElementField> {
     let mut out = ElementField::empty();
     for h in model {
         // Cheap read under the sub-model lock: which FE subspace this
-        // sub-model wants for its deformation, and what its law reads.
+        // sub-model's law is integrated on, and what the law reads.
         let zone = {
             let sub = h.read();
             let kind = sub.as_kind();
@@ -104,16 +104,16 @@ pub fn integrate(
                 _ => None,
             }
         };
-        let Some((beh_fespace, input_reads, prev_reads)) = zone else {
+        let Some((beh_fespace, end_reads, start_reads)) = zone else {
             continue; // constraint sub-model — no behaviour
         };
 
         // Pair the per-zone fields by FE subspace (locks SubElementField,
         // outside the sub-model lock), and — when two laws share the subspace —
         // by what this law reads. The state at A is paired on the behaviour
-        // subspace, exactly like the deformation.
-        let input = deformation.sub_for_fespace_reading(&beh_fespace, &input_reads)?;
-        let prev_zone = prev.sub_for_fespace_reading(&beh_fespace, &prev_reads)?;
+        // subspace, exactly like the end of the step.
+        let start_zone = start.sub_for_fespace_reading(&beh_fespace, &start_reads)?;
+        let end_zone = end.sub_for_fespace_reading(&beh_fespace, &end_reads)?;
         let mat = law_material(h, materials)?;
 
         // A rate-dependent law with no increment is refused here, before a
@@ -132,7 +132,7 @@ pub fn integrate(
             }
         };
 
-        let state = sub.integrate_behavior(&input, &prev_zone, &mat, dt)?;
+        let state = sub.integrate_behavior(&start_zone, &end_zone, &mat, dt)?;
         drop(sub);
         out.add_sub(Handle::new(state))?;
     }
@@ -293,8 +293,8 @@ mod tests {
 
         let state = integrate(
             &model,
-            &def,
             &initial_state(&model, &materials).unwrap(),
+            &def,
             &materials,
             None,
         )
@@ -317,7 +317,7 @@ mod tests {
         let materials = material_field(&model, &[("k", 1.5)]).unwrap();
         let rest = initial_state(&model, &materials).unwrap();
         let empty = ElementField::empty();
-        let err = integrate(&model, &def, &rest, &empty, None).unwrap_err();
+        let err = integrate(&model, &rest, &def, &empty, None).unwrap_err();
         assert!(format!("{err}").contains("no SubElementField"));
         // The rest state reads the same material zone, and is refused alike.
         let err = initial_state(&model, &empty).unwrap_err();
@@ -367,8 +367,8 @@ mod tests {
             material_field_per_sub_model(&model, &[&[("k", 1.0)], &[("k", 4.0)]]).unwrap();
         let state = integrate(
             &model,
-            &def,
             &initial_state(&model, &materials).unwrap(),
+            &def,
             &materials,
             None,
         )
@@ -429,8 +429,8 @@ mod tests {
 
         let state = integrate(
             &model,
-            &def,
             &initial_state(&model, &materials).unwrap(),
+            &def,
             &materials,
             None,
         )

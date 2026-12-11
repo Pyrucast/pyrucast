@@ -340,7 +340,7 @@ impl Cube {
             }
         }
         let strain = deformation(&NodeField::from_sub(u), &self.fes, StrainMeasure::Linear)?;
-        let field = integrate(&self.model, &strain, prev, &self.materials, None)?;
+        let field = integrate(&self.model, prev, &strain, &self.materials, None)?;
         let sub = field.get(0)?.read();
         let names = ["xx", "yy", "zz", "yz", "xz", "xy"];
         let mut sigma = [0.0; 6];

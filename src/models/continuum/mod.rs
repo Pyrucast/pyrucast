@@ -795,7 +795,7 @@ impl Continuum {
     /// // reaches it by the common path — without any field of moduli having
     /// // been materialised to carry it there.
     /// # let repos = element_field::behavior::initial_state(&modele, &materiaux)?;
-    /// let kt = matrix::tangent(&modele, &materiaux, &eps, &repos, None)?;
+    /// let kt = matrix::tangent(&modele, &repos, &eps, &materiaux, None)?;
     /// let k = matrix::stiffness(&modele, &materiaux)?;
     /// assert_eq!(kt.to_dmatrix()?, k.to_dmatrix()?);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -805,8 +805,8 @@ impl Continuum {
         behavior: &B,
         geoms: &[CellGeom],
         lay: &crate::models::ZoneLayout,
-        deformation: &SubElementField,
-        prev: &SubElementField,
+        start: &SubElementField,
+        end: &SubElementField,
         material: &SubElementField,
         dt: f64,
         ke: &mut [f64],
@@ -819,8 +819,8 @@ impl Continuum {
                     geom,
                     g,
                     lay,
-                    deformation.row(geom.cell, g),
-                    prev.row(geom.cell, g),
+                    start.row(geom.cell, g),
+                    end.row(geom.cell, g),
                     material.row(geom.cell, g),
                     dt,
                     d,

@@ -20,7 +20,7 @@
 //! ```
 //!
 //! Material components `E`, `nu`, `eps_d0`, `A_t`, `B_t`, `A_c`, `B_c`. The
-//! single internal variable `kappa` comes in as the previous-step state `prev`
+//! single internal variable `kappa` comes in as the previous-step state `start`
 //! (`κ(A)`, floored at `eps_d0` in the update, so the zero of the rest state is
 //! fine) and out as the updated `VAR1`, alongside the scalar `damage`. The
 //! effective stress is a function of the current total strain `ε(B)` — damage
@@ -320,8 +320,8 @@ impl BehaviorSubModel for Damage {
         _geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        prev: &[f64],
+        start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         out: &mut [f64],
@@ -330,7 +330,7 @@ impl BehaviorSubModel for Damage {
         let read = MatRead::new(material, &lay.material, &lay.optional_material);
         // `nu` is the second component of every damage contract.
         let eps = read_strain(
-            deformation,
+            end,
             &lay.deformation,
             d,
             read.get(1),
@@ -341,7 +341,7 @@ impl BehaviorSubModel for Damage {
         let mut vars = [0.0_f64; MAX_INTERNAL_VARS];
         let n_vars = lay.state.len();
         for (k, v) in vars[..n_vars].iter_mut().enumerate() {
-            *v = prev[lay.state[k] as usize];
+            *v = start[lay.state[k] as usize];
         }
 
         let update = self.law.update(&eps, &vars[..n_vars], &read, d)?;
@@ -393,7 +393,7 @@ fn read_strain(
 mod tests {
     use super::*;
 
-    /// The rest state of `d` on its material — the `prev` of a first step,
+    /// The rest state of `d` on its material — the `start` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
     fn rest<B: BehaviorSubModel>(b: &B, mat: &Handle<SubElementField>) -> Handle<SubElementField> {
         Handle::new(b.initial_state(&mat.read()).unwrap())
@@ -465,7 +465,7 @@ mod tests {
         let eps0 = 1e-5; // < eps_d0 = 1e-4
         let strain = strain_field(&mz, eps0);
         let out = mz
-            .integrate_behavior(&strain, &rest(&mz, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&mz, &mat), &strain, &mat, 0.0)
             .unwrap();
         let (e, nu) = (30_000.0, 0.2);
         let c = e / (1.0 - nu * nu);
@@ -485,7 +485,7 @@ mod tests {
             let mz = unit_quad(kinematics);
             let mat = material(&mz);
             let out = mz
-                .integrate_behavior(&strain_field(&mz, 1e-5), &rest(&mz, &mat), &mat, 0.0)
+                .integrate_behavior(&rest(&mz, &mat), &strain_field(&mz, 1e-5), &mat, 0.0)
                 .unwrap();
             for g in 0..out.gauss_count() {
                 let at = |c: &str| out.value(0, g, c).unwrap();
@@ -512,7 +512,7 @@ mod tests {
         let eps0 = 5e-4; // > eps_d0
         let strain = strain_field(&mz, eps0);
         let out = mz
-            .integrate_behavior(&strain, &rest(&mz, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&mz, &mat), &strain, &mat, 0.0)
             .unwrap();
         let (e, nu) = (30_000.0, 0.2);
         let c = e / (1.0 - nu * nu);
@@ -534,15 +534,15 @@ mod tests {
         // Load to 5e-4.
         let s1 = strain_field(&mz, 5e-4);
         let st1 = mz
-            .integrate_behavior(&s1, &rest(&mz, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&mz, &mat), &s1, &mat, 0.0)
             .unwrap();
         let k1 = st1.value(0, 0, "kappa").unwrap();
         let d1 = st1.value(0, 0, "damage").unwrap();
 
-        // Unload to 2e-4, feeding the step-1 state (κ) via `prev`.
-        let prev = Handle::new(st1);
+        // Unload to 2e-4, feeding the step-1 state (κ) via `start`.
+        let start = Handle::new(st1);
         let s2 = strain_field(&mz, 2e-4);
-        let st2 = mz.integrate_behavior(&s2, &prev, &mat, 0.0).unwrap();
+        let st2 = mz.integrate_behavior(&start, &s2, &mat, 0.0).unwrap();
         assert!((st2.value(0, 0, "kappa").unwrap() - k1).abs() < 1e-12);
         // Damage unchanged on unloading (same κ).
         assert!((st2.value(0, 0, "damage").unwrap() - d1).abs() < 1e-9);
@@ -586,7 +586,7 @@ mod tests {
         s.set_uniform("eps_xx", 5e-4).unwrap();
         let s = Handle::new(s);
         let out = mz
-            .integrate_behavior(&s, &rest(&mz, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&mz, &mat), &s, &mat, 0.0)
             .unwrap();
         for g in 0..out.gauss_count() {
             assert!(out.value(0, g, "damage").unwrap() > 0.0);

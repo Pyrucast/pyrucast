@@ -216,11 +216,11 @@ impl SubModelKind for Elasticity {
                 MatrixKind::Tangent,
                 KernelState::Behavior {
                     lay: zone,
-                    deformation,
-                    prev,
+                    start,
+                    end,
                     dt,
                 },
-            ) => self.element_tangent(geoms, zone, deformation, prev, material, *dt, ke),
+            ) => self.element_tangent(geoms, zone, start, end, material, *dt, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
@@ -268,14 +268,14 @@ impl Elasticity {
         &self,
         geoms: &[CellGeom],
         lay: &ZoneLayout,
-        deformation: &SubElementField,
-        prev: &SubElementField,
+        start: &SubElementField,
+        end: &SubElementField,
         material: &SubElementField,
         dt: f64,
         ke: &mut [f64],
     ) -> Result<()> {
         self.continuum
-            .element_tangent_of(self, geoms, lay, deformation, prev, material, dt, ke)
+            .element_tangent_of(self, geoms, lay, start, end, material, dt, ke)
     }
 }
 
@@ -303,13 +303,13 @@ impl BehaviorSubModel for Elasticity {
         _geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
-        let strain = voigt::read_voigt_strain(deformation, &lay.deformation);
+        let strain = voigt::read_voigt_strain(end, &lay.deformation);
         let mat = MatRead::new(material, &lay.material, &lay.optional_material);
         // **Static** dispatch: a `match` on a `Copy` enumeration costs
         // nothing and lets the kernel inline. Measured, not assumed:
@@ -334,8 +334,8 @@ impl BehaviorSubModel for Elasticity {
         _geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        _deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        _end: &[f64],
         material: &[f64],
         _dt: f64,
         d: &mut [[f64; 6]; 6],
@@ -356,7 +356,7 @@ impl BehaviorSubModel for Elasticity {
 mod tests {
     use super::*;
 
-    /// The rest state of `d` on its material — the `prev` of a first step,
+    /// The rest state of `d` on its material — the `start` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
     fn rest<B: BehaviorSubModel>(b: &B, mat: &Handle<SubElementField>) -> Handle<SubElementField> {
         Handle::new(b.initial_state(&mat.read()).unwrap())
@@ -439,7 +439,7 @@ mod tests {
             let mat = Handle::new(mat);
             let mut strain = SubElementField::new(fes, el.continuum.strain_reads()).unwrap();
             strain.set_uniform("eps_zz", -1.0).unwrap();
-            el.integrate_behavior(&Handle::new(strain), &rest(&el, &mat), &mat, 0.0)
+            el.integrate_behavior(&rest(&el, &mat), &Handle::new(strain), &mat, 0.0)
                 .unwrap()
         };
         let dp = stress(Kinematics::PlaneStrain);
@@ -485,7 +485,7 @@ mod tests {
         let strain = Handle::new(strain);
 
         let out = el
-            .integrate_behavior(&strain, &rest(&el, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&el, &mat), &strain, &mat, 0.0)
             .unwrap();
         let c = e / (1.0 - nu * nu);
         for g in 0..out.gauss_count() {

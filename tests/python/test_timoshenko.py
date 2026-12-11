@@ -68,8 +68,8 @@ def test_section_forces_cantilever():
     deformation = pyrucast.element_field.beam_deformation(solution, fes, materials)
     forces = pyrucast.element_field.integrate_behavior(
         model,
-        deformation,
         pyrucast.element_field.initial_state(model, materials),
+        deformation,
         materials,
     )
     sub = forces[0]

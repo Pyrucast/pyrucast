@@ -123,7 +123,7 @@ pub const MATERIAL_3D: &[&str] = &[
 
 /// One SiC/SiC step.
 ///
-/// `prev` carries the three history variables `κ_i = max_t ⟨ε_i⟩₊`, one per
+/// `start` carries the three history variables `κ_i = max_t ⟨ε_i⟩₊`, one per
 /// material direction.
 ///
 /// ```
@@ -159,7 +159,7 @@ pub const MATERIAL_3D: &[&str] = &[
 /// ```
 pub fn update(
     eps: &[f64; 6],
-    prev: &[f64],
+    start: &[f64],
     mat: &MatRead,
     space_dim: usize,
 ) -> Result<DamageUpdate> {
@@ -182,7 +182,7 @@ pub fn update(
     let mut kappas = [0.0_f64; 3];
     for i in 0..3 {
         let driver = pos(eps_mat[(i, i)]);
-        let kappa = prev.get(i).copied().unwrap_or(0.0).max(driver);
+        let kappa = start.get(i).copied().unwrap_or(0.0).max(driver);
         kappas[i] = kappa;
         // The i-th `(eps_0, eps_c, d_max)` triplet, right after `E`, `nu`.
         let triplet = 2 + 3 * i;
@@ -260,11 +260,11 @@ impl DirectUpdateLawKind for SicSic {
     fn update(
         &self,
         eps: &[f64; 6],
-        prev: &[f64],
+        start: &[f64],
         mat: &MatRead,
         space_dim: usize,
     ) -> Result<DamageUpdate> {
-        update(eps, prev, mat, space_dim)
+        update(eps, start, mat, space_dim)
     }
 }
 

@@ -248,18 +248,18 @@ impl Params {
 /// assert!(tensor::i1(&pas.eps_p) > 0.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn return_map(trial: &[f64; 6], prev: &PrevState, mat: &MatParams) -> Result<PlasticStep> {
+pub fn return_map(trial: &[f64; 6], start: &PrevState, mat: &MatParams) -> Result<PlasticStep> {
     let p = params(mat)?;
     let (mu, bulk) = (mat.mu, mat.bulk());
     let q_tr = von_mises_stress(trial);
     let i1_tr = i1(trial);
 
-    let (a0, b0, c0) = p.surface(prev.p);
+    let (a0, b0, c0) = p.surface(start.p);
     if a0 * i1_tr + b0 * q_tr - c0 <= 0.0 {
-        return Ok(PlasticStep::elastic(trial, prev)); // elastic
+        return Ok(PlasticStep::elastic(trial, start)); // elastic
     }
 
-    let dlambda = solve_multiplier(&p, q_tr, i1_tr, prev.p, mu, bulk);
+    let dlambda = solve_multiplier(&p, q_tr, i1_tr, start.p, mu, bulk);
     let q_new = q_tr - 3.0 * mu * p.delta * dlambda;
 
     if q_new >= 0.0 && q_tr > 0.0 {
@@ -267,7 +267,7 @@ pub fn return_map(trial: &[f64; 6], prev: &PrevState, mat: &MatParams) -> Result
         let mean_new = (i1_tr - 9.0 * bulk * p.psi * dlambda) / 3.0;
         let scale = q_new / q_tr;
         let mut sigma = [0.0; 6];
-        let mut eps_p = prev.eps_p;
+        let mut eps_p = start.eps_p;
         for i in 0..6 {
             let s_new = s_tr[i] * scale;
             sigma[i] = if i < 3 { s_new + mean_new } else { s_new };
@@ -278,13 +278,13 @@ pub fn return_map(trial: &[f64; 6], prev: &PrevState, mat: &MatParams) -> Result
                 eps_p[i] += p.psi * dlambda;
             }
         }
-        return Ok(PlasticStep::new(sigma, eps_p, prev.p + dlambda, &[]));
+        return Ok(PlasticStep::new(sigma, eps_p, start.p + dlambda, &[]));
     }
 
     // Apex return: the flank solution would push the equivalent stress negative,
     // which is meaningless. The whole deviator is shed and the stress collapses
     // onto the tip.
-    Ok(apex_return(trial, prev, mat, &p))
+    Ok(apex_return(trial, start, mat, &p))
 }
 
 /// The plastic multiplier, from the consistency condition.
@@ -356,11 +356,11 @@ fn solve_multiplier(p: &Params, q_tr: f64, i1_tr: f64, p_prev: f64, mu: f64, bul
 ///
 /// The surface is read at the plastic strain the shed deviator implies, so a
 /// hardening material's tip sits where its hardening has taken it.
-fn apex_return(trial: &[f64; 6], prev: &PrevState, mat: &MatParams, p: &Params) -> PlasticStep {
+fn apex_return(trial: &[f64; 6], start: &PrevState, mat: &MatParams, p: &Params) -> PlasticStep {
     // The equivalent plastic strain shed in this step, in the same measure the
     // flank return uses (the multiplier of the deviatoric flow).
     let dp = von_mises_stress(trial) / (3.0 * mat.mu * p.delta);
-    let (a, _, c) = p.surface(prev.p + dp);
+    let (a, _, c) = p.surface(start.p + dp);
     let mean_new = if a.abs() > f64::EPSILON {
         c / a / 3.0
     } else {
@@ -368,7 +368,7 @@ fn apex_return(trial: &[f64; 6], prev: &PrevState, mat: &MatParams, p: &Params) 
     };
     let s_tr = deviator(trial);
     let mut sigma = [0.0; 6];
-    let mut eps_p = prev.eps_p;
+    let mut eps_p = start.eps_p;
     // Everything the elastic predictor built beyond the apex becomes plastic.
     let vol_drop = (i1(trial) - 3.0 * mean_new) / (9.0 * mat.bulk());
     for i in 0..6 {
@@ -378,7 +378,7 @@ fn apex_return(trial: &[f64; 6], prev: &PrevState, mat: &MatParams, p: &Params) 
             eps_p[i] += vol_drop;
         }
     }
-    PlasticStep::new(sigma, eps_p, prev.p + dp, &[])
+    PlasticStep::new(sigma, eps_p, start.p + dp, &[])
 }
 
 // ─── On the tangent ─────────────────────────────────────────────────────────
@@ -428,11 +428,11 @@ impl ReturnMapLawKind for DruckerPrager {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         _dt: f64,
     ) -> Result<PlasticStep> {
-        return_map(trial, prev, mat)
+        return_map(trial, start, mat)
     }
 }
 

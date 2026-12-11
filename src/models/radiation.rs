@@ -285,11 +285,11 @@ impl SubModelKind for Radiation {
                 MatrixKind::Tangent,
                 KernelState::Behavior {
                     lay: zone,
-                    deformation,
-                    prev,
+                    start,
+                    end,
                     dt,
                 },
-            ) => self.element_tangent(geoms, zone, deformation, prev, material, *dt, ke),
+            ) => self.element_tangent(geoms, zone, start, end, material, *dt, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
@@ -336,8 +336,8 @@ impl Radiation {
         &self,
         geoms: &[CellGeom],
         lay: &ZoneLayout,
-        deformation: &SubElementField,
-        prev: &SubElementField,
+        start: &SubElementField,
+        end: &SubElementField,
         material: &SubElementField,
         dt: f64,
         ke: &mut [f64],
@@ -351,8 +351,8 @@ impl Radiation {
                 geom,
                 g,
                 lay,
-                deformation.row(geom.cell, g),
-                prev.row(geom.cell, g),
+                start.row(geom.cell, g),
+                end.row(geom.cell, g),
                 material.row(geom.cell, g),
                 dt,
                 &mut d,
@@ -390,8 +390,8 @@ impl BehaviorSubModel for Radiation {
         _geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         out: &mut [f64],
@@ -405,7 +405,7 @@ impl BehaviorSubModel for Radiation {
         };
         let emis = material[lay.material[0] as usize];
         let t_inf = material[lay.material[1] as usize];
-        let t = deformation[lay.deformation[0] as usize];
+        let t = end[lay.deformation[0] as usize];
         out[0] = sigma * emis * (t.powi(4) - t_inf.powi(4));
         Ok(())
     }
@@ -418,8 +418,8 @@ impl BehaviorSubModel for Radiation {
         _geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         d: &mut [[f64; 6]; 6],
@@ -429,7 +429,7 @@ impl BehaviorSubModel for Radiation {
             i => material[i as usize],
         };
         let emis = material[lay.material[0] as usize];
-        let t = deformation[lay.deformation[0] as usize];
+        let t = end[lay.deformation[0] as usize];
         // A scalar transport: the "modulus" fits in a single slot.
         d[0][0] = 4.0 * sigma * emis * t.powi(3);
         Ok(())

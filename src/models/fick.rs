@@ -440,8 +440,8 @@ impl BehaviorSubModel for Fick {
         geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         out: &mut [f64],
@@ -455,7 +455,7 @@ impl BehaviorSubModel for Fick {
         for a in 0..space_dim {
             let mut acc = 0.0;
             for b in 0..space_dim {
-                acc += d3[(a, b)] * deformation[lay.deformation[b] as usize];
+                acc += d3[(a, b)] * end[lay.deformation[b] as usize];
             }
             out[a] = acc;
         }

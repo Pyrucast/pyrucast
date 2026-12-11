@@ -669,8 +669,8 @@ impl BehaviorSubModel for Shell {
         geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         out: &mut [f64],
@@ -684,7 +684,7 @@ impl BehaviorSubModel for Shell {
         )?;
         let dm = section.membrane();
         let db = section.bending();
-        let d = |k: usize| deformation[lay.deformation[k] as usize];
+        let d = |k: usize| end[lay.deformation[k] as usize];
 
         let eps = [d(0), d(1), d(2)];
         let kappa = [d(3), d(4), d(5)];

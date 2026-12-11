@@ -420,8 +420,8 @@ impl BehaviorSubModel for HeatConduction {
         geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         out: &mut [f64],
@@ -435,7 +435,7 @@ impl BehaviorSubModel for HeatConduction {
         for a in 0..space_dim {
             let mut acc = 0.0;
             for b in 0..space_dim {
-                acc += k3[(a, b)] * deformation[lay.deformation[b] as usize];
+                acc += k3[(a, b)] * end[lay.deformation[b] as usize];
             }
             out[a] = acc;
         }
@@ -449,7 +449,7 @@ impl BehaviorSubModel for HeatConduction {
 mod tests {
     use super::*;
 
-    /// The rest state of `d` on its material — the `prev` of a first step,
+    /// The rest state of `d` on its material — the `start` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
     fn rest<B: BehaviorSubModel>(b: &B, mat: &Handle<SubElementField>) -> Handle<SubElementField> {
         Handle::new(b.initial_state(&mat.read()).unwrap())
@@ -493,7 +493,7 @@ mod tests {
         let mat = Handle::new(mat);
 
         let flux = hc
-            .integrate_behavior(&def, &rest(&hc, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&hc, &mat), &def, &mat, 0.0)
             .unwrap();
         assert_eq!(flux.components(), &["flux_x".to_string()]);
         let expected = k * grad;

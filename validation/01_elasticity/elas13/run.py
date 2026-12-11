@@ -70,7 +70,7 @@ def main(out: str | None = None) -> dict[str, float]:
     )
     strain = pc.element_field.strain(beam, u, materials)
     forces = pc.element_field.integrate_behavior(
-        beam, strain, pc.element_field.initial_state(beam, materials), materials
+        beam, pc.element_field.initial_state(beam, materials), strain, materials
     )
     at_d = pc.node_field.project(forces, line, pc.mesh.poi1_from_nodes([d]))
 

@@ -403,8 +403,8 @@ impl BehaviorSubModel for Truss {
         geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         out: &mut [f64],
@@ -426,7 +426,7 @@ impl BehaviorSubModel for Truss {
         let mut eps_axial = 0.0;
         for i in 0..d {
             for j in 0..d {
-                let eps_ij = deformation[lay.deformation[comp_index(i, j)] as usize];
+                let eps_ij = end[lay.deformation[comp_index(i, j)] as usize];
                 eps_axial += c[i] * eps_ij * c[j];
             }
         }
@@ -682,7 +682,7 @@ pub fn element_geometric(
 mod tests {
     use super::*;
 
-    /// The rest state of `d` on its material — the `prev` of a first step,
+    /// The rest state of `d` on its material — the `start` of a first step,
     /// which the behaviour operator materializes for a caller who has none.
     fn rest<B: BehaviorSubModel>(b: &B, mat: &Handle<SubElementField>) -> Handle<SubElementField> {
         Handle::new(b.initial_state(&mat.read()).unwrap())
@@ -792,7 +792,7 @@ mod tests {
         let strain = Handle::new(strain);
 
         let out = truss
-            .integrate_behavior(&strain, &rest(&truss, &mat), &mat, 0.0)
+            .integrate_behavior(&rest(&truss, &mat), &strain, &mat, 0.0)
             .unwrap();
         assert_eq!(out.components(), &["n".to_string()]);
         let expected = e * area * eps0;

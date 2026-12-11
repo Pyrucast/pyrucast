@@ -459,8 +459,8 @@ impl BehaviorSubModel for Bernoulli {
         _geom: &CellGeom,
         _g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        end: &[f64],
         material: &[f64],
         _dt: f64,
         out: &mut [f64],
@@ -468,7 +468,7 @@ impl BehaviorSubModel for Bernoulli {
         // Both orders are this physics' own: `material_of` for the constants,
         // `deformation_reads` for the section strains.
         let m = |k: usize| material[lay.material[k] as usize];
-        let e = |k: usize| deformation[lay.deformation[k] as usize];
+        let e = |k: usize| end[lay.deformation[k] as usize];
         match self.model {
             BeamModel::Planar1d => {
                 out[0] = m(0) * m(1) * e(0); // E·I·κ

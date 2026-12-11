@@ -64,12 +64,12 @@ impl Model {
     /// See [`element_field::behavior::integrate`](fn@crate::ops::element_field::behavior::integrate).
     pub fn integrate_behavior(
         &self,
-        deformation: &ElementField,
-        prev: &ElementField,
+        start: &ElementField,
+        end: &ElementField,
         materials: &ElementField,
         dt: Option<f64>,
     ) -> Result<ElementField> {
-        crate::ops::element_field::behavior::integrate(self, deformation, prev, materials, dt)
+        crate::ops::element_field::behavior::integrate(self, start, end, materials, dt)
     }
 
     /// See [`element_field::behavior::initial_state`](fn@crate::ops::element_field::behavior::initial_state).

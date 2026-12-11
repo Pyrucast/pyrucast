@@ -169,15 +169,15 @@ fn numerical_normal(sigma: &[f64; 6], mat: &MatParams, scale: f64) -> Result<[f6
 /// assert!(pas.p > 0.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn return_map(trial: &[f64; 6], prev: &PrevState, mat: &MatParams) -> Result<PlasticStep> {
+pub fn return_map(trial: &[f64; 6], start: &PrevState, mat: &MatParams) -> Result<PlasticStep> {
     let sc = mat.get(SIGMA_C);
     if yield_function(trial, mat)? <= 0.0 {
-        return Ok(PlasticStep::elastic(trial, prev)); // elastic
+        return Ok(PlasticStep::elastic(trial, start)); // elastic
     }
 
     let mut sigma = *trial;
-    let mut eps_p = prev.eps_p;
-    let mut p = prev.p;
+    let mut eps_p = start.eps_p;
+    let mut p = start.p;
     // `f` is dimensionless (normalised by σ_c), so the tolerance is too.
     let tol = 1e-12;
 
@@ -231,11 +231,11 @@ impl ReturnMapLawKind for Ottosen {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         _dt: f64,
     ) -> Result<PlasticStep> {
-        return_map(trial, prev, mat)
+        return_map(trial, start, mat)
     }
 }
 

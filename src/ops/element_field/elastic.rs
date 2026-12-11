@@ -374,7 +374,7 @@ mod tests {
         let mat = material_field(&m, materials).unwrap();
         let eps = strain(fes, names);
         let ours = elastic_stress(&m, &eps, &mat).unwrap();
-        let law = integrate(&m, &eps, &initial_state(&m, &mat).unwrap(), &mat, None).unwrap();
+        let law = integrate(&m, &initial_state(&m, &mat).unwrap(), &eps, &mat, None).unwrap();
         let (o, l) = (ours.get(0).unwrap(), law.get(0).unwrap());
         let (o, l) = (o.read(), l.read());
         for c in o.components() {

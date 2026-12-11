@@ -49,8 +49,8 @@ def test_damage_tc_keeps_two_independent_histories():
     materials = pyrucast.element_field.material_field(model, TC)
     state = pyrucast.element_field.integrate_behavior(
         model,
-        _strain(c, nodes, fes, [1.5e-3, 0.0, 0.0]),
         pyrucast.element_field.initial_state(model, materials),
+        _strain(c, nodes, fes, [1.5e-3, 0.0, 0.0]),
         materials,
     )
     comps = state[0].components()
@@ -88,8 +88,8 @@ def test_sic_sic_damages_by_direction():
     )
     state = pyrucast.element_field.integrate_behavior(
         model,
-        _strain(c, nodes, fes, [2e-3, 0.0, 0.0]),
         pyrucast.element_field.initial_state(model, materials),
+        _strain(c, nodes, fes, [2e-3, 0.0, 0.0]),
         materials,
     )
     assert state[0].value(0, 0, "d_1") > 0.05
@@ -120,7 +120,7 @@ def test_gurson_rests_at_its_initial_porosity():
     assert rest.min("porosity") == rest.max("porosity") == 0.001
     assert rest.abs().max("sigma_xx") == 0.0
     strain = _strain(c, nodes, fes, [0.0, 0.0, 0.0])
-    tangent = pyrucast.matrix.tangent(model, materials, strain, rest)
+    tangent = pyrucast.matrix.tangent(model, rest, strain, materials)
     assert tangent.n_rows == tangent.n_cols == 24
 
 
@@ -144,13 +144,13 @@ def test_gurson_exposes_and_grows_its_porosity():
     # Triaxial tension: voids open where the pressure pulls them apart.
     strain = _strain(c, nodes, fes, [5e-3, 5e-3, 5e-3])
     state = pyrucast.element_field.integrate_behavior(
-        model, strain, pyrucast.element_field.initial_state(model, materials), materials
+        model, pyrucast.element_field.initial_state(model, materials), strain, materials
     )
     assert "porosity" in state[0].components()
     first = state[0].value(0, 0, "porosity")
     assert first > 0.001, "the porosity must start from f_0 and grow"
 
-    state = pyrucast.element_field.integrate_behavior(model, strain, state, materials)
+    state = pyrucast.element_field.integrate_behavior(model, state, strain, materials)
     assert state[0].value(0, 0, "porosity") >= first, "the porosity must not shrink"
 
 

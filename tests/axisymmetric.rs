@@ -355,8 +355,8 @@ fn lame_case(nr: usize, quadratic: bool) -> Result<(f64, f64)> {
     let strain = element_field::deformation(&displacement, &fes, StrainMeasure::Linear)?;
     let stress = pyrucast::ops::element_field::behavior::integrate(
         &model,
-        &strain,
         &pyrucast::ops::element_field::behavior::initial_state(&model, &materials)?,
+        &strain,
         &materials,
         None,
     )?;
@@ -463,8 +463,8 @@ fn internal_forces_match_stiffness_times_displacement() -> Result<()> {
     let strain = element_field::deformation(&u, &fes, StrainMeasure::Linear)?;
     let stress = pyrucast::ops::element_field::behavior::integrate(
         &model,
-        &strain,
         &pyrucast::ops::element_field::behavior::initial_state(&model, &materials)?,
+        &strain,
         &materials,
         None,
     )?;
@@ -737,7 +737,7 @@ fn stress_of(
     sub.set_uniform("eps_xy", rz)?;
     let mut strain = ElementField::empty();
     strain.add_sub(Handle::new(sub))?;
-    pyrucast::ops::element_field::behavior::integrate(model, &strain, prev, materials, None)
+    pyrucast::ops::element_field::behavior::integrate(model, prev, &strain, materials, None)
 }
 
 /// The axisymmetric law must be the **same law** as the 3-D one restricted to

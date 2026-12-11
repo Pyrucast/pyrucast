@@ -402,8 +402,8 @@ fn main() {
             black_box(
                 element_field::behavior::integrate(
                     model,
-                    strain,
                     &element_field::behavior::initial_state(model, materials).unwrap(),
+                    strain,
                     materials,
                     None,
                 )

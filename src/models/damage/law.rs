@@ -86,7 +86,7 @@ pub(crate) trait DirectUpdateLawKind: Sync {
     fn update(
         &self,
         eps: &[f64; 6],
-        prev: &[f64],
+        start: &[f64],
         mat: &MatRead,
         space_dim: usize,
     ) -> Result<DamageUpdate>;
@@ -288,11 +288,11 @@ impl DamageLaw {
     pub fn update(
         self,
         eps: &[f64; 6],
-        prev: &[f64],
+        start: &[f64],
         mat: &MatRead,
         space_dim: usize,
     ) -> Result<DamageUpdate> {
-        self.as_law().update(eps, prev, mat, space_dim)
+        self.as_law().update(eps, start, mat, space_dim)
     }
 }
 

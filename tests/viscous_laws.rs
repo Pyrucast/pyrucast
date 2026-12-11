@@ -94,8 +94,8 @@ fn a_viscous_law_refuses_to_integrate_without_dt() -> Result<()> {
         )?;
         let err = integrate(
             &cube.model,
-            &strain,
             &cube.rest().unwrap(),
+            &strain,
             &cube.materials,
             None,
         )
@@ -350,7 +350,7 @@ impl Cube {
     /// over a time increment `dt`.
     fn step(&self, disp: &[f64], prev: &ElementField, dt: f64) -> Result<Step> {
         let strain = deformation(&self.displacement(disp)?, &self.fes, StrainMeasure::Linear)?;
-        let field = integrate(&self.model, &strain, prev, &self.materials, Some(dt))?;
+        let field = integrate(&self.model, prev, &strain, &self.materials, Some(dt))?;
         let sub = field.get(0)?.read();
         let names = ["xx", "yy", "zz", "yz", "xz", "xy"];
         let mut sigma = [0.0; 6];

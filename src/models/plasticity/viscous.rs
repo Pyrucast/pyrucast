@@ -192,29 +192,29 @@ pub fn solve_multiplier(
 fn radial_creep(
     law: PlasticLaw,
     trial: &[f64; 6],
-    prev: &PrevState,
+    start: &PrevState,
     mat: &MatParams,
     dt: f64,
     rate: impl Fn(f64, f64) -> Result<f64>,
 ) -> Result<PlasticStep> {
     let q_tr = von_mises_stress(trial);
     if q_tr <= 0.0 {
-        return Ok(PlasticStep::elastic(trial, prev));
+        return Ok(PlasticStep::elastic(trial, start));
     }
     // The whole deviator relaxed away is the largest multiplier that can make
     // sense; the solver grows the bracket if a stiffer law needs more.
     let upper = q_tr / (3.0 * mat.mu);
     let dp = solve_multiplier(law, dt, upper.max(1e-12), |dp| {
-        rate((q_tr - 3.0 * mat.mu * dp).max(0.0), prev.p + dp)
+        rate((q_tr - 3.0 * mat.mu * dp).max(0.0), start.p + dp)
     })?;
-    Ok(scale_deviator(trial, prev, mat, dp, q_tr, &[]))
+    Ok(scale_deviator(trial, start, mat, dp, q_tr, &[]))
 }
 
 /// Build the returned state from a solved multiplier, scaling the trial
 /// deviator and leaving the hydrostatic part untouched (creep is isochoric).
 fn scale_deviator(
     trial: &[f64; 6],
-    prev: &PrevState,
+    start: &PrevState,
     mat: &MatParams,
     dp: f64,
     q_tr: f64,
@@ -225,13 +225,13 @@ fn scale_deviator(
     let scale = ((q_tr - 3.0 * mat.mu * dp) / q_tr).max(0.0);
     let factor = 1.5 * dp / q_tr;
     let mut sigma = [0.0; 6];
-    let mut eps_p = prev.eps_p;
+    let mut eps_p = start.eps_p;
     for i in 0..6 {
         let s_new = s_tr[i] * scale;
         sigma[i] = if i < 3 { s_new + mean } else { s_new };
         eps_p[i] += factor * s_tr[i];
     }
-    PlasticStep::new(sigma, eps_p, prev.p + dp, vars)
+    PlasticStep::new(sigma, eps_p, start.p + dp, vars)
 }
 
 // ─── Norton ─────────────────────────────────────────────────────────────────
@@ -276,10 +276,15 @@ fn scale_deviator(
 /// assert_eq!(plasticity::viscous::norton(&trial, &repos, &mat, 0.0)?.p, 0.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn norton(trial: &[f64; 6], prev: &PrevState, mat: &MatParams, dt: f64) -> Result<PlasticStep> {
+pub fn norton(
+    trial: &[f64; 6],
+    start: &PrevState,
+    mat: &MatParams,
+    dt: f64,
+) -> Result<PlasticStep> {
     let k = require_positive(PlasticLaw::CreepNorton, "K", mat.get(NORTON_K))?;
     let n = mat.get(NORTON_N);
-    radial_creep(PlasticLaw::CreepNorton, trial, prev, mat, dt, |q, _p| {
+    radial_creep(PlasticLaw::CreepNorton, trial, start, mat, dt, |q, _p| {
         Ok((q / k).powf(n))
     })
 }
@@ -333,7 +338,7 @@ pub fn norton(trial: &[f64; 6], prev: &PrevState, mat: &MatParams, dt: f64) -> R
 /// ```
 pub fn lemaitre(
     trial: &[f64; 6],
-    prev: &PrevState,
+    start: &PrevState,
     mat: &MatParams,
     dt: f64,
 ) -> Result<PlasticStep> {
@@ -341,7 +346,7 @@ pub fn lemaitre(
     let n = mat.get(LEMAITRE_N);
     let m = mat.get(LEMAITRE_M);
     const FLOOR: f64 = 1e-12;
-    radial_creep(PlasticLaw::CreepLemaitre, trial, prev, mat, dt, |q, p| {
+    radial_creep(PlasticLaw::CreepLemaitre, trial, start, mat, dt, |q, p| {
         Ok((q / k).powf(n) * p.max(FLOOR).powf(-m))
     })
 }
@@ -399,18 +404,18 @@ pub fn lemaitre(
 /// ```
 pub fn blackburn(
     trial: &[f64; 6],
-    prev: &PrevState,
+    start: &PrevState,
     mat: &MatParams,
     dt: f64,
 ) -> Result<PlasticStep> {
     let (a, alpha) = (mat.get(BLACKBURN_A1), mat.get(BLACKBURN_ALPHA1));
     let r = mat.get(BLACKBURN_R1);
     let (b, beta) = (mat.get(BLACKBURN_BS), mat.get(BLACKBURN_BETAS));
-    let p_prim_a = prev.var(0);
+    let p_prim_a = start.var(0);
 
     let q_tr = von_mises_stress(trial);
     if q_tr <= 0.0 {
-        return Ok(PlasticStep::elastic(trial, prev));
+        return Ok(PlasticStep::elastic(trial, start));
     }
     // The primary state at the end of the step, implicit in `q`:
     //   p_prim = (p_prim(A) + dt·r·ε_∞(q)) / (1 + dt·r)
@@ -424,7 +429,7 @@ pub fn blackburn(
     let q_end = (q_tr - 3.0 * mat.mu * dp).max(0.0);
     Ok(scale_deviator(
         trial,
-        prev,
+        start,
         mat,
         dp,
         q_tr,
@@ -500,7 +505,7 @@ pub fn blackburn(
 /// ```
 pub fn chaboche(
     trial: &[f64; 6],
-    prev: &PrevState,
+    start: &PrevState,
     mat: &MatParams,
     dt: f64,
     damage: bool,
@@ -517,9 +522,9 @@ pub fn chaboche(
     let (b, q_sat) = (mat.get(CHABOCHE_B), mat.get(CHABOCHE_Q));
 
     // State at A: the back stress (6), the isotropic drag (1), the damage (1).
-    let x_a: [f64; 6] = std::array::from_fn(|i| prev.var(i));
-    let r_a = prev.var(6);
-    let d_a = if damage { prev.var(7) } else { 0.0 };
+    let x_a: [f64; 6] = std::array::from_fn(|i| start.var(i));
+    let r_a = start.var(6);
+    let d_a = if damage { start.var(7) } else { 0.0 };
 
     // Everything is driven by the **effective** stress; with no damage the
     // division is by one and this is plain Chaboche.
@@ -528,7 +533,7 @@ pub fn chaboche(
     let shifted: [f64; 6] = std::array::from_fn(|i| s_tr[i] / one_minus_d - x_a[i]);
     let j_tr = von_mises_stress(&shifted);
     if j_tr <= 0.0 {
-        return Ok(PlasticStep::elastic(trial, prev));
+        return Ok(PlasticStep::elastic(trial, start));
     }
     // The frozen flow direction, `n̂ = (3/2)(s − X)/J`.
     let dir: [f64; 6] = std::array::from_fn(|i| 1.5 * shifted[i] / j_tr);
@@ -560,7 +565,7 @@ pub fn chaboche(
     let x_new = x_end(dp);
     let mean = i1(trial) / 3.0;
     let mut sigma = [0.0; 6];
-    let mut eps_p = prev.eps_p;
+    let mut eps_p = start.eps_p;
     for i in 0..6 {
         let s_new = s_tr[i] - 2.0 * mat.mu * dp * dir[i];
         sigma[i] = if i < 3 { s_new + mean } else { s_new };
@@ -588,7 +593,7 @@ pub fn chaboche(
         vars[n] = d_new;
         n += 1;
     }
-    Ok(PlasticStep::new(sigma, eps_p, prev.p + dp, &vars[..n]))
+    Ok(PlasticStep::new(sigma, eps_p, start.p + dp, &vars[..n]))
 }
 
 /// Norton-Odqvist secondary creep, `ṗ = (q/K)^n`.
@@ -606,11 +611,11 @@ impl ReturnMapLawKind for CreepNorton {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<PlasticStep> {
-        norton(trial, prev, mat, dt)
+        norton(trial, start, mat, dt)
     }
 }
 
@@ -635,11 +640,11 @@ impl ReturnMapLawKind for CreepBlackburn {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<PlasticStep> {
-        blackburn(trial, prev, mat, dt)
+        blackburn(trial, start, mat, dt)
     }
 }
 
@@ -658,11 +663,11 @@ impl ReturnMapLawKind for CreepLemaitre {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<PlasticStep> {
-        lemaitre(trial, prev, mat, dt)
+        lemaitre(trial, start, mat, dt)
     }
 }
 
@@ -686,11 +691,11 @@ impl ReturnMapLawKind for ViscoplasticChaboche {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<PlasticStep> {
-        chaboche(trial, prev, mat, dt, false)
+        chaboche(trial, start, mat, dt, false)
     }
 }
 
@@ -716,11 +721,11 @@ impl ReturnMapLawKind for ViscoplasticLemaitreChaboche {
     fn return_map(
         &self,
         trial: &[f64; 6],
-        prev: &PrevState,
+        start: &PrevState,
         mat: &MatParams,
         dt: f64,
     ) -> Result<PlasticStep> {
-        chaboche(trial, prev, mat, dt, true)
+        chaboche(trial, start, mat, dt, true)
     }
 }
 

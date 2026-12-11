@@ -139,8 +139,8 @@ fn check_beam(
     let eps = strain(model, &solution, &materials)?;
     let state = behavior::integrate(
         model,
-        &eps,
         &behavior::initial_state(model, &materials)?,
+        &eps,
         &materials,
         None,
     )?;
@@ -311,8 +311,8 @@ fn truss_internal_forces_still_match_k_times_u() -> Result<()> {
     let eps = strain(&model, &u, &materials)?;
     let state = behavior::integrate(
         &model,
-        &eps,
         &behavior::initial_state(&model, &materials)?,
+        &eps,
         &materials,
         None,
     )?;
@@ -379,8 +379,8 @@ fn check_shell(
     let eps = strain(&model, &u, &materials)?;
     let state = behavior::integrate(
         &model,
-        &eps,
         &behavior::initial_state(&model, &materials)?,
+        &eps,
         &materials,
         None,
     )?;

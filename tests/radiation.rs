@@ -51,8 +51,8 @@ fn the_radiated_flux_matches_stefan_boltzmann() -> Result<()> {
     let at_gauss = element_field::interp_to_gauss(&temperature, &fixture.boundary_fes)?;
     let state = element_field::behavior::integrate(
         &fixture.radiation,
-        &at_gauss,
         &element_field::behavior::initial_state(&fixture.radiation, &materials)?,
+        &at_gauss,
         &materials,
         None,
     )?;
@@ -92,8 +92,8 @@ fn the_tangent_is_the_derivative_of_the_residual() -> Result<()> {
         let at_gauss = element_field::interp_to_gauss(&temperature, &fixture.boundary_fes)?;
         let state = element_field::behavior::integrate(
             &fixture.radiation,
-            &at_gauss,
             &rest,
+            &at_gauss,
             &materials,
             None,
         )?;
@@ -117,9 +117,9 @@ fn the_tangent_is_the_derivative_of_the_residual() -> Result<()> {
     let at_gauss = element_field::interp_to_gauss(&temperature, &fixture.boundary_fes)?;
     let kt = pyrucast::ops::matrix::tangent(
         &fixture.radiation,
-        &materials,
-        &at_gauss,
         &pyrucast::ops::element_field::behavior::initial_state(&fixture.radiation, &materials)?,
+        &at_gauss,
+        &materials,
         None,
     )?;
     let dense = kt.to_dmatrix()?;
@@ -180,8 +180,8 @@ fn no_flux_at_equilibrium() -> Result<()> {
     let at_gauss = element_field::interp_to_gauss(&temperature, &fixture.boundary_fes)?;
     let state = element_field::behavior::integrate(
         &fixture.radiation,
-        &at_gauss,
         &element_field::behavior::initial_state(&fixture.radiation, &materials)?,
+        &at_gauss,
         &materials,
         None,
     )?;
@@ -194,9 +194,9 @@ fn no_flux_at_equilibrium() -> Result<()> {
     // séparation.
     let kt = pyrucast::ops::matrix::tangent(
         &fixture.radiation,
-        &materials,
-        &at_gauss,
         &pyrucast::ops::element_field::behavior::initial_state(&fixture.radiation, &materials)?,
+        &at_gauss,
+        &materials,
         None,
     )?;
     let dense = kt.to_dmatrix()?;

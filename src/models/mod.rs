@@ -1355,7 +1355,7 @@ pub fn owned_components(names: &[&str]) -> Vec<String> {
 pub struct ZoneLayout {
     /// Position of each [`BehaviorSubModel::deformation_reads`] component.
     pub deformation: Vec<u32>,
-    /// Position of each [`BehaviorSubModel::state_reads`] component in the `prev` row.
+    /// Position of each [`BehaviorSubModel::state_reads`] component in the `start` row.
     pub state: Vec<u32>,
     /// Position of each **required** material component, in
     /// [`SubModelKind::material_components`] order.
@@ -1425,8 +1425,8 @@ pub enum KernelState<'a> {
     /// Consistent tangent, evaluated at the point.
     Behavior {
         lay: &'a ZoneLayout,
-        deformation: &'a SubElementField,
-        prev: &'a SubElementField,
+        start: &'a SubElementField,
+        end: &'a SubElementField,
         dt: f64,
     },
 }
@@ -1626,11 +1626,11 @@ pub trait BehaviorSubModel: Sync {
         Vec::new()
     }
 
-    /// The material state **at rest**, before any step — the `prev` of the first
+    /// The material state **at rest**, before any step — the `start` of the first
     /// step. **Provided**: zero on every output component, which is the rest
     /// state of nearly every law (σ = 0, ε = 0, ε_p = 0, p = 0).
     ///
-    /// It exists so that `prev` is **always** a real field. The alternative —
+    /// It exists so that `start` is **always** a real field. The alternative —
     /// an `Option` threaded down to the Gauss point — made every physics ask
     /// "is there a state yet?" some tens of millions of times per solve, to
     /// answer the same thing every time; and it is a question about the *step*,
@@ -1689,7 +1689,7 @@ pub trait BehaviorSubModel: Sync {
     /// is the derivative of the *step* `ε(B) ↦ σ(B)` at frozen state A, not a
     /// tangent to a surface at a point. Both ends of the step are part of its
     /// definition — and a law differentiated by finite differences literally
-    /// re-runs its return map from `prev`.
+    /// re-runs its return map from `start`.
     ///
     /// Writes the full-3-D `6×6` modulus into `d`, a **caller-owned** buffer
     /// living outside the Gauss loop: this kernel allocates nothing, exactly
@@ -1703,8 +1703,8 @@ pub trait BehaviorSubModel: Sync {
         _geom: &CellGeom,
         _g: usize,
         _lay: &ZoneLayout,
-        _deformation: &[f64],
-        _prev: &[f64],
+        _start: &[f64],
+        _end: &[f64],
         _material: &[f64],
         _dt: f64,
         _d: &mut [[f64; 6]; 6],
@@ -1721,10 +1721,10 @@ pub trait BehaviorSubModel: Sync {
     /// Every input is the **row of this Gauss point** — a borrowed slice of the
     /// field's own buffer, never a copy — read through `lay`:
     ///
-    /// - `deformation` is the **end-of-step** kinematics ε(B) (the strain, the
+    /// - `end` is the **end-of-step** kinematics ε(B) (the strain, the
     ///   temperature gradient `∇T`, …) produced by a *geometric* operator, in
     ///   [`deformation_reads`](Self::deformation_reads) order;
-    /// - `prev` is the **converged state at the start of the step A** — the
+    /// - `start` is the **converged state at the start of the step A** — the
     ///   dual flux/stress σ(A), the internal variables `VAR(A)`, and (for laws
     ///   that form an increment) the start-of-step kinematics ε(A). It is
     ///   **always** a real row: on the first step it is
@@ -1755,8 +1755,8 @@ pub trait BehaviorSubModel: Sync {
         geom: &CellGeom,
         g: usize,
         lay: &ZoneLayout,
-        deformation: &[f64],
-        prev: &[f64],
+        start: &[f64],
+        end: &[f64],
         material: &[f64],
         dt: f64,
         out: &mut [f64],
@@ -1799,7 +1799,7 @@ pub trait BehaviorSubModel: Sync {
 /// let gradient = SubElementField::new(zone.clone(), law.deformation_reads())?;
 /// let material = SubElementField::new(zone.clone(), law.material_components())?;
 /// let rest = law.initial_state(&material)?;
-/// let lay = law.zone_layout(&gradient, &rest, &material)?;
+/// let lay = law.zone_layout(&rest, &gradient, &material)?;
 /// assert_eq!(lay.deformation.len(), 2); // ∂T/∂x and ∂T/∂y
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -1814,8 +1814,8 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
     /// [`ABSENT_COMPONENT`](crate::containers::field::ABSENT_COMPONENT).
     fn zone_layout(
         &self,
-        deformation: &SubElementField,
-        prev: &SubElementField,
+        start: &SubElementField,
+        end: &SubElementField,
         material: &SubElementField,
     ) -> Result<ZoneLayout> {
         let def_names = self.deformation_reads();
@@ -1825,8 +1825,8 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
         let state_refs: Vec<&str> = state_names.iter().map(String::as_str).collect();
         let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
         Ok(ZoneLayout {
-            deformation: deformation.resolve_components(&def_refs, "deformation")?,
-            state: prev.resolve_components(&state_refs, "previous state")?,
+            deformation: end.resolve_components(&def_refs, "end of step")?,
+            state: start.resolve_components(&state_refs, "start of step")?,
             material: material.resolve_components(&mat_refs, "material")?,
             optional_material: material
                 .resolve_optional_components(self.optional_material_components()),
@@ -1837,13 +1837,13 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
     /// point kernel [`integrate_point`](BehaviorSubModel::integrate_point) in parallel over
     /// the behaviour FE subspace via [`kernel::element_pointwise`].
     ///
-    /// This is the **incremental montage** A → B: `deformation` carries the
-    /// end-of-step kinematics ε(B) alone, and `prev` — the *converged output of
+    /// This is the **incremental montage** A → B: `end` carries the
+    /// end-of-step kinematics ε(B) alone, and `start` — the *converged output of
     /// the previous step*, or [`initial_state`](BehaviorSubModel::initial_state) on the
     /// first one — carries the whole state at A (σ(A), `VAR(A)`, ε(A)).
     /// Returns the **material-state** field
     /// at B: the dual flux/stress followed by the updated internal-state
-    /// variables (`VAR1`), which becomes the next step's `prev`. Where the
+    /// variables (`VAR1`), which becomes the next step's `start`. Where the
     /// stiffness is the *linearization* of the law, this is its *exact*
     /// response: for a linear law the two agree
     /// (`∫ Bᵀ·flux = K·u`); a non-linear law departs from that tangent.
@@ -1853,8 +1853,8 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
     /// nothing else.
     fn integrate_behavior(
         &self,
-        deformation: &Handle<SubElementField>,
-        prev: &Handle<SubElementField>,
+        start: &Handle<SubElementField>,
+        end: &Handle<SubElementField>,
         material: &Handle<SubElementField>,
         dt: f64,
     ) -> Result<SubElementField> {
@@ -1864,15 +1864,15 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
         let out_components = self.behavior_output_components();
         // One resolution per zone, against the fields actually handed over —
         // which is also where a hand-built field is refused.
-        let lay = self.zone_layout(&deformation.read(), &prev.read(), &material.read())?;
+        let lay = self.zone_layout(&start.read(), &end.read(), &material.read())?;
         kernel::element_pointwise(
             fespace,
-            deformation,
-            prev,
+            end,
+            start,
             material,
             out_components,
-            |geom, g, def, prev, mat, out| {
-                self.integrate_point(geom, g, &lay, def, prev, mat, dt, out)
+            |geom, g, end, start, mat, out| {
+                self.integrate_point(geom, g, &lay, start, end, mat, dt, out)
             },
         )
     }

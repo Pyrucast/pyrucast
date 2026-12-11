@@ -1820,15 +1820,14 @@ impl SubModel {
 
     /// Integrate this sub-model's constitutive law, stepping
     /// A → B. The caller ([`crate::ops::element_field::behavior::integrate`]) supplies the
-    /// matching per-zone end-of-step `deformation` ε(B) (from
+    /// matching per-zone converged state `start` (state at A, the rest state on
+    /// the first step), the end-of-step `end` ε(B) (from
     /// [`crate::ops::element_field::gradient`] / [`crate::ops::element_field::deformation`]),
-    /// the previous converged state `prev` (state at A, `None` on the first
-    /// step), the `material`, and the time increment `dt` (`None` if
-    /// rate-independent).
+    /// the `material`, and the time increment `dt` (`0.0` if rate-independent).
     pub(crate) fn integrate_behavior(
         &self,
-        deformation: &Handle<SubElementField>,
-        prev: &Handle<SubElementField>,
+        start: &Handle<SubElementField>,
+        end: &Handle<SubElementField>,
         material: &Handle<SubElementField>,
         dt: f64,
     ) -> Result<SubElementField> {
@@ -1840,7 +1839,7 @@ impl SubModel {
                     self.as_kind().label()
                 ))
             })?
-            .integrate_behavior(deformation, prev, material, dt)
+            .integrate_behavior(start, end, material, dt)
     }
 
     /// Whether this sub-model's law needs the time increment — `false` for a
@@ -1851,7 +1850,7 @@ impl SubModel {
             .is_some_and(|b| b.requires_dt())
     }
 
-    /// This sub-model's material state **at rest** — the `prev` of a first step,
+    /// This sub-model's material state **at rest** — the `start` of a first step,
     /// which [`crate::ops::element_field::behavior::integrate`] materializes so
     /// that the state always exists.
     pub(crate) fn initial_state(

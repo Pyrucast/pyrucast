@@ -382,8 +382,8 @@ impl Cube {
         let strain = deformation(&self.displacement(disp)?, &self.fes, StrainMeasure::Linear)?;
         let state = integrate(
             &self.model,
-            &strain,
             &initial_state(&self.model, &self.materials)?,
+            &strain,
             &self.materials,
             None,
         )?;
@@ -403,8 +403,8 @@ impl Cube {
         let strain = deformation(&self.displacement(disp)?, &self.fes, StrainMeasure::Linear)?;
         let state = integrate(
             &self.model,
-            &strain,
             &initial_state(&self.model, &self.materials)?,
+            &strain,
             &self.materials,
             None,
         )?;
@@ -434,9 +434,9 @@ impl Cube {
         let strain = deformation(&self.displacement(base)?, &self.fes, StrainMeasure::Linear)?;
         let kt = tangent(
             &self.model,
-            &self.materials,
-            &strain,
             &initial_state(&self.model, &self.materials)?,
+            &strain,
+            &self.materials,
             None,
         )?;
 

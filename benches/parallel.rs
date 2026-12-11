@@ -241,8 +241,8 @@ fn bench_integrate(c: &mut Criterion) {
                     black_box(
                         pyrucast::ops::element_field::behavior::integrate(
                             &g.model,
-                            &g.strain,
                             &rest,
+                            &g.strain,
                             &g.materials,
                             None,
                         )
@@ -278,8 +278,8 @@ fn bench_axisymmetric(c: &mut Criterion) {
             pyrucast::ops::element_field::behavior::initial_state(&g.model, &g.materials).unwrap();
         let state = pyrucast::ops::element_field::behavior::integrate(
             &g.model,
-            &g.strain,
             &rest,
+            &g.strain,
             &g.materials,
             None,
         )

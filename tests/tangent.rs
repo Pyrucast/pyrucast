@@ -51,8 +51,8 @@ fn internal_force_vec(
     let strain = deformation(&u, fes, StrainMeasure::Linear)?;
     let state = integrate(
         model,
-        &strain,
         &initial_state(model, materials)?,
+        &strain,
         materials,
         None,
     )?;
@@ -81,9 +81,9 @@ fn check_tangent_fd(
     let strain = deformation(&build_u(nodes, dim, base)?, fes, StrainMeasure::Linear)?;
     let kt = tangent(
         model,
-        &materials,
-        &strain,
         &initial_state(model, &materials)?,
+        &strain,
+        &materials,
         None,
     )?;
 
@@ -241,9 +241,9 @@ fn elastic_regime_tangent_equals_stiffness() -> Result<()> {
 
     let kt = tangent(
         &model,
-        &materials,
-        &strain,
         &initial_state(&model, &materials)?,
+        &strain,
+        &materials,
         None,
     )?;
     let k = stiffness(&model, &materials)?;
@@ -281,9 +281,9 @@ fn a_linear_physics_tangent_is_its_stiffness() -> Result<()> {
 
     let kt = tangent(
         &conduction,
-        &materials,
-        &ElementField::empty(),
         &initial_state(&conduction, &materials)?,
+        &ElementField::empty(),
+        &materials,
         None,
     )?;
     for (j, coef) in [4.0, -1.0, -2.0, -1.0].iter().enumerate() {
@@ -319,9 +319,9 @@ fn constraints_enter_the_tangent() -> Result<()> {
 
     let kt = tangent(
         &constrained,
-        &materials,
-        &ElementField::empty(),
         &initial_state(&constrained, &materials)?,
+        &ElementField::empty(),
+        &materials,
         None,
     )?;
     let k = stiffness(&constrained, &materials)?;
@@ -359,9 +359,9 @@ fn a_nonlinear_physics_without_tangent_errors() -> Result<()> {
 
     let err = tangent(
         &damage,
-        &materials,
-        &strain,
         &initial_state(&damage, &materials).unwrap(),
+        &strain,
+        &materials,
         None,
     )
     .unwrap_err();

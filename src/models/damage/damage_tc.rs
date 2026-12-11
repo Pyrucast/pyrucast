@@ -83,7 +83,7 @@ pub const MATERIAL: &[&str] = &["E", "nu", "f_t", "f_c", "A_t", "A_c"];
 
 /// One Damage-TC step.
 ///
-/// `prev` carries `[r⁺, r⁻]`; the update returns them alongside the two damages
+/// `start` carries `[r⁺, r⁻]`; the update returns them alongside the two damages
 /// and the degraded stress.
 ///
 /// ```
@@ -117,7 +117,7 @@ pub const MATERIAL: &[&str] = &["E", "nu", "f_t", "f_c", "A_t", "A_c"];
 /// assert!(traction.internal()[2] > compression.internal()[2]); // d⁺: tension only
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn update(eps: &[f64; 6], prev: &[f64], mat: &MatRead) -> DamageUpdate {
+pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
     let e = mat.get(E);
     let nu = mat.get(NU);
     let (f_t, f_c) = (mat.get(F_T), mat.get(F_C));
@@ -171,13 +171,13 @@ pub fn update(eps: &[f64; 6], prev: &[f64], mat: &MatRead) -> DamageUpdate {
     // ── History variables: damage never heals ──────────────────────────────
     let r0_plus = (f_t / e.sqrt()).max(1e-30);
     let r0_minus = (f_c / e.sqrt()).max(1e-30);
-    let r_plus = prev
+    let r_plus = start
         .first()
         .copied()
         .unwrap_or(0.0)
         .max(r0_plus)
         .max(tau_plus);
-    let r_minus = prev
+    let r_minus = start
         .get(1)
         .copied()
         .unwrap_or(0.0)
@@ -239,11 +239,11 @@ impl DirectUpdateLawKind for DamageTc {
     fn update(
         &self,
         eps: &[f64; 6],
-        prev: &[f64],
+        start: &[f64],
         mat: &MatRead,
         _space_dim: usize,
     ) -> Result<DamageUpdate> {
-        Ok(update(eps, prev, mat))
+        Ok(update(eps, start, mat))
     }
 }
 
