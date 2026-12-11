@@ -8,7 +8,7 @@
 //!
 //! `σ` is the Stefan-Boltzmann constant and `ε` the emissivity. Primal `"T"`,
 //! dual `"q"` — the **same** DOFs as
-//! [`heat_conduction`](crate::models::heat_conduction), so a radiating boundary
+//! [`heat_conduction`](crate::ops::model::heat_conduction()), so a radiating boundary
 //! couples straight into the conduction stiffness, exactly like
 //! [`boundary_transfer`](crate::models::boundary_transfer).
 //!

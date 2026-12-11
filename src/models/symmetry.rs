@@ -1117,6 +1117,37 @@ pub fn anisotropic_scalar(prefix: &str) -> [String; 6] {
     ]
 }
 
+/// The material contract of a conductivity / diffusivity of `symmetry`
+/// under `prefix`, in `space_dim`: the constants, then the material axes of an
+/// oriented one — the order [`transport_tensor_from`] reads them in.
+///
+/// ```
+/// # use pyrucast::models::symmetry::{self, MaterialSymmetry};
+/// assert_eq!(symmetry::transport_contract(MaterialSymmetry::Isotropic, 3, "k"), ["k"]);
+/// // The axes keep their bare names: they are the medium's frame.
+/// assert_eq!(
+///     symmetry::transport_contract(MaterialSymmetry::Orthotropic, 2, "D_H2"),
+///     ["D_H2_1", "D_H2_2", "D_H2_3", "V1X", "V1Y"]);
+/// assert_eq!(symmetry::transport_contract(MaterialSymmetry::Anisotropic, 3, "k").len(), 12);
+/// ```
+pub fn transport_contract(
+    symmetry: MaterialSymmetry,
+    space_dim: usize,
+    prefix: &str,
+) -> Vec<String> {
+    let mut names: Vec<String> = match symmetry {
+        MaterialSymmetry::Isotropic => vec![prefix.to_string()],
+        MaterialSymmetry::Orthotropic => orthotropic_scalar(prefix).to_vec(),
+        MaterialSymmetry::Anisotropic => anisotropic_scalar(prefix).to_vec(),
+    };
+    names.extend(
+        frame_components(symmetry, space_dim)
+            .iter()
+            .map(ToString::to_string),
+    );
+    names
+}
+
 /// The conductivity / diffusivity **tensor** of a cell in global axes, as a
 /// `space_dim × space_dim` matrix (the leading block of the 3-D tensor).
 ///
@@ -1162,21 +1193,9 @@ pub fn transport_tensor(
     space_dim: usize,
     prefix: &str,
 ) -> Result<Matrix3<f64>> {
-    let names: Vec<String> = match symmetry {
-        MaterialSymmetry::Isotropic => vec![prefix.to_string()],
-        MaterialSymmetry::Orthotropic => orthotropic_scalar(prefix).to_vec(),
-        MaterialSymmetry::Anisotropic => anisotropic_scalar(prefix).to_vec(),
-    };
-    let frame: &[&str] = match (symmetry, space_dim) {
-        (MaterialSymmetry::Isotropic, _) => &[],
-        (_, 2) => &["V1X", "V1Y"],
-        _ => &["V1X", "V1Y", "V1Z", "V2X", "V2Y", "V2Z"],
-    };
-    let mut read: Vec<f64> = Vec::with_capacity(names.len() + frame.len());
+    let names = transport_contract(symmetry, space_dim, prefix);
+    let mut read: Vec<f64> = Vec::with_capacity(names.len());
     for n in &names {
-        read.push(material.value(cell, g, n)?);
-    }
-    for n in frame {
         read.push(material.value(cell, g, n)?);
     }
     transport_tensor_from(|k| read[k], symmetry, space_dim)

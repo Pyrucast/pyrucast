@@ -248,7 +248,7 @@ mod tests {
     use crate::ops::element_field::{beam_deformation, gradient};
     use crate::ops::element_field::{material_field, material_field_per_sub_model};
 
-    /// SEG2 of length `L`, HeatConduction model (+ optional Dirichlet on the
+    /// SEG2 of length `L`, conduction model (+ optional Dirichlet on the
     /// left node), and the linear nodal solution `T(a)=0, T(b)=dt`. Returns
     /// `(model, fes, solution)`.
     fn seg2(length: f64, dt: f64, dirichlet: bool) -> (Model, FiniteElementSpace, NodeField) {

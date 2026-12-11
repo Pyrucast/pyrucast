@@ -29,7 +29,7 @@ use pyrucast::containers::mesh::{Mesh, SubMesh};
 use pyrucast::containers::node_field::{NodeField, SubNodeField};
 use pyrucast::coords::Coords;
 use pyrucast::handle::Handle;
-use pyrucast::models::fick::{dual_var, primal_var};
+use pyrucast::models::scalar_diffusion::Quantity;
 use pyrucast::models::symmetry::MaterialSymmetry;
 use pyrucast::models::{Physics, IMPOSED, MULTIPLIER};
 use pyrucast::ops::model;
@@ -66,7 +66,7 @@ fn fick_line_recovers_the_linear_profile() -> Result<()> {
     let dirichlet = model::dirichlet(
         &imposed,
         &diffusion,
-        &primal_var(SPECIES),
+        &Quantity::Species(SPECIES.into()).primal(),
         Default::default(),
     )?;
     let mult = dirichlet.multiplier_mesh().node(0, 0, 0)?.id();
@@ -82,8 +82,14 @@ fn fick_line_recovers_the_linear_profile() -> Result<()> {
     load_sm.add_cell(&[node0])?;
     load_sm.add_cell(&[mult])?;
     let load_sm = Handle::new(load_sm);
-    let mut rhs = SubNodeField::from_poi1(&load_sm, vec![IMPOSED.to_string(), dual_var(SPECIES)])?;
-    rhs.set_value(node0, &dual_var(SPECIES), J)?;
+    let mut rhs = SubNodeField::from_poi1(
+        &load_sm,
+        vec![
+            IMPOSED.to_string(),
+            Quantity::Species(SPECIES.into()).dual(),
+        ],
+    )?;
+    rhs.set_value(node0, &Quantity::Species(SPECIES.into()).dual(), J)?;
     rhs.set_value(mult, IMPOSED, C_IMPOSED)?;
     let rhs = NodeField::from_sub(rhs);
 
@@ -96,7 +102,7 @@ fn fick_line_recovers_the_linear_profile() -> Result<()> {
     for (i, node) in nodes.iter().enumerate() {
         let x = i as f64 * h;
         let expected = C_IMPOSED + (J / D) * (1.0 - x);
-        let got = solution.value(node.id(), &primal_var(SPECIES))?;
+        let got = solution.value(node.id(), &Quantity::Species(SPECIES.into()).primal())?;
         assert!(
             (got - expected).abs() < tol,
             "c(x={x}) : {got} ≠ {expected}"

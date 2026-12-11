@@ -29,12 +29,12 @@
 //! └── mass(model, materials)      -> Matrix   # same DOF layout, may be empty
 //!
 //! SubModel  (enum: storage + serialization; dispatch via as_kind())
-//! ├── HeatConduction(HeatConduction)
-//! ├── Dirichlet(Dirichlet)             # constraint = Lagrange multiplier
+//! ├── ScalarDiffusion(ScalarDiffusion)
+//! ├── Relations(Relations)             # constraints = Lagrange multipliers
 //! └── ...
 //!
-//! SubModelKind  (trait: all the behaviour, co-located per physics)
-//! └── primal_vars / dual_vars / material_* / build_*_blocks / render / ...
+//! SubModelKind  (trait: what changes from one physics to the next)
+//! └── label / fespace / primal_vars / dual_vars / matrices / element_matrix / ...
 //! ```
 //!
 //! The right-hand side comes from three sources, added together before the
@@ -141,12 +141,13 @@ use crate::handle::Handle;
 use crate::models::continuum::{Continuum, Law};
 use crate::models::elasticity::law::ElasticLaw;
 use crate::models::relations::Relations;
+use crate::models::scalar_diffusion::{Quantity, ScalarDiffusion};
 use crate::models::symmetry::MaterialSymmetry;
 use crate::models::tensor::Kinematics;
 use crate::models::{
-    acoustic_fluid, bernoulli, boundary_transfer, contact, damage, fick, fluid_structure, flux,
-    heat_conduction, interface_transfer, plasticity, radiation, shell, timoshenko, truss,
-    ElementLayout, MatrixKind, MatrixLayout, Physics, RelationSense, SubModelKind,
+    acoustic_fluid, bernoulli, boundary_transfer, contact, damage, fluid_structure, flux,
+    interface_transfer, plasticity, radiation, shell, timoshenko, truss, ElementLayout, MatrixKind,
+    MatrixLayout, Physics, RelationSense, SubModelKind,
 };
 use crate::ops::element_field::StrainMeasure;
 use serde::{Deserialize, Serialize};
@@ -192,14 +193,15 @@ use std::sync::{Arc, OnceLock};
 /// // One variant per physics; all the rest of the code goes through
 /// // `as_kind()` rather than redoing the `match`.
 /// let m = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?;
-/// assert!(matches!(m, SubModel::HeatConduction(_)));
+/// assert!(matches!(m, SubModel::ScalarDiffusion(_)));
 /// assert_eq!(m.physics(), &[Physics::Thermal]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize)]
 pub enum SubModel {
-    /// Linear heat conduction — see [`heat_conduction::HeatConduction`].
-    HeatConduction(heat_conduction::HeatConduction),
+    /// The diffusion of one scalar: heat conduction, or the Fickian diffusion of
+    /// one species — see [`ScalarDiffusion`].
+    ScalarDiffusion(ScalarDiffusion),
     /// Surface exchange with an imposed ambient (Robin / film) — see
     /// [`boundary_transfer::BoundaryTransfer`].
     BoundaryTransfer(boundary_transfer::BoundaryTransfer),
@@ -220,8 +222,6 @@ pub enum SubModel {
     Timoshenko(timoshenko::Timoshenko),
     // New variants go **at the end**: `bincode` serialises the variant index, so
     // inserting one in the middle would silently misread every saved model.
-    /// Fickian diffusion (concentration / mass flux) — see [`fick::Fick`].
-    Fick(fick::Fick),
     /// Exchange law across an interface between two meshes — see
     /// [`interface_transfer::InterfaceTransfer`].
     InterfaceTransfer(interface_transfer::InterfaceTransfer),
@@ -280,14 +280,13 @@ impl SubModel {
     /// ```
     pub fn as_kind(&self) -> &dyn SubModelKind {
         match self {
-            SubModel::HeatConduction(p) => p,
+            SubModel::ScalarDiffusion(p) => p,
             SubModel::BoundaryTransfer(p) => p,
             SubModel::Relations(p) => p,
             SubModel::Contact(p) => p,
             SubModel::Truss(p) => p,
             SubModel::Continuum(p) => p,
             SubModel::Timoshenko(p) => p,
-            SubModel::Fick(p) => p,
             SubModel::InterfaceTransfer(p) => p,
             SubModel::Radiation(p) => p,
             SubModel::Bernoulli(p) => p,
@@ -409,8 +408,7 @@ impl SubModel {
     /// the model immutable and material-independent. `symmetry` selects the
     /// conductivity it reads: the scalar `k`, or — orthotropic, anisotropic —
     /// its constants **and its axes**, see [`crate::models::symmetry`]. See
-    /// [`heat_conduction::HeatConduction::new`] for the support it
-    /// builds.
+    /// [`ScalarDiffusion::new`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -443,18 +441,15 @@ impl SubModel {
     /// assert!(ortho.material_components().unwrap().len() > 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "the `via` constructor of `physics_operator!`: one signature for every \
-                  physics, which `spanning` calls zone by zone"
-    )]
     pub fn heat_conduction(
         fespace: Handle<SubFiniteElementSpace>,
         symmetry: MaterialSymmetry,
     ) -> Result<Self> {
-        Ok(SubModel::HeatConduction(
-            heat_conduction::HeatConduction::new(fespace, symmetry),
-        ))
+        Ok(SubModel::ScalarDiffusion(ScalarDiffusion::new(
+            fespace,
+            symmetry,
+            Quantity::Heat,
+        )?))
     }
 
     /// Surface exchange with an imposed ambient (Robin / film) on a boundary FE
@@ -621,7 +616,7 @@ impl SubModel {
     /// `symmetry` selects the diffusivity it reads: `D`, or — orthotropic,
     /// anisotropic — its constants **and its axes**, exactly as
     /// [`Self::heat_conduction`] does; see [`crate::models::symmetry`]. Material
-    /// data is supplied at assembly time. See [`fick::Fick::new`].
+    /// data is supplied at assembly time. See [`ScalarDiffusion::new`].
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -658,7 +653,11 @@ impl SubModel {
         species: &str,
         symmetry: MaterialSymmetry,
     ) -> Result<Self> {
-        Ok(SubModel::Fick(fick::Fick::new(fespace, species, symmetry)?))
+        Ok(SubModel::ScalarDiffusion(ScalarDiffusion::new(
+            fespace,
+            symmetry,
+            Quantity::Species(species.to_string()),
+        )?))
     }
 
     /// Radiation-to-infinity sub-model on a **boundary** FE subspace —
@@ -2979,7 +2978,7 @@ mod tests {
         mesh.add_sub(sm_b).unwrap();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 
-        // One HeatConduction sub-model per subspace.
+        // One conduction sub-model per subspace.
         let hc = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
         assert_eq!(hc.len(), 2);
         assert_eq!(hc.primal_vars(), vec!["T".to_string()]);
@@ -3111,7 +3110,7 @@ mod tests {
     }
 
     /// `crate::ops::matrix::stiffness` must fail with a clear error when no
-    /// SubElementField matches a HeatConduction's FE subspace.
+    /// SubElementField matches a conduction's FE subspace.
     #[test]
     fn assemble_errors_when_no_material_matches_fespace() {
         let coords = Handle::new(Coords::new(1).unwrap());

@@ -14,7 +14,7 @@
 //! # Material lookup
 //!
 //! Material data is supplied as an [`ElementField`] aggregate. For every
-//! sub-model that needs material values (e.g. `HeatConduction`), the
+//! sub-model that needs material values (e.g. a conduction), the
 //! assembler picks the [`SubElementField`] whose `SubFiniteElementSpace`
 //! handle matches the sub-model's own FE subspace. This lets each zone
 //! carry its own material — different conductivities, different
@@ -51,7 +51,7 @@ use nalgebra_sparse::CooMatrix;
 ///
 /// Each [`crate::containers::model::SubModel`] contributes one or more
 /// [`crate::containers::matrix::SubMatrix`] blocks
-/// (`HeatConduction` → 1 block, `Dirichlet` → C + Cᵀ).
+/// (a conduction → 1 block, a Dirichlet condition → C + Cᵀ).
 /// The matrix is returned assembled.
 ///
 /// ```

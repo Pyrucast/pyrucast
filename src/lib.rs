@@ -128,10 +128,13 @@ fn _pyrucast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py::ops::solver::eigen, m)?)?;
     m.add_function(wrap_pyfunction!(py::ops::solver::quadratic_eigen, m)?)?;
     m.add_function(wrap_pyfunction!(
-        models::heat_conduction::heat_conduction_py::heat_conduction,
+        models::scalar_diffusion::heat_conduction_py::heat_conduction,
         m
     )?)?;
-    m.add_function(wrap_pyfunction!(models::fick::fick_py::fick, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        models::scalar_diffusion::fick_py::fick,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(
         models::radiation::radiation_py::radiation,
         m
