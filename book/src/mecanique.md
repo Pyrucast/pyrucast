@@ -22,7 +22,8 @@ déplacement) et une loi qui change :
 - [Lois MFront](mecanique/mfront.md) — `mfront`, une loi compilée hors de
   pyrucast ;
 - [Grandes transformations](mecanique/grandes-transformations.md) — les mesures
-  de déformation `green_lagrange` et `hencky`.
+  de déformation `green_lagrange` et `hencky`, et `gradient` pour une loi
+  MFront.
 
 **Éléments de structure**, dont les efforts sont intégrés sur la section :
 

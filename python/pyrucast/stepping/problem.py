@@ -87,16 +87,16 @@ def _constant_materials_at(materials, laws):
 
 
 # The strain measure a law reads, from the prefix of what it reads.
-_MEASURES = {"E": "green_lagrange", "H": "hencky"}
+_MEASURES = {"E": "green_lagrange", "H": "hencky", "F": "gradient"}
 
 
 def _strain_measure(domain, fespace, displacement_names, materials):
     """The strain measure the mechanical laws read: ``"linear"``, or the one
     large-transformation measure every law of the domain shares. The laws
     declare it — what ``strain`` produces at rest carries its name (``E_*``,
-    ``H_*``) — the loop only reads it. Refuses a domain mixing a measure of
-    large transformations with anything else: beams and shells have no
-    large-transformation formulation yet, and a bar reads Green–Lagrange."""
+    ``H_*``, ``F_*``) — the loop only reads it. Refuses a domain mixing a
+    measure of large transformations with anything else: beams and shells have
+    no large-transformation formulation yet, and a bar reads Green–Lagrange."""
     rest = NodeField(fespace.mesh().deduplicate(), displacement_names)
     names = element_field.strain(domain, rest, materials).components()
     prefixes = {name.split("_")[0] for name in names}
@@ -282,6 +282,16 @@ def describe_problem(data, options):
         strain_measure = "linear"
 
     large = strain_measure != "linear"
+    if strain_measure == "gradient" and (
+        options.indirect_control is not None
+        or (options.automatic and "automatic_measure" not in options.hooks)
+    ):
+        raise ValueError(
+            "step_by_step: `automatic` and `indirect_control` size a step by the strain of "
+            "its displacement increment, and laws reading the deformation gradient have "
+            "none — F is the identity for no displacement at all. Give `automatic` the "
+            "`automatic_measure` hook, or use neither"
+        )
     if options.geometric_stiffness and not large:
         raise ValueError(
             "step_by_step: `geometric_stiffness` belongs to large displacements — in small "

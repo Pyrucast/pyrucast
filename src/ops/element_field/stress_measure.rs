@@ -329,7 +329,13 @@ fn convert_zone(
             .map(|(&(i, j), &c)| (i, j, c))
             .collect()
     };
-    let (to_s, from_s) = (source.converter_to_pk2(), target.converter_from_pk2());
+    // Through `S`, except for the measure the stress already has: it would come
+    // back with the rounding of `F⁻¹ F`.
+    let (to_s, from_s): (Convert, Convert) = if source == target {
+        (same, same)
+    } else {
+        (source.converter_to_pk2(), target.converter_from_pk2())
+    };
 
     kernel::element_pointwise(
         &fespace,

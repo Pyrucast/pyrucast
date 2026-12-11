@@ -8892,8 +8892,9 @@ def mfront(fespace: FiniteElementSpace, kinematics: builtins.str, library: built
     - `behaviour`: the name of the law in the library.
     - `strain_measure`: the strain the law reads: `"linear"` (small strains, the
       default), `"green_lagrange"` (large rotations) or `"hencky"` (large plastic
-      strains); the stress it writes is the dual, named after it (`sigma_*`,
-      `S_*`, `T_*`).
+      strains) for a law of small strains, `"gradient"` for one MFront wrote for
+      finite strains, which reads the deformation gradient; the stress it writes is
+      the dual, named after it (`sigma_*`, `S_*`, `T_*`, `P_*`).
     - `symmetrize_tangent`: `True` replaces the consistent tangent by its symmetric
       part, which a Cholesky factorises. `False`, the default, keeps the tangent of
       MFront, factorised by LU.
@@ -8908,8 +8909,9 @@ def mfront(fespace: FiniteElementSpace, kinematics: builtins.str, library: built
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if the library or the law cannot be opened, if the law was not
       compiled for this `kinematics`, if it is not the law of a continuum (a
-      cohesive zone, a point-wise model), or if `kinematics` does not match the
-      space.
+      cohesive zone, a point-wise model), if it does not read `strain_measure`, if
+      it is a finite-strain law in plane stress, or if `kinematics` does not match
+      the space.
     """
 
 def mpc(terms: typing.Sequence[tuple[Mesh, builtins.str, builtins.float]], target: Model, sense: builtins.str = '=') -> Model:

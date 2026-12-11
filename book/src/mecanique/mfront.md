@@ -59,6 +59,42 @@ et la tangente. Les **variables internes** restent dans les axes du matériau :
 `ElasticStrain_xx` y est la déformation élastique le long du premier axe, pas
 le long de `x`.
 
+## Grandes transformations
+
+Une loi de petites déformations se lit aussi sur `"green_lagrange"` ou
+`"hencky"`, comme [toute loi de pyrucast](grandes-transformations.md). Une loi
+MFront écrite pour les grandes déformations (`@DSL DefaultFiniteStrainDSL`, ou
+`@StrainMeasure` dans une loi de petites déformations) lit le gradient de la
+transformation et se déclare avec `strain_measure="gradient"` :
+
+| `strain_measure` | la loi lit | elle écrit | pour |
+|---|---|---|---|
+| `"linear"` | `eps_*` | `sigma_*` | une loi de petites déformations |
+| `"green_lagrange"` | `E_*` | `S_*` | une loi de petites déformations |
+| `"hencky"` | `H_*` | `T_*` | une loi de petites déformations |
+| `"gradient"` | `F_*` | `P_*`, la contrainte nominale | une loi de grandes déformations |
+
+`F` et `P` ne sont pas symétriques : `F_xy` et `F_yx` sont deux composantes.
+`stress_measure(etat, gradient, "cauchy")` donne la contrainte de Cauchy.
+
+La tangente est celle de la configuration **déformée** : le module
+\\(\partial S/\partial E\\) de la loi, transporté par `F`,
+
+\\[
+c_{ijkl} = \frac{1}{J}\\,F_{iI}\\,F_{jJ}\\,F_{kK}\\,F_{lL}\\,
+\frac{\partial S_{IJ}}{\partial E_{KL}} .
+\\]
+
+Assemblée sur cette configuration avec la rigidité géométrique de la contrainte
+de Cauchy, elle est la dérivée exacte des forces internes. C'est ce que fait le
+pas à pas avec `"tangent": True`.
+
+Deux limites : une loi de grandes déformations est refusée en contraintes
+planes, où elle garde l'étirement hors plan pour elle ; et `automatic` sans
+crochet `automatic_measure`, comme `indirect_control`, est refusé dans le pas à
+pas, car ces deux pilotages mesurent la déformation d'un incrément de
+déplacement, que `F` ne donne pas.
+
 ## Le début et la fin du pas
 
 MFront lit un état complet au début du pas et un autre à la fin.
@@ -126,7 +162,7 @@ température a la bonne raideur.
 |---|---|
 | raideur | l'opérateur élastique de la loi |
 | masse | exige `rho` |
-| géométrique | sous la contrainte `sigma_*` |
+| géométrique | sous la contrainte de Cauchy `sigma_*` |
 | tangente | celle de la loi, `dt` obligatoire |
 | forces internes | \\(\int B^{\mathsf T}\sigma\\) |
 
@@ -145,11 +181,13 @@ température a la bonne raideur.
   `EquivalentPlasticStrain` dans la zone MFront, `p` dans une zone
   `plasticity_isotropic`. `rename_component` les réunit au dépouillement.
 - **Une loi qui ne converge pas arrête le calcul**, comme une loi de pyrucast,
-  en donnant le message de MFront.
+  en donnant le message de MFront. Une loi peut aussi réussir en conseillant un
+  pas de temps plus court : le résultat est gardé, et le conseil n'est pas lu.
 
 Sont refusées, en nommant la loi : une zone cohésive, une loi généralisée ou un
-modèle ponctuel, et une loi dont une propriété s'appelle `rho`, nom de la masse
-volumique dans pyrucast ; `setEntryName` la renomme.
+modèle ponctuel, une loi de grandes déformations en contraintes planes, et une
+loi dont une propriété s'appelle `rho`, nom de la masse volumique dans pyrucast ;
+`setEntryName` la renomme.
 
 ## Côté Rust
 
@@ -160,6 +198,7 @@ continu. La crate `rustfront` ouvre la bibliothèque et appelle la loi en un
 point ; `MFrontLaw` range les champs dans l'ordre de MFront.
 
 `tests/python/test_mfront.py` compare l'élasticité et l'écrouissage linéaire
-compilés par MFront aux lois de pyrucast, dans les quatre cinématiques et sur
-des axes obliques, et un fluage à sa solution analytique. `bash script/check_mfront.sh` lance ces tests ;
-ils demandent `mfront`.
+compilés par MFront aux lois de pyrucast, sur des axes obliques aussi, un fluage
+et un bloc néo-hookéen à leur solution analytique, et la tangente de grandes
+déformations aux différences finies des forces internes.
+`bash script/check_mfront.sh` lance ces tests ; ils demandent `mfront`.

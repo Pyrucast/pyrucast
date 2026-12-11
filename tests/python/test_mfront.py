@@ -126,32 +126,44 @@ def test_an_mfront_elasticity_is_the_elasticity_of_pyrucast(library, kinematics)
     _assert_same_components(mises, expected_mises, [(name, name)], 1e-12)
 
 
+def _orthotropic(kinematics):
+    """Nine constants and oblique axes, under the names of pyrucast then under
+    those of MFront."""
+    young, poisson, shear = (200e3, 90e3, 40e3), (0.3, 0.2, 0.25), (60e3, 30e3, 20e3)
+    axes = {"V1X": 0.8, "V1Y": 0.6}
+    if kinematics == "full_3d":
+        axes |= {"V1Z": 0.5, "V2X": -0.4, "V2Y": 0.9, "V2Z": 0.1}
+
+    def named(e, nu, g, others):
+        return (
+            [(f"{e}{i}", v) for i, v in zip("123", young, strict=True)]
+            + [
+                (f"{nu}{ij}", v)
+                for ij, v in zip(("12", "23", "13"), poisson, strict=True)
+            ]
+            + [(f"{g}{ij}", v) for ij, v in zip(("12", "23", "13"), shear, strict=True)]
+            + others
+            + list(axes.items())
+        )
+
+    return (
+        named("E_", "nu_", "G_", []),
+        named(
+            "YoungModulus", "PoissonRatio", "ShearModulus", [("Temperature", 293.15)]
+        ),
+    )
+
+
 @pytest.mark.parametrize("kinematics", KINEMATICS)
 def test_oblique_material_axes_are_those_of_pyrucast(library, kinematics):
     # The law reads the stress of the start of the step: over two steps, each
     # of the rotations is needed to find the orthotropic elasticity again.
     nodes, fes = _cell(kinematics)
-    young, poisson, shear = (200e3, 90e3, 40e3), (0.3, 0.2, 0.25), (60e3, 30e3, 20e3)
-    axes = {"V1X": 0.8, "V1Y": 0.6}
-    if kinematics == "full_3d":
-        axes |= {"V1Z": 0.5, "V2X": -0.4, "V2Y": 0.9, "V2Z": 0.1}
-    pairs = [(1, 2), (2, 3), (1, 3)]
+    native, named = _orthotropic(kinematics)
     reference = pc.model.elasticity(fes, kinematics, "orthotropic")
-    given = pc.element_field.material_field(
-        reference,
-        [(f"E_{i + 1}", v) for i, v in enumerate(young)]
-        + [(f"nu_{i}{j}", v) for (i, j), v in zip(pairs, poisson, strict=True)]
-        + [(f"G_{i}{j}", v) for (i, j), v in zip(pairs, shear, strict=True)]
-        + list(axes.items()),
-    )
+    given = pc.element_field.material_field(reference, native)
     law = pc.model.mfront(fes, kinematics, library, "OrthotropicElasticity")
-    materials = pc.element_field.material_field(
-        law,
-        [(f"YoungModulus{i + 1}", v) for i, v in enumerate(young)]
-        + [(f"PoissonRatio{i}{j}", v) for (i, j), v in zip(pairs, poisson, strict=True)]
-        + [(f"ShearModulus{i}{j}", v) for (i, j), v in zip(pairs, shear, strict=True)]
-        + [("Temperature", 293.15), *axes.items()],
-    )
+    materials = pc.element_field.material_field(law, named)
 
     expected = _entries(reference.stiffness_matrix(given), nodes)
     _assert_same_matrix(
@@ -391,3 +403,145 @@ def test_what_pyrucast_does_not_integrate_is_refused_by_name(library):
         pc.model.mfront(
             fes, "plane_strain", library, "Elasticity", strain_measure="gradient"
         )
+    with pytest.raises(RuntimeError, match="NeoHookean.*plane stress"):
+        pc.model.mfront(
+            fes, "plane_stress", library, "NeoHookean", strain_measure="gradient"
+        )
+
+
+# ─── Finite strains ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "behaviour, kinematics",
+    [
+        ("NeoHookean", "plane_strain"),
+        ("NeoHookean", "axisymmetric"),
+        ("NeoHookean", "full_3d"),
+        ("OrthotropicHencky", "plane_strain"),
+        ("OrthotropicHencky", "full_3d"),
+    ],
+)
+def test_the_tangent_of_a_finite_strain_law_derives_the_internal_forces(
+    library, behaviour, kinematics
+):
+    # K_t and K_σ, assembled on the deformed configuration, against centred
+    # differences of the internal forces, written on the reference one —
+    # isotropic, then on oblique material axes.
+    nodes, fes = _cell(kinematics)
+    law = pc.model.mfront(
+        fes, kinematics, library, behaviour, strain_measure="gradient"
+    )
+    materials = pc.element_field.material_field(
+        law,
+        _orthotropic(kinematics)[1]
+        if behaviour == "OrthotropicHencky"
+        else [("YoungModulus", E), ("PoissonRatio", NU), ("Temperature", 293.15)],
+    )
+    rest = law.initial_state(materials)
+
+    def state(u):
+        end = law.strain(u, materials)
+        return end, law.integrate_behavior(rest, end, materials, dt=1.0)
+
+    axes = "xyz"[: len(nodes[0].position())]
+    dofs = list(itertools.product(nodes, axes))
+    u = _displacement(nodes, fes, 0.15)
+    h = 1e-6
+    columns = []
+    for node, a in dofs:
+        forces = []
+        for step in (h, -h):
+            moved = _displacement(nodes, fes, 0.15)
+            moved[0].set_value(node, f"u_{a}", u.value(node, f"u_{a}") + step)
+            forces.append(
+                pc.node_field.internal_forces(law, state(moved)[1], moved, materials)
+            )
+        columns.append(
+            [
+                (forces[0].value(n, f"f_{b}") - forces[1].value(n, f"f_{b}")) / (2 * h)
+                for n, b in dofs
+            ]
+        )
+    expected = [list(row) for row in zip(*columns, strict=True)]
+
+    end, reached = state(u)
+    cauchy = pc.element_field.stress_measure(reached, end, "cauchy")
+    coords = fes.mesh().coords()
+    current = coords.add_config("current")
+    pc.coords.displace_from(u, 0, current)
+    with coords.in_config(current):
+        tangent = _entries(law.tangent_matrix(rest, end, materials, dt=1.0), nodes)
+        geometric = _entries(pc.matrix.geometric(law, materials, cauchy), nodes)
+    found = [
+        [a + b for a, b in zip(row, other, strict=True)]
+        for row, other in zip(tangent, geometric, strict=True)
+    ]
+    _assert_same_matrix(found, expected, 1e-7)
+
+
+def test_a_neo_hookean_strip_stretched_twice_pulls_as_its_closed_form(library):
+    # Plane strain, free in y: P_yy = 0 gives the stretch t of the height,
+    # μ (t² − 1) + λ_L ln(λ t) = 0, then P_xx = μ (λ − 1/λ) + λ_L ln(λ t)/λ.
+    solid, model, support = _pulled_strip(
+        lambda fes: pc.model.mfront(
+            fes, "plane_strain", library, "NeoHookean", strain_measure="gradient"
+        )
+    )
+    data = {
+        "model": model,
+        "times": [0.0, 0.25, 0.5, 0.75, 1.0],
+        "materials": pc.element_field.material_field(
+            solid, [("YoungModulus", E), ("PoissonRatio", NU), ("Temperature", 293.15)]
+        ),
+        "loads": pc.Evolution(
+            [(0.0, _imposed(support, 0.0)), (1.0, _imposed(support, 1.0))],
+            abscissa_type="t",
+        ),
+        "tangent": True,
+        "precision": 1e-10,
+    }
+    pc.stepping.step_by_step(data)
+    mu, lame = E / (2 * (1 + NU)), E * NU / ((1 + NU) * (1 - 2 * NU))
+    for record in data["results"][1:]:
+        stretch = 1.0 + record["time"]
+        low, high = 0.1, 1.0
+        for _ in range(60):
+            t = 0.5 * (low + high)
+            if mu * (t * t - 1) + lame * math.log(stretch * t) > 0:
+                high = t
+            else:
+                low = t
+        expected = mu * (stretch - 1 / stretch) + lame * math.log(stretch * t) / stretch
+        stress = record["behaviour"]
+        assert stress.max("P_xx") == pytest.approx(expected, rel=1e-8)
+        assert stress.max("F_yy") == pytest.approx(t, rel=1e-8)
+    # The size of a step is a strain: there is none to read in F.
+    with pytest.raises(ValueError, match="deformation gradient"):
+        pc.stepping.step_by_step({**data, "automatic": True})
+
+
+def test_a_law_mfront_puts_on_hencky_is_the_one_pyrucast_puts_on_it(library):
+    # The same orthotropic law, its Hencky strain computed by MFront from F or
+    # read in the field `H_*`: one Cauchy stress, on oblique axes, over two
+    # steps — F, then P read back at the start of the second one.
+    nodes, fes = _cell("full_3d")
+    _native, named = _orthotropic("full_3d")
+    cauchy = []
+    for behaviour, measure in (
+        ("OrthotropicHencky", "gradient"),
+        ("OrthotropicElasticity", "hencky"),
+    ):
+        law = pc.model.mfront(
+            fes, "full_3d", library, behaviour, strain_measure=measure
+        )
+        materials = pc.element_field.material_field(law, named)
+        state = law.initial_state(materials)
+        for size in (0.1, 0.2):
+            u = _displacement(nodes, fes, size)
+            end = law.strain(u, materials)
+            state = law.integrate_behavior(state, end, materials, dt=1.0)
+        gradient = pc.element_field.deformation(u, fes, "gradient")
+        cauchy.append(pc.element_field.stress_measure(state, gradient, "cauchy"))
+    names = [(c, c) for c in _stress_names(cauchy[1])]
+    _assert_same_components(cauchy[0], cauchy[1], names, 1e-10)

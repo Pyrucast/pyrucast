@@ -1,0 +1,18 @@
+@DSL DefaultDSL;
+@Behaviour OrthotropicHencky;
+@Description {
+  OrthotropicElasticity on the Hencky strain, MFront computing it from the
+  deformation gradient.
+}
+@ModellingHypotheses {".+"};
+@StrainMeasure Hencky;
+@OrthotropicBehaviour;
+@RequireStiffnessTensor<Altered>;
+@ProvidesSymmetricTangentOperator;
+
+@Integrator {
+  sig += D * deto;
+  if (computeTangentOperator_) {
+    Dt = D;
+  }
+}

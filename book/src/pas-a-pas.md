@@ -249,10 +249,15 @@ sous pilotage.
   pour que la déformation avance de `Δτ` dans sa propre direction au point le
   plus sollicité.
 
+Ces deux pilotages mesurent la déformation d'un incrément de déplacement. Une
+[loi MFront](mecanique/mfront.md) qui lit le gradient `F` n'en a pas : ils sont
+alors refusés, sauf `automatic` avec le crochet `automatic_measure`.
+
 ### Grands déplacements
 
 Il n'y a pas de clé à activer : les lois mécaniques construites avec
-`strain_measure="green_lagrange"` ou `"hencky"` déclarent leur mesure, et
+`strain_measure="green_lagrange"`, `"hencky"` ou `"gradient"` (une
+[loi MFront](mecanique/mfront.md)) déclarent leur mesure, et
 `describe_problem` la lit. Le calcul suit alors la voie du lagrangien total
 (cf. [Grandes transformations](mecanique/grandes-transformations.md)), sur les
 deux configurations, référence et courante, d'un même `Coords`

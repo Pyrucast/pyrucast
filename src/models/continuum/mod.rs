@@ -399,7 +399,8 @@ impl Continuum {
     }
 
     /// The strain components a law of this modelling reads, in Voigt order,
-    /// under the name of its measure (`eps`, `E` or `H`).
+    /// under the name of its measure (`eps`, `E` or `H`) — every component,
+    /// row by row, of the deformation gradient `F`.
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -427,11 +428,16 @@ impl Continuum {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn strain_reads(&self) -> Vec<String> {
-        voigt::strain_reads(self.measure.prefix(), self.space_dim())
+        if self.measure == StrainMeasure::Gradient {
+            full_tensor_names("F", self.space_dim())
+        } else {
+            voigt::strain_reads(self.measure.prefix(), self.space_dim())
+        }
     }
 
     /// The stress components a law of this modelling writes, in Voigt order,
-    /// under the name of the dual of its measure (`sigma`, `S` or `T`).
+    /// under the name of the dual of its measure (`sigma`, `S` or `T`) — every
+    /// component, row by row, of the nominal stress `P`, the dual of `F`.
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -458,8 +464,10 @@ impl Continuum {
     /// ```
     pub fn stress_names(&self) -> Vec<String> {
         // Cauchy for small strains, second Piola–Kirchhoff for Green–Lagrange,
-        // `T` for Hencky; `new` admits no other measure.
+        // `T` for Hencky, the first Piola–Kirchhoff for `F`; `new` admits no
+        // other measure.
         let prefix = match self.measure {
+            StrainMeasure::Gradient => return full_tensor_names("P", self.space_dim()),
             StrainMeasure::GreenLagrange => "S",
             StrainMeasure::Hencky => "T",
             _ => "sigma",
@@ -941,6 +949,17 @@ impl Law {
             Self::MFront(law) => law,
         }
     }
+}
+
+/// The components of an unsymmetric tensor of this modelling, row by row, then
+/// the out-of-plane `zz` in 2-D: the layout
+/// [`deformation`](fn@crate::ops::element_field::deformation) gives `F`.
+fn full_tensor_names(prefix: &str, space_dim: usize) -> Vec<String> {
+    let mut names = internal_force::full_matrix_reads(prefix, space_dim);
+    if space_dim == 2 {
+        names.push(format!("{prefix}_zz"));
+    }
+    names
 }
 
 /// What a family of laws answers to the continuum. Each method receives the

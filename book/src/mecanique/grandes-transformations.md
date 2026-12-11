@@ -29,12 +29,14 @@ laquelle : la lire sur une autre mesure donne un **autre matériau**. Hooke sur
 `E` est Saint-Venant–Kirchhoff ; Hooke sur `H` est l'élasticité de Hencky ; J2
 sur `H` est le cadre de Miehe, Apel et Lambrecht.
 
-Le paramètre existe pour `elasticity`, pour les dix lois de plasticité et pour
-les trois lois d'endommagement. Deux combinaisons sont refusées : une mesure qui
-n'est pas une entrée de loi (`gradient`, Cauchy–Green, Euler–Almansi, `J`, que
-[`deformation`](../algorithmes/champs.md)
-sait pourtant produire) et Hencky en contraintes planes, où `ln C` demande
-`C_zz`, que seule la loi connaît.
+Le paramètre existe pour `elasticity`, pour les dix lois de plasticité, pour
+les trois lois d'endommagement et pour les [lois MFront](mfront.md), dont
+certaines lisent directement `F` (`"gradient"`) et écrivent `P`. Deux
+combinaisons sont refusées. La première est une mesure que la loi ne lit pas :
+Cauchy–Green, Euler–Almansi et `J`, que [`deformation`](../algorithmes/champs.md)
+sait pourtant produire, pour toutes ; `gradient` pour les lois de pyrucast. La
+seconde est Hencky en contraintes planes, où `ln C` demande `C_zz`, que seule la
+loi connaît.
 
 La dilatation thermique suit la mesure :
 [`thermal_strain`](../algorithmes/champs.md)

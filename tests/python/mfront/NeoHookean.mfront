@@ -1,0 +1,38 @@
+@DSL DefaultFiniteStrainDSL;
+@Behaviour NeoHookean;
+@Description {
+  Compressible neo-Hookean hyperelasticity,
+  S = mu (I - C^-1) + lambda ln(J) C^-1.
+}
+@ModellingHypotheses {".+"};
+
+@MaterialProperty stress young;
+young.setGlossaryName("YoungModulus");
+@MaterialProperty real nu;
+nu.setGlossaryName("PoissonRatio");
+
+@LocalVariable StiffnessTensor dS_dC;
+
+@Integrator {
+  const auto lambda = computeLambda(young, nu);
+  const auto mu = computeMu(young, nu);
+  const auto id = Stensor::Id();
+  const auto C = computeRightCauchyGreenTensor(F1);
+  const auto J = det(F1);
+  const auto I3 = J * J;
+  // C^-1 is the derivative of I3 = det C, divided by I3.
+  const auto iC = eval(computeDeterminantDerivative(C) / I3);
+  const auto p = lambda * std::log(J) - mu;
+  const StressStensor s = mu * id + p * iC;
+  sig = convertSecondPiolaKirchhoffStressToCauchyStress(s, F1);
+  if (computeTangentOperator_) {
+    const auto diC_dC =
+        eval(computeDeterminantSecondDerivative(C) / I3 - (iC ^ iC));
+    dS_dC = p * diC_dC + lambda / 2 * (iC ^ iC);
+  }
+}
+
+@TangentOperator<DS_DC> {
+  static_cast<void>(smt);
+  Dt = dS_dC;
+}

@@ -47,7 +47,7 @@ l'état convergé du **début de pas A** et la déformation de **fin de pas B**.
    restent disponibles pour construire une entrée à la main ;
 3. `dt` est l'**incrément de temps**, `None` pour une loi indépendante du
    temps ; une loi de [fluage ou de viscoplasticité](../mecanique/fluage.md)
-   lève une erreur sans lui ;
+   et toute [loi MFront](../mecanique/mfront.md) lèvent une erreur sans lui ;
 4. `integrate_behavior` prend ces entrées plus le **matériau par zone** et
    applique la loi de chaque physique **point par point** ;
 5. il renvoie l'**état matériau de B** : le flux / la contrainte dual(e) plus les
@@ -81,9 +81,10 @@ sont appariées par sous-espace EF.
 > **La mesure que lit la loi.** Une loi continue lit la mesure de déformation
 > choisie à sa construction (`strain_measure`) et écrit sa duale, chacune sous
 > son nom : `eps_*` / `sigma_*` (`"linear"`), `E_*` / `S_*` (`"green_lagrange"`,
-> la Piola–Kirchhoff 2), `H_*` / `T_*` (`"hencky"`). Les équations de la loi ne
-> changent pas ; ce qu'elles relient, si. La convention ci-dessus vaut dans
-> chaque mesure, et l'état reste sur la configuration de référence — cf.
+> la Piola–Kirchhoff 2), `H_*` / `T_*` (`"hencky"`), et `F_*` / `P_*`
+> (`"gradient"`) pour une loi MFront de grandes déformations. Les équations de
+> la loi ne changent pas ; ce qu'elles relient, si. La convention ci-dessus vaut
+> dans chaque mesure, et l'état reste sur la configuration de référence — cf.
 > [Grandes transformations](../mecanique/grandes-transformations.md).
 
 Pour une loi **linéaire**, le résultat est cohérent avec `stiffness`

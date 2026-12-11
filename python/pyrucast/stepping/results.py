@@ -15,7 +15,7 @@ def store_step(data, problem, state, options, initial=False):
     ``acceleration`` in dynamics, the pilot ``load_multiplier`` under
     indirect control, and the counts ``iterations``, ``accelerations``,
     ``converged``. In large displacements ``behaviour`` holds the Lagrangian
-    stress the laws write (``S_*`` or ``T_*``); any other measure is the
+    stress the laws write (``S_*``, ``T_*`` or ``P_*``); any other measure is the
     caller's to compute from ``displacement`` and ``behaviour``, through
     ``deformation(…, "gradient")`` and ``stress_measure``.
     """
