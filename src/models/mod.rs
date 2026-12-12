@@ -1707,7 +1707,7 @@ pub trait BehaviorSubModel: Sync {
     /// Write the [`behavior_output_components`](Self::behavior_output_components)
     /// values — the material state at B (σ(B), `VAR(B)`, and any echoed ε(B)) —
     /// into `out`. It **never sees rayon or a lock**:
-    /// [`integrate_behavior`](BehaviorRules::integrate_behavior) drives it in parallel
+    /// [`integrate_zone`](BehaviorRules::integrate_zone) drives it in parallel
     /// over all cells.
     ///
     /// Two invariants hold here, and they are what makes this kernel fast: **no
@@ -1801,7 +1801,7 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
         })
     }
 
-    /// Integrate the constitutive law: drive the
+    /// Integrate the constitutive law over one zone: drive the
     /// point kernel [`integrate_point`](BehaviorSubModel::integrate_point) in parallel over
     /// the behaviour FE subspace via [`kernel::element_pointwise`].
     ///
@@ -1819,7 +1819,7 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
     /// The **layout is resolved here**, once, and `dt` captured by the point
     /// closure: below this line the kernel indexes and computes, and does
     /// nothing else.
-    fn integrate_behavior(
+    fn integrate_zone(
         &self,
         start: &Handle<SubElementField>,
         end: &Handle<SubElementField>,

@@ -767,7 +767,7 @@ mod tests {
 
     /// COMP: a pure axial strain `ε = ε₀·(c⊗c)` gives axial force `N = EA·ε₀`.
     #[test]
-    fn integrate_behavior_returns_axial_force() {
+    fn integrate_zone_returns_axial_force() {
         let (e, area) = (100.0, 3.0);
         let (truss, _a, _b, _len, c) = inclined_bar(3.0, 4.0);
         let mat = material(&truss, e, area);
@@ -782,7 +782,7 @@ mod tests {
         let strain = Handle::new(strain);
 
         let out = truss
-            .integrate_behavior(&rest(&truss, &mat), &strain, &mat, 0.0)
+            .integrate_zone(&rest(&truss, &mat), &strain, &mat, 0.0)
             .unwrap();
         assert_eq!(out.components(), &["n".to_string()]);
         let expected = e * area * eps0;

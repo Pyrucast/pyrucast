@@ -37,7 +37,7 @@ use crate::containers::model::{Model, SubModel};
 use crate::error::PyrucastError;
 use crate::error::Result;
 use crate::handle::Handle;
-use crate::models::{Contribution, MatrixKind};
+use crate::models::{Contribution, MatrixKind, SubModelKind};
 use crate::ops::element_field::behavior::previous_state_names;
 use crate::ops::solver::{real_support_zone, Mode, MODAL_COORDINATE, MODAL_FORCE};
 use crate::parallel::*;
@@ -262,6 +262,7 @@ pub fn assemble_kind(
             for c in contributions {
                 blocks.extend(build_contribution(
                     c,
+                    sub.as_kind(),
                     sub_h,
                     material.clone(),
                     sub_kind,
@@ -370,8 +371,13 @@ impl Matrix {
 /// (material resolved by the assembler, sub-model handle threaded in); a
 /// `Literal` one is passed through as-is. Yields a `Vec` because a single
 /// literal contribution may carry several blocks (Dirichlet's C / Cᵀ).
+///
+/// `phys` is the physics to read, under the caller's guard; `sub_h` is only
+/// stored in the recipe, never read here: a second read on the same thread
+/// could deadlock.
 fn build_contribution(
     contribution: Contribution,
+    phys: &dyn SubModelKind,
     sub_h: &Handle<SubModel>,
     material: Option<Handle<SubElementField>>,
     kind: MatrixKind,
@@ -428,9 +434,9 @@ fn build_contribution(
     // Tag every emitted block with its sub-model's physics nature set — computed
     // and literal alike (so a Dirichlet C/Cᵀ pair is tagged too) — for
     // Matrix::filter.
-    let physics = sub_h.read().physics().to_vec();
+    let physics = phys.physics();
     for b in &mut blocks {
-        b.set_physics(physics.clone());
+        b.set_physics(physics.to_vec());
     }
     Ok(blocks)
 }
@@ -1375,6 +1381,7 @@ mod tests {
                     blocks.extend(
                         build_contribution(
                             c,
+                            sub.as_kind(),
                             sub_h,
                             material.clone(),
                             MatrixKind::Stiffness,

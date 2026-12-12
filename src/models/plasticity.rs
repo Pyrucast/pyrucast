@@ -426,7 +426,7 @@ mod tests {
         strain.set_uniform("eps_xx", 1e-4).unwrap();
         let strain = Handle::new(strain);
         let out = pl
-            .integrate_behavior(&rest(&pl, &mat), &strain, &mat, 0.0)
+            .integrate_zone(&rest(&pl, &mat), &strain, &mat, 0.0)
             .unwrap();
         // Confined uniaxial *strain* (only ε_xx ≠ 0): σ_xx = (λ+2μ)·ε.
         let (lambda, mu) = crate::models::continuum::elastic::lame(e, nu);
@@ -454,7 +454,7 @@ mod tests {
         strain.set_uniform("eps_xx", 1e-2).unwrap();
         let strain = Handle::new(strain);
         let out = pl
-            .integrate_behavior(&rest(&pl, &mat), &strain, &mat, 0.0)
+            .integrate_zone(&rest(&pl, &mat), &strain, &mat, 0.0)
             .unwrap();
         for g in 0..out.gauss_count() {
             let s = [
@@ -488,7 +488,7 @@ mod tests {
         strain.set_uniform("eps_zz", 0.5).unwrap();
         let strain = Handle::new(strain);
         let out = pl
-            .integrate_behavior(&rest(&pl, &mat), &strain, &mat, 0.0)
+            .integrate_zone(&rest(&pl, &mat), &strain, &mat, 0.0)
             .unwrap();
         // Linear plane stress uniaxial-strain: σ_xx = E/(1-ν²)·ε, σ_yy = ν·σ_xx,
         // and the solved ε_zz = −ν/(1−ν)·ε echoed in the state.
@@ -513,7 +513,7 @@ mod tests {
         let mut strain = SubElementField::new(pl.fespace().clone(), pl.strain_reads()).unwrap();
         strain.set_uniform("eps_zz", -1e-4).unwrap();
         let out = pl
-            .integrate_behavior(&rest(&pl, &mat), &Handle::new(strain), &mat, 0.0)
+            .integrate_zone(&rest(&pl, &mat), &Handle::new(strain), &mat, 0.0)
             .unwrap();
         let comps = pl.behavior_output_components();
         assert_eq!(comps[..4], ["sigma_xx", "sigma_yy", "sigma_zz", "sigma_xy"]);
@@ -547,7 +547,7 @@ mod tests {
         let mat = material(&pl, e, nu, sy);
         // First load past yield, from the rest state (reference config A).
         let st1 = pl
-            .integrate_behavior(&rest(&pl, &mat), &uniaxial(&pl, 5e-3), &mat, 0.0)
+            .integrate_zone(&rest(&pl, &mat), &uniaxial(&pl, 5e-3), &mat, 0.0)
             .unwrap();
         let p1 = st1.value(0, 0, "p").unwrap();
         assert!(p1 > 0.0);
@@ -556,7 +556,7 @@ mod tests {
         // output), *not* merged into the deformation field.
         let start = Handle::new(st1);
         let st2 = pl
-            .integrate_behavior(&start, &uniaxial(&pl, 6e-3), &mat, 0.0)
+            .integrate_zone(&start, &uniaxial(&pl, 6e-3), &mat, 0.0)
             .unwrap();
         // Cumulated plastic strain only grows.
         assert!(st2.value(0, 0, "p").unwrap() >= p1);
@@ -575,7 +575,7 @@ mod tests {
 
         // Single step 0 → ε_final.
         let single = pl
-            .integrate_behavior(&rest(&pl, &mat), &uniaxial(&pl, eps_final), &mat, 0.0)
+            .integrate_zone(&rest(&pl, &mat), &uniaxial(&pl, eps_final), &mat, 0.0)
             .unwrap();
 
         // Ten proportional increments, threading `start` — which starts at the
@@ -585,7 +585,7 @@ mod tests {
         for i in 1..=nsteps {
             let val = eps_final * i as f64 / nsteps as f64;
             let out = pl
-                .integrate_behavior(&start, &uniaxial(&pl, val), &mat, 0.0)
+                .integrate_zone(&start, &uniaxial(&pl, val), &mat, 0.0)
                 .unwrap();
             start = Handle::new(out);
         }
@@ -613,7 +613,7 @@ mod tests {
 
         // Load well past yield.
         let loaded = Handle::new(
-            pl.integrate_behavior(&rest(&pl, &mat), &uniaxial(&pl, 1e-2), &mat, 0.0)
+            pl.integrate_zone(&rest(&pl, &mat), &uniaxial(&pl, 1e-2), &mat, 0.0)
                 .unwrap(),
         );
         let p1 = loaded.read().value(0, 0, "p").unwrap();
@@ -621,7 +621,7 @@ mod tests {
 
         // Small unload (still far past yield), threading the loaded state as `start`.
         let unloaded = pl
-            .integrate_behavior(&loaded, &uniaxial(&pl, 9.9e-3), &mat, 0.0)
+            .integrate_zone(&loaded, &uniaxial(&pl, 9.9e-3), &mat, 0.0)
             .unwrap();
         // Elastic: p unchanged.
         assert!(

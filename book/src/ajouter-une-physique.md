@@ -34,7 +34,7 @@ SubModel  (enum : les physiques, stockées et archivées)
 ├── FluidStructure(FluidStructure)
 ├── as_kind(&self) -> &dyn SubModelKind    ← le seul match sur toutes les variantes
 └── les règles : has_behavior, requires_dt, matrix_layout, element_layout,
-    stiffness_blocks, initial_state, integrate_behavior, internal_forces,
+    stiffness_blocks, initial_state, internal_forces,
     external_forces, et les Dump et Display du conteneur
 
 SubModelKind  (ce qui change d'une physique à l'autre)
@@ -60,7 +60,7 @@ BehaviorSubModel  (une loi évaluée en chaque point de Gauss)
     continuum / elastic_operator / tangent_point   (avec défaut)
 
 BehaviorRules: BehaviorSubModel + SubModelKind
-└── zone_layout / integrate_behavior   écrits une fois, compilés pour chaque physique
+└── zone_layout / integrate_zone   écrits une fois, compilés pour chaque physique
 ```
 
 ## Les étapes
@@ -336,20 +336,20 @@ pub trait BehaviorSubModel: Sync {
 pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
     fn zone_layout(&self, start: &SubElementField, end: &SubElementField,
         material: &SubElementField) -> Result<ZoneLayout> { /* … */ }
-    fn integrate_behavior(&self, start: &Handle<SubElementField>,
+    fn integrate_zone(&self, start: &Handle<SubElementField>,
         end: &Handle<SubElementField>, material: &Handle<SubElementField>,
         dt: f64) -> Result<SubElementField> { /* résout la zone, pilote integrate_point */ }
 }
 impl<T: BehaviorSubModel + SubModelKind> BehaviorRules for T {}
 ```
 
-**Pourquoi `integrate_behavior` n'est pas une règle de l'énum comme les
+**Pourquoi `integrate_zone` n'est pas une règle de l'énum comme les
 autres.** Écrite dans l'énum, elle ne verrait la loi qu'à travers un `&dyn
 BehaviorSubModel` : l'appel à `integrate_point` passerait par la table
 virtuelle en chaque point de Gauss, et le compilateur ne pourrait pas l'insérer
 dans la boucle. `BehaviorRules` la compile pour chaque physique, où la loi a son
 type exact : l'appel en chaque point est direct, et le seul appel virtuel est
-l'entrée dans `integrate_behavior`, une fois par zone.
+l'entrée dans `integrate_zone`, une fois par zone.
 
 ### Deux voies de lecture, une même forme
 
@@ -390,7 +390,7 @@ Conséquences pratiques :
   `Some(self)`. Déclarer `behavior_output_components()`, `deformation_reads()`,
   `strain_operator()` (quel producteur géométrique fabrique l'entrée depuis la
   solution : c'est ce qu'exécute `element_field::strain`) et
-  `integrate_point(...)`, la loi **en un point de Gauss**. `integrate_behavior`
+  `integrate_point(...)`, la loi **en un point de Gauss**. `integrate_zone`
   est **fourni** par `BehaviorRules` : il résout la zone, puis pilote ce noyau en
   parallèle sur toutes les mailles. Un élément linéaire a bien une loi,
   simplement triviale (`N = E·A·ε`) ; un transfert de bord, lui, n'en a pas —

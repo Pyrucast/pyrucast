@@ -190,7 +190,7 @@ mod tests {
             let mat = Handle::new(mat);
             let mut strain = SubElementField::new(fes, el.strain_reads()).unwrap();
             strain.set_uniform("eps_zz", -1.0).unwrap();
-            el.integrate_behavior(&rest(&el, &mat), &Handle::new(strain), &mat, 0.0)
+            el.integrate_zone(&rest(&el, &mat), &Handle::new(strain), &mat, 0.0)
                 .unwrap()
         };
         let dp = stress(Kinematics::PlaneStrain);
@@ -210,7 +210,7 @@ mod tests {
     /// COMP: uniaxial tensor strain `εxx = ε₀` in plane stress gives
     /// `σxx = E/(1-ν²)·ε₀`, `σyy = ν·σxx`, `σxy = 0`.
     #[test]
-    fn integrate_behavior_plane_stress_uniaxial() {
+    fn integrate_zone_plane_stress_uniaxial() {
         let (e, nu, eps0) = (210.0, 0.3, 0.001);
         let el = unit_quad(Kinematics::PlaneStress);
         let mut mat =
@@ -233,7 +233,7 @@ mod tests {
         let strain = Handle::new(strain);
 
         let out = el
-            .integrate_behavior(&rest(&el, &mat), &strain, &mat, 0.0)
+            .integrate_zone(&rest(&el, &mat), &strain, &mat, 0.0)
             .unwrap();
         let c = e / (1.0 - nu * nu);
         for g in 0..out.gauss_count() {

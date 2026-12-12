@@ -231,7 +231,7 @@ mod tests {
         let eps0 = 1e-5; // < eps_d0 = 1e-4
         let strain = strain_field(&mz, eps0);
         let out = mz
-            .integrate_behavior(&rest(&mz, &mat), &strain, &mat, 0.0)
+            .integrate_zone(&rest(&mz, &mat), &strain, &mat, 0.0)
             .unwrap();
         let (e, nu) = (30_000.0, 0.2);
         let c = e / (1.0 - nu * nu);
@@ -251,7 +251,7 @@ mod tests {
             let mz = unit_quad(kinematics);
             let mat = material(&mz);
             let out = mz
-                .integrate_behavior(&rest(&mz, &mat), &strain_field(&mz, 1e-5), &mat, 0.0)
+                .integrate_zone(&rest(&mz, &mat), &strain_field(&mz, 1e-5), &mat, 0.0)
                 .unwrap();
             for g in 0..out.gauss_count() {
                 let at = |c: &str| out.value(0, g, c).unwrap();
@@ -278,7 +278,7 @@ mod tests {
         let eps0 = 5e-4; // > eps_d0
         let strain = strain_field(&mz, eps0);
         let out = mz
-            .integrate_behavior(&rest(&mz, &mat), &strain, &mat, 0.0)
+            .integrate_zone(&rest(&mz, &mat), &strain, &mat, 0.0)
             .unwrap();
         let (e, nu) = (30_000.0, 0.2);
         let c = e / (1.0 - nu * nu);
@@ -299,16 +299,14 @@ mod tests {
         let mat = material(&mz);
         // Load to 5e-4.
         let s1 = strain_field(&mz, 5e-4);
-        let st1 = mz
-            .integrate_behavior(&rest(&mz, &mat), &s1, &mat, 0.0)
-            .unwrap();
+        let st1 = mz.integrate_zone(&rest(&mz, &mat), &s1, &mat, 0.0).unwrap();
         let k1 = st1.value(0, 0, "kappa").unwrap();
         let d1 = st1.value(0, 0, "damage").unwrap();
 
         // Unload to 2e-4, feeding the step-1 state (κ) via `start`.
         let start = Handle::new(st1);
         let s2 = strain_field(&mz, 2e-4);
-        let st2 = mz.integrate_behavior(&start, &s2, &mat, 0.0).unwrap();
+        let st2 = mz.integrate_zone(&start, &s2, &mat, 0.0).unwrap();
         assert!((st2.value(0, 0, "kappa").unwrap() - k1).abs() < 1e-12);
         // Damage unchanged on unloading (same κ).
         assert!((st2.value(0, 0, "damage").unwrap() - d1).abs() < 1e-9);
@@ -352,9 +350,7 @@ mod tests {
         .unwrap();
         s.set_uniform("eps_xx", 5e-4).unwrap();
         let s = Handle::new(s);
-        let out = mz
-            .integrate_behavior(&rest(&mz, &mat), &s, &mat, 0.0)
-            .unwrap();
+        let out = mz.integrate_zone(&rest(&mz, &mat), &s, &mat, 0.0).unwrap();
         for g in 0..out.gauss_count() {
             assert!(out.value(0, g, "damage").unwrap() > 0.0);
         }

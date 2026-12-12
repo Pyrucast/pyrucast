@@ -1862,30 +1862,6 @@ impl SubModel {
         }
     }
 
-    /// Integrate this sub-model's constitutive law, stepping
-    /// A → B. The caller ([`crate::ops::element_field::behavior::integrate`]) supplies the
-    /// matching per-zone converged state `start` (state at A, the rest state on
-    /// the first step), the end-of-step `end` ε(B) (from
-    /// [`crate::ops::element_field::gradient`] / [`crate::ops::element_field::deformation`]),
-    /// the `material`, and the time increment `dt` (`0.0` if rate-independent).
-    pub(crate) fn integrate_behavior(
-        &self,
-        start: &Handle<SubElementField>,
-        end: &Handle<SubElementField>,
-        material: &Handle<SubElementField>,
-        dt: f64,
-    ) -> Result<SubElementField> {
-        self.as_kind()
-            .as_behavior()
-            .ok_or_else(|| {
-                crate::error::PyrucastError::Message(format!(
-                    "{}: no behaviour — integrate_behavior is undefined",
-                    self.as_kind().label()
-                ))
-            })?
-            .integrate_behavior(start, end, material, dt)
-    }
-
     /// Whether this sub-model's law needs the time increment — `false` for a
     /// sub-model with no behaviour at all.
     pub(crate) fn requires_dt(&self) -> bool {

@@ -306,7 +306,7 @@ footprint since the arenas are kept. To be measured before/after on `benches/`
 
 **The deeper alternative.** An `integrate_into(&mut field, …)` form reusing the
 field of the previous round would remove the allocation itself, not only its
-faults. But it widens the `Domain::integrate_behavior` seam, whereas the contract
+faults. But it widens the `BehaviorRules::integrate_zone` seam, whereas the contract
 wants a physics author to write only `integrate_point` — a design project in its
 own right.
 

@@ -25,10 +25,10 @@
 
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::{ElementField, SubElementField};
-use crate::containers::model::{Model, SubModel};
+use crate::containers::model::Model;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::BehaviorRules;
+use crate::models::{BehaviorRules, SubModelKind};
 
 /// Integrate the constitutive law of `model`, stepping A → B.
 ///
@@ -90,51 +90,35 @@ pub fn integrate(
 ) -> Result<ElementField> {
     let mut out = ElementField::empty();
     for h in model {
-        // Cheap read under the sub-model lock: which FE subspace this
-        // sub-model's law is integrated on, and what the law reads.
-        let zone = {
-            let sub = h.read();
-            let kind = sub.as_kind();
-            match (kind.as_behavior(), kind.fespace()) {
-                (Some(law), Some(fespace)) => Some((
-                    fespace.clone(),
-                    law.deformation_reads(),
-                    previous_state_names(law),
-                )),
-                _ => None,
-            }
-        };
-        let Some((beh_fespace, end_reads, start_reads)) = zone else {
-            continue; // constraint sub-model — no behaviour
-        };
-
-        // Pair the per-zone fields by FE subspace (locks SubElementField,
-        // outside the sub-model lock), and — when two laws share the subspace —
-        // by what this law reads. The state at A is paired on the behaviour
-        // subspace, exactly like the end of the step.
-        let start_zone = start.sub_for_fespace_reading(&beh_fespace, &start_reads)?;
-        let end_zone = end.sub_for_fespace_reading(&beh_fespace, &end_reads)?;
-        let mat = law_material(h, materials)?;
-
-        // A rate-dependent law with no increment is refused here, before a
-        // single point is integrated — where the message can name the physics,
-        // and where the question is asked once instead of per Gauss point.
         let sub = h.read();
-        let dt = match (dt, sub.requires_dt()) {
-            (Some(dt), _) => dt,
-            (None, false) => 0.0,
-            (None, true) => {
-                return Err(PyrucastError::Message(format!(
-                    "{}: this law is rate-dependent and needs a time increment — \
-                     pass `dt` to integrate_behavior",
-                    sub.as_kind().label()
-                )))
-            }
-        };
+        let kind = sub.as_kind();
+        // A constraint sub-model has no behaviour: nothing to integrate.
+        if let (Some(law), Some(fespace)) = (kind.as_behavior(), kind.fespace()) {
+            // Pair the per-zone fields by FE subspace and — when two laws share
+            // the subspace — by what this law reads. The state at A is paired on
+            // the behaviour subspace, exactly like the end of the step.
+            let start_zone = start.sub_for_fespace_reading(fespace, &previous_state_names(law))?;
+            let end_zone = end.sub_for_fespace_reading(fespace, &law.deformation_reads())?;
+            let mat = law_material(kind, materials)?;
 
-        let state = sub.integrate_behavior(&start_zone, &end_zone, &mat, dt)?;
-        drop(sub);
-        out.add_sub(Handle::new(state))?;
+            // A rate-dependent law with no increment is refused here, before a
+            // single point is integrated — where the message can name the physics,
+            // and where the question is asked once instead of per Gauss point.
+            let dt = match (dt, law.requires_dt()) {
+                (Some(dt), _) => dt,
+                (None, false) => 0.0,
+                (None, true) => {
+                    return Err(PyrucastError::Message(format!(
+                        "{}: this law is rate-dependent and needs a time increment — \
+                         pass `dt` to integrate_behavior",
+                        kind.label()
+                    )))
+                }
+            };
+
+            let state = law.integrate_zone(&start_zone, &end_zone, &mat, dt)?;
+            out.add_sub(Handle::new(state))?;
+        }
     }
     Ok(out)
 }
@@ -182,40 +166,43 @@ pub fn integrate(
 pub fn initial_state(model: &Model, materials: &ElementField) -> Result<ElementField> {
     let mut out = ElementField::empty();
     for h in model {
-        if h.read().as_kind().as_behavior().is_none() {
+        let sub = h.read();
+        let kind = sub.as_kind();
+        if kind.as_behavior().is_none() {
             continue; // constraint sub-model — no behaviour
         }
-        let mat = law_material(h, materials)?;
-        let state = h.read().initial_state(&mat)?;
+        let mat = law_material(kind, materials)?;
+        let state = sub.initial_state(&mat)?;
         out.add_sub(Handle::new(state))?;
     }
     Ok(out)
 }
 
-/// The material zone the law of `h` reads, resolved by the components the
+/// The material zone the law of `kind` reads, resolved by the components the
 /// physics requires — so that a shared subspace carrying several
 /// component-disjoint material zones gives each physics its own zone without
 /// an explicit consolidate. Shared by [`integrate`] and [`initial_state`],
 /// which must read the same zone.
-fn law_material(h: &Handle<SubModel>, materials: &ElementField) -> Result<Handle<SubElementField>> {
-    let (fespace, required, optional) = {
-        let sub = h.read();
-        let kind = sub.as_kind();
-        (
-            kind.fespace().cloned(),
-            kind.material_components(),
-            kind.optional_material_components(),
-        )
-    };
+///
+/// Takes the physics of a sub-model already read: its callers hold the read
+/// guard, and reading the handle again on the same thread could deadlock.
+fn law_material(
+    kind: &dyn SubModelKind,
+    materials: &ElementField,
+) -> Result<Handle<SubElementField>> {
     // A physics with a behaviour declares a material FE subspace: the question
     // is settled here, once, and nothing below asks it again.
-    let fespace = fespace.ok_or_else(|| {
+    let fespace = kind.fespace().ok_or_else(|| {
         PyrucastError::Message(format!(
             "{}: a behaviour without material data cannot be integrated",
-            h.read().as_kind().label()
+            kind.label()
         ))
     })?;
-    materials.sub_for_fespace_with(&fespace, &required, optional)
+    materials.sub_for_fespace_with(
+        fespace,
+        &kind.material_components(),
+        kind.optional_material_components(),
+    )
 }
 
 /// The names that single out a law's **previous state** among the zones of its

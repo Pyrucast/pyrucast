@@ -493,7 +493,7 @@ mod tests {
     /// deformation input (`grad_T_x`) is what [`crate::ops::element_field::gradient`]
     /// produces from a nodal temperature; here it is set directly.
     #[test]
-    fn integrate_behavior_returns_weak_form_flux() {
+    fn integrate_zone_returns_weak_form_flux() {
         let hc = seg2_hc(2.0);
         let grad = 1.5; // e.g. ΔT / L = 3 / 2
         let k = 1.5;
@@ -507,7 +507,7 @@ mod tests {
         let mat = Handle::new(mat);
 
         let flux = hc
-            .integrate_behavior(&rest(&hc, &mat), &def, &mat, 0.0)
+            .integrate_zone(&rest(&hc, &mat), &def, &mat, 0.0)
             .unwrap();
         assert_eq!(flux.components(), &["flux_x".to_string()]);
         let expected = k * grad;
