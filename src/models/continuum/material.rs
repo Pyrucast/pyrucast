@@ -32,10 +32,10 @@ use crate::containers::field::ABSENT_COMPONENT;
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
 /// // A material laid out "the other way round" from the law's contract.
-/// let materiau = SubElementField::from_uniform_per_component(
+/// let material = SubElementField::from_uniform_per_component(
 ///     fes.get(0)?, vec!["nu".into(), "E".into()], &[0.3, 210_000.0])?;
-/// let idx = materiau.resolve_components(&["E", "nu"], "material")?;
-/// let mat = MatRead::new(materiau.point_values(0, 0)?, &idx, &[]);
+/// let idx = material.resolve_components(&["E", "nu"], "material")?;
+/// let mat = MatRead::new(material.point_values(0, 0)?, &idx, &[]);
 /// // The table absorbs the gap: `E` stays the contract's first.
 /// assert_eq!(mat.get(0), 210_000.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -74,12 +74,12 @@ impl<'a> MatRead<'a> {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// let materiau = SubElementField::from_uniform_per_component(
+    /// let material = SubElementField::from_uniform_per_component(
     ///     fes.get(0)?, vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?;
-    /// let idx = materiau.resolve_components(&["E", "nu"], "material")?;
+    /// let idx = material.resolve_components(&["E", "nu"], "material")?;
     /// // A law without optional components passes an **empty** slice, never an
     /// // `Option`: there is nothing to unwrap.
-    /// let mat = MatRead::new(materiau.point_values(0, 0)?, &idx, &[]);
+    /// let mat = MatRead::new(material.point_values(0, 0)?, &idx, &[]);
     /// assert_eq!(mat.get(1), 0.3);
     /// assert!(mat.opt_idx.is_empty());
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -110,11 +110,11 @@ impl<'a> MatRead<'a> {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// # let materiau = SubElementField::from_uniform_per_component(
+    /// # let material = SubElementField::from_uniform_per_component(
     /// #     fes.get(0)?, mazars::MATERIAL.iter().map(|s| s.to_string()).collect(),
     /// #     &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0])?;
-    /// let idx = materiau.resolve_components(mazars::MATERIAL, "material")?;
-    /// let mat = MatRead::new(materiau.point_values(0, 0)?, &idx, &[]);
+    /// let idx = material.resolve_components(mazars::MATERIAL, "material")?;
+    /// let mat = MatRead::new(material.point_values(0, 0)?, &idx, &[]);
     /// assert_eq!(mat.get(2), 1e-4); // eps_d0, troisième du contrat
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -144,13 +144,13 @@ impl<'a> MatRead<'a> {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-    /// let materiau = SubElementField::from_uniform_per_component(
+    /// let material = SubElementField::from_uniform_per_component(
     ///     fes.get(0)?, vec!["E".into(), "nu".into(), "rho".into()],
     ///     &[210_000.0, 0.3, 7.8e-9])?;
-    /// let idx = materiau.resolve_components(&["E", "nu"], "material")?;
+    /// let idx = material.resolve_components(&["E", "nu"], "material")?;
     /// // The optional contract is `["rho", "alpha"]`: `rho` is there, `alpha` is missing.
-    /// let opt = materiau.resolve_optional_components(&["rho", "alpha"]);
-    /// let mat = MatRead::new(materiau.point_values(0, 0)?, &idx, &opt);
+    /// let opt = material.resolve_optional_components(&["rho", "alpha"]);
+    /// let mat = MatRead::new(material.point_values(0, 0)?, &idx, &opt);
     /// assert_eq!(opt[1], ABSENT_COMPONENT);
     /// assert_eq!(mat.optional(0, 0.0), 7.8e-9);    // rho: the value given
     /// assert_eq!(mat.optional(1, 1.2e-5), 1.2e-5); // alpha: the default

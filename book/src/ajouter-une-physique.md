@@ -451,7 +451,7 @@ les distingue décide de la forme :
 - **Si elles diffèrent par le code de la loi au point**, une struct tient le
   milieu et un énum tient la loi. C'est `Continuum` : il tient l'espace, la
   cinématique, la mesure, la symétrie des constantes élastiques, et une `Law`
-  — `Law::Elastic`, `Law::Plastic` ou `Law::Damage`. Chaque famille répond au
+  — `Law::Elastic`, `Law::Plastic`, `Law::Damage` ou `Law::MFront`. Chaque famille répond au
   continuum par le trait interne `LawKind` : son nom, ses constantes, son état,
   les symétries qu'elle accepte, son intégration et sa tangente au point. Au
   point de Gauss, `Continuum` fait un `match` sur la famille, pour que le noyau

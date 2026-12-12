@@ -29,6 +29,13 @@
 //! stiffness of the Cauchy stress, it is the exact derivative of the internal
 //! forces.
 //!
+//! ## Material axes
+//!
+//! An orthotropic law, which its library declares, reads the material axes that
+//! close its material (`V1X`, …). The strain and the stress of the start are
+//! rotated to these axes before the call, the stress and the tangent back after
+//! it; the internal variables stay in the material axes.
+//!
 //! ## The two states
 //!
 //! MFront reads a whole state at each end of the step:
@@ -48,6 +55,7 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::field::SubField;
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
+use crate::models::continuum::elastic::{OPTIONAL_COMPONENTS, RHO_SLOT};
 use crate::models::continuum::{Continuum, LawKind};
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::tensor::{self, Kinematics};
@@ -68,7 +76,7 @@ use std::sync::Arc;
 
 /// The density, which the mass matrix reads in the material of every
 /// continuum law.
-const RHO: &str = "rho";
+const RHO: &str = OPTIONAL_COMPONENTS[RHO_SLOT];
 
 /// The law of an MFront library, opened under one kinematics. The library stays
 /// loaded as long as a law reads it; a clone shares it.
@@ -99,6 +107,8 @@ pub struct MFrontLaw {
     state: Vec<Slot>,
     /// The same for the material: the properties, then the external variables.
     material: Vec<Slot>,
+    /// Where each array of a point starts in its buffer.
+    at: Offsets,
 }
 
 /// What an archive keeps of an [`MFrontLaw`]: the arguments of
@@ -151,8 +161,9 @@ struct Slot {
 
 /// Where each array of a state starts in the buffer that holds them one after
 /// the other: the stress, the strain, the internal variables, the external
-/// variables, the two energies, then the material properties.
-#[derive(Clone, Copy)]
+/// variables, the two energies, then the material properties; and the size of
+/// the tangent operator.
+#[derive(Clone, Copy, Debug)]
 struct Offsets {
     strain: usize,
     internal: usize,
@@ -160,6 +171,7 @@ struct Offsets {
     energies: usize,
     properties: usize,
     end: usize,
+    tangent: usize,
 }
 
 thread_local! {
@@ -382,12 +394,12 @@ impl MFrontLaw {
             }
         }
         let space_dim = hypothesis.space_dimension();
-        let mut material = d
+        let mut inputs = d
             .material_properties
             .list
             .iter()
             .chain(&d.external_state_variables.list);
-        if material.any(|v| v.name == RHO) {
+        if inputs.any(|v| v.name == RHO) {
             return Err(PyrucastError::Message(format!(
                 "MFront: `{}` reads a material named `rho`, which is the density of the mass \
                  matrix — give it another name with `setEntryName` in the MFront file",
@@ -395,7 +407,20 @@ impl MFrontLaw {
             )));
         }
 
-        let at = offsets(d);
+        let strain = d.thermodynamic_forces.size;
+        let internal = strain + d.gradients.size;
+        let external = internal + d.internal_state_variables.size;
+        let energies = external + d.external_state_variables.size;
+        let properties = energies + 2;
+        let at = Offsets {
+            strain,
+            internal,
+            external,
+            energies,
+            properties,
+            end: properties + d.material_properties.size,
+            tangent: d.tangent_operator_size,
+        };
         let energies = [d.computes_stored_energy, d.computes_dissipated_energy];
         let mut state: Vec<Slot> = if d.behaviour_type == BehaviourType::FiniteStrain {
             full_slots(0, space_dim)
@@ -431,6 +456,7 @@ impl MFrontLaw {
             symmetrize_tangent,
             state,
             material,
+            at,
         })
     }
 
@@ -472,20 +498,19 @@ impl MFrontLaw {
     /// Run `f` on the arrays of one Gauss point: the state at the start of the
     /// step, the state at its end followed by the material properties, and the
     /// tangent operator.
-    fn with_point<R>(
+    fn with_point(
         &self,
-        f: impl FnOnce(&Offsets, &mut [f64], &mut [f64], &mut [f64]) -> R,
-    ) -> R {
-        let d = self.behaviour.description();
-        let at = offsets(d);
-        let size = at.properties + at.end + d.tangent_operator_size;
+        f: impl FnOnce(&mut [f64], &mut [f64], &mut [f64]) -> Result<()>,
+    ) -> Result<()> {
+        let at = &self.at;
         POINT.with_borrow_mut(|buffer| {
+            let size = at.properties + at.end + at.tangent;
             if buffer.len() < size {
                 buffer.resize(size, 0.0);
             }
             let (s0, rest) = buffer.split_at_mut(at.properties);
             let (s1, k) = rest.split_at_mut(at.end);
-            f(&at, s0, s1, &mut k[..d.tangent_operator_size])
+            f(s0, s1, &mut k[..at.tangent])
         })
     }
 
@@ -539,12 +564,12 @@ impl MFrontLaw {
     /// variables are those the law wrote: they stay in its axes.
     fn read_step(
         &self,
-        at: &Offsets,
         lay: &ZoneLayout,
         [start, end, material]: [&[f64]; 3],
         s0: &mut [f64],
         s1: &mut [f64],
     ) -> Result<Option<Axes>> {
+        let at = &self.at;
         gather(&self.state, &lay.state, start, s0);
         // The state holds the strain right after the stress.
         let strain = at.strain..at.internal;
@@ -568,13 +593,13 @@ impl MFrontLaw {
     /// of the step asked for, and nothing here cuts a step.
     fn call(
         &self,
-        at: &Offsets,
         s0: &[f64],
         s1: &mut [f64],
         k: &mut [f64],
         dt: f64,
         wanted: IntegrationType,
     ) -> Result<()> {
+        let at = &self.at;
         let (written, properties) = s1.split_at_mut(at.properties);
         let (stress1, rest) = written.split_at_mut(at.strain);
         let (strain1, rest) = rest.split_at_mut(at.internal - at.strain);
@@ -635,9 +660,9 @@ impl MFrontLaw {
             }
         }
         let mut carried = symmetry::rotate_voigt(&modulus, &f);
-        let j = f.determinant();
+        let inverse_j = 1.0 / f.determinant();
         for value in carried.as_flattened_mut() {
-            *value /= j;
+            *value *= inverse_j;
         }
         symmetry::reduce_to_model_into(&carried, self.kinematics, d);
     }
@@ -652,23 +677,6 @@ impl MFrontLaw {
             row[..v].copy_from_slice(values);
         }
         v
-    }
-}
-
-/// The arrays of one state of `d`, one after the other.
-fn offsets(d: &rustfront::Description) -> Offsets {
-    let strain = d.thermodynamic_forces.size;
-    let internal = strain + d.gradients.size;
-    let external = internal + d.internal_state_variables.size;
-    let energies = external + d.external_state_variables.size;
-    let properties = energies + 2;
-    Offsets {
-        strain,
-        internal,
-        external,
-        energies,
-        properties,
-        end: properties + d.material_properties.size,
     }
 }
 
@@ -690,10 +698,11 @@ impl LawKind for MFrontLaw {
         }
     }
 
+    /// The one the library declares.
     fn symmetries(&self) -> &'static [MaterialSymmetry] {
-        match self.symmetry() {
-            MaterialSymmetry::Orthotropic => &[MaterialSymmetry::Orthotropic],
-            _ => &[MaterialSymmetry::Isotropic],
+        match self.behaviour.description().symmetry {
+            Symmetry::Isotropic => &[MaterialSymmetry::Isotropic],
+            Symmetry::Orthotropic => &[MaterialSymmetry::Orthotropic],
         }
     }
 
@@ -761,9 +770,9 @@ impl LawKind for MFrontLaw {
                 state.set_uniform(name, 1.0)?;
             }
         }
-        let space_dim = self.behaviour.description().hypothesis.space_dimension();
-        let external = &self.behaviour.description().external_state_variables.list;
-        for name in names(external, space_dim) {
+        let d = self.behaviour.description();
+        let space_dim = d.hypothesis.space_dimension();
+        for name in names(&d.external_state_variables.list, space_dim) {
             let slot = state.component_index_or_err(&name)?;
             let from = material.component_index_or_err(&name)?;
             for cell in 0..state.cell_count() {
@@ -803,7 +812,8 @@ impl LawKind for MFrontLaw {
         material: &[f64],
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
-        self.with_point(|at, s0, s1, k| {
+        self.with_point(|s0, s1, k| {
+            let at = &self.at;
             s0.fill(0.0);
             s1.fill(0.0);
             if self.finite_strain() {
@@ -816,7 +826,7 @@ impl LawKind for MFrontLaw {
             let external = at.external..at.energies;
             s0[external.clone()].copy_from_slice(&s1[external]);
             let wanted = IntegrationType::IntegrationElasticOperator;
-            self.call(at, s0, s1, k, 0.0, wanted)?;
+            self.call(s0, s1, k, 0.0, wanted)?;
             if let Some(axes) = &self.axes(idx, material)? {
                 self.rotate(Rotated::TangentOperator, axes, Frame::Global, k)?;
             }
@@ -835,10 +845,11 @@ impl LawKind for MFrontLaw {
         dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
-        self.with_point(|at, s0, s1, k| {
-            let axes = self.read_step(at, lay, [start, end, material], s0, s1)?;
+        self.with_point(|s0, s1, k| {
+            let at = &self.at;
+            let axes = self.read_step(lay, [start, end, material], s0, s1)?;
             let wanted = IntegrationType::IntegrationNoTangentOperator;
-            self.call(at, s0, s1, k, dt, wanted)?;
+            self.call(s0, s1, k, dt, wanted)?;
             if let Some(axes) = &axes {
                 let stress = &mut s1[..at.strain];
                 self.rotate(Rotated::ThermodynamicForces, axes, Frame::Global, stress)?;
@@ -865,10 +876,10 @@ impl LawKind for MFrontLaw {
         dt: f64,
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
-        self.with_point(|at, s0, s1, k| {
-            let axes = self.read_step(at, lay, [start, end, material], s0, s1)?;
+        self.with_point(|s0, s1, k| {
+            let axes = self.read_step(lay, [start, end, material], s0, s1)?;
             let wanted = IntegrationType::IntegrationConsistentTangentOperator;
-            self.call(at, s0, s1, k, dt, wanted)?;
+            self.call(s0, s1, k, dt, wanted)?;
             if let Some(axes) = &axes {
                 self.rotate(Rotated::TangentOperator, axes, Frame::Global, k)?;
             }

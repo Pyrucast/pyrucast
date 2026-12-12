@@ -37,16 +37,16 @@ subprocess.run(
 import pyrucast
 
 c = pyrucast.Coords(2)
-noeuds = [c.add_node(p) for p in ([0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0])]
-maillage = pyrucast.Mesh(c, "QUA4")
-maillage.unit().add_cell(noeuds)
-fes = pyrucast.FiniteElementSpace(maillage)
+nodes = [c.add_node(p) for p in ([0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0])]
+mesh = pyrucast.Mesh(c, "QUA4")
+mesh.unit().add_cell(nodes)
+fes = pyrucast.FiniteElementSpace(mesh)
 
-modele = pyrucast.model.mfront(
+law = pyrucast.model.mfront(
     fes, "plane_strain", "src/libBehaviour.so", "LinearHardening"
 )
-materiaux = pyrucast.element_field.material_field(
-    modele,
+materials = pyrucast.element_field.material_field(
+    law,
     [
         ("YoungModulus", 200e3),
         ("PoissonRatio", 0.3),
@@ -55,47 +55,47 @@ materiaux = pyrucast.element_field.material_field(
         ("Temperature", 293.15),  # read by every MFront law
     ],
 )
-u = pyrucast.NodeField(maillage.deduplicate(), ["u_x", "u_y"])
-for noeud in noeuds[1:3]:
-    u[0].set_value(noeud, "u_x", 5e-3)  # ε_xx = 0.005
+u = pyrucast.NodeField(mesh.deduplicate(), ["u_x", "u_y"])
+for node in nodes[1:3]:
+    u[0].set_value(node, "u_x", 5e-3)  # ε_xx = 0.005
 
-eps = modele.strain(u, materiaux)
-repos = modele.initial_state(materiaux)
-etat = modele.integrate_behavior(repos, eps, materiaux, dt=1.0)
-print(etat.components()[-2:])  # ['EquivalentPlasticStrain', 'Temperature']
-print(etat.max("EquivalentPlasticStrain") > 0.0)  # True: the law has yielded
-Kt = modele.tangent_matrix(repos, eps, materiaux, dt=1.0)
+eps = law.strain(u, materials)
+rest = law.initial_state(materials)
+state = law.integrate_behavior(rest, eps, materials, dt=1.0)
+print(state.components()[-2:])  # ['EquivalentPlasticStrain', 'Temperature']
+print(state.max("EquivalentPlasticStrain") > 0.0)  # True: the law has yielded
+Kt = law.tangent_matrix(rest, eps, materials, dt=1.0)
 # ANCHOR_END: model-mfront
 
-assert etat.components()[-2:] == ["EquivalentPlasticStrain", "Temperature"]
-assert etat.max("EquivalentPlasticStrain") > 0.0
+assert state.components()[-2:] == ["EquivalentPlasticStrain", "Temperature"]
+assert state.max("EquivalentPlasticStrain") > 0.0
 
 # ── The temperature of the two ends of the step ─────────────────────────────
 
 # ANCHOR: mfront_temperature
-modele = pyrucast.model.mfront(
+law = pyrucast.model.mfront(
     fes, "plane_strain", "src/libBehaviour.so", "ThermalExpansion"
 )
 
 
-def materiaux_a(temperature):
+def materials_at(temperature):
     return pyrucast.element_field.material_field(
-        modele,
+        law,
         [("YoungModulus", 200e3), ("PoissonRatio", 0.3), ("Temperature", temperature)],
     )
 
 
-u_nul = pyrucast.NodeField(maillage.deduplicate(), ["u_x", "u_y"])
-eps = modele.strain(u_nul, materiaux_a(293.15))  # clamped: no strain at all
-etat = modele.initial_state(materiaux_a(293.15))  # writes 293.15
-etat = modele.integrate_behavior(etat, eps, materiaux_a(400.0), dt=1.0)  # 293.15 → 400
-etat = modele.integrate_behavior(etat, eps, materiaux_a(500.0), dt=1.0)  # 400 → 500
-print(etat.max("Temperature"))  # 500.0
-print(round(etat.max("sigma_xx"), 1))  # −E α ΔT/(1 − 2ν) = -1034.2
+u_zero = pyrucast.NodeField(mesh.deduplicate(), ["u_x", "u_y"])
+eps = law.strain(u_zero, materials_at(293.15))  # clamped: no strain at all
+state = law.initial_state(materials_at(293.15))  # writes 293.15
+state = law.integrate_behavior(state, eps, materials_at(400.0), dt=1.0)  # 293.15 → 400
+state = law.integrate_behavior(state, eps, materials_at(500.0), dt=1.0)  # 400 → 500
+print(state.max("Temperature"))  # 500.0
+print(round(state.max("sigma_xx"), 1))  # −E α ΔT/(1 − 2ν) = -1034.2
 # ANCHOR_END: mfront_temperature
 
-assert etat.max("Temperature") == 500.0
-assert abs(etat.max("sigma_xx") + 200e3 * 1e-5 * 206.85 / 0.4) < 1e-6
+assert state.max("Temperature") == 500.0
+assert abs(state.max("sigma_xx") + 200e3 * 1e-5 * 206.85 / 0.4) < 1e-6
 
 # ── In the step-by-step ─────────────────────────────────────────────────────
 
@@ -106,13 +106,13 @@ kelvin = pyrucast.Evolution(
     ordinate_type="Temperature",
     out_of_range="extrapolate",
 )
-donnees = {
-    "model": modele
-    | pyrucast.model.dirichlet(maillage, modele, "u_x")
-    | pyrucast.model.dirichlet(maillage, modele, "u_y"),
+data = {
+    "model": law
+    | pyrucast.model.dirichlet(mesh, law, "u_x")
+    | pyrucast.model.dirichlet(mesh, law, "u_y"),
     "times": [0.0, 1.0, 2.0],
     "materials": pyrucast.element_field.material_field(
-        modele, [("YoungModulus", 200e3), ("PoissonRatio", 0.3)]
+        law, [("YoungModulus", 200e3), ("PoissonRatio", 0.3)]
     ),
     "material_laws": kelvin,
     "variables": pyrucast.Evolution(
@@ -123,12 +123,12 @@ donnees = {
         abscissa_type="t",
     ),
 }
-pyrucast.stepping.step_by_step(donnees)
-dernier = donnees["results"][-1]["behaviour"]
-print(dernier.max("Temperature"))  # 493.15
+pyrucast.stepping.step_by_step(data)
+last = data["results"][-1]["behaviour"]
+print(last.max("Temperature"))  # 493.15
 # ANCHOR_END: mfront_celsius
 
-assert abs(dernier.max("Temperature") - 493.15) < 1e-9
-assert abs(dernier.max("sigma_xx") + 200e3 * 1e-5 * 200.0 / 0.4) < 1e-6
+assert abs(last.max("Temperature") - 493.15) < 1e-9
+assert abs(last.max("sigma_xx") + 200e3 * 1e-5 * 200.0 / 0.4) < 1e-6
 
 os.chdir(_CWD)

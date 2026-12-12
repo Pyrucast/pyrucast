@@ -177,8 +177,8 @@ fn dilation_zone(
     t_ref: f64,
 ) -> Result<SubElementField> {
     // The strain of the stretch `1 + a` in the law's measure, chosen once. A
-    // continuum law reads `linear`, `green_lagrange` or `hencky` — its
-    // constructor admits no other measure — so anything else is linear.
+    // law accepting `alpha` reads `linear`, `green_lagrange` or `hencky`, so
+    // anything else is linear.
     let dilation: fn(f64) -> f64 = match measure {
         StrainMeasure::GreenLagrange => |a| 0.5 * ((1.0 + a) * (1.0 + a) - 1.0),
         StrainMeasure::Hencky => |a| (1.0 + a).ln(),

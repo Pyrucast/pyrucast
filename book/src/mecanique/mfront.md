@@ -75,7 +75,7 @@ transformation et se déclare avec `strain_measure="gradient"` :
 | `"gradient"` | `F_*` | `P_*`, la contrainte nominale | une loi de grandes déformations |
 
 `F` et `P` ne sont pas symétriques : `F_xy` et `F_yx` sont deux composantes.
-`stress_measure(etat, gradient, "cauchy")` donne la contrainte de Cauchy.
+`stress_measure(state, gradient, "cauchy")` donne la contrainte de Cauchy.
 
 La tangente est celle de la configuration **déformée** : le module
 \\(\partial S/\partial E\\) de la loi, transporté par `F`,
@@ -164,7 +164,7 @@ température a la bonne raideur.
 | masse | exige `rho` |
 | géométrique | sous la contrainte de Cauchy `sigma_*` |
 | tangente | celle de la loi, `dt` obligatoire |
-| forces internes | \\(\int B^{\mathsf T}\sigma\\) |
+| forces internes | \\(\int B^{\mathsf T}\sigma\\) ; avec `P`, sur la configuration de référence, en grandes transformations |
 
 ## À savoir
 

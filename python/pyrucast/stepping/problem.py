@@ -96,7 +96,7 @@ def _strain_measure(domain, fespace, displacement_names, materials):
     declare it — what ``strain`` produces at rest carries its name (``E_*``,
     ``H_*``, ``F_*``) — the loop only reads it. Refuses a domain mixing a
     measure of large transformations with anything else: beams and shells have
-    no large-transformation formulation yet, and a bar reads Green–Lagrange."""
+    no large-transformation formulation, and a bar reads Green–Lagrange."""
     rest = NodeField(fespace.mesh().deduplicate(), displacement_names)
     names = element_field.strain(domain, rest, materials).components()
     prefixes = {name.split("_")[0] for name in names}
@@ -107,7 +107,7 @@ def _strain_measure(domain, fespace, displacement_names, materials):
         raise ValueError(
             "step_by_step: in large displacements every mechanical law reads the same "
             f"strain measure, and these read {sorted(prefixes)} — beams and shells have no "
-            "large-transformation formulation yet, and a bar reads green_lagrange"
+            "large-transformation formulation, and a bar reads green_lagrange"
         )
     return _MEASURES[finite.pop()]
 
