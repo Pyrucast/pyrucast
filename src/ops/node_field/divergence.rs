@@ -67,8 +67,8 @@ use crate::ops::element_field::gradient::AXES;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// // The Bᵀ operator: from a field at the Gauss points to a nodal field.
@@ -125,6 +125,7 @@ pub fn divergence(field: &ElementField, prefix: &str) -> Result<NodeField> {
 fn divergence_zone(field: &Handle<SubElementField>, prefix: &str) -> Result<SubNodeField> {
     let f = field.read();
     let fespace = f.support();
+    kernel::require_nodal_basis(&fespace, "divergence")?;
     let (submesh, space_dim, axisymmetric) = {
         let s = fespace.read();
         (s.submesh(), s.space_dim(), s.is_axisymmetric())
@@ -184,16 +185,16 @@ fn divergence_zone(field: &Handle<SubElementField>, prefix: &str) -> Result<SubN
         std::slice::from_ref(&fespace),
         &support,
         duals,
-        |geoms, fe| {
+        |cells, fe| {
             if is_vector {
                 // The weak divergence of a vector, `∫ ∇Nᵢ · F`: the transpose of
                 // the gradient, one output component `div_<prefix>` per node.
-                let geom = &geoms[0];
-                kernel::gradient_vector(geom, |g, a| f.row(geom.cell, g)[lay[a] as usize], fe)
+                let cell = &cells[0];
+                kernel::gradient_vector(cell, |g, a| f.row(cell.geom.cell, g)[lay[a] as usize], fe)
             } else if is_full {
-                continuum_internal_force_element_full(geoms, &f, &lay, fe)
+                continuum_internal_force_element_full(cells, &f, &lay, fe)
             } else {
-                continuum_internal_force_element(geoms, &f, &lay, fe)
+                continuum_internal_force_element(cells, &f, &lay, fe)
             }
         },
     )

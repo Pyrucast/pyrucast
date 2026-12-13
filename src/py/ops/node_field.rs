@@ -377,7 +377,8 @@ pub fn consolidate(field: PyRef<PyNodeField>) -> PyResult<PyNodeField> {
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `field` carries no `prefix` of either rank, or both.
+/// `RuntimeError` if `field` carries no `prefix` of either rank, or both, or on
+/// a `HERMITE3` or `MODEL_EMBEDDED` subspace.
 #[py_op(method_on = PyElementField)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

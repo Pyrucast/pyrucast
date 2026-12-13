@@ -77,9 +77,9 @@ const DOFS: [&str; 6] = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"];
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
 /// # let support = Handle::new(SubMesh::poi1_from_nodes(&n)?);
-/// # let noms = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"]
+/// # let names = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"]
 /// #     .iter().map(|s| s.to_string()).collect();
-/// # let mut u = SubNodeField::from_poi1(&support, noms)?;
+/// # let mut u = SubNodeField::from_poi1(&support, names)?;
 /// // A uniform stretch along `x`: the facet lies in the z = 0 plane and its
 /// // first edge follows `x`, so the local frame is the
 /// // repère global.
@@ -118,7 +118,7 @@ pub(crate) fn shell_deformation_zone(
     components: &[String],
     formulation: ShellFormulation,
 ) -> Result<SubElementField> {
-    kernel::require_field_basis(subfespace, "shape values")?;
+    kernel::require_nodal_basis(subfespace, "shell_deformation")?;
     // The field must carry every shell DOF up front (a clearer error than a
     // missing-component failure deep in the per-cell loop).
     for required in DOFS {
@@ -143,11 +143,12 @@ pub(crate) fn shell_deformation_zone(
         view,
         &reads,
         names[..SHEAR_ROW].to_vec(),
-        |geom, g, dofs, out| {
+        |cell, g, dofs, out| {
+            let geom = &cell.geom;
             let frame = local_frame(geom)?;
             let setup = bending_setup(formulation, geom, &frame)?;
             let mut b: ShellB = [[0.0; MAX_SHELL_DOFS]; SHELL_STRAINS];
-            b_into(geom, &frame, &setup, g, &mut b)?;
+            b_into(cell, &frame, &setup, g, &mut b)?;
             let mut d = [0.0_f64; MAX_CELL_DOFS];
             local_dofs(geom.n_nodes, &frame, dofs, &mut d);
             let side = 6 * geom.n_nodes;
@@ -172,10 +173,11 @@ pub(crate) fn shell_deformation_zone(
         view,
         &reads,
         names[SHEAR_ROW..].to_vec(),
-        |geom, g, dofs, out| {
+        |cell, g, dofs, out| {
+            let geom = &cell.geom;
             let frame = local_frame(geom)?;
             let mut b: ShellB = [[0.0; MAX_SHELL_DOFS]; SHELL_STRAINS];
-            shear_b_into(geom, &frame, g, &mut b)?;
+            shear_b_into(cell, &frame, g, &mut b)?;
             let mut d = [0.0_f64; MAX_CELL_DOFS];
             local_dofs(geom.n_nodes, &frame, dofs, &mut d);
             let side = 6 * geom.n_nodes;

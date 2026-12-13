@@ -33,7 +33,7 @@ use crate::models::tensor::{dual_name, primal_name};
 use crate::models::ZoneLayout;
 use crate::models::{no_kernel, KernelState};
 use crate::models::{
-    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
+    BehaviorRules, BehaviorSubModel, CellGeom, KernelCell, Physics, StrainOperator, SubModelKind,
 };
 use crate::models::{ElementLayout, MatrixKind};
 use crate::ops::element_field::StrainMeasure;
@@ -248,14 +248,14 @@ impl SubModelKind for Truss {
 
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         stress: &SubElementField,
         lay: &[u32],
         _material: &SubElementField,
         _mat: &[u32],
         fe: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let geom = &cells[0].geom;
         let d = geom.space_dim;
         let row = stress.row(geom.cell, 0);
         if self.finite() {
@@ -322,17 +322,17 @@ impl SubModelKind for Truss {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => element_stiffness(&geoms[0], material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Stiffness, _) => element_stiffness(&cells[0].geom, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(cells, material, lay, ke),
             (MatrixKind::Geometric, KernelState::State(state)) => {
-                self.element_geometric(geoms, material, lay, state, ke)
+                self.element_geometric(cells, material, lay, state, ke)
             }
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
@@ -344,23 +344,23 @@ impl SubModelKind for Truss {
 impl Truss {
     fn element_mass(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        element_mass(&geoms[0], material, lay, ke)
+        element_mass(&cells[0].geom, material, lay, ke)
     }
 
     fn element_geometric(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         _material: &SubElementField,
         lay: &ElementLayout,
         state: &SubElementField,
         ke: &mut [f64],
     ) -> Result<()> {
-        element_geometric(&geoms[0], state, lay, ke)
+        element_geometric(&cells[0].geom, state, lay, ke)
     }
 }
 
@@ -473,19 +473,19 @@ pub(crate) fn cell_cosine(geom: &CellGeom, space_dim: usize, out: &mut [f64; 3])
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["E".into(), "A".into()], &[210000.0, 0.01]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
 /// // `E` then `A`: the field follows the declared order, the table is the identity.
 /// let lay = ElementLayout {
 ///     material: vec![0, 1], optional_material: vec![], state: vec![],
 /// };
-/// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let (duals, primals) = dof_names();
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-///     |geoms, m, s, ke| truss::element_stiffness(&geoms[0], m, &lay, ke),
+///     |cells, m, s, ke| truss::element_stiffness(&cells[0].geom, m, &lay, ke),
 /// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+/// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
 /// // A free bar is singular: the overall translation costs nothing.
 /// assert!(total.abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -544,7 +544,7 @@ pub fn element_stiffness(
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["rho".into(), "A".into()], &[3.0, 0.01]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
 /// # use pyrucast::containers::field::ABSENT_COMPONENT;
 /// // La masse lit `A` (seconde composante requise) et `rho` (la seule
@@ -554,13 +554,13 @@ pub fn element_stiffness(
 ///     optional_material: vec![0],
 ///     state: vec![],
 /// };
-/// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let (duals, primals) = dof_names();
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-///     |geoms, m, s, ke| truss::element_mass(&geoms[0], m, &lay, ke),
+///     |cells, m, s, ke| truss::element_mass(&cells[0].geom, m, &lay, ke),
 /// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+/// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
 /// // The consistent mass sums to ρ·A·L per direction: here twice 0.06.
 /// assert!((total - 2.0 * 3.0 * 0.01 * 2.0).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -626,19 +626,19 @@ pub fn element_mass(
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["n".into()], &[100.0]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
 /// // The geometric stiffness reads the axial force `n` only.
 /// let lay = ElementLayout {
 ///     material: vec![], optional_material: vec![], state: vec![0],
 /// };
-/// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let (duals, primals) = dof_names();
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, Some(&mat),
-///     |geoms, m, s, ke| truss::element_geometric(&geoms[0], s.unwrap(), &lay, ke),
+///     |cells, m, s, ke| truss::element_geometric(&cells[0].geom, s.unwrap(), &lay, ke),
 /// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+/// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
 /// // The **geometric** stiffness comes from the axial force, not the material.
 /// // It is singular as well.
 /// assert!(total.abs() < 1e-9);
@@ -817,8 +817,8 @@ crate::physics_operator! {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let mut b = SubMesh::new(coords.clone(), ElementType::SEG2);

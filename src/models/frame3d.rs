@@ -204,17 +204,17 @@ fn transpose(a: &[[f64; 12]; 12]) -> [[f64; 12]; 12] {
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["E".into(), "G".into(), "A".into(), "I_y".into(), "I_z".into(), "A_sy".into(), "A_sz".into(), "J".into()],
 /// #     &[210000.0, 80000.0, 0.01, 1e-05, 1e-05, 0.008, 0.008, 2e-05]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(), "m_x".to_string(), "m_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(), "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(), "m_x".to_string(), "m_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(), "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::frame3d;
-/// let (duals, primals) = ddl();
+/// let (duals, primals) = dof_names();
 /// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
 ///     // The kernel takes the section constants, not the field: the physics
 ///     // is what reads its contract, the kernel only does the maths.
-///     |geoms, m, s, ke| {
+///     |cells, m, s, ke| {
 ///         frame3d::element_stiffness(
-///             &geoms[0], 210000.0 * 0.01, 80000.0 * 2e-05, 210000.0,
+///             &cells[0].geom, 210000.0 * 0.01, 80000.0 * 2e-05, 210000.0,
 ///             1e-05, 1e-05, Some((80000.0 * 0.008, 80000.0 * 0.008)), ke);
 ///         Ok(())
 ///     },
@@ -339,20 +339,20 @@ fn local_geometric(n: f64, l: f64) -> [[f64; 12]; 12] {
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["rho".into(), "A".into(), "I_y".into(), "I_z".into(), "E".into(), "G".into(), "A_sy".into(), "A_sz".into()], &[3.0, 0.01, 1e-05, 1e-05, 210000.0, 80000.0, 0.008, 0.008]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(), "m_x".to_string(), "m_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(), "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(), "m_x".to_string(), "m_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(), "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::frame3d;
-/// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let (duals, primals) = dof_names();
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-///     |geoms, m, s, ke| {
+///     |cells, m, s, ke| {
 ///         frame3d::element_mass(
-///             &geoms[0], 3.0, 0.01, 1e-05, 1e-05, 210000.0,
+///             &cells[0].geom, 3.0, 0.01, 1e-05, 1e-05, 210000.0,
 ///             Some((80000.0 * 0.008, 80000.0 * 0.008)), ke);
 ///         Ok(())
 ///     },
 /// )?;
-/// assert_eq!((bloc.n_rows(), bloc.n_cols()), (12, 12));
+/// assert_eq!((block.n_rows(), block.n_cols()), (12, 12));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[allow(clippy::too_many_arguments)]
@@ -399,18 +399,18 @@ pub fn element_mass(
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["N".into()], &[100.0]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(), "m_x".to_string(), "m_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(), "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(), "m_x".to_string(), "m_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(), "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::frame3d;
-/// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let (duals, primals) = dof_names();
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, Some(&mat),
-///     |geoms, m, s, ke| {
-///         frame3d::element_geometric(&geoms[0], 100.0, ke);
+///     |cells, m, s, ke| {
+///         frame3d::element_geometric(&cells[0].geom, 100.0, ke);
 ///         Ok(())
 ///     },
 /// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+/// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
 /// assert!(total.abs() < 1e-6);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```

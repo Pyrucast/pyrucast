@@ -44,7 +44,7 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::model::{Model, SubModel};
 use crate::error::{PyrucastError, Result};
 use crate::models::kernel::{value_matrix, MAX_CELL_NODES};
-use crate::models::{CellGeom, Physics};
+use crate::models::{KernelCell, Physics};
 
 /// The material component carrying the exchange coefficient of one transferred
 /// quantity — `h_T`, `h_c_H2`, `h_u_x`.
@@ -311,8 +311,8 @@ pub(crate) fn target_pairs(
 ///     std::slice::from_ref(&zone), &support, &support,
 ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
 ///     &mat, None,
-///     |geoms, m, _s, ke| {
-///         transfer::exchange_matrix(&geoms[0], m, &lay.material, 1.0, ke);
+///     |cells, m, _s, ke| {
+///         transfer::exchange_matrix(&cells[0], m, &lay.material, 1.0, ke);
 ///         Ok(())
 ///     },
 /// )?;
@@ -322,12 +322,13 @@ pub(crate) fn target_pairs(
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn exchange_matrix(
-    geom: &CellGeom,
+    cell: &KernelCell,
     material: &SubElementField,
     coefficients: &[u32],
     sign: f64,
     ke: &mut [f64],
 ) {
+    let geom = &cell.geom;
     // One coefficient `h_<primal>` per transferred pair, resolved once for the
     // zone. Taken as a slice rather than read off the whole material layout: a
     // boundary transfer also declares its ambient there, and the exchange is
@@ -335,7 +336,7 @@ pub fn exchange_matrix(
     let h = |g: usize, comp: u32| sign * material.row(geom.cell, g)[comp as usize];
     // A single pair, the common case, is laid out as `value_matrix` writes.
     if let &[comp] = coefficients {
-        value_matrix(geom, |g| h(g, comp), ke);
+        value_matrix(cell, |g| h(g, comp), ke);
         return;
     }
     // Several pairs interleave in `ke`: each sub-block is integrated apart, then
@@ -345,7 +346,7 @@ pub fn exchange_matrix(
     let block = &mut block[..n * n];
     for (v, &comp) in coefficients.iter().enumerate() {
         block.fill(0.0);
-        value_matrix(geom, |g| h(g, comp), block);
+        value_matrix(cell, |g| h(g, comp), block);
         for i in 0..n {
             for j in 0..n {
                 ke[(i * m + v) * n * m + j * m + v] += block[i * n + j];

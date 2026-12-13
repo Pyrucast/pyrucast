@@ -66,11 +66,13 @@ use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::{gradient_matrix, gradient_vector, value_matrix, GradientCoefficient};
+use crate::models::kernel::{
+    gradient_matrix, gradient_vector, require_nodal_basis, value_matrix, GradientCoefficient,
+};
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::{
-    no_kernel, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelState, MatrixKind,
-    Physics, StrainOperator, SubModelKind, ZoneLayout,
+    no_kernel, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelCell, KernelState,
+    MatrixKind, Physics, StrainOperator, SubModelKind, ZoneLayout,
 };
 use serde::{Deserialize, Serialize};
 
@@ -210,6 +212,11 @@ impl ScalarDiffusion {
                     .into(),
             ));
         }
+        let who = match quantity {
+            Quantity::Heat => "HeatConduction",
+            Quantity::Species(_) => "Fick",
+        };
+        require_nodal_basis(&fespace, who)?;
         Ok(Self {
             fespace,
             symmetry,
@@ -218,7 +225,7 @@ impl ScalarDiffusion {
     }
 
     /// The dimension of the space, for the names; the kernels read it in
-    /// [`CellGeom`].
+    /// [`CellGeom`](crate::models::CellGeom).
     fn space_dim(&self) -> usize {
         self.fespace.read().space_dim()
     }
@@ -295,15 +302,15 @@ impl SubModelKind for ScalarDiffusion {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(&geoms[0], material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(&geoms[0], material, lay, ke),
+            (MatrixKind::Stiffness, _) => self.element_stiffness(&cells[0], material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(&cells[0], material, lay, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
@@ -317,15 +324,16 @@ impl SubModelKind for ScalarDiffusion {
 
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         stress: &SubElementField,
         lay: &[u32],
         _material: &SubElementField,
         _mat: &[u32],
         fe: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
-        gradient_vector(geom, |g, a| stress.row(geom.cell, g)[lay[a] as usize], fe)
+        let cell = &cells[0];
+        let geom = &cell.geom;
+        gradient_vector(cell, |g, a| stress.row(geom.cell, g)[lay[a] as usize], fe)
     }
 }
 
@@ -338,14 +346,15 @@ impl ScalarDiffusion {
     /// zone resolved the names once: this reads `lay.material`, never a name.
     fn element_stiffness(
         &self,
-        geom: &CellGeom,
+        cell: &KernelCell,
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
+        let geom = &cell.geom;
         let oriented = self.symmetry.has_frame();
         gradient_matrix(
-            geom,
+            cell,
             |g| {
                 let row = material.row(geom.cell, g);
                 Ok(if oriented {
@@ -366,11 +375,12 @@ impl ScalarDiffusion {
     /// the Gauss point.
     fn element_mass(
         &self,
-        geom: &CellGeom,
+        cell: &KernelCell,
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
+        let geom = &cell.geom;
         // The mass components are the optional ones of the contract, in order:
         // the diffusion assembly never asks for them, the mass cannot do
         // without.
@@ -389,7 +399,7 @@ impl ScalarDiffusion {
         }
         let slots = &slots[..names.len()];
         value_matrix(
-            geom,
+            cell,
             |g| {
                 let row = material.row(geom.cell, g);
                 slots.iter().map(|&s| row[s]).product()
@@ -558,7 +568,7 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn heat_conduction(fespace, symmetry: MaterialSymmetry = MaterialSymmetry::Isotropic) via SubModel::heat_conduction;
-    python: "Heat conduction, spanning every subspace of `fespace`.\n\nThe unknown is the temperature `T`, the dual row the heat flow `q`. Compose\nheterogeneous physics with `|`:\n`model.heat_conduction(fes) | model.dirichlet(...)`.\n\n# Parameters\n\n- `fespace`: the FE space; one sub-model per subspace.\n- `symmetry`: the conductivity the material field must carry:\n  `\"isotropic\"` (the scalar `k`), `\"orthotropic\"` (the principal\n  `k_1, k_2, k_3`) or `\"anisotropic\"` (the symmetric tensor `k_11 … k_33`).\n  The two oriented ones also require the material axes — `V1X, V1Y` in 2-D,\n  `V1X…V1Z, V2X…V2Z` in 3-D.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`; the material is\nsupplied at assembly time.\n\n# Raises\n\n`ValueError` for an unknown `symmetry`."
+    python: "Heat conduction, spanning every subspace of `fespace`.\n\nThe unknown is the temperature `T`, the dual row the heat flow `q`. Compose\nheterogeneous physics with `|`:\n`model.heat_conduction(fes) | model.dirichlet(...)`.\n\n# Parameters\n\n- `fespace`: the FE space; one sub-model per subspace.\n- `symmetry`: the conductivity the material field must carry:\n  `\"isotropic\"` (the scalar `k`), `\"orthotropic\"` (the principal\n  `k_1, k_2, k_3`) or `\"anisotropic\"` (the symmetric tensor `k_11 … k_33`).\n  The two oriented ones also require the material axes — `V1X, V1Y` in 2-D,\n  `V1X…V1Z, V2X…V2Z` in 3-D.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`; the material is\nsupplied at assembly time.\n\n# Raises\n\n- `ValueError` for an unknown `symmetry`.\n- `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace."
 }
 
 crate::physics_operator! {
@@ -596,5 +606,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn fick(fespace, species: &str, symmetry: MaterialSymmetry = MaterialSymmetry::Isotropic) via SubModel::fick;
-    python: "Fickian diffusion of one named species, spanning every subspace of `fespace`.\n\nEvery name carries the species: the unknown is `c_<species>`, the dual row\n`j_<species>`, the diffusivity `D_<species>`, the reported flux\n`j_<species>_x…`. Two species therefore share a mesh without colliding. Its\nphysics nature is `\"diffusion\"`, so `model.filter(\"diffusion\")` isolates it\nfrom a thermal or mechanical model it is composed with.\n\n# Parameters\n\n- `fespace`: the FE space; one sub-model per subspace.\n- `species`: the name of the species, `\"H2\"` for `c_H2`.\n- `symmetry`: the diffusivity the material field must carry: `\"isotropic\"`\n  (`D_<species>`), `\"orthotropic\"` (`D_<species>_1 …`) or `\"anisotropic\"`\n  (the symmetric `D_<species>_11 …`), the oriented ones plus the material\n  axes `V1X, V1Y, …`. Those axes and the optional storage `poro` keep\n  **bare** names: they belong to the medium, not to what diffuses through it.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`ValueError` for an unknown `symmetry`."
+    python: "Fickian diffusion of one named species, spanning every subspace of `fespace`.\n\nEvery name carries the species: the unknown is `c_<species>`, the dual row\n`j_<species>`, the diffusivity `D_<species>`, the reported flux\n`j_<species>_x…`. Two species therefore share a mesh without colliding. Its\nphysics nature is `\"diffusion\"`, so `model.filter(\"diffusion\")` isolates it\nfrom a thermal or mechanical model it is composed with.\n\n# Parameters\n\n- `fespace`: the FE space; one sub-model per subspace.\n- `species`: the name of the species, `\"H2\"` for `c_H2`.\n- `symmetry`: the diffusivity the material field must carry: `\"isotropic\"`\n  (`D_<species>`), `\"orthotropic\"` (`D_<species>_1 …`) or `\"anisotropic\"`\n  (the symmetric `D_<species>_11 …`), the oriented ones plus the material\n  axes `V1X, V1Y, …`. Those axes and the optional storage `poro` keep\n  **bare** names: they belong to the medium, not to what diffuses through it.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `symmetry`.\n- `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace."
 }

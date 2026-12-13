@@ -44,11 +44,11 @@ use crate::containers::model::{Model, SubModel};
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::acoustic_fluid::POTENTIAL;
-use crate::models::kernel::MAX_CELL_DOFS;
+use crate::models::kernel::require_nodal_basis;
 use crate::models::tensor::primal_name;
 use crate::models::transfer::component_of;
 use crate::models::{no_kernel, KernelState};
-use crate::models::{CellGeom, ElementLayout, MatrixKind, Physics, SubModelKind};
+use crate::models::{ElementLayout, KernelCell, MatrixKind, Physics, SubModelKind};
 use crate::ops::mesh::orient::{facet_sign, oriented_facets};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -148,6 +148,7 @@ impl FluidStructure {
         structure: &Model,
         fluid: &Model,
     ) -> Result<Self> {
+        require_nodal_basis(&fespace, "FluidStructure")?;
         let (submesh, space_dim, ref_dim) = {
             let s = fespace.read();
             (s.submesh(), s.space_dim(), s.ref_dim())
@@ -295,14 +296,14 @@ impl SubModelKind for FluidStructure {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
-            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(cells, material, lay, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
@@ -316,24 +317,24 @@ impl FluidStructure {
     /// cell, whose normal does not exist.
     fn element_mass(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         let (n, d) = (geom.n_nodes, geom.space_dim);
         let k = d + 1;
         let side = k * n;
         let rho = lay.material[0] as usize;
         // Once per cell, before the Gauss loop.
         let sign = if self.reversed[geom.cell] { -1.0 } else { 1.0 };
-        let mut n_buf = [0.0_f64; MAX_CELL_DOFS];
         let mut normal = [0.0_f64; 3];
         for g in 0..geom.n_gauss {
             let w = sign * geom.det_j_w(g) * material.row(geom.cell, g)[rho];
             geom.normal(g, &mut normal[..d])?;
-            let shape = geom.field_n_at_g(g, &mut n_buf);
+            let shape = cell.field.n(g);
             for i in 0..n {
                 for j in 0..n {
                     let nn = shape[i] * shape[j] * w;
@@ -382,5 +383,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn fluid_structure(fespace, structure: Model, fluid: Model) via SubModel::fluid_structure;
-    python: "The wet wall where an acoustic fluid meets a structure.\n\nOn the wetted surface Σ the fluid follows the wall (`∇phi·n = u·n`) and its\npressure loads it: one symmetric term of the mass, `ρ_f ∫_Σ N n N` between the\ndisplacements of `structure` and the potential `phi` of `fluid`, with `n` out\nof the fluid. No relation, no stiffness.\n\nΣ shares its nodes with both: build the fluid on the nodes of the wall. The\nnormal needs no care: each cell of Σ is found among the faces of the fluid,\nand turned out of it.\n\nMaterial: `rho_fluid`, the density of the fluid (not `rho`, which on a shell\nwould be the structure's).\n\n# Parameters\n\n- `fespace`: the FE space of the wall Σ, of boundary cells.\n- `structure`: the model whose displacements `u_x…` the wall carries — a\n  shell, a solid.\n- `fluid`: the model of the fluid (`pyrucast.model.acoustic_fluid`), whose\n  `phi` the wall carries and whose cells Σ bounds.\n\n# Returns\n\nA `Model` with one sub-model per zone of `fespace`.\n\n# Raises\n\n`RuntimeError` if the cells are not a boundary, if `structure` has no\ndisplacements or does not carry a node of Σ, if `fluid` has no `phi`, or if a\ncell of Σ is not a face of exactly one cell of the fluid."
+    python: "The wet wall where an acoustic fluid meets a structure.\n\nOn the wetted surface Σ the fluid follows the wall (`∇phi·n = u·n`) and its\npressure loads it: one symmetric term of the mass, `ρ_f ∫_Σ N n N` between the\ndisplacements of `structure` and the potential `phi` of `fluid`, with `n` out\nof the fluid. No relation, no stiffness.\n\nΣ shares its nodes with both: build the fluid on the nodes of the wall. The\nnormal needs no care: each cell of Σ is found among the faces of the fluid,\nand turned out of it.\n\nMaterial: `rho_fluid`, the density of the fluid (not `rho`, which on a shell\nwould be the structure's).\n\n# Parameters\n\n- `fespace`: the FE space of the wall Σ, of boundary cells.\n- `structure`: the model whose displacements `u_x…` the wall carries — a\n  shell, a solid.\n- `fluid`: the model of the fluid (`pyrucast.model.acoustic_fluid`), whose\n  `phi` the wall carries and whose cells Σ bounds.\n\n# Returns\n\nA `Model` with one sub-model per zone of `fespace`.\n\n# Raises\n\n`RuntimeError` if the cells are not a boundary, if `structure` has no\ndisplacements or does not carry a node of Σ, if `fluid` has no `phi`, or if a\ncell of Σ is not a face of exactly one cell of the fluid, or on a\n`HERMITE3` or `MODEL_EMBEDDED` subspace."
 }

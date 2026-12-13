@@ -18,7 +18,7 @@ use crate::containers::element_field::SubElementField;
 use crate::containers::field::SubField;
 use crate::error::Result;
 use crate::models::kernel::MAX_CELL_DOFS;
-use crate::models::CellGeom;
+use crate::models::KernelCell;
 
 /// Axis suffixes used by the continuum-mechanics internal-force kernel to read
 /// Voigt-named stress components (`sigma_xx`, `sigma_xy`, …).
@@ -38,12 +38,12 @@ const VOIGT_AXES: [&str; 3] = ["x", "y", "z"];
 /// strain-displacement matrix `B` carries there, so `∫ Bᵀσ` keeps matching `K·u`
 /// for a linear law.
 pub(crate) fn continuum_internal_force_element(
-    geoms: &[CellGeom],
+    cells: &[KernelCell],
     stress: &SubElementField,
     lay: &[u32],
     fe: &mut [f64],
 ) -> Result<()> {
-    tensor_internal_force(geoms, stress, lay, fe, voigt_stress_matrix)
+    tensor_internal_force(cells, stress, lay, fe, voigt_stress_matrix)
 }
 
 /// The same kernel on a **non-symmetric** tensor read whole — the first
@@ -52,25 +52,26 @@ pub(crate) fn continuum_internal_force_element(
 /// `δE = sym(Fᵀ ∇₀δu)` on the reference configuration. `lay` follows
 /// [`full_matrix_reads`], closed by the hoop `P_θθ` on a body of revolution.
 pub(crate) fn continuum_internal_force_element_full(
-    geoms: &[CellGeom],
+    cells: &[KernelCell],
     stress: &SubElementField,
     lay: &[u32],
     fe: &mut [f64],
 ) -> Result<()> {
-    tensor_internal_force(geoms, stress, lay, fe, full_stress_matrix)
+    tensor_internal_force(cells, stress, lay, fe, full_stress_matrix)
 }
 
 /// The loop both kernels share; `read` fills the `d × d` tensor of a point from
 /// its row. Generic, so each kernel is compiled with its own reader and the
 /// Gauss loop tests nothing.
 fn tensor_internal_force(
-    geoms: &[CellGeom],
+    cells: &[KernelCell],
     stress: &SubElementField,
     lay: &[u32],
     fe: &mut [f64],
     read: impl Fn(&[f64], &[u32], usize, &mut [f64; 9]),
 ) -> Result<()> {
-    let geom = &geoms[0];
+    let cell = &cells[0];
+    let geom = &cell.geom;
     let d = geom.space_dim;
     let n_nodes = geom.n_nodes;
     let stride = stress.component_count();
@@ -78,7 +79,7 @@ fn tensor_internal_force(
     let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
     for g in 0..geom.n_gauss {
         let dn = &mut dn_buf[..n_nodes * d]; // [i * d + b]
-        geom.dn_dx(g, dn)?;
+        cell.dn_dx(g, dn)?;
         let w = geom.det_j_w(g);
         let start = (geom.cell * geom.n_gauss + g) * stride;
         let row = &values[start..start + stride];
@@ -87,7 +88,7 @@ fn tensor_internal_force(
         // `zz` is the hoop component and only exists on a body of revolution.
         let hoop = if geom.axisymmetric {
             Some((
-                geom.n_at_g(g),
+                cell.field.n(g),
                 // The hoop closes the continuum's read list.
                 row[lay[lay.len() - 1] as usize] / geom.radius(g),
             ))

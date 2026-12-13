@@ -1994,10 +1994,10 @@ impl SubModel {
             layout.symmetry,
             material,
             None,
-            |geoms, m, _state, ke| {
+            |cells, m, _state, ke| {
                 phys.element_matrix(
                     MatrixKind::Stiffness,
-                    geoms,
+                    cells,
                     m,
                     &lay,
                     &crate::models::KernelState::MaterialOnly,

@@ -40,11 +40,12 @@ use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::{
-    gradient_matrix, value_matrix, value_vector, GradientCoefficient, MAX_CELL_NODES,
+    gradient_matrix, require_nodal_basis, value_matrix, value_vector, GradientCoefficient,
+    MAX_CELL_NODES,
 };
 use crate::models::owned_components;
 use crate::models::{no_kernel, KernelState, MatrixKind};
-use crate::models::{CellGeom, ElementLayout, MatrixLayout, Physics, SubModelKind};
+use crate::models::{ElementLayout, KernelCell, MatrixLayout, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// The pressure, first unknown of an acoustic fluid.
@@ -133,6 +134,7 @@ impl AcousticFluid {
                  {space_dim}-D configuration, got {ref_dim}-D cells"
             )));
         }
+        require_nodal_basis(&fespace, "AcousticFluid")?;
         Ok(Self { fespace })
     }
 }
@@ -155,16 +157,17 @@ impl SubModelKind for AcousticFluid {
     /// `f_p,i = ∫ p N_i/(ρc²)` — equal to `(K·x)_i`, as it must be.
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         primal: &SubElementField,
         lay: &[u32],
         material: &SubElementField,
         mat: &[u32],
         fe: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         value_vector(
-            geom,
+            cell,
             |g, _| {
                 let row = material.row(geom.cell, g);
                 let (rho, c) = (row[mat[RHO] as usize], row[mat[SOUND_SPEED] as usize]);
@@ -215,7 +218,7 @@ impl SubModelKind for AcousticFluid {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         inputs: &KernelState,
@@ -224,13 +227,14 @@ impl SubModelKind for AcousticFluid {
         match (kind, inputs) {
             // `K_ij = Σ_g N_i N_j |J|_g w_g/(ρc²)` on `p` alone.
             (MatrixKind::Stiffness, _) => {
-                let geom = &geoms[0];
+                let cell = &cells[0];
+                let geom = &cell.geom;
                 let (rho, c) = (
                     lay.material[RHO] as usize,
                     lay.material[SOUND_SPEED] as usize,
                 );
                 value_matrix(
-                    geom,
+                    cell,
                     |g| {
                         let row = material.row(geom.cell, g);
                         1.0 / (row[rho] * row[c] * row[c])
@@ -239,7 +243,7 @@ impl SubModelKind for AcousticFluid {
                 );
                 Ok(())
             }
-            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(cells, material, lay, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
@@ -253,12 +257,13 @@ impl AcousticFluid {
     /// gradients do not exist.
     fn element_mass(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         let n = geom.n_nodes;
         let side = 2 * n;
         let (rho, c) = (
@@ -271,7 +276,7 @@ impl AcousticFluid {
         let block = &mut block[..n * n];
         // `∫ Nᵢ Nⱼ / c²`: `p` row and `φ` column, and `φ` row and `p` column.
         value_matrix(
-            geom,
+            cell,
             |g| {
                 let row = material.row(geom.cell, g);
                 1.0 / (row[c] * row[c])
@@ -287,7 +292,7 @@ impl AcousticFluid {
         // `−ρ ∫ ∇Nᵢ · ∇Nⱼ`: `φ` row and `φ` column.
         block.fill(0.0);
         gradient_matrix(
-            geom,
+            cell,
             |g| {
                 Ok(GradientCoefficient::Scalar(
                     -material.row(geom.cell, g)[rho],
@@ -331,5 +336,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn acoustic_fluid(fespace) via SubModel::acoustic_fluid;
-    python: "An acoustic fluid at rest: the air of a cavity, in pressure and potential.\n\nTwo unknowns per node: the pressure `p` and the displacement potential\n`phi`, with `u = grad phi` the displacement of the fluid and `p = rho ω² phi`.\nThe stiffness holds `∫ p q/(ρc²)` on `p` alone; the mass holds `∫ p q/c²`\nbetween `p` and `phi` and `−ρ ∫ ∇phi·∇q` on `phi`, so that the coupling to\na structure (`pyrucast.model.fluid_structure`) is symmetric too. Rigid walls\nare the natural condition; an opening holds `p = 0` and `phi = 0`, two\n`pyrucast.model.dirichlet`. The rows of `phi` carry no stiffness:\n`pyrucast.solver.eigen` drops their share of the mass, which would give one\nspurious zero mode per node.\n\nMaterial: `rho` (density) and `c` (speed of sound).\n\n# Parameters\n\n- `fespace`: the FE space of the fluid, of volume cells (surface cells in 2-D).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if the cells do not fill the space."
+    python: "An acoustic fluid at rest: the air of a cavity, in pressure and potential.\n\nTwo unknowns per node: the pressure `p` and the displacement potential\n`phi`, with `u = grad phi` the displacement of the fluid and `p = rho ω² phi`.\nThe stiffness holds `∫ p q/(ρc²)` on `p` alone; the mass holds `∫ p q/c²`\nbetween `p` and `phi` and `−ρ ∫ ∇phi·∇q` on `phi`, so that the coupling to\na structure (`pyrucast.model.fluid_structure`) is symmetric too. Rigid walls\nare the natural condition; an opening holds `p = 0` and `phi = 0`, two\n`pyrucast.model.dirichlet`. The rows of `phi` carry no stiffness:\n`pyrucast.solver.eigen` drops their share of the mass, which would give one\nspurious zero mode per node.\n\nMaterial: `rho` (density) and `c` (speed of sound).\n\n# Parameters\n\n- `fespace`: the FE space of the fluid, of volume cells (surface cells in 2-D).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if the cells do not fill the space, or on a\n`HERMITE3` or `MODEL_EMBEDDED` subspace."
 }

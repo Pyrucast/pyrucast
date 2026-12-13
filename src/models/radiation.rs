@@ -63,14 +63,14 @@ use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::{Model, SubModel};
 use crate::error::Result;
 use crate::handle::Handle;
-use crate::models::kernel::{value_matrix, value_vector};
+use crate::models::kernel::{require_nodal_basis, value_matrix, value_vector};
 use crate::models::owned_components;
 use crate::models::transfer::component_of;
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
 use crate::models::{no_kernel, KernelState, MatrixKind};
 use crate::models::{
-    BehaviorRules, BehaviorSubModel, CellGeom, Physics, StrainOperator, SubModelKind,
+    BehaviorRules, BehaviorSubModel, CellGeom, KernelCell, Physics, StrainOperator, SubModelKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -200,6 +200,7 @@ impl Radiation {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(fespace: Handle<SubFiniteElementSpace>, target: &Model) -> Result<Self> {
+        require_nodal_basis(&fespace, "Radiation")?;
         // The nature and the names are fixed: the target only proves that the
         // row the radiation writes into is assembled.
         component_of("Radiation", target, PRIMAL_VAR)?;
@@ -229,15 +230,16 @@ impl SubModelKind for Radiation {
 
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         stress: &SubElementField,
         lay: &[u32],
         _material: &SubElementField,
         _mat: &[u32],
         fe: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
-        value_vector(geom, |g, _| stress.row(geom.cell, g)[lay[0] as usize], fe);
+        let cell = &cells[0];
+        let geom = &cell.geom;
+        value_vector(cell, |g, _| stress.row(geom.cell, g)[lay[0] as usize], fe);
         Ok(())
     }
 
@@ -270,7 +272,7 @@ impl SubModelKind for Radiation {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         inputs: &KernelState,
@@ -282,9 +284,10 @@ impl SubModelKind for Radiation {
             // why the linearisation is taken there rather than at the current
             // state.
             (MatrixKind::Stiffness, _) => {
-                let geom = &geoms[0];
+                let cell = &cells[0];
+                let geom = &cell.geom;
                 value_matrix(
-                    geom,
+                    cell,
                     |g| {
                         // `emis`, `T_inf`, and the Stefan-Boltzmann constant when
                         // it was supplied — all by index, exactly as
@@ -310,7 +313,7 @@ impl SubModelKind for Radiation {
                     end,
                     dt,
                 },
-            ) => self.element_tangent(geoms, zone, start, end, material, *dt, ke),
+            ) => self.element_tangent(cells, zone, start, end, material, *dt, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
@@ -325,7 +328,7 @@ impl Radiation {
     #[allow(clippy::too_many_arguments)]
     fn element_tangent(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         lay: &ZoneLayout,
         start: &SubElementField,
         end: &SubElementField,
@@ -333,7 +336,8 @@ impl Radiation {
         dt: f64,
         ke: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         // The buffer lives **outside** the point loop, as everywhere else.
         let mut d = [[0.0_f64; 6]; 6];
@@ -348,7 +352,7 @@ impl Radiation {
                 dt,
                 &mut d,
             )?;
-            let shape = geom.n_at_g(g);
+            let shape = cell.field.n(g);
             let w = geom.det_j_w(g) * d[0][0];
             for i in 0..n_nodes {
                 for j in 0..n_nodes {
@@ -456,5 +460,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn radiation(fespace, target) via SubModel::radiation;
-    python: "Radiation to infinity from a boundary, `q·n = σε(T⁴ − T_∞⁴)`.\n\nIt cools the model `target`, whose unknowns `\"T\"`/`\"q\"` it shares, so it\ncomposes with `|`:\n`conduction = model.heat_conduction(bulk)`,\n`model = conduction | model.radiation(boundary, conduction)`.\n\nMaterial: `emis` (emissivity) and `T_inf` (far-field temperature), plus an\noptional `sigma` overriding the SI Stefan-Boltzmann constant. With the\ndefault `sigma`, `T` is an **absolute** temperature.\n\nUnlike convection the law is non-linear, so it contributes three terms: the\nlinearized film `4σεT_∞³∫NᵢNⱼ` as stiffness, the exact residual\n`∫Nᵢσε(T⁴ − T_∞⁴)` through `pyrucast.node_field.internal_forces`, and the\nconsistent tangent `4σεT³∫NᵢNⱼ` through `pyrucast.matrix.tangent`, all\nevaluated at the face's Gauss points. Its natures are `\"thermal\"` **and**\n`\"radiation\"`.\n\n# Parameters\n\n- `fespace`: the **boundary** FE space (an edge mesh in 2-D, a surface mesh\n  in 3-D).\n- `target`: the model it cools, which must assemble `T` paired with `q`.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if `target` assembles no `T` paired with `q`."
+    python: "Radiation to infinity from a boundary, `q·n = σε(T⁴ − T_∞⁴)`.\n\nIt cools the model `target`, whose unknowns `\"T\"`/`\"q\"` it shares, so it\ncomposes with `|`:\n`conduction = model.heat_conduction(bulk)`,\n`model = conduction | model.radiation(boundary, conduction)`.\n\nMaterial: `emis` (emissivity) and `T_inf` (far-field temperature), plus an\noptional `sigma` overriding the SI Stefan-Boltzmann constant. With the\ndefault `sigma`, `T` is an **absolute** temperature.\n\nUnlike convection the law is non-linear, so it contributes three terms: the\nlinearized film `4σεT_∞³∫NᵢNⱼ` as stiffness, the exact residual\n`∫Nᵢσε(T⁴ − T_∞⁴)` through `pyrucast.node_field.internal_forces`, and the\nconsistent tangent `4σεT³∫NᵢNⱼ` through `pyrucast.matrix.tangent`, all\nevaluated at the face's Gauss points. Its natures are `\"thermal\"` **and**\n`\"radiation\"`.\n\n# Parameters\n\n- `fespace`: the **boundary** FE space (an edge mesh in 2-D, a surface mesh\n  in 3-D).\n- `target`: the model it cools, which must assemble `T` paired with `q`.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if `target` assembles no `T` paired with `q`, or on a\n`HERMITE3` or `MODEL_EMBEDDED` subspace."
 }

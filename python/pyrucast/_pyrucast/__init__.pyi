@@ -1161,7 +1161,8 @@ class ElementField:
         
         # Raises
         
-        `RuntimeError` if `field` carries no `prefix` of either rank, or both.
+        `RuntimeError` if `field` carries no `prefix` of either rank, or both, or on
+        a `HERMITE3` or `MODEL_EMBEDDED` subspace.
         """
     def to_nodes(self, reduction: builtins.str = 'average') -> NodeField:
         r"""
@@ -4270,8 +4271,8 @@ class NodeField:
         
         # Raises
         
-        `RuntimeError` if a vector needs its circumferential term on a
-        `MODEL_EMBEDDED` subspace, which has no field basis to interpolate it.
+        `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
+        value per node does not interpolate.
         """
     def interp_to_gauss(self, fespace: FiniteElementSpace) -> ElementField:
         r"""
@@ -4291,6 +4292,11 @@ class NodeField:
         
         An `ElementField` on `fespace` with the components of `field`, one value per
         cell and Gauss point.
+        
+        # Raises
+        
+        `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
+        value per node does not interpolate.
         """
     def along(self, line: Mesh, components: typing.Optional[typing.Sequence[builtins.str]] = None) -> Evolution:
         r"""
@@ -6403,7 +6409,8 @@ def acoustic_fluid(fespace: FiniteElementSpace) -> Model:
     
     # Raises
     
-    `RuntimeError` if the cells do not fill the space.
+    `RuntimeError` if the cells do not fill the space, or on a
+    `HERMITE3` or `MODEL_EMBEDDED` subspace.
     """
 
 def along(field: NodeField, line: Mesh, components: typing.Optional[typing.Sequence[builtins.str]] = None) -> Evolution:
@@ -6612,7 +6619,7 @@ def boundary_transfer(fespace: FiniteElementSpace, target: Model, variables: typ
     # Raises
     
     `RuntimeError` for a variable `target` does not declare, or for variables of
-    two natures.
+    two natures, or on a `HERMITE3` or `MODEL_EMBEDDED` subspace.
     """
 
 def cell_integral(field: ElementField, target: FiniteElementSpace) -> ElementField:
@@ -6973,8 +6980,9 @@ def creep_blackburn(fespace: FiniteElementSpace, kinematics: builtins.str, strai
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def creep_lemaitre(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -7007,8 +7015,9 @@ def creep_lemaitre(fespace: FiniteElementSpace, kinematics: builtins.str, strain
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def creep_norton(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -7042,8 +7051,9 @@ def creep_norton(fespace: FiniteElementSpace, kinematics: builtins.str, strain_m
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def damage_sic_sic(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -7083,8 +7093,9 @@ def damage_sic_sic(fespace: FiniteElementSpace, kinematics: builtins.str, strain
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def damage_tc(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -7120,8 +7131,9 @@ def damage_tc(fespace: FiniteElementSpace, kinematics: builtins.str, strain_meas
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def deformation(u: NodeField, fespace: FiniteElementSpace, measure: builtins.str = 'linear') -> ElementField:
@@ -7162,7 +7174,8 @@ def deformation(u: NodeField, fespace: FiniteElementSpace, measure: builtins.str
     
     # Raises
     
-    - `RuntimeError` if `u` does not carry one component per spatial axis.
+    - `RuntimeError` if `u` does not carry one component per spatial axis, or on
+      a `HERMITE3` or `MODEL_EMBEDDED` subspace.
     - `ValueError` for an unknown `measure`.
     
     # Notes
@@ -7314,7 +7327,8 @@ def divergence(field: ElementField, prefix: builtins.str) -> NodeField:
     
     # Raises
     
-    `RuntimeError` if `field` carries no `prefix` of either rank, or both.
+    `RuntimeError` if `field` carries no `prefix` of either rank, or both, or on
+    a `HERMITE3` or `MODEL_EMBEDDED` subspace.
     """
 
 def drucker_prager(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -7361,8 +7375,9 @@ def drucker_prager(fespace: FiniteElementSpace, kinematics: builtins.str, strain
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def eigen(a: Matrix, b: Matrix, count: builtins.int, shift: builtins.float = 0.0, normalization: builtins.str = 'mass') -> builtins.list[dict]:
@@ -7822,7 +7837,8 @@ def fick(fespace: FiniteElementSpace, species: builtins.str, symmetry: builtins.
     
     # Raises
     
-    `ValueError` for an unknown `symmetry`.
+    - `ValueError` for an unknown `symmetry`.
+    - `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace.
     """
 
 def fluid_structure(fespace: FiniteElementSpace, structure: Model, fluid: Model) -> Model:
@@ -7857,7 +7873,8 @@ def fluid_structure(fespace: FiniteElementSpace, structure: Model, fluid: Model)
     
     `RuntimeError` if the cells are not a boundary, if `structure` has no
     displacements or does not carry a node of Σ, if `fluid` has no `phi`, or if a
-    cell of Σ is not a face of exactly one cell of the fluid.
+    cell of Σ is not a face of exactly one cell of the fluid, or on a
+    `HERMITE3` or `MODEL_EMBEDDED` subspace.
     """
 
 def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Model:
@@ -7889,7 +7906,10 @@ def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Mode
     
     # Raises
     
-    `RuntimeError` if `dual` is not a dual row of `target`.
+    `RuntimeError` if `dual` is not a dual row of `target`, or on a
+    `HERMITE3` or `MODEL_EMBEDDED` subspace: a beam carries its distributed load in
+    its own formulation. A Lagrange space on the same mesh gives the nodal forces
+    only, `qL/2`, without the moments `±qL²/12`.
     """
 
 def from_arrays(coords: Coords, node_tags: typing.Any, node_coords: typing.Any, blocks: typing.Any, *, node_fields: typing.Sequence[typing.Any] = [], cell_fields: typing.Sequence[typing.Any] = [], order: builtins.str = 'pyrucast') -> tuple[dict, builtins.list[NodeField], builtins.list[ElementField]]:
@@ -8032,8 +8052,8 @@ def gradient(field: NodeField, fespace: FiniteElementSpace) -> ElementField:
     
     # Raises
     
-    `RuntimeError` if a vector needs its circumferential term on a
-    `MODEL_EMBEDDED` subspace, which has no field basis to interpolate it.
+    `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
+    value per node does not interpolate.
     """
 
 def grid_surface(contour: Mesh, element_type: builtins.str, size: typing.Optional[builtins.float] = None, band: builtins.int = 0, prefer_quads: builtins.bool = False, relax: typing.Optional[builtins.str] = None) -> Mesh:
@@ -8184,8 +8204,9 @@ def gurson(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def heat_conduction(fespace: FiniteElementSpace, symmetry: builtins.str = 'isotropic') -> Model:
@@ -8212,7 +8233,8 @@ def heat_conduction(fespace: FiniteElementSpace, symmetry: builtins.str = 'isotr
     
     # Raises
     
-    `ValueError` for an unknown `symmetry`.
+    - `ValueError` for an unknown `symmetry`.
+    - `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace.
     """
 
 def initial_state(model: Model, materials: ElementField) -> ElementField:
@@ -8263,7 +8285,9 @@ def integral(field: typing.Any, component: builtins.str, fespace: typing.Optiona
     - `TypeError` if `field` is a `NodeField` without `fespace`, or neither a
       `NodeField` nor an `ElementField`.
     - `RuntimeError` if a `NodeField` does not define `component` at every node
-      of `fespace`, or if no zone of an `ElementField` carries it.
+      of `fespace`, if no zone of an `ElementField` carries it, or for a
+      `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per node
+      does not interpolate it.
     
     # Notes
     
@@ -8335,7 +8359,8 @@ def interface_transfer(side_a: FiniteElementSpace, side_b: FiniteElementSpace, t
     # Raises
     
     `RuntimeError` if the two sides do not match, for a variable `target` does
-    not declare, or for variables of two natures.
+    not declare, for variables of two natures, or on a `HERMITE3` or
+    `MODEL_EMBEDDED` subspace.
     """
 
 def internal_forces(model: Model, state: ElementField, solution: NodeField, materials: ElementField) -> NodeField:
@@ -8400,6 +8425,11 @@ def interp_to_gauss(field: NodeField, fespace: FiniteElementSpace) -> ElementFie
     
     An `ElementField` on `fespace` with the components of `field`, one value per
     cell and Gauss point.
+    
+    # Raises
+    
+    `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
+    value per node does not interpolate.
     """
 
 def intersection(a: Mesh, b: Mesh) -> Mesh:
@@ -8739,8 +8769,9 @@ def mazars(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def mean_value(nodes: Mesh, target: Model, variable: builtins.str, sense: builtins.str = '=') -> Model:
@@ -8997,8 +9028,9 @@ def ottosen(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measur
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def pave_surface(contour: Mesh, element_type: builtins.str, size: typing.Optional[builtins.float] = None, prefer_quads: builtins.bool = False, relax: typing.Optional[builtins.str] = None) -> Mesh:
@@ -9116,8 +9148,9 @@ def plasticity_isotropic(fespace: FiniteElementSpace, kinematics: builtins.str, 
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def plasticity_perfect(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -9149,8 +9182,9 @@ def plasticity_perfect(fespace: FiniteElementSpace, kinematics: builtins.str, st
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def poi1_from_nodes(nodes: typing.Sequence[Node]) -> Mesh:
@@ -9761,7 +9795,8 @@ def radiation(fespace: FiniteElementSpace, target: Model) -> Model:
     
     # Raises
     
-    `RuntimeError` if `target` assembles no `T` paired with `q`.
+    `RuntimeError` if `target` assembles no `T` paired with `q`, or on a
+    `HERMITE3` or `MODEL_EMBEDDED` subspace.
     """
 
 def read_gmsh(coords: Coords, path: builtins.str) -> dict:
@@ -10225,8 +10260,8 @@ def shell(fespace: FiniteElementSpace, formulation: builtins.str, symmetry: buil
     # Raises
     
     - `ValueError` for an unknown `formulation` or `symmetry`.
-    - `RuntimeError` if the cells are not a surface in a 3-D `Coords`, or for an
-      `"anisotropic"` symmetry.
+    - `RuntimeError` if the cells are not a surface in a 3-D `Coords`, for an
+      `"anisotropic"` symmetry, or on a `MODEL_EMBEDDED` subspace.
     """
 
 def shell_deformation(field: NodeField, fespace: FiniteElementSpace, formulation: builtins.str) -> ElementField:
@@ -11199,8 +11234,9 @@ def viscoplasticity_chaboche(fespace: FiniteElementSpace, kinematics: builtins.s
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def viscoplasticity_lemaitre_chaboche(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -11235,8 +11271,9 @@ def viscoplasticity_lemaitre_chaboche(fespace: FiniteElementSpace, kinematics: b
     
     - `ValueError` for an unknown `kinematics` or `strain_measure`.
     - `RuntimeError` if `kinematics` does not match the dimension of the space,
-      if `"axisymmetric"` meets a geometry that is not, or for a measure that is
-      not a strain a law reads (`"gradient"`, `"jacobian"`, …).
+      if `"axisymmetric"` meets a geometry that is not, for a measure that is not
+      a strain a law reads (`"gradient"`, `"jacobian"`, …), or on a
+      `MODEL_EMBEDDED` subspace.
     """
 
 def von_mises(model: Model, stress: ElementField, coefficients: typing.Sequence[builtins.float] = [0.5, 0.5, 0.5, 1.5, 1.5, 1.5]) -> ElementField:

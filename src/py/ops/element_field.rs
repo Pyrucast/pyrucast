@@ -142,8 +142,8 @@ pub fn restrict_like(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if a vector needs its circumferential term on a
-/// `MODEL_EMBEDDED` subspace, which has no field basis to interpolate it.
+/// `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
+/// value per node does not interpolate.
 #[py_op(method_on = PyNodeField)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -191,7 +191,8 @@ pub fn gradient(
 ///
 /// # Raises
 ///
-/// - `RuntimeError` if `u` does not carry one component per spatial axis.
+/// - `RuntimeError` if `u` does not carry one component per spatial axis, or on
+///   a `HERMITE3` or `MODEL_EMBEDDED` subspace.
 /// - `ValueError` for an unknown `measure`.
 ///
 /// # Notes
@@ -228,6 +229,11 @@ pub fn deformation(
 ///
 /// An `ElementField` on `fespace` with the components of `field`, one value per
 /// cell and Gauss point.
+///
+/// # Raises
+///
+/// `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
+/// value per node does not interpolate.
 #[py_op(method_on = PyNodeField)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

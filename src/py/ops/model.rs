@@ -41,7 +41,8 @@ use pyrucast_macros::py_op;
 /// # Raises
 ///
 /// `RuntimeError` if the two sides do not match, for a variable `target` does
-/// not declare, or for variables of two natures.
+/// not declare, for variables of two natures, or on a `HERMITE3` or
+/// `MODEL_EMBEDDED` subspace.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (side_a, side_b, target, variables, tol = crate::models::interface_transfer::DEFAULT_TOL))]

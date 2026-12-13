@@ -109,8 +109,8 @@ impl DofIndex {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// # let materiaux = element_field::material_field(&modele,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
@@ -451,8 +451,8 @@ fn computed_slots(
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// # let materiaux = element_field::material_field(&modele,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
@@ -555,8 +555,8 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                         blk.dual_vars().len(),
                         blk.primal_vars().len(),
                         material,
-                        |geoms, m, ke| {
-                            phys.element_matrix(recipe.kind, geoms, m, &lay, &inputs, ke)
+                        |cells, m, ke| {
+                            phys.element_matrix(recipe.kind, cells, m, &lay, &inputs, ke)
                         },
                     )?
                 } else {
@@ -566,8 +566,8 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
                         blk.dual_vars().len(),
                         blk.primal_vars().len(),
                         material,
-                        |row_geoms, col_geoms, m, ke| {
-                            phys.coupling_element(recipe.kind, row_geoms, col_geoms, m, &lay, ke)
+                        |row_cells, col_cells, m, ke| {
+                            phys.coupling_element(recipe.kind, row_cells, col_cells, m, &lay, ke)
                         },
                     )?
                 };
@@ -632,8 +632,8 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// # let materiaux = element_field::material_field(&modele,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
@@ -747,8 +747,8 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         blk.dual_vars().len(),
                         blk.primal_vars().len(),
                         material,
-                        |geoms, m, ke| {
-                            phys.element_matrix(recipe.kind, geoms, m, &lay, &inputs, ke)
+                        |cells, m, ke| {
+                            phys.element_matrix(recipe.kind, cells, m, &lay, &inputs, ke)
                         },
                         |cell, ke| {
                             slots.each_entry(cell, ke, |slot, v| {
@@ -770,8 +770,8 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         blk.dual_vars().len(),
                         blk.primal_vars().len(),
                         material,
-                        |row_geoms, col_geoms, m, ke| {
-                            phys.coupling_element(recipe.kind, row_geoms, col_geoms, m, &lay, ke)
+                        |row_cells, col_cells, m, ke| {
+                            phys.coupling_element(recipe.kind, row_cells, col_cells, m, &lay, ke)
                         },
                     )?;
                     for (cell, ke) in cell_values.chunks(ke_len.max(1)).enumerate() {

@@ -211,12 +211,12 @@ pub trait SubModelKind: Sync {
     // La matrice `kind` d'une maille, pure et séquentielle : la physique fait
     // le `match` sur `kind` et appelle son noyau. Défaut : une erreur qui
     // nomme la physique :
-    fn element_matrix(&self, kind: MatrixKind, geoms: &[CellGeom],
+    fn element_matrix(&self, kind: MatrixKind, cells: &[KernelCell],
         material: &SubElementField, lay: &ElementLayout,
         inputs: &KernelState, ke: &mut [f64]) -> Result<()> { /* erreur */ }
     // Le bloc entre les deux maillages d'une interface (défaut : erreur) :
-    fn coupling_element(&self, kind: MatrixKind, row_geoms: &[CellGeom],
-        col_geoms: &[CellGeom], material: &SubElementField,
+    fn coupling_element(&self, kind: MatrixKind, row_cells: &[KernelCell],
+        col_cells: &[KernelCell], material: &SubElementField,
         lay: &ElementLayout, ke: &mut [f64]) -> Result<()> { /* erreur */ }
     // Physique linéaire sans noyau de tangente (ou contrainte) : sa tangente
     // EST sa raideur. Défaut : vrai s'il tient des relations :
@@ -228,7 +228,7 @@ pub trait SubModelKind: Sync {
     // Forces internes f = ∫ Bᵀ σ, le transposé de B. `lay` et `mat` disent où
     // chaque composante lue se trouve dans l'état et dans le matériau :
     fn internal_force_reads(&self) -> Vec<String> { Vec::new() }
-    fn internal_force_element(&self, geoms: &[CellGeom], stress: &SubElementField,
+    fn internal_force_element(&self, cells: &[KernelCell], stress: &SubElementField,
         lay: &[u32], material: &SubElementField, mat: &[u32],
         fe: &mut [f64]) -> Result<()> { /* erreur */ }
     // Ce à quoi le terme applique son Bᵀ quand il n'a pas de loi (défaut : le
@@ -241,7 +241,7 @@ pub trait SubModelKind: Sync {
 
     // Ce que le terme pose au second membre, et son noyau par maille :
     fn load(&self) -> Load { Load::None }
-    fn external_force_element(&self, geoms: &[CellGeom], material: &SubElementField,
+    fn external_force_element(&self, cells: &[KernelCell], material: &SubElementField,
         lay: &ElementLayout, fe: &mut [f64]) -> Result<()> { /* erreur */ }
 }
 
@@ -362,6 +362,27 @@ noyau indexe. Un noyau ne compare jamais un nom de composante.
 | voie **point de Gauss** (`BehaviorSubModel`) | `deformation_reads` / `state_reads` / `material_components` | `zone_layout` → `ZoneLayout` | `integrate_point`, `tangent_point` |
 | voie **matrice** (`SubModelKind`) | `material_components` / `element_state_reads` | la règle `element_layout` de `SubModel` → `ElementLayout` | `element_matrix`, `coupling_element` |
 
+### Ce qu'un noyau reçoit d'une maille
+
+Un noyau de maille reçoit une `KernelCell` par espace EF, en deux moitiés : la
+**géométrie**, qui place les points, et la base de l'**inconnue**, qui interpole
+le champ.
+
+| appel | rôle |
+|---|---|
+| `cell.geom.det_j_w(g)`, `x_at_g`, `radius`, `normal`, `node_coord`… | la géométrie de la maille (`CellGeom`) |
+| `cell.field.n(g)` | `N` de l'inconnue au point `g` (`FieldBasis`) : une tranche empruntée à la table de la zone |
+| `cell.dn_dx(g, dn)` | `∂N/∂x` de l'inconnue : la seule opération qui croise les deux, `J` venant de la géométrie et `∂N/∂ξ` de l'inconnue |
+
+Une fonction qui ne lit que la géométrie prend `&CellGeom` : le repère d'une
+coque, la longueur d'une poutre, la loi en un point de Gauss. Son type dit alors
+qu'elle n'interpole rien.
+
+Les noyaux supposent une fonction par nœud et ne le vérifient pas. Une physique
+qui interpole son inconnue appelle donc `kernel::require_nodal_basis` dans son
+`new` : les espaces `Hermite3` et `ModelEmbedded` y sont refusés, une fois, avant
+tout assemblage.
+
 Conséquences pratiques :
 
 - **Un terme intégré sur un espace EF** : `fespace()` rend son sous-espace —
@@ -371,13 +392,13 @@ Conséquences pratiques :
   genre :
 
   ```text
-  fn element_matrix(&self, kind: MatrixKind, geoms: &[CellGeom], material: &SubElementField,
+  fn element_matrix(&self, kind: MatrixKind, cells: &[KernelCell], material: &SubElementField,
                     lay: &ElementLayout, inputs: &KernelState, ke: &mut [f64]) -> Result<()> {
       match (kind, inputs) {
-          (MatrixKind::Stiffness, _) => self.element_stiffness(&geoms[0], material, lay, ke),
-          (MatrixKind::Mass, _) => self.element_mass(&geoms[0], material, lay, ke),
+          (MatrixKind::Stiffness, _) => self.element_stiffness(&cells[0], material, lay, ke),
+          (MatrixKind::Mass, _) => self.element_mass(&cells[0], material, lay, ke),
           (MatrixKind::Geometric, KernelState::State(state)) => {
-              self.element_geometric(&geoms[0], lay, state, ke)
+              self.element_geometric(&cells[0], lay, state, ke)
           }
           (kind, _) => Err(no_kernel(self.label(), kind)),
       }
@@ -604,8 +625,8 @@ dont aucune autre physique n'a besoin :
 Pas de champ `symmetric` : un bloc de couplage n'est jamais symétrique seul —
 seule la réunion des quatre l'est, comme la paire C / Cᵀ.
 
-Le noyau correspondant est `coupling_element(kind, row_geoms, col_geoms,
-material, lay, ke)` : il reçoit **deux** jeux de `CellGeom`, la maille du côté
+Le noyau correspondant est `coupling_element(kind, row_cells, col_cells,
+material, lay, ke)` : il reçoit **deux** jeux de `KernelCell`, la maille du côté
 ligne et la maille en vis-à-vis du côté colonne. Le driver
 `kernel::coupling_block_values_per_cell` parcourt les deux connectivités en pas
 à pas ; il exige des maillages **conformes** (même type d'élément, même nombre de
@@ -632,7 +653,7 @@ différant que par la quadrature — pour un élément **multi-quadrature**. C'e
 que fait la **coque de Reissner-Mindlin** (l'espace complet, puis l'espace de
 cisaillement : membrane et flexion en Gauss complet, cisaillement transverse en
 quadrature réduite, contre le verrouillage) : `element_matrix` reçoit alors deux
-`CellGeom`, `geoms[0]` pour la membrane et la flexion, `geoms[1]` pour le
+`KernelCell`, `cells[0]` pour la membrane et la flexion, `cells[1]` pour le
 cisaillement, et l'élément passe par le **même** chemin de dispersion parallèle
 que le reste — la sparsité ne dépendant que de la connectivité, pas de la
 quadrature.
@@ -643,7 +664,7 @@ espace : l'assembleur prend son compagnon POI1
 tenir.
 
 Le second espace est construit par la physique, pas reçu en argument : il est
-entièrement déterminé par le premier, et les deux `CellGeom` doivent désigner
+entièrement déterminé par le premier, et les deux `KernelCell` doivent désigner
 *la même maille*, une propriété qu'on préfère établir plutôt que vérifier. Une
 même physique peut d'ailleurs en déclarer un nombre variable selon sa
 formulation — la coque en Kirchhoff discret n'en déclare qu'un, n'ayant aucun

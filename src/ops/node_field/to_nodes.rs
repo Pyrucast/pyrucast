@@ -122,8 +122,8 @@ pub fn to_nodes(field: &ElementField, reduction: Reduction) -> Result<NodeField>
             std::slice::from_ref(&fespace),
             &support,
             components.clone(),
-            |geoms, fe| {
-                let first = geoms[0].cell * block;
+            |cells, fe| {
+                let first = cells[0].geom.cell * block;
                 fit.nodal_values_into(&values[first..first + block], n_comp, fe);
                 Ok(())
             },

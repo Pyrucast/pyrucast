@@ -36,7 +36,8 @@ use crate::handle::Handle;
 use crate::models::damage::law::DamageLaw;
 use crate::models::elasticity::law::ElasticLaw;
 use crate::models::kernel::{
-    gradient_matrix, value_matrix, GradientCoefficient, MAX_CELL_DOFS, MAX_CELL_NODES,
+    gradient_matrix, require_nodal_basis, value_matrix, GradientCoefficient, MAX_CELL_DOFS,
+    MAX_CELL_NODES,
 };
 use crate::models::mfront::MFrontLaw;
 use crate::models::plasticity::law::PlasticLaw;
@@ -44,8 +45,8 @@ use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::tensor::{voigt_names, Kinematics};
 use crate::models::{
-    no_kernel, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelState, MatrixKind,
-    MatrixLayout, Physics, StrainOperator, SubModelKind, TangentSource, ZoneLayout,
+    no_kernel, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelCell, KernelState,
+    MatrixKind, MatrixLayout, Physics, StrainOperator, SubModelKind, TangentSource, ZoneLayout,
 };
 use crate::named::Named;
 use crate::ops::element_field::StrainMeasure;
@@ -164,6 +165,7 @@ impl Continuum {
             let s = fespace.read();
             (s.space_dim(), s.ref_dim(), s.is_axisymmetric())
         };
+        require_nodal_basis(&fespace, label)?;
         // On a manifold, `∂N_i/∂x_a` is the *tangent* gradient: `Bᵀ D B` would be
         // rank-deficient in the normal direction and silently meaningless.
         if ref_dim != space_dim {
@@ -530,7 +532,7 @@ impl Continuum {
     /// let block = assemble_block(
     ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
     ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-    ///     |geoms, m, _s, ke| c.element_stiffness(&geoms[0], m, &lay, ke),
+    ///     |cells, m, _s, ke| c.element_stiffness(&cells[0], m, &lay, ke),
     /// )?;
     /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
     /// assert!(total.abs() < 1e-6);
@@ -538,15 +540,16 @@ impl Continuum {
     /// ```
     pub fn element_stiffness(
         &self,
-        geom: &CellGeom,
+        cell: &KernelCell,
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
+        let geom = &cell.geom;
         // The same `Bᵀ D B` loop as the tangent, `D` being the elastic one of
         // the point — read **by index**: the zone resolved the names once.
         self.element_tangent_with(
-            geom,
+            cell,
             |g, d| {
                 let row = material.row(geom.cell, g);
                 match &self.law {
@@ -613,7 +616,7 @@ impl Continuum {
     /// let block = assemble_block(
     ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
     ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-    ///     |geoms, m, _s, ke| c.element_mass(&geoms[0], m, &lay, ke),
+    ///     |cells, m, _s, ke| c.element_mass(&cells[0], m, &lay, ke),
     /// )?;
     /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
     /// assert!((total - 2.0 * 0.5 * 2.0).abs() < 1e-9);
@@ -621,11 +624,12 @@ impl Continuum {
     /// ```
     pub fn element_mass(
         &self,
-        geom: &CellGeom,
+        cell: &KernelCell,
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
+        let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let space_dim = geom.space_dim;
         let dofs = space_dim * n_nodes;
@@ -640,7 +644,7 @@ impl Continuum {
         // `∫ ρ Nᵢ Nⱼ`, the same scalar block on every component's diagonal.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
-        value_matrix(geom, |g| material.row(geom.cell, g)[i_rho as usize], block);
+        value_matrix(cell, |g| material.row(geom.cell, g)[i_rho as usize], block);
         for i in 0..n_nodes {
             for j in 0..n_nodes {
                 for a in 0..space_dim {
@@ -710,7 +714,7 @@ impl Continuum {
     /// let block = assemble_block(
     ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
     ///     DofOrdering::NodesThenVars, Symmetry::Full, &dummy, Some(&stress),
-    ///     |geoms, _m, s, ke| c.element_geometric(&geoms[0], s.unwrap(), &lay, ke),
+    ///     |cells, _m, s, ke| c.element_geometric(&cells[0], s.unwrap(), &lay, ke),
     /// )?;
     /// // It too is singular: the rigid modes cost nothing in it.
     /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
@@ -719,11 +723,12 @@ impl Continuum {
     /// ```
     pub fn element_geometric(
         &self,
-        geom: &CellGeom,
+        cell: &KernelCell,
         stress: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
+        let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let d = geom.space_dim;
         let dofs = d * n_nodes;
@@ -735,7 +740,7 @@ impl Continuum {
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
         gradient_matrix(
-            geom,
+            cell,
             |g| {
                 let mut sig = [0.0_f64; 9]; // [c * d + e]
                 internal_force::voigt_stress_matrix(stress.row(geom.cell, g), lay, d, &mut sig);
@@ -764,7 +769,7 @@ impl Continuum {
             block.fill(0.0);
             let hoop = lay[lay.len() - 1] as usize;
             value_matrix(
-                geom,
+                cell,
                 |g| {
                     let r = geom.radius(g);
                     stress.row(geom.cell, g)[hoop] / (r * r)
@@ -819,7 +824,7 @@ impl Continuum {
     #[allow(clippy::too_many_arguments)]
     pub fn element_tangent(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         lay: &ZoneLayout,
         start: &SubElementField,
         end: &SubElementField,
@@ -827,9 +832,10 @@ impl Continuum {
         dt: f64,
         ke: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         self.element_tangent_with(
-            geom,
+            cell,
             |g, d| {
                 self.tangent_point(
                     geom,
@@ -848,13 +854,14 @@ impl Continuum {
 
     pub(crate) fn element_tangent_with<F>(
         &self,
-        geom: &CellGeom,
+        cell: &KernelCell,
         mut d_at: F,
         ke: &mut [f64],
     ) -> Result<()>
     where
         F: FnMut(usize, &mut [[f64; 6]; 6]) -> Result<()>,
     {
+        let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let space_dim = geom.space_dim;
         let dofs = space_dim * n_nodes;
@@ -867,11 +874,11 @@ impl Continuum {
         for g in 0..geom.n_gauss {
             // Same hoop row as `element_stiffness` on a body of revolution.
             let hoop = if self.kinematics.is_axisymmetric() {
-                Some((geom.n_at_g(g), geom.radius(g)))
+                Some((cell.field.n(g), geom.radius(g)))
             } else {
                 None
             };
-            geom.dn_dx(g, &mut dn_buf[..n_nodes * space_dim])?;
+            cell.dn_dx(g, &mut dn_buf[..n_nodes * space_dim])?;
             b_matrix_into(
                 &dn_buf[..n_nodes * space_dim],
                 n_nodes,
@@ -1221,17 +1228,17 @@ impl SubModelKind for Continuum {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(&geoms[0], material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(&geoms[0], material, lay, ke),
+            (MatrixKind::Stiffness, _) => self.element_stiffness(&cells[0], material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(&cells[0], material, lay, ke),
             (MatrixKind::Geometric, KernelState::State(stress)) => {
-                self.element_geometric(&geoms[0], stress, lay, ke)
+                self.element_geometric(&cells[0], stress, lay, ke)
             }
             (
                 MatrixKind::Tangent,
@@ -1241,7 +1248,7 @@ impl SubModelKind for Continuum {
                     end,
                     dt,
                 },
-            ) => self.element_tangent(geoms, zone, start, end, material, *dt, ke),
+            ) => self.element_tangent(cells, zone, start, end, material, *dt, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
@@ -1267,7 +1274,7 @@ impl SubModelKind for Continuum {
 
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         stress: &SubElementField,
         lay: &[u32],
         _material: &SubElementField,
@@ -1275,9 +1282,9 @@ impl SubModelKind for Continuum {
         fe: &mut [f64],
     ) -> Result<()> {
         if self.measure == StrainMeasure::Linear {
-            internal_force::continuum_internal_force_element(geoms, stress, lay, fe)
+            internal_force::continuum_internal_force_element(cells, stress, lay, fe)
         } else {
-            internal_force::continuum_internal_force_element_full(geoms, stress, lay, fe)
+            internal_force::continuum_internal_force_element_full(cells, stress, lay, fe)
         }
     }
 }

@@ -71,14 +71,15 @@ use crate::containers::finite_element_space::{
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::{value_matrix, MAX_CELL_DOFS, MAX_CELL_NODES};
+use crate::models::kernel::{require_nodal_basis, value_matrix, MAX_CELL_DOFS, MAX_CELL_NODES};
 use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
 use crate::models::ZoneLayout;
 use crate::models::{no_kernel, KernelState, MatrixKind};
 use crate::models::{
-    BehaviorRules, BehaviorSubModel, CellGeom, MatrixLayout, Physics, StrainOperator, SubModelKind,
+    BehaviorRules, BehaviorSubModel, CellGeom, KernelCell, MatrixLayout, Physics, StrainOperator,
+    SubModelKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -367,6 +368,7 @@ impl Shell {
                 "Shell ({formulation}): expected TRI3 or QUA4, got {element:?}"
             )));
         }
+        require_nodal_basis(&fespace, "Shell")?;
         // The shear subspace shares the mesh and differs only by quadrature. It
         // is built here rather than asked for: nothing about it is the caller's
         // to choose, and `element_matrix` reads the two `CellGeom` as **one**
@@ -429,26 +431,27 @@ impl SubModelKind for Shell {
     /// is read from does not matter.
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         stress: &SubElementField,
         lay: &[u32],
         _material: &SubElementField,
         _mat: &[u32],
         fe: &mut [f64],
     ) -> Result<()> {
-        let full = &geoms[0];
-        let (n, cell) = (full.n_nodes, full.cell);
+        let full = &cells[0];
+        let geom = &full.geom;
+        let (n, cell) = (geom.n_nodes, geom.cell);
         let side = 6 * n;
-        let frame = local_frame(full)?;
-        let setup = bending_setup(self.formulation, full, &frame)?;
+        let frame = local_frame(geom)?;
+        let setup = bending_setup(self.formulation, geom, &frame)?;
         // The forces accumulate in the **local** frame, the one `B` is written
         // in; the rotation to the global axes comes at the end, once.
         let mut b: ShellB = [[0.0; MAX_SHELL_DOFS]; SHELL_STRAINS];
         let mut local = [0.0_f64; MAX_SHELL_DOFS];
-        for g in 0..full.n_gauss {
+        for g in 0..geom.n_gauss {
             b_into(full, &frame, &setup, g, &mut b)?;
             let row = stress.row(cell, g);
-            let w = full.det_j_w(g);
+            let w = geom.det_j_w(g);
             for (k, brow) in b[..SHEAR_ROW].iter().enumerate() {
                 let s = row[lay[k] as usize] * w;
                 for i in 0..side {
@@ -456,11 +459,11 @@ impl SubModelKind for Shell {
                 }
             }
         }
-        if let Some(reduced) = geoms.get(1) {
+        if let Some(reduced) = cells.get(1) {
             let row = stress.row(cell, 0);
-            for g in 0..reduced.n_gauss {
+            for g in 0..reduced.geom.n_gauss {
                 shear_b_into(reduced, &frame, g, &mut b)?;
-                let w = reduced.det_j_w(g);
+                let w = reduced.geom.det_j_w(g);
                 for (k, brow) in b[SHEAR_ROW..].iter().enumerate() {
                     let s = row[lay[SHEAR_ROW + k] as usize] * w;
                     for i in 0..side {
@@ -557,7 +560,7 @@ impl SubModelKind for Shell {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         inputs: &KernelState,
@@ -566,13 +569,13 @@ impl SubModelKind for Shell {
         match (kind, inputs) {
             (MatrixKind::Stiffness, _) => match self.formulation {
                 ShellFormulation::Thick => {
-                    thick::element_stiffness(&geoms[0], &geoms[1], material, lay, self.symmetry, ke)
+                    thick::element_stiffness(&cells[0], &cells[1], material, lay, self.symmetry, ke)
                 }
                 ShellFormulation::Kirchhoff => {
-                    kirchhoff::element_stiffness(&geoms[0], material, lay, self.symmetry, ke)
+                    kirchhoff::element_stiffness(&cells[0], material, lay, self.symmetry, ke)
                 }
             },
-            (MatrixKind::Mass, _) => self.element_mass(geoms, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(cells, material, lay, ke),
             (kind, _) => Err(no_kernel(self.label(), kind)),
         }
     }
@@ -587,12 +590,13 @@ impl Shell {
     /// contract — a stiffness never reads it — and required here.
     fn element_mass(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let side = TRANSLATIONS * n_nodes;
         let i_rho = lay.optional_material[RHO_SLOT];
@@ -607,7 +611,7 @@ impl Shell {
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
         value_matrix(
-            geom,
+            cell,
             |g| {
                 let row = material.row(geom.cell, g);
                 row[rho] * row[h]
@@ -742,15 +746,15 @@ impl BehaviorSubModel for Shell {
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["E".into(), "nu".into(), "h".into()],
 /// #     &[210_000.0, 0.3, 0.01]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(),
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(),
 /// #                    "m_x".to_string(), "m_y".to_string(), "m_z".to_string()],
 /// #               vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(),
 /// #                    "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// // An orthonormal triad `[e₁, e₂, n]`, built on the **nodes** — the first
 /// // edge and the facet normal — not on a Gauss point: the DOFs it rotates
 /// // are one set per element.
-/// reduce_cells(&zone, |geom| {
-///     let f = shell::local_frame(geom)?;
+/// reduce_cells(&zone, |cell| {
+///     let f = shell::local_frame(&cell.geom)?;
 ///     assert!((f[0][0] - 1.0).abs() < 1e-12); // e₁ follows the first edge
 ///     assert!((f[2][2] - 1.0).abs() < 1e-12); // n is the normal, here +z
 ///     let dot: f64 = (0..3).map(|k| f[0][k] * f[1][k]).sum();
@@ -792,19 +796,20 @@ pub fn local_frame(geom: &CellGeom) -> Result<[[f64; 3]; 3]> {
 /// Shape-function derivatives with respect to the **local** in-plane axes at
 /// Gauss point `g`, `[i][a]` for `a ∈ {0, 1}`.
 ///
-/// The tangential gradient [`CellGeom::dn_dx`] already lies in the tangent
+/// The tangential gradient [`KernelCell::dn_dx`] already lies in the tangent
 /// plane, so projecting it on `e₁`, `e₂` is exactly the local derivative — no
 /// inverse, no second Jacobian.
 ///
 pub(crate) fn local_derivatives_into(
-    geom: &CellGeom,
+    cell: &KernelCell,
     frame: &[[f64; 3]; 3],
     g: usize,
     out: &mut ShellNodes2,
 ) -> Result<()> {
+    let geom = &cell.geom;
     let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
     let dn = &mut dn_buf[..geom.n_nodes * geom.space_dim];
-    geom.dn_dx(g, dn)?;
+    cell.dn_dx(g, dn)?;
     for (i, o) in out[..geom.n_nodes].iter_mut().enumerate() {
         let grad = [dn[i * 3], dn[i * 3 + 1], dn[i * 3 + 2]];
         *o = [
@@ -1029,20 +1034,21 @@ pub(crate) fn local_dofs(n_nodes: usize, frame: &[[f64; 3]; 3], dofs: &[f64], ou
 /// which is what keeps a residual and a tangent describing the same element —
 /// and what the two formulations share, differing only in the bending rows.
 pub(crate) fn b_into(
-    geom: &CellGeom,
+    cell: &KernelCell,
     frame: &[[f64; 3]; 3],
     setup: &BendingSetup,
     g: usize,
     b: &mut ShellB,
 ) -> Result<()> {
+    let geom = &cell.geom;
     let n = geom.n_nodes;
     let side = 6 * n;
     for row in b[..SHEAR_ROW].iter_mut() {
         row[..side].fill(0.0);
     }
     let mut dn: ShellNodes2 = [[0.0; 2]; 4];
-    local_derivatives_into(geom, frame, g, &mut dn)?;
-    let shape = geom.n_at_g(g);
+    local_derivatives_into(cell, frame, g, &mut dn)?;
+    let shape = cell.field.n(g);
     for i in 0..n {
         let (dx, dy) = (dn[i][0], dn[i][1]);
         let (u, v, tz) = (6 * i, 6 * i + 1, 6 * i + 5);
@@ -1078,19 +1084,20 @@ pub(crate) fn b_into(
 /// geometry — the point the stiffness integrates them at, and the point a
 /// deformation operator must sample them at for the two to agree.
 pub(crate) fn shear_b_into(
-    geom: &CellGeom,
+    cell: &KernelCell,
     frame: &[[f64; 3]; 3],
     g: usize,
     b: &mut ShellB,
 ) -> Result<()> {
+    let geom = &cell.geom;
     let n = geom.n_nodes;
     let side = 6 * n;
     for row in b[SHEAR_ROW..].iter_mut() {
         row[..side].fill(0.0);
     }
     let mut dn: ShellNodes2 = [[0.0; 2]; 4];
-    local_derivatives_into(geom, frame, g, &mut dn)?;
-    let shape = geom.n_at_g(g);
+    local_derivatives_into(cell, frame, g, &mut dn)?;
+    let shape = cell.field.n(g);
     for i in 0..n {
         let (dx, dy) = (dn[i][0], dn[i][1]);
         let (wz, tx, ty) = (6 * i + 2, 6 * i + 3, 6 * i + 4);
@@ -1232,7 +1239,7 @@ crate::physics_operator! {
         formulation: ShellFormulation,
         symmetry: MaterialSymmetry = MaterialSymmetry::Isotropic,
     ) via SubModel::shell;
-    python: "A shell: a surface carrying membrane forces and bending moments.\n\nOn a TRI3/QUA4 mesh in 3-D. Six unknowns per node (`u_x…u_z, r_x…r_z`), as\nfor a 3-D beam, so a shell and a space frame share nodes directly. The sixth —\nthe **drilling** rotation about the normal — is tied to the membrane's own\nin-plane rotation, which removes the singularity a flat facet would otherwise\nhave. An optional `rho` gives the mass matrix, on the translations only: the\nrotations carry no mass.\n\n# Parameters\n\n- `fespace`: the FE space, of surface cells in a 3-D `Coords`.\n- `formulation`:\n  - `\"thick\"` (Reissner-Mindlin), the general case, integrates the\n    transverse shear at **reduced** quadrature: at full quadrature it would\n    overwhelm the bending term by `1/h²` as the shell thins, and the element\n    would refuse to bend (shear locking). It takes an optional `k_s`, the\n    shear-correction factor (`5/6` by default).\n  - `\"kirchhoff\"` (DKT on a triangle, DKQ on a quadrangle), for thin shells,\n    has no transverse shear: `γ = 0` is imposed at the corners and along each\n    side, so the thin limit is exact by construction. It reports seven\n    generalized forces rather than nine.\n- `symmetry`: the material the section reads.\n  - `\"isotropic\"`: `E`, `nu`, `h` (the thickness).\n  - `\"orthotropic\"`: `E_1`, `E_2`, `nu_12`, `G_12` in the material axes,\n    then `G_13`, `G_23` for `\"thick\"`, then `h` and the fibre `V1X, V1Y, V1Z`.\n    The fibre is given in global axes and projected on each facet; it must\n    not be normal to one.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `formulation` or `symmetry`.\n- `RuntimeError` if the cells are not a surface in a 3-D `Coords`, or for an\n  `\"anisotropic\"` symmetry."
+    python: "A shell: a surface carrying membrane forces and bending moments.\n\nOn a TRI3/QUA4 mesh in 3-D. Six unknowns per node (`u_x…u_z, r_x…r_z`), as\nfor a 3-D beam, so a shell and a space frame share nodes directly. The sixth —\nthe **drilling** rotation about the normal — is tied to the membrane's own\nin-plane rotation, which removes the singularity a flat facet would otherwise\nhave. An optional `rho` gives the mass matrix, on the translations only: the\nrotations carry no mass.\n\n# Parameters\n\n- `fespace`: the FE space, of surface cells in a 3-D `Coords`.\n- `formulation`:\n  - `\"thick\"` (Reissner-Mindlin), the general case, integrates the\n    transverse shear at **reduced** quadrature: at full quadrature it would\n    overwhelm the bending term by `1/h²` as the shell thins, and the element\n    would refuse to bend (shear locking). It takes an optional `k_s`, the\n    shear-correction factor (`5/6` by default).\n  - `\"kirchhoff\"` (DKT on a triangle, DKQ on a quadrangle), for thin shells,\n    has no transverse shear: `γ = 0` is imposed at the corners and along each\n    side, so the thin limit is exact by construction. It reports seven\n    generalized forces rather than nine.\n- `symmetry`: the material the section reads.\n  - `\"isotropic\"`: `E`, `nu`, `h` (the thickness).\n  - `\"orthotropic\"`: `E_1`, `E_2`, `nu_12`, `G_12` in the material axes,\n    then `G_13`, `G_23` for `\"thick\"`, then `h` and the fibre `V1X, V1Y, V1Z`.\n    The fibre is given in global axes and projected on each facet; it must\n    not be normal to one.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `formulation` or `symmetry`.\n- `RuntimeError` if the cells are not a surface in a 3-D `Coords`, for an\n  `\"anisotropic\"` symmetry, or on a `MODEL_EMBEDDED` subspace."
 }
 
 // ─── Unit tests ──────────────────────────────────────────────────────────────
@@ -1249,7 +1256,7 @@ mod tests {
     use crate::models::kernel::reduce_cells;
 
     /// The unit triangle in the `z = 0` plane — the simplest facet.
-    fn facette() -> Handle<SubFiniteElementSpace> {
+    fn facet() -> Handle<SubFiniteElementSpace> {
         let coords = Handle::new(Coords::new(3).unwrap());
         let n: Vec<Node> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
             .iter()
@@ -1294,10 +1301,11 @@ mod tests {
     /// partition of unity makes the gradients sum to zero.
     #[test]
     fn local_derivatives_sum_to_zero() {
-        reduce_cells(&facette(), |geom| {
+        reduce_cells(&facet(), |cell| {
+            let geom = &cell.geom;
             let f = local_frame(geom)?;
             let mut d: ShellNodes2 = [[0.0; 2]; 4];
-            local_derivatives_into(geom, &f, 0, &mut d)?;
+            local_derivatives_into(cell, &f, 0, &mut d)?;
             assert!((d[0][0] + d[1][0] + d[2][0]).abs() < 1e-12);
             Ok(0.0)
         })
@@ -1308,7 +1316,8 @@ mod tests {
     /// fits in two numbers per node.
     #[test]
     fn local_coords_put_the_first_edge_on_x() {
-        reduce_cells(&facette(), |geom| {
+        reduce_cells(&facet(), |cell| {
+            let geom = &cell.geom;
             let f = local_frame(geom)?;
             let mut p: ShellNodes2 = [[0.0; 2]; 4];
             local_coords_into(geom, &f, &mut p);
@@ -1325,10 +1334,11 @@ mod tests {
     /// the three — it belongs to the shear, integrated elsewhere.
     #[test]
     fn each_block_of_b_reads_its_own_degrees_of_freedom() {
-        reduce_cells(&facette(), |geom| {
+        reduce_cells(&facet(), |cell| {
+            let geom = &cell.geom;
             let f = local_frame(geom)?;
             let mut b: ShellB = [[0.0; MAX_SHELL_DOFS]; SHELL_STRAINS];
-            b_into(geom, &f, &BendingSetup::Direct, 0, &mut b)?;
+            b_into(cell, &f, &BendingSetup::Direct, 0, &mut b)?;
             // Membrane: the first node's `u`, never its deflection `w`.
             assert!(b[MEMBRANE_ROW][0] != 0.0);
             assert_eq!(b[MEMBRANE_ROW][2], 0.0);
@@ -1339,8 +1349,8 @@ mod tests {
             // rotation about the normal costs nothing — which is what a
             // diagonal penalty would have missed.
             assert!(b[DRILL_ROW][5] != 0.0);
-            let rigide: f64 = (0..geom.n_nodes).map(|i| b[DRILL_ROW][6 * i + 5]).sum();
-            assert!((rigide - 1.0).abs() < 1e-12); // partition de l'unité
+            let drill: f64 = (0..geom.n_nodes).map(|i| b[DRILL_ROW][6 * i + 5]).sum();
+            assert!((drill - 1.0).abs() < 1e-12); // partition of unity
             Ok(0.0)
         })
         .unwrap();
@@ -1350,10 +1360,11 @@ mod tests {
     /// reduced point that carries them.
     #[test]
     fn the_shear_rows_read_the_deflection() {
-        reduce_cells(&facette(), |geom| {
+        reduce_cells(&facet(), |cell| {
+            let geom = &cell.geom;
             let f = local_frame(geom)?;
             let mut b: ShellB = [[0.0; MAX_SHELL_DOFS]; SHELL_STRAINS];
-            shear_b_into(geom, &f, 0, &mut b)?;
+            shear_b_into(cell, &f, 0, &mut b)?;
             assert!(b[SHEAR_ROW][2] != 0.0 || b[SHEAR_ROW + 1][2] != 0.0);
             Ok(0.0)
         })

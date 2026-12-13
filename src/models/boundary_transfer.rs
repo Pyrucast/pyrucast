@@ -54,14 +54,14 @@ use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::{Model, SubModel};
 use crate::error::Result;
 use crate::handle::Handle;
-use crate::models::kernel::value_vector;
+use crate::models::kernel::{require_nodal_basis, value_vector};
 use crate::models::transfer::{
     ambient_name, coefficient_name, exchange_matrix, physics_slice, target_pairs,
 };
 use crate::models::ElementLayout;
 use crate::models::Load;
 use crate::models::{no_kernel, KernelState, MatrixKind};
-use crate::models::{CellGeom, Physics, SubModelKind};
+use crate::models::{KernelCell, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// Surface exchange with an imposed ambient, on a boundary FE subspace.
@@ -152,8 +152,8 @@ impl BoundaryTransfer {
     /// // A variable the target does not declare would couple to nothing: refused.
     /// assert!(BoundaryTransfer::new(zone.clone(), &conduction, vec!["u_x".into()]).is_err());
     /// // An exchange carries one kind: thermal and mechanical mixed, refused.
-    /// let deux = conduction.union(&model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?)?;
-    /// assert!(BoundaryTransfer::new(zone.clone(), &deux, vec!["T".into(), "u_x".into()]).is_err());
+    /// let both = conduction.union(&model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?)?;
+    /// assert!(BoundaryTransfer::new(zone.clone(), &both, vec!["T".into(), "u_x".into()]).is_err());
     /// // An empty list has neither matrix nor coefficient: refused.
     /// assert!(BoundaryTransfer::new(zone, &conduction, vec![]).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -163,6 +163,7 @@ impl BoundaryTransfer {
         target: &Model,
         variables: Vec<String>,
     ) -> Result<Self> {
+        require_nodal_basis(&fespace, "BoundaryTransfer")?;
         let (components, physics) = target_pairs("BoundaryTransfer", target, &variables)?;
         Ok(Self {
             fespace,
@@ -188,7 +189,7 @@ impl SubModelKind for BoundaryTransfer {
 
     fn external_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         fe: &mut [f64],
@@ -198,10 +199,11 @@ impl SubModelKind for BoundaryTransfer {
         // sign rather than in the matrix. It reads the head of the material
         // layout, the coefficients, and its tail, the ambients: the product
         // `h·a_ext` is what the weak form integrates, not either factor alone.
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         let n = self.components.len();
         value_vector(
-            geom,
+            cell,
             |g, v| {
                 let row = material.row(geom.cell, g);
                 row[lay.material[v] as usize] * row[lay.material[n + v] as usize]
@@ -225,16 +227,17 @@ impl SubModelKind for BoundaryTransfer {
     /// mirror of its ambient half, and equal to `(K·a)_i` as it must be.
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         primal: &SubElementField,
         lay: &[u32],
         material: &SubElementField,
         mat: &[u32],
         fe: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         value_vector(
-            geom,
+            cell,
             |g, v| {
                 let (a, h) = (primal.row(geom.cell, g), material.row(geom.cell, g));
                 h[mat[v] as usize] * a[lay[v] as usize]
@@ -281,7 +284,7 @@ impl SubModelKind for BoundaryTransfer {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         inputs: &KernelState,
@@ -292,7 +295,7 @@ impl SubModelKind for BoundaryTransfer {
             // cell, which is exactly what an interface's diagonal block is.
             (MatrixKind::Stiffness, _) => {
                 let coefficients = &lay.material[..self.components.len()];
-                exchange_matrix(&geoms[0], material, coefficients, 1.0, ke);
+                exchange_matrix(&cells[0], material, coefficients, 1.0, ke);
                 Ok(())
             }
             (kind, _) => Err(no_kernel(self.label(), kind)),
@@ -329,11 +332,11 @@ crate::physics_operator! {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let mut bord = SubMesh::new(coords.clone(), ElementType::SEG2);
-    /// # bord.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let fes_bord = FiniteElementSpace::lagrange1(&Mesh::from_submesh(bord))?;
+    /// # let mut edge = SubMesh::new(coords.clone(), ElementType::SEG2);
+    /// # edge.add_cell(&[n[0].id(), n[1].id()])?;
+    /// # let edge_fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(edge))?;
     /// let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let film = model::boundary_transfer(&fes_bord, &conduction, vec!["T".into()])?;
+    /// let film = model::boundary_transfer(&edge_fes, &conduction, vec!["T".into()])?;
     /// assert_eq!(film.primal_vars(), vec!["T".to_string()]);
     /// assert_eq!(film.dual_vars(), vec!["q".to_string()]);
     /// // United with the conduction, it files under the same kind as it.
@@ -342,5 +345,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn boundary_transfer(fespace, target, variables: Vec<String>) via SubModel::boundary_transfer;
-    python: "Surface exchange with an imposed ambient (Robin, film), coupling into `target`.\n\nNaming the bulk physics' own unknowns is what makes the boundary term couple\ninto it:\n\n| `target` | `variables` | you get |\n|---|---|---|\n| `heat_conduction` | `[\"T\"]` | Newton's law of cooling |\n| `fick(..., \"H2\")` | `[\"c_H2\"]` | a surface mass-transfer law |\n| `elasticity` | `[\"u_x\", \"u_y\"]` | a Winkler elastic foundation |\n\nMaterial, per variable: the coefficient `h_<variable>` and the ambient\n`a_ext_<variable>`. The film `h∫NᵢNⱼ` goes into the stiffness, the ambient\nterm `h·a_ext·∫Nᵢ dΓ` comes out of `pyrucast.node_field.external_forces`.\nCompose with `|`:\n`model = conduction | model.boundary_transfer(skin, conduction, [\"T\"])`.\n\n# Parameters\n\n- `fespace`: the **boundary** FE space (an edge mesh in 2-D, a surface mesh\n  in 3-D).\n- `target`: the model it couples into. The dual row of each variable and the\n  nature (`\"thermal\"`, `\"diffusion\"`, `\"mechanical\"`) are read from it.\n- `variables`: the exchanged unknowns of `target`.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` for a variable `target` does not declare, or for variables of\ntwo natures."
+    python: "Surface exchange with an imposed ambient (Robin, film), coupling into `target`.\n\nNaming the bulk physics' own unknowns is what makes the boundary term couple\ninto it:\n\n| `target` | `variables` | you get |\n|---|---|---|\n| `heat_conduction` | `[\"T\"]` | Newton's law of cooling |\n| `fick(..., \"H2\")` | `[\"c_H2\"]` | a surface mass-transfer law |\n| `elasticity` | `[\"u_x\", \"u_y\"]` | a Winkler elastic foundation |\n\nMaterial, per variable: the coefficient `h_<variable>` and the ambient\n`a_ext_<variable>`. The film `h∫NᵢNⱼ` goes into the stiffness, the ambient\nterm `h·a_ext·∫Nᵢ dΓ` comes out of `pyrucast.node_field.external_forces`.\nCompose with `|`:\n`model = conduction | model.boundary_transfer(skin, conduction, [\"T\"])`.\n\n# Parameters\n\n- `fespace`: the **boundary** FE space (an edge mesh in 2-D, a surface mesh\n  in 3-D).\n- `target`: the model it couples into. The dual row of each variable and the\n  nature (`\"thermal\"`, `\"diffusion\"`, `\"mechanical\"`) are read from it.\n- `variables`: the exchanged unknowns of `target`.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` for a variable `target` does not declare, or for variables of\ntwo natures, or on a `HERMITE3` or `MODEL_EMBEDDED` subspace."
 }

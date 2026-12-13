@@ -61,7 +61,7 @@ use crate::models::shell::{
     Section, ShellB, ShellFormulation, ShellMatrix, ShellNodes2, MAX_SHELL_DOFS, SHELL_STRAINS,
 };
 use crate::models::symmetry::MaterialSymmetry;
-use crate::models::{CellGeom, ElementLayout};
+use crate::models::{CellGeom, ElementLayout, KernelCell};
 
 /// The five coefficients of one side — see the module documentation.
 #[derive(Clone, Copy, Default)]
@@ -286,7 +286,7 @@ fn bending_b(
 /// The local element stiffness of one discrete-Kirchhoff facet, carried to the
 /// global axes.
 ///
-/// One [`CellGeom`], not two: there is no shear term, so there is no second
+/// One [`KernelCell`], not two: there is no shear term, so there is no second
 /// quadrature to integrate it at.
 ///
 /// ```
@@ -311,40 +311,41 @@ fn bending_b(
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["E".into(), "nu".into(), "h".into()],
 /// #     &[210_000.0, 0.3, 0.01]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(),
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(),
 /// #                    "m_x".to_string(), "m_y".to_string(), "m_z".to_string()],
 /// #               vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(),
 /// #                    "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::shell::kirchhoff;
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// // **One** `CellGeom`, not two: there is no shear term, hence no second
+/// // **One** `KernelCell`, not two: there is no shear term, hence no second
 /// // quadrature to integrate it with.
 /// # use pyrucast::models::ElementLayout;
 /// // `E`, `nu`, `h` in the contract's order: the table is the identity.
 /// let lay = ElementLayout {
 ///     material: vec![0, 1, 2], optional_material: vec![], state: vec![],
 /// };
-/// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let (duals, primals) = dof_names();
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-///     |geoms, m, _s, ke| kirchhoff::element_stiffness(
-///         &geoms[0], m, &lay, MaterialSymmetry::Isotropic, ke),
+///     |cells, m, _s, ke| kirchhoff::element_stiffness(
+///         &cells[0], m, &lay, MaterialSymmetry::Isotropic, ke),
 /// )?;
 /// // The block carries each node's six DOFs: 18 × 18 on a TRI3.
-/// assert_eq!((bloc.n_rows(), bloc.n_cols()), (18, 18));
+/// assert_eq!((block.n_rows(), block.n_cols()), (18, 18));
 /// // And it is symmetric, like any stiffness.
-/// let d = bloc.to_dmatrix()?;
+/// let d = block.to_dmatrix()?;
 /// assert!((&d - d.transpose()).amax() < 1e-6);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn element_stiffness(
-    geom: &CellGeom,
+    cell: &KernelCell,
     material: &SubElementField,
     lay: &ElementLayout,
     symmetry: MaterialSymmetry,
     ke: &mut [f64],
 ) -> Result<()> {
+    let geom = &cell.geom;
     let n = geom.n_nodes;
     let side = 6 * n;
     // The section, read once for the cell in the contract's order.
@@ -368,7 +369,7 @@ pub fn element_stiffness(
     let mut local: ShellMatrix = [0.0; MAX_SHELL_DOFS * MAX_SHELL_DOFS];
     let mut b: ShellB = [[0.0; MAX_SHELL_DOFS]; SHELL_STRAINS];
     for g in 0..geom.n_gauss {
-        b_into(geom, &frame, &setup, g, &mut b)?;
+        b_into(cell, &frame, &setup, g, &mut b)?;
         let w = geom.det_j_w(g);
         accumulate(&mut local, &b[0..3], &dm, w, side);
         accumulate(&mut local, &b[3..6], &db, w, side);

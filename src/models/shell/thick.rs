@@ -57,7 +57,7 @@ use crate::models::shell::{
     SHELL_STRAINS,
 };
 use crate::models::symmetry::MaterialSymmetry;
-use crate::models::{CellGeom, ElementLayout};
+use crate::models::{ElementLayout, KernelCell};
 
 /// The membrane law `D_m` of a homogeneous section (plane stress × thickness).
 ///
@@ -135,7 +135,7 @@ pub fn shear_law(e: f64, nu: f64, h: f64, k_s: f64) -> f64 {
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["E".into(), "nu".into(), "h".into()],
 /// #     &[210_000.0, 0.3, 0.01]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(),
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(),
 /// #                    "m_x".to_string(), "m_y".to_string(), "m_z".to_string()],
 /// #               vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(),
 /// #                    "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
@@ -176,7 +176,7 @@ const K_S_SLOT: usize = 1;
 /// The local element stiffness of one facet, carried to the global axes.
 ///
 /// `full` carries the membrane and bending terms, `reduced` the transverse
-/// shear — two [`CellGeom`] over the same cell, differing only by quadrature.
+/// shear — two [`KernelCell`] over the same cell, differing only by quadrature.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -200,13 +200,13 @@ const K_S_SLOT: usize = 1;
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["E".into(), "nu".into(), "h".into()],
 /// #     &[210_000.0, 0.3, 0.01]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(),
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(),
 /// #                    "m_x".to_string(), "m_y".to_string(), "m_z".to_string()],
 /// #               vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(),
 /// #                    "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::shell::thick;
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// // Two `CellGeom`: the **full** quadrature for membrane and bending, the
+/// // Two `KernelCell`: the **full** quadrature for membrane and bending, the
 /// // **reduced** one for transverse shear — that is what keeps a thin shell
 /// // from locking.
 /// # use pyrucast::models::ElementLayout;
@@ -217,39 +217,40 @@ const K_S_SLOT: usize = 1;
 ///     optional_material: vec![ABSENT_COMPONENT, ABSENT_COMPONENT],
 ///     state: vec![],
 /// };
-/// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let (duals, primals) = dof_names();
+/// let block = assemble_block(
 ///     &[zone.clone(), zone.clone()], &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-///     |geoms, m, _s, ke| thick::element_stiffness(
-///         &geoms[0], &geoms[1], m, &lay, MaterialSymmetry::Isotropic, ke),
+///     |cells, m, _s, ke| thick::element_stiffness(
+///         &cells[0], &cells[1], m, &lay, MaterialSymmetry::Isotropic, ke),
 /// )?;
 /// // The block carries each node's six DOFs: 18 × 18 on a TRI3.
-/// assert_eq!((bloc.n_rows(), bloc.n_cols()), (18, 18));
+/// assert_eq!((block.n_rows(), block.n_cols()), (18, 18));
 /// // And it is symmetric, like any stiffness.
-/// let d = bloc.to_dmatrix()?;
+/// let d = block.to_dmatrix()?;
 /// assert!((&d - d.transpose()).amax() < 1e-6);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn element_stiffness(
-    full: &CellGeom,
-    reduced: &CellGeom,
+    full: &KernelCell,
+    reduced: &KernelCell,
     material: &SubElementField,
     lay: &ElementLayout,
     symmetry: MaterialSymmetry,
     ke: &mut [f64],
 ) -> Result<()> {
-    let n = full.n_nodes;
+    let geom = &full.geom;
+    let n = geom.n_nodes;
     let side = 6 * n;
     // The section, read once for the cell in the contract's order.
-    let row = material.row(full.cell, 0);
-    let section = Section::read(symmetry, ShellFormulation::Thick, row, &lay.material, full)?;
+    let row = material.row(geom.cell, 0);
+    let section = Section::read(symmetry, ShellFormulation::Thick, row, &lay.material, geom)?;
     let dm = section.membrane();
     let db = section.bending();
     let kd = section.drilling();
     let shear = section.shear(shear_factor(row, lay));
 
-    let frame = local_frame(full)?;
+    let frame = local_frame(geom)?;
     // The fibre rotation is a field in its own right: its curvature is its
     // gradient, and there is nothing to eliminate first.
     let setup = BendingSetup::Direct;
@@ -259,9 +260,9 @@ pub fn element_stiffness(
     let mut b: ShellB = [[0.0; MAX_SHELL_DOFS]; SHELL_STRAINS];
 
     // ── Membrane, bending and drilling: full quadrature ───────────────────
-    for g in 0..full.n_gauss {
+    for g in 0..geom.n_gauss {
         b_into(full, &frame, &setup, g, &mut b)?;
-        let w = full.det_j_w(g);
+        let w = geom.det_j_w(g);
         accumulate(&mut local, &b[0..3], &dm, w, side);
         accumulate(&mut local, &b[3..6], &db, w, side);
         accumulate_scalar(&mut local, &b[6..SHEAR_ROW], kd, w, side);
@@ -271,15 +272,27 @@ pub fn element_stiffness(
     // The law's kind is a fact of the cell: settled here, outside the loop.
     match shear {
         ShearLaw::Isotropic(ds) => {
-            for g in 0..reduced.n_gauss {
+            for g in 0..reduced.geom.n_gauss {
                 shear_b_into(reduced, &frame, g, &mut b)?;
-                accumulate_scalar(&mut local, &b[SHEAR_ROW..], ds, reduced.det_j_w(g), side);
+                accumulate_scalar(
+                    &mut local,
+                    &b[SHEAR_ROW..],
+                    ds,
+                    reduced.geom.det_j_w(g),
+                    side,
+                );
             }
         }
         ShearLaw::Oriented(ds) => {
-            for g in 0..reduced.n_gauss {
+            for g in 0..reduced.geom.n_gauss {
                 shear_b_into(reduced, &frame, g, &mut b)?;
-                accumulate(&mut local, &b[SHEAR_ROW..], &ds, reduced.det_j_w(g), side);
+                accumulate(
+                    &mut local,
+                    &b[SHEAR_ROW..],
+                    &ds,
+                    reduced.geom.det_j_w(g),
+                    side,
+                );
             }
         }
     }

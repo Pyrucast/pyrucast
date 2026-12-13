@@ -47,9 +47,9 @@ pub(crate) const AXES: [&str; 3] = ["x", "y", "z"];
 /// `∇f = Σ_i f_i ∇N_i` evaluated cell-by-cell, Gauss point by Gauss point, via
 /// the shared parallel driver `models::kernel::nodal_pointwise`.
 ///
-/// Errors: the hoop term interpolates the field, which a `MODEL_EMBEDDED`
-/// subspace does not allow
-/// ([`require_field_basis`](crate::models::kernel::require_field_basis)).
+/// Errors: a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one value per
+/// node does not interpolate
+/// ([`require_nodal_basis`](crate::models::kernel::require_nodal_basis)).
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -67,13 +67,13 @@ pub(crate) const AXES: [&str; 3] = ["x", "y", "z"];
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-/// # let champ = |noms: Vec<String>| {
-/// #     NodeField::from_submesh(&support.get(0).unwrap(), noms).unwrap()
+/// # let field = |names: Vec<String>| {
+/// #     NodeField::from_submesh(&support.get(0).unwrap(), names).unwrap()
 /// # };
-/// # let sol = champ(vec!["T".into(), "u_x".into(), "u_y".into()]);
+/// # let sol = field(vec!["T".into(), "u_x".into(), "u_y".into()]);
 /// # {
 /// #     let mut z = sol.get(0).unwrap().write();
 /// #     // T = 10 + 20x + 40y; u_x = 2x + 0.5y, u_y = 0.1x + 3y.
@@ -116,6 +116,7 @@ pub(crate) fn gradient_zone(
     view: &NodeFieldView,
     field_components: &[String],
 ) -> Result<SubElementField> {
+    kernel::require_nodal_basis(subfespace, "gradient")?;
     let (space_dim, axisymmetric) = {
         let s = subfespace.read();
         (s.space_dim(), s.is_axisymmetric())
@@ -165,9 +166,6 @@ pub(crate) fn gradient_zone(
         }
     }
     names.extend(radial_names);
-    if !radial_positions.is_empty() {
-        kernel::require_field_basis(subfespace, "shape values")?;
-    }
     // Point kernel: ∂(component r)/∂x_a = Σ_i f_i · ∂N_i/∂x_a at r·d + a —
     // within a vector, its entry (i, j) row by row — then the hoop terms.
     let nc = components.len();
@@ -176,11 +174,12 @@ pub(crate) fn gradient_zone(
         view,
         &components,
         names,
-        |geom, g, dofs, out| {
+        |cell, g, dofs, out| {
+            let geom = &cell.geom;
             let sd = geom.space_dim;
             let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
             let dn_dx = &mut dn_buf[..geom.n_nodes * sd];
-            geom.dn_dx(g, dn_dx)?;
+            cell.dn_dx(g, dn_dx)?;
             let mut oc = 0;
             for c in 0..nc {
                 for a in 0..sd {
@@ -195,8 +194,7 @@ pub(crate) fn gradient_zone(
             // The hoop term u_r / r of each vector: the list is empty off an
             // axisymmetric space, and nothing below runs.
             for (h, &r) in radial_positions.iter().enumerate() {
-                let mut n_buf = [0.0_f64; MAX_CELL_DOFS];
-                let n = geom.field_n_at_g(g, &mut n_buf);
+                let n = cell.field.n(g);
                 let mut u_r = 0.0;
                 for k in 0..geom.n_nodes {
                     u_r += dofs[k * nc + r] * n[k];

@@ -159,7 +159,7 @@ impl AssemblyInputs<'_> {
 /// The whole *computed → scatter → pattern* pipeline is matrix-agnostic: it
 /// only needs, per sub-model, the block layout and the per-cell kernel to drive.
 /// This function selects both by `kind` (via
-/// [`SubModelKind::contributions`](crate::models::SubModelKind::contributions))
+/// [`SubModelKind::contributions`])
 /// and threads the resolved material and — for `Geometric` / `Tangent` — the
 /// per-sub-model `state` sub-field into each block's
 /// [`ComputedRecipe`]. `state` is an [`ElementField`] aggregate (current stress
@@ -1729,7 +1729,7 @@ mod tests {
     /// A **multi-fespace** element (a thick shell: membrane/bending at full
     /// Gauss + transverse shear reduced, two subspaces over one mesh) assembles
     /// through the computed serial scatter **bit-for-bit** identically to its
-    /// literal reference — the two `CellGeom` per cell produce the exact same
+    /// literal reference — the two `KernelCell` per cell produce the exact same
     /// triplet stream as the single-block driver.
     #[test]
     fn multi_fespace_serial_equals_literal_bit_for_bit() {

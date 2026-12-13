@@ -181,10 +181,11 @@ Deux choses, gardées dans chaque sous-espace pour toute sa durée de vie :
 
 - **Les tables de référence**, calculées à la construction : positions et
   poids des points de Gauss, \\( N_i(\xi_g) \\) et
-  \\( \partial N_i/\partial\xi_k(\xi_g) \\) — sous `"HERMITE3"`, en plus, les
-  fonctions du champ et leurs dérivées secondes. Elles ne dépendent que du type
-  de maille, de l'interpolation et de la quadrature : calculées une fois, elles
-  servent ensuite à toutes les mailles et à tous les opérateurs. Leur taille ne
+  \\( \partial N_i/\partial\xi_k(\xi_g) \\), pour la géométrie et pour le
+  champ — sous `"HERMITE3"`, en plus, les dérivées secondes du champ. Elles ne
+  dépendent que du type de maille, de l'interpolation et de la quadrature :
+  calculées une fois, elles servent ensuite à toutes les mailles et à tous les
+  opérateurs. Leur taille ne
   dépend pas du nombre de mailles, quelques milliers de nombres au plus (un
   `HEX27` à 27 points).
 - **La coloration des mailles**, calculée au premier usage : un partage des
@@ -384,8 +385,15 @@ de fonctions, celles de la géométrie sur le nombre de nœuds.
 interpolé en Lagrange-1 quel que soit le champ qu'il porte. Le sous-espace
 tabule donc **deux** bases : la géométrique, qui donne le jacobien
 \\( \partial x/\partial\xi \\) et que lisent `n_at_g`, `dn_at_g` et `dn_dx`, et
-celle du champ, qui interpole l'inconnue. Sous Lagrange, les deux coïncident et
-seule la géométrique est stockée.
+celle du champ, qui interpole l'inconnue. Sous Lagrange, les deux sont égales et
+tabulées toutes les deux : aucun calcul n'a à demander laquelle existe.
+
+**La pente et la longueur.** Les fonctions tabulées sont celles de référence :
+la pente y est \\( \partial w/\partial\xi \\), alors que l'inconnue physique est
+\\( \theta = \partial w/\partial x \\). Le facteur \\( J = L/2 \\) entre les deux
+est un **changement de degrés de liberté**, constant sur un segment droit : une
+formulation qui emploie ces fonctions l'applique une fois par maille, aux
+valeurs nodales ou à la matrice intégrée, comme une rotation.
 
 **Dérivées secondes.** `"HERMITE3"` est la seule interpolation à tabuler
 \\( \partial^2 N_i/\partial\xi^2 \\) : la courbure est une grandeur
@@ -451,21 +459,37 @@ qu'il n'y a pas de base du champ :
 La géométrie reste entièrement définie — coordonnées, jacobien, mesure — et
 tout le reste fonctionne comme sur un autre espace : champ matériau, champs aux
 points de Gauss, assemblage, coloration. Seule l'interpolation de **l'inconnue**
-n'appartient pas à l'espace, et les opérateurs qui en ont besoin lèvent une
-erreur qui le dit, plutôt que de se rabattre sur la base géométrique :
+n'appartient pas à l'espace.
+
+### Ce qui demande une base nodale
+
+Les opérateurs et les physiques génériques interpolent avec **une valeur par
+nœud**. Sous `"MODEL_EMBEDDED"` il n'y a pas de base ; sous `"HERMITE3"` les
+quatre fonctions attendent aussi des pentes. Les deux sont donc refusés par une
+erreur qui nomme l'interpolation, dès l'appel de l'opérateur ou la construction
+de la physique :
 
 | opérateur | ce qu'il interpole |
 |---|---|
 | `model.flux` | la fonction test d'une charge répartie |
+| `model.heat_conduction`, `model.fick`, `model.acoustic_fluid` | l'inconnue, sa fonction test et leurs gradients |
+| `model.boundary_transfer`, `model.interface_transfer`, `model.radiation`, `model.fluid_structure` | l'inconnue et sa fonction test sur le bord |
+| les lois d'un milieu continu, `model.shell` | le déplacement |
+| `element_field.gradient` | un champ aux nœuds, pour son gradient |
+| `node_field.divergence` | la fonction test |
 | `element_field.deformation` | le déplacement, pour la déformation |
 | `element_field.shell_deformation` | le déplacement d'une coque |
 | `element_field.interp_to_gauss` | un champ aux nœuds, porté aux points de Gauss |
 | `measure.integral` | le champ intégré |
 
-Le repli serait plausible, et c'est ce qui le rendrait dangereux : sur une
-poutre, la charge répartie cohérente vaut \\( qL/2 \\) **et**
-\\( qL^2/12 \\) en moment ; une base linéaire donnerait \\( qL/2 \\) sans
-moment.
+Se rabattre sur la base géométrique donnerait un résultat plausible, et c'est ce
+qui serait dangereux : sur une poutre, la charge répartie cohérente vaut
+\\( qL/2 \\) **et** \\( qL^2/12 \\) en moment ; une base linéaire donne
+\\( qL/2 \\) sans moment. Qui s'en contente le demande : un espace `"LAGRANGE1"`
+sur le même maillage.
+
+L'intégrale d'un champ aux points de Gauss, elle, n'interpole rien : elle
+accepte tous les espaces.
 
 La **visualisation**, elle, reste sur la base géométrique : ce qu'elle colorie
 est ce qu'elle dessine, un segment droit ou une facette plane. C'est une image,
@@ -603,9 +627,27 @@ portent sur l'anneau entier.
   change pas) ;
 - les tables de référence, en vecteurs plats : `gauss_xi`, `gauss_w`, `n_at_g`,
   `dn_at_g` pour la géométrie, et `field_n_at_g`, `field_dn_at_g`,
-  `field_d2n_at_g` pour le champ, **vides** quand le champ suit la géométrie
-  (toute interpolation de Lagrange) ;
+  `field_d2n_at_g` pour le champ (dimensions ci-dessous) ;
 - la coloration, un `OnceLock<Vec<Vec<usize>>>` marqué `#[serde(skip)]`.
+
+La géométrie est fixée par le type d'élément, et aucune interpolation ne la
+change ; le champ est fixé par l'interpolation. Avec `n_g` points de Gauss,
+`n_n` nœuds, `n_f` fonctions du champ et `d` la dimension de référence :
+
+| table | dimension | `QUA4` | `SEG2`, `Hermite3` |
+|---|---|---|---|
+| `gauss_xi` | `n_g × d` | 4×2 | 2×1 |
+| `gauss_w` | `n_g` | 4 | 2 |
+| `n_at_g` | `n_g × n_n` | 4×4 | 2×2 |
+| `dn_at_g` | `n_g × n_n × d` | 4×4×2 | 2×2×1 |
+| `field_n_at_g` | `n_g × n_f` | 4×4 | 2×4 |
+| `field_dn_at_g` | `n_g × n_f × d` | 4×4×2 | 2×4×1 |
+| `field_d2n_at_g` | `n_g × n_f × d` | vide | 2×4×1 |
+
+Les tables du champ sont remplies pour toute interpolation ; seul
+`ModelEmbedded`, qui n'a pas de base, les laisse vides. Un noyau les lit donc
+sans rien tester : `models::kernel::require_nodal_basis`, appelé une fois par
+zone, a écarté en amont les espaces qu'il ne sait pas interpoler.
 
 `FiniteElementSpace` n'est qu'un `Vec<Handle<SubFiniteElementSpace>>` : il ne
 garde pas de `Mesh`. `mesh()` en reconstruit un avec la zone de chaque
@@ -638,19 +680,20 @@ Le reste de l'API sert les physiques :
 
 - **La base du champ.** `shape_count()`, `field_n_at_g(g)`, `field_dn_at_g(g)`
   et `field_d2n_at_g(g)` lisent la base qui interpole l'inconnue. Sous Lagrange,
-  elles rendent les tables géométriques ; sous `ModelEmbedded`, elles lèvent une
+  elles valent les tables géométriques ; sous `ModelEmbedded`, elles lèvent une
   erreur qui nomme la situation ; `field_d2n_at_g` n'existe que sous `Hermite3`.
 - **La coloration.** `coloring(compute)` rend la coloration, en la calculant au
   premier appel par la fermeture fournie : c'est l'assemblage
   (`models::kernel`) qui choisit les clés de conflit, ici les nœuds des
   mailles, et la couche conteneur n'en dépend pas.
-- **Les pilotes de `models::kernel`.** Un opérateur ne passe pas par
-  `jacobian` ou `dn_dx`, qui allouent leur résultat. Il copie une fois, par zone
-  et par appel, les tables de référence du sous-espace, puis parcourt les
-  mailles en parallèle. Chaque maille reçoit un `CellGeom` qui lit les
-  coordonnées de ses nœuds une seule fois, au premier besoin, et calcule
+- **Les pilotes de `models::kernel`.** Un opérateur ne passe pas par `jacobian`
+  ou `dn_dx`, qui allouent leur résultat. Il emprunte les tables de référence du
+  sous-espace, gardé verrouillé en lecture le temps de la boucle, puis parcourt
+  les mailles en parallèle. Le noyau reçoit une `KernelCell` : `geom`
+  (`CellGeom`), la géométrie de la maille, et `field` (`FieldBasis`), la base de
+  l'inconnue. `CellGeom` lit les coordonnées de ses nœuds une seule fois, au
+  premier besoin ; `KernelCell::dn_dx` et `CellGeom::det_j_w` calculent
   \\( \partial N_i/\partial x_a \\) et \\( |J|\\,w_g \\) dans des tampons sur la
   pile (neuf nombres au plus pour \\( J \\), \\( G \\) ou leur inverse).
   `CellGeom::det_j_w` est le seul endroit où se décide la mesure, facteur
-  \\( 2\pi r \\) compris, et `CellGeom::field_n_at_g` celui où les pentes
-  d'Hermite sont multipliées par \\( J \\).
+  \\( 2\pi r \\) compris.

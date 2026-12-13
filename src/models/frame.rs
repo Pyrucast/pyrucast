@@ -108,16 +108,16 @@ fn matmul(a: &[[f64; 6]; 6], b: &[[f64; 6]; 6]) -> [[f64; 6]; 6] {
 /// #     zone.clone(),
 /// #     vec!["E".into(), "A".into(), "I".into(), "A_s".into(), "G".into()],
 /// #     &[210000.0, 0.01, 1e-05, 0.008, 80000.0]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "r_z".to_string()]);
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::frame;
-/// let (duals, primals) = ddl();
+/// let (duals, primals) = dof_names();
 /// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
 ///     // The kernel takes the section constants, not the field: the physics
 ///     // is what reads its contract, the kernel only does the maths.
-///     |geoms, m, s, ke| frame::element_stiffness(
-///         &geoms[0], 210000.0 * 0.01, 210000.0 * 1e-05, Some(80000.0 * 0.008), ke),
+///     |cells, m, s, ke| frame::element_stiffness(
+///         &cells[0].geom, 210000.0 * 0.01, 210000.0 * 1e-05, Some(80000.0 * 0.008), ke),
 /// )?;
 /// // A plane frame: axial and bending, brought back to the global axes.
 /// assert_eq!((block.n_rows(), block.n_cols()), (6, 6));
@@ -237,17 +237,17 @@ fn cell_frame(geom: &CellGeom) -> Result<(f64, f64, f64)> {
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["rho".into(), "A".into(), "I".into(), "E".into(), "A_s".into()], &[3.0, 0.01, 1e-05, 210000.0, 0.008]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "r_z".to_string()]);
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::frame;
-/// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let (duals, primals) = dof_names();
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-///     |geoms, m, s, ke| frame::element_mass(
-///         &geoms[0], 3.0 * 0.01, 3.0 * 1e-05, 210000.0 * 1e-05,
+///     |cells, m, s, ke| frame::element_mass(
+///         &cells[0].geom, 3.0 * 0.01, 3.0 * 1e-05, 210000.0 * 1e-05,
 ///         Some(80000.0 * 0.008), ke),
 /// )?;
-/// assert_eq!((bloc.n_rows(), bloc.n_cols()), (6, 6));
+/// assert_eq!((block.n_rows(), block.n_cols()), (6, 6));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn element_mass(
@@ -289,15 +289,15 @@ pub fn element_mass(
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["N".into()], &[100.0]).unwrap());
-/// # let ddl = || (vec!["f_x".to_string(), "f_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "r_z".to_string()]);
+/// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "m_z".to_string()], vec!["u_x".to_string(), "u_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::frame;
-/// let (duals, primals) = ddl();
-/// let bloc = assemble_block(
+/// let (duals, primals) = dof_names();
+/// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, Some(&mat),
-///     |geoms, m, s, ke| frame::element_geometric(&geoms[0], 100.0, ke),
+///     |cells, m, s, ke| frame::element_geometric(&cells[0].geom, 100.0, ke),
 /// )?;
-/// let total: f64 = bloc.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+/// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
 /// // It is this matrix's sign that decides the critical load.
 /// assert!(total.abs() < 1e-6);
 /// # Ok::<(), pyrucast::PyrucastError>(())

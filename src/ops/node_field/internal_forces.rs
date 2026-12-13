@@ -71,8 +71,8 @@ use crate::models::ResidualContribution;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// // The form that goes through the **model**: every sub-model brings its own
@@ -173,8 +173,8 @@ impl SubModel {
                         &layout.fespaces,
                         &SubMesh::to_poi1(&layout.fespaces[0].read().submesh()),
                         layout.dual_vars,
-                        |geoms, fe| {
-                            kind.internal_force_element(geoms, &guard, &lay, &mat_guard, &mat, fe)
+                        |cells, fe| {
+                            kind.internal_force_element(cells, &guard, &lay, &mat_guard, &mat, fe)
                         },
                     )?;
                     let mut one = NodeField::empty();

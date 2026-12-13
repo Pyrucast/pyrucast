@@ -261,8 +261,8 @@ fn euler_almansi(h: &Matrix3<f64>) -> Matrix3<f64> {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// // An overall **translation** deforms nothing.
@@ -271,7 +271,7 @@ fn euler_almansi(h: &Matrix3<f64>) -> Matrix3<f64> {
 /// let eps = element_field::deformation(&u, &fes, StrainMeasure::Linear)?;
 /// assert!(eps.get(0)?.read().value(0, 0, "eps_xx")?.abs() < 1e-12);
 /// // A uniform stretch u_x = 0.1·x (λ = 1.1) reads differently in each measure.
-/// # let x = node_field::positions(&maillage, None)?;
+/// # let x = node_field::positions(&mesh, None)?;
 /// let etire = NodeField::from_submesh(&support.get(0)?, vec!["u_x".into(), "u_y".into()])?;
 /// for i in 0..3 {
 ///     let v = x.get(0)?.read().value(n[i].id(), "X")? * 0.1;
@@ -317,7 +317,7 @@ pub(crate) fn deformation_zone(
 ) -> Result<SubElementField> {
     // Everything is settled here, once per zone: the Gauss loop below
     // neither tests nor allocates.
-    kernel::require_field_basis(subfespace, "shape values")?;
+    kernel::require_nodal_basis(subfespace, "deformation")?;
     let space_dim = subfespace.read().space_dim();
     if components.len() != space_dim {
         return Err(PyrucastError::Message(format!(
@@ -399,12 +399,12 @@ where
     M: Fn(&Matrix3<f64>) -> Matrix3<f64> + Sync,
 {
     if subfespace.read().is_axisymmetric() {
-        kernel::nodal_pointwise(subfespace, view, components, names, |geom, g, dofs, out| {
-            point::<true, M>(geom, g, dofs, out, slots, &measure)
+        kernel::nodal_pointwise(subfespace, view, components, names, |cell, g, dofs, out| {
+            point::<true, M>(cell, g, dofs, out, slots, &measure)
         })
     } else {
-        kernel::nodal_pointwise(subfespace, view, components, names, |geom, g, dofs, out| {
-            point::<false, M>(geom, g, dofs, out, slots, &measure)
+        kernel::nodal_pointwise(subfespace, view, components, names, |cell, g, dofs, out| {
+            point::<false, M>(cell, g, dofs, out, slots, &measure)
         })
     }
 }
@@ -415,7 +415,7 @@ where
 /// `AXI` is a constant: the hoop term costs nothing where it does not apply.
 #[inline]
 fn point<const AXI: bool, M>(
-    geom: &kernel::CellGeom,
+    cell: &kernel::KernelCell,
     g: usize,
     dofs: &[f64],
     out: &mut [f64],
@@ -425,10 +425,11 @@ fn point<const AXI: bool, M>(
 where
     M: Fn(&Matrix3<f64>) -> Matrix3<f64>,
 {
+    let geom = &cell.geom;
     let sd = geom.space_dim;
     let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
     let dn_dx = &mut dn_buf[..geom.n_nodes * sd];
-    geom.dn_dx(g, dn_dx)?;
+    cell.dn_dx(g, dn_dx)?;
     let mut h = Matrix3::<f64>::zeros();
     for i in 0..sd {
         for j in 0..sd {
@@ -441,8 +442,7 @@ where
     }
     if AXI {
         // H_θθ = u_r / r, with u_r interpolated at the Gauss point.
-        let mut n_buf = [0.0_f64; MAX_CELL_DOFS];
-        let n = geom.field_n_at_g(g, &mut n_buf);
+        let n = cell.field.n(g);
         let mut u_r = 0.0;
         for k in 0..geom.n_nodes {
             u_r += dofs[k * sd] * n[k];

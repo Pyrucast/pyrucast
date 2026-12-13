@@ -46,7 +46,7 @@ fn closed_form(ei: f64, l: f64) -> [[f64; 4]; 4] {
 }
 
 /// Integrate `∫ EI B''ᵀ B'' dx` over the subspace, straight from the tabulated
-/// reference basis — the Jacobian applied here exactly as `CellGeom` does it.
+/// reference basis — the Jacobian applied here as a formulation would.
 fn integrated(ei: f64, l: f64) -> Result<[[f64; 4]; 4]> {
     let fes = segment(l)?;
     let s = fes.get(0)?.read();
@@ -103,6 +103,7 @@ fn the_field_basis_and_the_geometry_part_company() -> Result<()> {
     assert_eq!(s.shape_count(), 4);
     assert_eq!(s.nodes_per_cell(), 2);
     assert_eq!(s.field_n_at_g(0)?.len(), 4);
+    assert_eq!(s.field_dn_at_g(0)?.len(), 4);
     assert_eq!(s.n_at_g(0)?.len(), 2, "geometry stays Lagrange-1");
     // …and the geometric basis is still a partition of unity.
     let sum: f64 = s.n_at_g(0)?.iter().sum();
@@ -139,8 +140,9 @@ fn a_lagrange_space_refuses_to_produce_a_curvature() -> Result<()> {
     mesh.add_cell(&[a.id(), b.id()])?;
     let fes = FiniteElementSpace::lagrange1(&mesh)?;
     let s = fes.get(0)?.read();
-    // The field basis falls back to the geometric one — identical, as it must be.
+    // The field basis is the geometric one, tabulated all the same.
     assert_eq!(s.field_n_at_g(0)?, s.n_at_g(0)?);
+    assert_eq!(s.field_dn_at_g(0)?, s.dn_at_g(0)?);
     let err = s.field_d2n_at_g(0).unwrap_err().to_string();
     assert!(err.contains("second derivatives"), "message: {err}");
     Ok(())

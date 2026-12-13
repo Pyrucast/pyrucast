@@ -50,13 +50,13 @@ use std::collections::HashMap;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-/// # let champ = |noms: Vec<String>| {
-/// #     NodeField::from_submesh(&support.get(0).unwrap(), noms).unwrap()
+/// # let field = |names: Vec<String>| {
+/// #     NodeField::from_submesh(&support.get(0).unwrap(), names).unwrap()
 /// # };
-/// # let temp = champ(vec!["T".into()]);
+/// # let temp = field(vec!["T".into()]);
 /// # {
 /// #     let mut z = temp.get(0).unwrap().write();
 /// #     z.set_value(n[0].id(), "T", 10.0).unwrap();
@@ -77,9 +77,7 @@ pub fn integral(field: &NodeField, fespace: &FiniteElementSpace, component: &str
         let submesh = sub_h.read().submesh();
         let submesh_g = submesh.read();
         let conn = submesh_g.connectivity();
-        // This integral interpolates the nodal field: it needs a field basis, and
-        // that is a fact of the zone.
-        kernel::require_field_basis(sub_h, "shape values")?;
+        kernel::require_nodal_basis(sub_h, "integral")?;
 
         // Gather this subspace's nodal values for `component` once (serial), so
         // the parallel per-cell kernel does O(1) look-ups and never goes back to
@@ -91,7 +89,8 @@ pub fn integral(field: &NodeField, fespace: &FiniteElementSpace, component: &str
             }
         }
 
-        total += kernel::reduce_cells(sub_h, |geom| {
+        total += kernel::reduce_cells(sub_h, |cell| {
+            let geom = &cell.geom;
             let ids = geom.node_ids();
             // The cell's values, gathered **once**: they do not change from one Gauss
             // point to the next, and hashing them at every point amounted to asking the
@@ -102,8 +101,7 @@ pub fn integral(field: &NodeField, fespace: &FiniteElementSpace, component: &str
             }
             let mut acc = 0.0;
             for g in 0..geom.n_gauss {
-                let mut n_buf = [0.0_f64; MAX_CELL_DOFS];
-                let n = geom.field_n_at_g(g, &mut n_buf); // field shape values N_i(ξ_g)
+                let n = cell.field.n(g); // field shape values N_i(ξ_g)
                 let mut fg = 0.0;
                 for i in 0..geom.n_nodes {
                     fg += cell_vals[i] * n[i];
@@ -139,13 +137,13 @@ pub fn integral(field: &NodeField, fespace: &FiniteElementSpace, component: &str
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-/// # let champ = |noms: Vec<String>| {
-/// #     NodeField::from_submesh(&support.get(0).unwrap(), noms).unwrap()
+/// # let field = |names: Vec<String>| {
+/// #     NodeField::from_submesh(&support.get(0).unwrap(), names).unwrap()
 /// # };
-/// # let temp = champ(vec!["T".into()]);
+/// # let temp = field(vec!["T".into()]);
 /// # {
 /// #     let mut z = temp.get(0).unwrap().write();
 /// #     z.set_value(n[0].id(), "T", 10.0).unwrap();
@@ -171,7 +169,8 @@ pub fn integral_element(field: &ElementField, component: &str) -> Result<f64> {
         };
         found = true;
         let fespace = s.support();
-        total += kernel::reduce_cells(&fespace, |geom| {
+        total += kernel::reduce_cells(&fespace, |cell| {
+            let geom = &cell.geom;
             let mut acc = 0.0;
             for g in 0..geom.n_gauss {
                 acc += s.row(geom.cell, g)[idx] * geom.det_j_w(g);

@@ -114,7 +114,7 @@ impl SubModel {
                     std::slice::from_ref(fespace),
                     &SubMesh::to_poi1(&fespace.read().submesh()),
                     kind.dual_vars(),
-                    |geoms, fe| kind.external_force_element(geoms, &guard, &lay, fe),
+                    |cells, fe| kind.external_force_element(cells, &guard, &lay, fe),
                 )?;
                 let mut one = NodeField::empty();
                 one.add_sub(Handle::new(zone))?;

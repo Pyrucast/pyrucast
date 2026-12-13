@@ -78,14 +78,14 @@ use crate::containers::model::Model;
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::value_vector;
+use crate::models::kernel::{require_nodal_basis, value_vector};
 use crate::models::transfer::{
     coefficient_name, exchange_matrix, jump_name, physics_slice, target_pairs,
 };
 use crate::models::ElementLayout;
 use crate::models::{no_kernel, KernelState};
 use crate::models::{
-    CellGeom, Contribution, CouplingLayout, MatrixKind, MatrixLayout, Physics, SubModelKind,
+    Contribution, CouplingLayout, KernelCell, MatrixKind, MatrixLayout, Physics, SubModelKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -191,6 +191,8 @@ impl InterfaceTransfer {
         variables: Vec<String>,
         tol: f64,
     ) -> Result<Self> {
+        require_nodal_basis(&side_a, "InterfaceTransfer")?;
+        require_nodal_basis(&side_b, "InterfaceTransfer")?;
         let (components, physics) = target_pairs("InterfaceTransfer", target, &variables)?;
         let (mesh_a, mesh_b) = (side_a.read().submesh(), side_b.read().submesh());
         check_conforming_geometry(&mesh_a, &mesh_b, tol)?;
@@ -311,9 +313,9 @@ impl SubModelKind for InterfaceTransfer {
         let a = Self::interp_side(&self.side_a, solution)?;
         let b = Self::interp_side(&self.side_b, solution)?;
         let (plus, moins) = if sur_a { (&a, &b) } else { (&b, &a) };
-        let noms: Vec<String> = self.components.iter().map(|(p, _)| jump_name(p)).collect();
-        let nj = noms.len();
-        let mut out = SubElementField::new(subfespace.clone(), noms)?;
+        let names: Vec<String> = self.components.iter().map(|(p, _)| jump_name(p)).collect();
+        let nj = names.len();
+        let mut out = SubElementField::new(subfespace.clone(), names)?;
         {
             let (p, m) = (plus.read(), moins.read());
             // Both interpolated fields carry **every** component of the solution, in its
@@ -329,17 +331,17 @@ impl SubModelKind for InterfaceTransfer {
             let nm = m.component_count();
             // Both sides are conforming by construction; we prove it once here rather
             // than let the indexing find out.
-            let lignes = p.cell_count() * p.gauss_count();
-            if m.cell_count() * m.gauss_count() != lignes {
+            let rows = p.cell_count() * p.gauss_count();
+            if m.cell_count() * m.gauss_count() != rows {
                 return Err(PyrucastError::Message(format!(
-                    "InterfaceTransfer: the two sides carry {lignes} and {} integration \
+                    "InterfaceTransfer: the two sides carry {rows} and {} integration \
                      point(s) — a jump needs them point for point",
                     m.cell_count() * m.gauss_count()
                 )));
             }
             let (vp, vm) = (p.values(), m.values());
             let dst = out.values_mut();
-            for row in 0..lignes {
+            for row in 0..rows {
                 for v in 0..nj {
                     dst[row * nj + v] =
                         vp[row * np + ip[v] as usize] - vm[row * nm + im[v] as usize];
@@ -359,16 +361,17 @@ impl SubModelKind for InterfaceTransfer {
     /// built `∫h NᵀN`, applied to the jump, without going through a law.
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         jump: &SubElementField,
         lay: &[u32],
         material: &SubElementField,
         mat: &[u32],
         fe: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         value_vector(
-            geom,
+            cell,
             |g, v| {
                 let (jump, h) = (jump.row(geom.cell, g), material.row(geom.cell, g));
                 h[mat[v] as usize] * jump[lay[v] as usize]
@@ -404,7 +407,7 @@ impl SubModelKind for InterfaceTransfer {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         _inputs: &KernelState,
@@ -412,7 +415,7 @@ impl SubModelKind for InterfaceTransfer {
     ) -> Result<()> {
         match kind {
             MatrixKind::Stiffness => {
-                exchange_matrix(&geoms[0], material, &lay.material, 1.0, ke);
+                exchange_matrix(&cells[0], material, &lay.material, 1.0, ke);
                 Ok(())
             }
             kind => Err(no_kernel(self.label(), kind)),
@@ -424,14 +427,14 @@ impl SubModelKind for InterfaceTransfer {
     fn coupling_element(
         &self,
         _kind: MatrixKind,
-        row_geoms: &[CellGeom],
-        _col_geoms: &[CellGeom],
+        row_cells: &[KernelCell],
+        _col_cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
         // The facing cell's shape values are the row cell's: see `exchange_matrix`.
-        exchange_matrix(&row_geoms[0], material, &lay.material, -1.0, ke);
+        exchange_matrix(&row_cells[0], material, &lay.material, -1.0, ke);
         Ok(())
     }
 }

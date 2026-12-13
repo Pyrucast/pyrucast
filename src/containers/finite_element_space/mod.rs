@@ -116,23 +116,25 @@ pub struct SubFiniteElementSpace {
     /// of re-reading the handle per cell.
     axisymmetric: bool,
 
-    // Reference-space tables (invariant under mesh deformation):
+    // Reference-space tables (invariant under mesh deformation). The drivers of
+    // `models::kernel` borrow them whole for the length of a loop; every other
+    // reader goes through the per-point accessors.
     /// Flat `n_g × ref_dim` reference coordinates of the Gauss points.
-    gauss_xi: Vec<f64>,
+    pub(crate) gauss_xi: Vec<f64>,
     /// `n_g` Gauss weights.
-    gauss_w: Vec<f64>,
+    pub(crate) gauss_w: Vec<f64>,
     /// Flat `n_g × n_nodes` values of the **geometric** `N_i(ξ_g)` — the
     /// element's own Lagrange basis, which maps reference to physical space.
-    /// Identical to the field basis for every Lagrange interpolation.
-    n_at_g: Vec<f64>,
+    /// Set by the element type alone: no interpolation changes it.
+    pub(crate) n_at_g: Vec<f64>,
     /// Flat `n_g × n_nodes × ref_dim` values of the geometric `∂N_i/∂ξ_j(ξ_g)`.
-    dn_at_g: Vec<f64>,
-    /// Flat `n_g × shape_count` values of the **field** basis. Empty when it
-    /// coincides with the geometric one (every Lagrange space), so the common
-    /// case costs no memory and the accessor falls back.
-    field_n_at_g: Vec<f64>,
-    /// Flat `n_g × shape_count × ref_dim` field `∂N_i/∂ξ_j(ξ_g)`. Same fallback.
-    field_dn_at_g: Vec<f64>,
+    pub(crate) dn_at_g: Vec<f64>,
+    /// Flat `n_g × shape_count` values of the **field** basis, the one that
+    /// interpolates the unknown: equal to `n_at_g` on a Lagrange space, the four
+    /// cubics under `HERMITE3`, and empty under `MODEL_EMBEDDED`, which has none.
+    pub(crate) field_n_at_g: Vec<f64>,
+    /// Flat `n_g × shape_count × ref_dim` field `∂N_i/∂ξ_j(ξ_g)`, filled likewise.
+    pub(crate) field_dn_at_g: Vec<f64>,
     /// Flat `n_g × shape_count × ref_dim` field `∂²N_i/∂ξ_j²(ξ_g)`. Only the C¹
     /// families fill it; empty otherwise.
     field_d2n_at_g: Vec<f64>,
@@ -236,11 +238,13 @@ impl SubFiniteElementSpace {
             dn_at_g.extend_from_slice(&geometry.dshape_dxi(et, xi)?);
         }
 
-        // The field basis, tabulated only when it differs — a Lagrange space
-        // reads the geometric tables and stores nothing extra.
+        // The field basis, tabulated whatever the interpolation: equal to the
+        // geometric one on a Lagrange space, it is there all the same, so no
+        // reader has to ask. Only `MODEL_EMBEDDED` leaves it empty — it has no
+        // basis, and a copy of the geometric one would be a false answer.
         let (mut field_n_at_g, mut field_dn_at_g, mut field_d2n_at_g) =
             (Vec::new(), Vec::new(), Vec::new());
-        if interpolation != geometry && !interpolation.is_model_embedded() {
+        if !interpolation.is_model_embedded() {
             let count = interpolation.shape_count(et);
             field_n_at_g.reserve(n_g * count);
             field_dn_at_g.reserve(n_g * count * ref_dim);
@@ -636,10 +640,9 @@ impl SubFiniteElementSpace {
     /// **Geometric** `N_i(ξ_g)` for all nodes `i` at the `g`-th Gauss point
     /// (length `nodes_per_cell`) — the basis that maps ξ to x.
     ///
-    /// It is also the *field* basis for every Lagrange space, which is why
-    /// nothing outside a C¹ element has ever had to distinguish the two. Under
-    /// a C¹ interpolation they differ: use
-    /// [`field_n_at_g`](Self::field_n_at_g) to interpolate the unknown.
+    /// It places the points; to interpolate the unknown, read
+    /// [`field_n_at_g`](Self::field_n_at_g). The two are equal on a Lagrange
+    /// space and differ under `HERMITE3`.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -699,11 +702,10 @@ impl SubFiniteElementSpace {
 
     // ── The field basis ─────────────────────────────────────────────────────
     //
-    // Identical to the geometric one for every Lagrange space — the accessors
-    // below then fall back to it, so a caller never has to ask which case it is
-    // in. They part company under a C¹ interpolation, where the field carries
-    // two functions per node and the geometry still one, and they part company
-    // entirely under `MODEL_EMBEDDED`, where there is no field basis to give.
+    // Equal to the geometric one for every Lagrange space, and tabulated all the
+    // same. They part company under a C¹ interpolation, where the field carries
+    // two functions per node and the geometry still one, and entirely under
+    // `MODEL_EMBEDDED`, where there is no field basis to give.
 
     /// The guard the three field accessors share: a `MODEL_EMBEDDED` space has
     /// no field basis, and says so instead of handing back the geometric one.
@@ -774,9 +776,6 @@ impl SubFiniteElementSpace {
     /// ```
     pub fn field_n_at_g(&self, g: usize) -> Result<&[f64]> {
         self.reject_if_model_embedded("shape values")?;
-        if self.field_n_at_g.is_empty() {
-            return self.n_at_g(g);
-        }
         self.check_g(g)?;
         let count = self.shape_count();
         Ok(&self.field_n_at_g[g * count..(g + 1) * count])
@@ -797,10 +796,10 @@ impl SubFiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // The derivatives of the **field**'s shapes — the geometry's as soon as
     /// // the element is isoparametric, distinct otherwise.
-    /// let fes = FiniteElementSpace::lagrange1(&maillage)?;
+    /// let fes = FiniteElementSpace::lagrange1(&mesh)?;
     /// let z = fes.get(0)?;
     /// let z = z.read();
     /// assert_eq!(z.field_dn_at_g(0)?, z.dn_at_g(0)?);
@@ -808,9 +807,6 @@ impl SubFiniteElementSpace {
     /// ```
     pub fn field_dn_at_g(&self, g: usize) -> Result<&[f64]> {
         self.reject_if_model_embedded("reference derivatives")?;
-        if self.field_dn_at_g.is_empty() {
-            return self.dn_at_g(g);
-        }
         self.check_g(g)?;
         let stride = self.shape_count() * self.ref_dim();
         Ok(&self.field_dn_at_g[g * stride..(g + 1) * stride])
@@ -835,13 +831,13 @@ impl SubFiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # sm.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // Only the C¹ families tabulate second derivatives: that is what a
     /// // fourth-order equation, the beam's, demands.
-    /// let hermite = FiniteElementSpace::new(&maillage, Interpolation::Hermite3)?;
+    /// let hermite = FiniteElementSpace::new(&mesh, Interpolation::Hermite3)?;
     /// assert!(hermite.get(0)?.read().field_d2n_at_g(0).is_ok());
     /// // A Lagrange basis has none — and says so.
-    /// let lagrange = FiniteElementSpace::lagrange1(&maillage)?;
+    /// let lagrange = FiniteElementSpace::lagrange1(&mesh)?;
     /// assert!(lagrange.get(0)?.read().field_d2n_at_g(0).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```

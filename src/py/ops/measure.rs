@@ -32,7 +32,9 @@ use pyo3::prelude::*;
 /// - `TypeError` if `field` is a `NodeField` without `fespace`, or neither a
 ///   `NodeField` nor an `ElementField`.
 /// - `RuntimeError` if a `NodeField` does not define `component` at every node
-///   of `fespace`, or if no zone of an `ElementField` carries it.
+///   of `fespace`, if no zone of an `ElementField` carries it, or for a
+///   `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per node
+///   does not interpolate it.
 ///
 /// # Notes
 ///

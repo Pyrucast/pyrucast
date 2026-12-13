@@ -43,12 +43,15 @@
 //! other side. Without shear, the kernels receive no shear compliance at all
 //! (`None`), and `Φ = 0` exactly.
 //!
-//! The interpolation follows `shear` for the **other** operators: the beam's
-//! own kernels read no basis. `HERMITE3` carries the cubic Hermite basis, which
-//! is the exact interpolation when `Φ = 0`, so a distributed load, a gradient or
-//! an integral work on it. With shear the interpolation depends on the material
-//! through `Φ`, so no space can tabulate it, and the space declares
-//! `MODEL_EMBEDDED`.
+//! The interpolation says how the beam interpolates; its own kernels, closed
+//! forms, read no basis. `HERMITE3` carries the cubic Hermite basis, the exact
+//! interpolation when `Φ = 0`. With shear the interpolation depends on the
+//! material through `Φ`, so no space can tabulate it, and the space declares
+//! `MODEL_EMBEDDED`. The generic operators — a distributed load, a gradient, the
+//! integral of a nodal field — take one value per node and refuse both
+//! ([`require_nodal_basis`](crate::models::kernel::require_nodal_basis)): they
+//! work on a Lagrange space over the same mesh, where a distributed load gives
+//! `qL/2` at each node **without** the moments `±qL²/12`.
 //!
 //! ## The bending block
 //!
@@ -80,7 +83,8 @@ use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::{
     frame, frame3d, no_kernel, owned_components, BehaviorRules, BehaviorSubModel, CellGeom,
-    ElementLayout, KernelState, MatrixKind, Physics, StrainOperator, SubModelKind, ZoneLayout,
+    ElementLayout, KernelCell, KernelState, MatrixKind, Physics, StrainOperator, SubModelKind,
+    ZoneLayout,
 };
 use serde::{Deserialize, Serialize};
 
@@ -757,8 +761,7 @@ impl Beam {
     /// # let mesh = Mesh::from_submesh(sm);
     /// let hermite = FiniteElementSpace::new(&mesh, Interpolation::Hermite3)?;
     /// let embedded = FiniteElementSpace::new(&mesh, Interpolation::ModelEmbedded)?;
-    /// // The Hermite basis is Bernoulli's: the other operators (a distributed
-    /// // load, a gradient) use it, and a beam without shear keeps it for them.
+    /// // Without shear, the beam interpolates with the Hermite cubics.
     /// assert!(Beam::new(embedded.get(0)?, false).is_err());
     /// // With shear, the basis depends on the material through Φ: no space
     /// // tabulates it, not even the Hermite one.
@@ -906,27 +909,27 @@ impl SubModelKind for Beam {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
         match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(&geoms[0], material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(&geoms[0], material, lay, ke),
+            (MatrixKind::Stiffness, _) => self.element_stiffness(&cells[0].geom, material, lay, ke),
+            (MatrixKind::Mass, _) => self.element_mass(&cells[0].geom, material, lay, ke),
             // The geometric stiffness reads the axial force.
             (MatrixKind::Geometric, KernelState::State(state)) => {
-                let n = state.row(geoms[0].cell, 0)[lay.state[0] as usize];
+                let n = state.row(cells[0].geom.cell, 0)[lay.state[0] as usize];
                 match self.model {
                     BeamModel::Planar1d => Err(PyrucastError::Message(format!(
                         "{}: a pure-bending beam carries no axial force, so it has no \
                          geometric stiffness — use a 2-D or 3-D configuration",
                         self.label()
                     ))),
-                    BeamModel::Frame2d => frame::element_geometric(&geoms[0], n, ke),
+                    BeamModel::Frame2d => frame::element_geometric(&cells[0].geom, n, ke),
                     BeamModel::Frame3d => {
-                        frame3d::element_geometric(&geoms[0], n, ke);
+                        frame3d::element_geometric(&cells[0].geom, n, ke);
                         Ok(())
                     }
                 }
@@ -950,7 +953,7 @@ impl SubModelKind for Beam {
 
     fn internal_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         stress: &SubElementField,
         lay: &[u32],
         _material: &SubElementField,
@@ -960,7 +963,7 @@ impl SubModelKind for Beam {
         let forces = self.section_count();
         internal_force_into(
             self.model,
-            &geoms[0],
+            &cells[0].geom,
             stress,
             &lay[..forces],
             &lay[forces..],

@@ -68,7 +68,7 @@ pub mod tensor;
 pub mod transfer;
 pub mod truss;
 
-pub use kernel::CellGeom;
+pub use kernel::{CellGeom, KernelCell};
 
 /// The kind of element matrix a physics contributes — the discriminant that
 /// makes the whole assembly pipeline (recipe → scatter → per-kind pattern cache)
@@ -269,7 +269,7 @@ pub struct MatrixLayout {
     /// submesh, differing only by quadrature — for a multi-quadrature element
     /// (a shear-deformable beam, a shell). The primary (index 0) drives the cell
     /// loop and the DOF numbering; [`element_matrix`](SubModelKind::element_matrix)
-    /// receives one [`CellGeom`] per subspace, in this order. The POI1 companion
+    /// receives one [`KernelCell`] per subspace, in this order. The POI1 companion
     /// of the primary's zone gives the block's row **and** column node sequence.
     pub fespaces: Vec<Handle<SubFiniteElementSpace>>,
     /// Row variable names (dual).
@@ -792,10 +792,10 @@ pub trait SubModelKind: Sync {
     /// step) for a consistent tangent. A physics matches on `(kind, inputs)`
     /// and calls its kernel for that matrix.
     ///
-    /// `geoms` holds one [`CellGeom`] per FE subspace of the block's
+    /// `cells` holds one [`KernelCell`] per FE subspace of the block's
     /// [`layout`](Self::layout), in that order: a plain volumetric physics
-    /// reads `geoms[0]`, a multi-quadrature element (a shell) reads each —
-    /// e.g. `geoms[0]` full Gauss for bending, `geoms[1]` reduced for shear.
+    /// reads `cells[0]`, a multi-quadrature element (a shell) reads each —
+    /// e.g. `cells[0]` full Gauss for bending, `cells[1]` reduced for shear.
     ///
     /// `lay` is the answer of `SubModel::element_layout`, resolved once
     /// for the zone: read the material by `lay.material[k]`, **never by name** —
@@ -811,7 +811,7 @@ pub trait SubModelKind: Sync {
     fn element_matrix(
         &self,
         kind: MatrixKind,
-        _geoms: &[CellGeom],
+        _cells: &[KernelCell],
         _material: &SubElementField,
         _lay: &ElementLayout,
         _inputs: &KernelState,
@@ -821,8 +821,8 @@ pub trait SubModelKind: Sync {
     }
 
     /// Local element **coupling** matrix of one facing cell pair — the kernel
-    /// behind [`Contribution::Coupling`]. `row_geoms` describes the cell on the
-    /// row mesh, `col_geoms` the facing cell on the column mesh; `ke` is
+    /// behind [`Contribution::Coupling`]. `row_cells` describes the cell on the
+    /// row mesh, `col_cells` the facing cell on the column mesh; `ke` is
     /// `(row nodes × dual) × (col nodes × primal)`, same node-major layout as
     /// [`element_matrix`](Self::element_matrix).
     ///
@@ -833,8 +833,8 @@ pub trait SubModelKind: Sync {
     fn coupling_element(
         &self,
         _kind: MatrixKind,
-        _row_geoms: &[CellGeom],
-        _col_geoms: &[CellGeom],
+        _row_cells: &[KernelCell],
+        _col_cells: &[KernelCell],
         _material: &SubElementField,
         _lay: &ElementLayout,
         _ke: &mut [f64],
@@ -937,14 +937,14 @@ pub trait SubModelKind: Sync {
     /// Fills `fe` — the cell's local force vector, node-major / variable-minor
     /// (`fe[li * n_dual + di]`, `di` indexing [`dual_vars`](Self::dual_vars)) —
     /// from the cell geometry and the `stress` (the [`BehaviorSubModel::integrate_point`]
-    /// output) borrowed in place. `geoms` holds one [`CellGeom`] per FE subspace
+    /// output) borrowed in place. `cells` holds one [`KernelCell`] per FE subspace
     /// of the stiffness [`layout`](Self::layout), in that order.
     ///
     /// Default: errors — only a physics whose stiffness is among its
     /// [`matrices`](Self::matrices) is asked, and each of them writes its own.
     fn internal_force_element(
         &self,
-        _geoms: &[CellGeom],
+        _cells: &[KernelCell],
         _stress: &SubElementField,
         _lay: &[u32],
         _material: &SubElementField,
@@ -1085,7 +1085,7 @@ pub trait SubModelKind: Sync {
     /// reaches it.
     fn external_force_element(
         &self,
-        _geoms: &[CellGeom],
+        _cells: &[KernelCell],
         _material: &SubElementField,
         _lay: &ElementLayout,
         _fe: &mut [f64],
@@ -1935,7 +1935,7 @@ macro_rules! physics_operator {
             use super::*;
 
             #[doc = $py_doc]
-            #[doc = "\n\n# Parameters\n\n- `fespace`: the FE space; one sub-model per subspace.\n- `kinematics`: `\"plane_stress\"`, `\"plane_strain\"` or `\"axisymmetric\"` on a\n  2-D space, `\"full_3d\"` (also `\"solid\"`) on a 3-D one. `\"axisymmetric\"`\n  requires a geometry built with `Coords.axisymmetric()`.\n- `strain_measure`: the strain the law reads: `\"linear\"` (small strains, the\n  default), `\"green_lagrange\"` (large rotations) or `\"hencky\"` (large plastic\n  strains); the stress it writes is the dual, named after it (`sigma_*`,\n  `S_*`, `T_*`).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`; the material is\nsupplied at assembly and integration time.\n\n# Raises\n\n- `ValueError` for an unknown `kinematics` or `strain_measure`.\n- `RuntimeError` if `kinematics` does not match the dimension of the space,\n  if `\"axisymmetric\"` meets a geometry that is not, or for a measure that is\n  not a strain a law reads (`\"gradient\"`, `\"jacobian\"`, …)."]
+            #[doc = "\n\n# Parameters\n\n- `fespace`: the FE space; one sub-model per subspace.\n- `kinematics`: `\"plane_stress\"`, `\"plane_strain\"` or `\"axisymmetric\"` on a\n  2-D space, `\"full_3d\"` (also `\"solid\"`) on a 3-D one. `\"axisymmetric\"`\n  requires a geometry built with `Coords.axisymmetric()`.\n- `strain_measure`: the strain the law reads: `\"linear\"` (small strains, the\n  default), `\"green_lagrange\"` (large rotations) or `\"hencky\"` (large plastic\n  strains); the stress it writes is the dual, named after it (`sigma_*`,\n  `S_*`, `T_*`).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`; the material is\nsupplied at assembly and integration time.\n\n# Raises\n\n- `ValueError` for an unknown `kinematics` or `strain_measure`.\n- `RuntimeError` if `kinematics` does not match the dimension of the space,\n  if `\"axisymmetric\"` meets a geometry that is not, for a measure that is not\n  a strain a law reads (`\"gradient\"`, `\"jacobian\"`, …), or on a\n  `MODEL_EMBEDDED` subspace."]
             #[cfg_attr(feature = "stub-gen", ::pyo3_stub_gen::derive::gen_stub_pyfunction)]
             #[::pyo3::pyfunction]
             #[pyo3(signature = (

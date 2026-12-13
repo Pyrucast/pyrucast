@@ -113,7 +113,7 @@ l'ordre des DDL rend consécutives les colonnes d'un même nœud — ce que
 `NodesThenVars` vise, et que l'assembleur **vérifie** plutôt que de le supposer —
 une case de base suffit pour toutes les variables primales de ce nœud.
 
-Le noyau élémentaire reçoit **un `CellGeom` par espace EF** du bloc : un seul
+Le noyau élémentaire reçoit **une `KernelCell` par espace EF** du bloc : une seule
 pour une physique de continuum, plusieurs — partageant un maillage, ne différant
 que par la quadrature — pour un élément **multi-quadrature** (la coque épaisse de
 Reissner-Mindlin : membrane et flexion en quadrature complète, cisaillement

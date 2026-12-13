@@ -28,10 +28,10 @@ use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::{Model, SubModel};
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::{value_vector, MAX_CELL_DOFS};
+use crate::models::kernel::{require_nodal_basis, value_vector};
 use crate::models::tensor::dual_name;
 use crate::models::transfer::{owner_physics, physics_slice};
-use crate::models::{CellGeom, ElementLayout, Load, Physics, SubModelKind};
+use crate::models::{ElementLayout, KernelCell, Load, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
 /// The material component carrying the density of a distributed load, named
@@ -122,24 +122,24 @@ impl Flux {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
     /// # let zone = fes.get(0).unwrap();
-    /// # let cible = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// assert!(Flux::new(zone.clone(), &cible, "q").is_ok());
+    /// # let target = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+    /// assert!(Flux::new(zone.clone(), &target, "q").is_ok());
     /// // An empty dual row designates nothing: refused at construction.
-    /// assert!(Flux::new(zone.clone(), &cible, "").is_err());
+    /// assert!(Flux::new(zone.clone(), &target, "").is_err());
     /// // A row the target does not assemble either: that is the whole point
     /// // of receiving the loaded model.
-    /// assert!(Flux::new(zone.clone(), &cible, "f_x").is_err());
+    /// assert!(Flux::new(zone.clone(), &target, "f_x").is_err());
     /// // A formulation owning its own interpolation (a beam) cannot receive a
     /// // consistent load from here: it alone knows its shape functions. Settled
     /// // at construction, not at the Gauss point.
     /// # use pyrucast::atoms::Interpolation;
-    /// let poutre = FiniteElementSpace::new(&maillage, Interpolation::ModelEmbedded).unwrap();
-    /// assert!(Flux::new(poutre.get(0).unwrap(), &cible, "q").is_err());
+    /// let beam = FiniteElementSpace::new(&mesh, Interpolation::ModelEmbedded).unwrap();
+    /// assert!(Flux::new(beam.get(0).unwrap(), &target, "q").is_err());
     /// // The normal mode feeds displacement rows, which a thermal target lacks.
-    /// assert!(Flux::new(zone, &cible, "n").is_err());
+    /// assert!(Flux::new(zone, &target, "n").is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(fespace: Handle<SubFiniteElementSpace>, target: &Model, dual: &str) -> Result<Self> {
@@ -187,11 +187,10 @@ impl Flux {
                 target.dual_vars()
             ))
         })?;
-        // A distributed load weights by the **field's** shape functions: it needs
-        // one, and that is a fact of the zone, settled here once and for all rather
-        // than at every Gauss point. A formulation owning its own interpolation (a
-        // `ModelEmbedded` beam) must supply its consistent load itself.
-        crate::models::kernel::require_field_basis(&fespace, "shape values")?;
+        // A distributed load weights by the field's shape functions, one value per
+        // node. A beam interpolates otherwise (`HERMITE3`, `MODEL_EMBEDDED`): its
+        // consistent load, moments included, is its own formulation's.
+        require_nodal_basis(&fespace, "Flux")?;
         Ok(Self {
             fespace,
             dual: dual.to_string(),
@@ -235,20 +234,18 @@ impl SubModelKind for Flux {
     /// by the shape functions rather than split evenly.
     fn external_force_element(
         &self,
-        geoms: &[CellGeom],
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         fe: &mut [f64],
     ) -> Result<()> {
-        let geom = &geoms[0];
+        let cell = &cells[0];
+        let geom = &cell.geom;
         let phi = lay.material[0] as usize;
         if !self.normal_rows.is_empty() {
-            return normal_load(geom, material, phi, fe);
+            return normal_load(cell, material, phi, fe);
         }
-        // On a C¹ basis (a Bernoulli beam) the field's basis is not the geometric
-        // one: it is the basis that carries the nodal moments of a distributed
-        // load, and the one `value_vector` integrates against.
-        value_vector(geom, |g, _| material.row(geom.cell, g)[phi], fe);
+        value_vector(cell, |g, _| material.row(geom.cell, g)[phi], fe);
         Ok(())
     }
 
@@ -279,13 +276,13 @@ impl SubModelKind for Flux {
 /// cross product of the two tangents on a face — so the load follows whatever
 /// geometry is active.
 fn normal_load(
-    geom: &CellGeom,
+    cell: &KernelCell,
     material: &SubElementField,
     phi: usize,
     fe: &mut [f64],
 ) -> Result<()> {
+    let geom = &cell.geom;
     let d = geom.space_dim;
-    let mut shape_buf = [0.0_f64; MAX_CELL_DOFS];
     let mut normal = [0.0_f64; 3];
     for g in 0..geom.n_gauss {
         let w = geom.det_j_w(g) * material.row(geom.cell, g)[phi];
@@ -293,7 +290,7 @@ fn normal_load(
             continue;
         }
         geom.normal(g, &mut normal[..d])?;
-        let shape = geom.field_n_at_g(g, &mut shape_buf);
+        let shape = cell.field.n(g);
         for i in 0..geom.n_nodes {
             for a in 0..d {
                 fe[i * d + a] += shape[i] * normal[a] * w;
@@ -332,11 +329,11 @@ crate::physics_operator! {
     /// // A load distributed over the thermal model it feeds: that model owns the
     /// // "q" row, and gives its kind.
     /// let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let charge = model::flux(&fes, &conduction, "q")?;
-    /// assert_eq!(charge.dual_vars(), vec!["q".to_string()]);
-    /// assert!(charge.primal_vars().is_empty());
+    /// let load = model::flux(&fes, &conduction, "q")?;
+    /// assert_eq!(load.dual_vars(), vec!["q".to_string()]);
+    /// assert!(load.primal_vars().is_empty());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn flux(fespace, target, dual: &str) via SubModel::flux;
-    python: "A distributed load: the consistent nodal forces `∫ φ N dΓ` of a density.\n\nIt brings no unknown and writes into the dual row of another physics, which\ngives it its kind and attests that the row is assembled by someone. Material:\n`phi_<dual>` — the density, uniform or varying per Gauss point. Its derivative\nwith respect to the solution is taken as **zero**: it feeds no matrix, only\nthe right-hand side, read by `pyrucast.node_field.external_forces`.\n\n# Parameters\n\n- `fespace`: the FE space the density lives on.\n- `target`: the model it loads.\n- `dual`: the dual row of `target` to load (`\"q\"` for a heat source, `\"f_x\"`\n  for a traction). The row `\"n\"` is the **normal** mode, a pressure: `phi_n`\n  acts along the normal of the cell, `∫ φ n N dΓ`, into every displacement\n  row of `target`. The normal is that of the active configuration — on a\n  configuration laid at `X + u` (`pyrucast.coords.displace_from`), the load\n  follows the wall. For a contour travelled counter-clockwise the normal of a\n  segment points out of the material: a pressure `p` pushing on the wall is\n  then `phi_n = -p`.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if `dual` is not a dual row of `target`."
+    python: "A distributed load: the consistent nodal forces `∫ φ N dΓ` of a density.\n\nIt brings no unknown and writes into the dual row of another physics, which\ngives it its kind and attests that the row is assembled by someone. Material:\n`phi_<dual>` — the density, uniform or varying per Gauss point. Its derivative\nwith respect to the solution is taken as **zero**: it feeds no matrix, only\nthe right-hand side, read by `pyrucast.node_field.external_forces`.\n\n# Parameters\n\n- `fespace`: the FE space the density lives on.\n- `target`: the model it loads.\n- `dual`: the dual row of `target` to load (`\"q\"` for a heat source, `\"f_x\"`\n  for a traction). The row `\"n\"` is the **normal** mode, a pressure: `phi_n`\n  acts along the normal of the cell, `∫ φ n N dΓ`, into every displacement\n  row of `target`. The normal is that of the active configuration — on a\n  configuration laid at `X + u` (`pyrucast.coords.displace_from`), the load\n  follows the wall. For a contour travelled counter-clockwise the normal of a\n  segment points out of the material: a pressure `p` pushing on the wall is\n  then `phi_n = -p`.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if `dual` is not a dual row of `target`, or on a\n`HERMITE3` or `MODEL_EMBEDDED` subspace: a beam carries its distributed load in\nits own formulation. A Lagrange space on the same mesh gives the nodal forces\nonly, `qL/2`, without the moments `±qL²/12`."
 }
