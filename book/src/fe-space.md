@@ -695,5 +695,6 @@ Le reste de l'API sert les physiques :
   premier besoin ; `KernelCell::dn_dx` et `CellGeom::det_j_w` calculent
   \\( \partial N_i/\partial x_a \\) et \\( |J|\\,w_g \\) dans des tampons sur la
   pile (neuf nombres au plus pour \\( J \\), \\( G \\) ou leur inverse).
-  `CellGeom::det_j_w` est le seul endroit où se décide la mesure, facteur
-  \\( 2\pi r \\) compris.
+  `KernelCell::dn_dx` rend aussi ce poids : elle a déjà calculé \\( J \\) et
+  \\( \det G \\). La mesure, facteur \\( 2\pi r \\) compris, se décide au même
+  endroit pour les deux.

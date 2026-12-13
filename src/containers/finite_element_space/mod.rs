@@ -1428,7 +1428,8 @@ fn det_small(m: &[f64], n: usize) -> f64 {
 /// sliver down to an aspect ratio of about `1e-6`.
 const SINGULAR_RATIO: f64 = 1e-12;
 
-/// Invert a small (1×1, 2×2, 3×3) row-major square matrix.
+/// Invert a small (1×1, 2×2, 3×3) row-major square matrix, and return its
+/// determinant.
 ///
 /// Returns an error if the matrix is (numerically) singular. Singularity is
 /// judged **relative to the matrix's own magnitude**: a determinant is
@@ -1436,20 +1437,19 @@ const SINGULAR_RATIO: f64 = 1e-12;
 /// reject sound Gram matrices for the sole crime of being written in a small
 /// unit — a half-millimetre hexahedron whose coordinates are in metres has
 /// `det(JᵀJ) ≈ 1e-21` and is not degenerate for it.
-fn inverse_small(m: &[f64], n: usize, inv: &mut [f64; MAX_JACOBIAN]) -> Result<()> {
-    let det = det_small(m, n);
+fn inverse_small(m: &[f64], n: usize, inv: &mut [f64; MAX_JACOBIAN]) -> Result<f64> {
+    let d = det_small(m, n);
     // The largest entry is the scale of the matrix; the determinant of a sound
     // one cannot fall far below its `n`-th power. Written as a negated `>` so
     // that a NaN determinant — and a matrix of zeros, whose scale is nil — is
     // rejected too.
     let scale = m[..n * n].iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
-    let sound = det.abs() > SINGULAR_RATIO * scale.powi(n as i32);
+    let sound = d.abs() > SINGULAR_RATIO * scale.powi(n as i32);
     if !sound {
         return Err(PyrucastError::Message(
             "inverse_small: singular matrix".into(),
         ));
     }
-    let d = det;
     match n {
         1 => inv[0] = 1.0 / m[0],
         2 => {
@@ -1471,10 +1471,11 @@ fn inverse_small(m: &[f64], n: usize, inv: &mut [f64; MAX_JACOBIAN]) -> Result<(
         }
         _ => unreachable!(),
     }
-    Ok(())
+    Ok(d)
 }
 
-/// Compute `dN_i/dx_a` from the Jacobian and reference derivatives.
+/// Compute `dN_i/dx_a` from the Jacobian and reference derivatives, and return
+/// the [`jacobian_measure`]: the inversion has already computed `det(JᵀJ)`.
 ///
 /// Uses the unified formula `M = J · (JᵀJ)⁻¹`, which collapses to
 /// `J⁻ᵀ` when `J` is square. Output layout: `[i * space_dim + a]`.
@@ -1485,11 +1486,11 @@ pub(crate) fn build_dn_dx(
     ref_dim: usize,
     n_nodes: usize,
     out: &mut [f64],
-) -> Result<()> {
+) -> Result<f64> {
     let mut g = [0.0_f64; MAX_JACOBIAN];
     gram_matrix(jac, space_dim, ref_dim, &mut g);
     let mut g_inv = [0.0_f64; MAX_JACOBIAN];
-    inverse_small(&g, ref_dim, &mut g_inv)?;
+    let det = inverse_small(&g, ref_dim, &mut g_inv)?;
 
     // M[a*ref_dim + l] = Σ_k J[a*ref_dim + k] · G_inv[k*ref_dim + l]
     let mut m = [0.0_f64; MAX_JACOBIAN];
@@ -1513,7 +1514,7 @@ pub(crate) fn build_dn_dx(
             out[i * space_dim + a] = s;
         }
     }
-    Ok(())
+    Ok(det.sqrt())
 }
 
 // ─── Unit tests ────────────────────────────────────────────────────────────
@@ -2200,7 +2201,8 @@ mod tests {
         let jac = [h, 0.0, 0.0, 0.0, h, 0.0, 0.0, 0.0, h];
         let dn_dxi = [1.0, 0.0, 0.0];
         let mut out = [0.0; 3];
-        build_dn_dx(&jac, &dn_dxi, 3, 3, 1, &mut out).unwrap();
+        let measure = build_dn_dx(&jac, &dn_dxi, 3, 3, 1, &mut out).unwrap();
+        assert_eq!(measure, jacobian_measure(&jac, 3, 3));
         assert!((out[0] - 1.0 / h).abs() < 1e-9 / h, "dN/dx = {out:?}");
         assert!(out[1].abs() < 1e-9 / h);
         assert!(out[2].abs() < 1e-9 / h);

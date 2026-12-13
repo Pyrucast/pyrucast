@@ -22,10 +22,11 @@
 //!
 //! # Integration measure
 //!
-//! Every kernel takes its quadrature weight from [`CellGeom::det_j_w`], which is
-//! therefore the **single place** the geometric measure is decided. On an
-//! [axisymmetric](crate::coords::Coords::axisymmetric) geometry it
-//! returns `2πr |J| w` instead of `|J| w`, so stiffness, mass, conductivity,
+//! Every kernel takes its quadrature weight from [`CellGeom::det_j_w`], or from
+//! [`KernelCell::dn_dx`], which returns the same one with the gradients. The
+//! geometric measure is decided in a **single place** for both: on an
+//! [axisymmetric](crate::coords::Coords::axisymmetric) geometry the weight
+//! is `2πr |J| w` instead of `|J| w`, so stiffness, mass, conductivity,
 //! distributed flux, volumes and internal forces all integrate over the full
 //! ring with no per-physics change. What a physics *does* own is its operator:
 //! only mechanics gains a term (the hoop strain `ε_θθ = u_r / r`), which is why
@@ -994,6 +995,9 @@ impl<'a> CellGeom<'a> {
     /// internal forces, on the body and on its boundary alike — integrates over
     /// the full ring without its kernel knowing.
     ///
+    /// A kernel that also needs the gradients takes the weight from
+    /// [`KernelCell::dn_dx`], which returns it.
+    ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
@@ -1037,8 +1041,15 @@ impl<'a> CellGeom<'a> {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn det_j_w(&self, g: usize) -> f64 {
-        let jac = self.jacobian(g);
-        let w = jacobian_measure(&jac, self.space_dim, self.zone.ref_dim) * self.zone.weights[g];
+        self.weight(
+            g,
+            jacobian_measure(&self.jacobian(g), self.space_dim, self.zone.ref_dim),
+        )
+    }
+
+    /// The integration weight of Gauss point `g`, whose `|J|` is `measure`.
+    fn weight(&self, g: usize, measure: f64) -> f64 {
+        let w = measure * self.zone.weights[g];
         // One predictable branch on a per-subspace constant: the Cartesian path
         // returns here having paid nothing else.
         if !self.axisymmetric {
@@ -1098,6 +1109,13 @@ impl<'a> KernelCell<'a> {
     /// `[i * space_dim + a]`: the basis' `∂N_i/∂ξ_k` carried to `x` by the
     /// geometry's Jacobian.
     ///
+    /// Returns the integration weight of the point, [`CellGeom::det_j_w`]: the
+    /// gradients already cost its Jacobian and its determinant.
+    ///
+    /// # Errors
+    ///
+    /// A degenerate cell, whose Jacobian has no inverse.
+    ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
@@ -1134,22 +1152,24 @@ impl<'a> KernelCell<'a> {
     ///     // The B matrix, written into a caller's buffer: at the Gauss point,
     ///     // an allocation costs more than the algebra it carries.
     ///     let mut b = [0.0_f64; 6];
-    ///     cell.dn_dx(0, &mut b)?;
+    ///     let w = cell.dn_dx(0, &mut b)?;
     ///     assert!((b[0] + b[2] + b[4]).abs() < 1e-12);
+    ///     assert_eq!(w, cell.geom.det_j_w(0));
     ///     Ok(())
     /// })?;
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn dn_dx(&self, g: usize, out: &mut [f64]) -> Result<()> {
+    pub fn dn_dx(&self, g: usize, out: &mut [f64]) -> Result<f64> {
         let geom = &self.geom;
-        build_dn_dx(
+        let measure = build_dn_dx(
             &geom.jacobian(g),
             self.field.dn(g),
             geom.space_dim,
             geom.zone.ref_dim,
             geom.n_nodes,
             out,
-        )
+        )?;
+        Ok(geom.weight(g, measure))
     }
 }
 
@@ -1373,8 +1393,7 @@ pub fn gradient_matrix(
     let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
     for g in 0..geom.n_gauss {
         let dn = &mut dn_buf[..n * d]; // [i * d + a]
-        cell.dn_dx(g, dn)?;
-        let w = geom.det_j_w(g);
+        let w = cell.dn_dx(g, dn)?;
         match k(g)? {
             GradientCoefficient::Scalar(k) => {
                 for i in 0..n {
@@ -1450,8 +1469,7 @@ pub fn gradient_vector(
     let mut q_g = [0.0_f64; 3];
     for g in 0..geom.n_gauss {
         let dn = &mut dn_buf[..n * d]; // [i * d + a]
-        cell.dn_dx(g, dn)?;
-        let w = geom.det_j_w(g);
+        let w = cell.dn_dx(g, dn)?;
         for (a, q_a) in q_g[..d].iter_mut().enumerate() {
             *q_a = q(g, a);
         }
@@ -3381,6 +3399,16 @@ mod tests {
             (revolved - expected).abs() < 1e-10,
             "revolved volume {revolved} ≠ {expected}"
         );
+
+        // `dn_dx` returns the same weight, revolution included.
+        reduce_cells(&one_quad(1.0, 2.0, true), |cell| {
+            let mut dn = [0.0_f64; 8];
+            for g in 0..cell.geom.n_gauss {
+                assert_eq!(cell.dn_dx(g, &mut dn)?, cell.geom.det_j_w(g));
+            }
+            Ok(0.0)
+        })
+        .unwrap();
     }
 
     /// Gauss points sit strictly inside the cell, so a cell **touching the axis**

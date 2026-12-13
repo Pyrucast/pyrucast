@@ -878,7 +878,7 @@ impl Continuum {
             } else {
                 None
             };
-            cell.dn_dx(g, &mut dn_buf[..n_nodes * space_dim])?;
+            let w = cell.dn_dx(g, &mut dn_buf[..n_nodes * space_dim])?;
             b_matrix_into(
                 &dn_buf[..n_nodes * space_dim],
                 n_nodes,
@@ -894,13 +894,12 @@ impl Continuum {
             for r in 0..v {
                 for c in 0..dofs {
                     let mut acc = 0.0;
-                    for w in 0..v {
-                        acc += d[r][w] * b[w][c];
+                    for vv in 0..v {
+                        acc += d[r][vv] * b[vv][c];
                     }
                     db[r][c] = acc;
                 }
             }
-            let w = geom.det_j_w(g);
             for r in 0..dofs {
                 for c in 0..dofs {
                     let mut acc = 0.0;

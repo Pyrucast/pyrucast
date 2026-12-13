@@ -372,7 +372,7 @@ le champ.
 |---|---|
 | `cell.geom.det_j_w(g)`, `x_at_g`, `radius`, `normal`, `node_coord`… | la géométrie de la maille (`CellGeom`) |
 | `cell.field.n(g)` | `N` de l'inconnue au point `g` (`FieldBasis`) : une tranche empruntée à la table de la zone |
-| `cell.dn_dx(g, dn)` | `∂N/∂x` de l'inconnue : la seule opération qui croise les deux, `J` venant de la géométrie et `∂N/∂ξ` de l'inconnue |
+| `cell.dn_dx(g, dn)` | `∂N/∂x` de l'inconnue : la seule opération qui croise les deux, `J` venant de la géométrie et `∂N/∂ξ` de l'inconnue. Rend aussi le poids `det_j_w(g)`, dont elle a déjà calculé le jacobien |
 
 Une fonction qui ne lit que la géométrie prend `&CellGeom` : le repère d'une
 coque, la longueur d'une poutre, la loi en un point de Gauss. Son type dit alors
