@@ -44,7 +44,7 @@ use crate::models::kernel::{
     MAX_CELL_NODES,
 };
 use crate::models::owned_components;
-use crate::models::{no_kernel, KernelState, MatrixKind};
+use crate::models::MatrixKind;
 use crate::models::{ElementLayout, KernelCell, MatrixLayout, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
@@ -215,43 +215,31 @@ impl SubModelKind for AcousticFluid {
         }
     }
 
-    fn element_matrix(
+    /// `K_ij = Σ_g N_i N_j |J|_g w_g/(ρc²)` on `p` alone.
+    fn element_stiffness(
         &self,
-        kind: MatrixKind,
         cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
-        inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
-        match (kind, inputs) {
-            // `K_ij = Σ_g N_i N_j |J|_g w_g/(ρc²)` on `p` alone.
-            (MatrixKind::Stiffness, _) => {
-                let cell = &cells[0];
-                let geom = &cell.geom;
-                let (rho, c) = (
-                    lay.material[RHO] as usize,
-                    lay.material[SOUND_SPEED] as usize,
-                );
-                value_matrix(
-                    cell,
-                    |g| {
-                        let row = material.row(geom.cell, g);
-                        1.0 / (row[rho] * row[c] * row[c])
-                    },
-                    ke,
-                );
-                Ok(())
-            }
-            (MatrixKind::Mass, _) => self.element_mass(cells, material, lay, ke),
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
+        let cell = &cells[0];
+        let geom = &cell.geom;
+        let (rho, c) = (
+            lay.material[RHO] as usize,
+            lay.material[SOUND_SPEED] as usize,
+        );
+        value_matrix(
+            cell,
+            |g| {
+                let row = material.row(geom.cell, g);
+                1.0 / (row[rho] * row[c] * row[c])
+            },
+            ke,
+        );
+        Ok(())
     }
-}
 
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, those
-/// too long to write in its `match`.
-impl AcousticFluid {
     /// `M = [[0, Q₀/c²], [Q₀/c², −ρH]]` on `(p, φ)`, node-major
     /// (`ke[(2i+v)·2n + 2j+w]`). Fails only on a degenerate cell, whose shape
     /// gradients do not exist.

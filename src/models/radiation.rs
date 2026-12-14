@@ -67,8 +67,8 @@ use crate::models::kernel::{require_nodal_basis, value_matrix, value_vector};
 use crate::models::owned_components;
 use crate::models::transfer::component_of;
 use crate::models::ElementLayout;
+use crate::models::MatrixKind;
 use crate::models::ZoneLayout;
-use crate::models::{no_kernel, KernelState, MatrixKind};
 use crate::models::{
     BehaviorRules, BehaviorSubModel, CellGeom, KernelCell, Physics, StrainOperator, SubModelKind,
 };
@@ -269,63 +269,39 @@ impl SubModelKind for Radiation {
         &[MatrixKind::Stiffness, MatrixKind::Tangent]
     }
 
-    fn element_matrix(
+    /// The **linearised** radiative film, about the far-field temperature:
+    /// `h_r = 4σεT_∞³`, a constant. See the module docs for why the
+    /// linearisation is taken there rather than at the current state.
+    fn element_stiffness(
         &self,
-        kind: MatrixKind,
         cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
-        inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
-        match (kind, inputs) {
-            // The **linearised** radiative film, about the far-field
-            // temperature: `h_r = 4σεT_∞³`, a constant. See the module docs for
-            // why the linearisation is taken there rather than at the current
-            // state.
-            (MatrixKind::Stiffness, _) => {
-                let cell = &cells[0];
-                let geom = &cell.geom;
-                value_matrix(
-                    cell,
-                    |g| {
-                        // `emis`, `T_inf`, and the Stefan-Boltzmann constant when
-                        // it was supplied — all by index, exactly as
-                        // `integrate_point` reads them.
-                        let row = material.row(geom.cell, g);
-                        let sigma = match lay.optional_material[0] {
-                            ABSENT_COMPONENT => STEFAN_BOLTZMANN,
-                            i => row[i as usize],
-                        };
-                        let emissivity = row[lay.material[0] as usize];
-                        let t_inf = row[lay.material[1] as usize];
-                        4.0 * sigma * emissivity * t_inf.powi(3)
-                    },
-                    ke,
-                );
-                Ok(())
-            }
-            (
-                MatrixKind::Tangent,
-                KernelState::Behavior {
-                    lay: zone,
-                    start,
-                    end,
-                    dt,
-                },
-            ) => self.element_tangent(cells, zone, start, end, material, *dt, ke),
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
+        let cell = &cells[0];
+        let geom = &cell.geom;
+        value_matrix(
+            cell,
+            |g| {
+                // `emis`, `T_inf`, and the Stefan-Boltzmann constant when
+                // it was supplied — all by index, exactly as
+                // `integrate_point` reads them.
+                let row = material.row(geom.cell, g);
+                let sigma = match lay.optional_material[0] {
+                    ABSENT_COMPONENT => STEFAN_BOLTZMANN,
+                    i => row[i as usize],
+                };
+                let emissivity = row[lay.material[0] as usize];
+                let t_inf = row[lay.material[1] as usize];
+                4.0 * sigma * emissivity * t_inf.powi(3)
+            },
+            ke,
+        );
+        Ok(())
     }
-}
 
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, those
-/// too long to write in its `match`.
-impl Radiation {
     /// The consistent tangent `4σεT³ ∫ N_i N_j`, evaluated point by point.
-    // A tangent reads the geometry, both layouts, both states, the
-    // material and the step.
-    #[allow(clippy::too_many_arguments)]
     fn element_tangent(
         &self,
         cells: &[KernelCell],
@@ -406,7 +382,7 @@ impl BehaviorSubModel for Radiation {
     }
 
     /// `4σεT³` at the point — the real nonlinearity, evaluated at the current
-    /// temperature. `element_matrix` gives its **linearisation** around `T_∞`,
+    /// temperature. `element_stiffness` gives its **linearisation** around `T_∞`,
     /// which stays a constant operator; see the module's documentation.
     fn tangent_point(
         &self,

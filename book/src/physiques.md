@@ -174,7 +174,8 @@ Une physique est un `struct` de `src/models/` qui implémente le trait
 `SubModelKind` : ses variables (`primal_vars`, `dual_vars`), ses tags
 (`physics`), son nom (`label`), son sous-espace (`fespace`, où elle lit aussi
 son matériau), ses composantes matériau requises et facultatives, et les
-matrices qu'elle calcule maille par maille (`matrices`, `element_matrix`). Deux
+matrices qu'elle calcule maille par maille (`matrices`, et un noyau par genre :
+`element_stiffness`, `element_mass`…). Deux
 méthodes disent le reste :
 
 - `as_behavior()` rend sa loi au point (trait `BehaviorSubModel`), pour une

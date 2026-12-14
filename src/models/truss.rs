@@ -31,7 +31,6 @@ use crate::handle::Handle;
 use crate::models::owned_components;
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::ZoneLayout;
-use crate::models::{no_kernel, KernelState};
 use crate::models::{
     BehaviorRules, BehaviorSubModel, CellGeom, KernelCell, Physics, StrainOperator, SubModelKind,
 };
@@ -319,29 +318,16 @@ impl SubModelKind for Truss {
         ]
     }
 
-    fn element_matrix(
+    fn element_stiffness(
         &self,
-        kind: MatrixKind,
         cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
-        inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
-        match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => element_stiffness(&cells[0].geom, material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(cells, material, lay, ke),
-            (MatrixKind::Geometric, KernelState::State(state)) => {
-                self.element_geometric(cells, material, lay, state, ke)
-            }
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
+        element_stiffness(&cells[0].geom, material, lay, ke)
     }
-}
 
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, those
-/// too long to write in its `match`.
-impl Truss {
     fn element_mass(
         &self,
         cells: &[KernelCell],
@@ -355,12 +341,11 @@ impl Truss {
     fn element_geometric(
         &self,
         cells: &[KernelCell],
-        _material: &SubElementField,
+        stress: &SubElementField,
         lay: &ElementLayout,
-        state: &SubElementField,
         ke: &mut [f64],
     ) -> Result<()> {
-        element_geometric(&cells[0].geom, state, lay, ke)
+        element_geometric(&cells[0].geom, stress, lay, ke)
     }
 }
 

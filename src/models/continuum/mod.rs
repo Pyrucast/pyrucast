@@ -45,8 +45,8 @@ use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::tensor::{voigt_names, Kinematics};
 use crate::models::{
-    no_kernel, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelCell, KernelState,
-    MatrixKind, MatrixLayout, Physics, StrainOperator, SubModelKind, TangentSource, ZoneLayout,
+    BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelCell, MatrixKind, MatrixLayout,
+    Physics, StrainOperator, SubModelKind, TangentSource, ZoneLayout,
 };
 use crate::named::Named;
 use crate::ops::element_field::StrainMeasure;
@@ -477,381 +477,6 @@ impl Continuum {
         voigt_names(prefix, self.space_dim())
     }
 
-    /// Element kernel: local stiffness `K_e = Σ_g (Bᵀ D B) |J| w` of one cell,
-    /// written into `ke` (flat row-major, side `space_dim·n_nodes`, **node-major
-    /// / component-minor** dof order `dof = node·space_dim + component`). Pure
-    /// and sequential — driven in parallel by
-    /// [`crate::models::kernel::assemble_block`]. Law-independent: it is the
-    /// iteration operator of every law, the elastic stiffness.
-    ///
-    /// `D` is built at **every** Gauss point from that point's material: a
-    /// material field may vary inside a cell — moduli depending on the
-    /// temperature at the point, a heterogeneous `E(x)` — and the stiffness
-    /// integrates what the field holds, as the law does on the residual side.
-    ///
-    /// ```
-    /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// # use pyrucast::models::elasticity::law::ElasticLaw;
-    /// # use pyrucast::models::continuum::Law;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::element_field::SubElementField;
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::continuum::Continuum;
-    /// # use pyrucast::models::kernel::assemble_block;
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-    /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
-    /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
-    /// # use pyrucast::models::ElementLayout;
-    /// let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
-    /// // The element kernel, as the driver calls it. The stiffness matrix of
-    /// // a free solid is **singular**: its rows sum to zero, a rigid-body
-    /// // motion generating no force.
-    /// //
-    /// // `E` then `nu`: the field is stored in the contract's order, so the
-    /// // table is the identity. A real assembly would have it resolved by
-    /// // `SubModel::element_layout`, which accepts any order.
-    /// let lay = ElementLayout { material: vec![0, 1], optional_material: vec![], state: vec![] };
-    /// let (duals, primals) = vars();
-    /// let block = assemble_block(
-    ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
-    ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-    ///     |cells, m, _s, ke| c.element_stiffness(&cells[0], m, &lay, ke),
-    /// )?;
-    /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
-    /// assert!(total.abs() < 1e-6);
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn element_stiffness(
-        &self,
-        cell: &KernelCell,
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &cell.geom;
-        // The same `Bᵀ D B` loop as the tangent, `D` being the elastic one of
-        // the point — read **by index**: the zone resolved the names once.
-        self.element_tangent_with(
-            cell,
-            |g, d| {
-                let row = material.row(geom.cell, g);
-                match &self.law {
-                    Law::Elastic(law) => law.elastic(self, &lay.material, row, d),
-                    Law::Plastic(law) => law.elastic(self, &lay.material, row, d),
-                    Law::Damage(law) => law.elastic(self, &lay.material, row, d),
-                    Law::MFront(law) => law.elastic(self, &lay.material, row, d),
-                }
-            },
-            ke,
-        )
-    }
-
-    /// Element kernel: local **consistent mass** `M_e = Σ_g ρ (Nᵀ N) |J| w` of
-    /// one cell, written into `ke` (same flat row-major, **node-major /
-    /// component-minor** dof order as [`element_stiffness`](Self::element_stiffness)).
-    /// The vector shape-function matrix is block-diagonal, so
-    /// `M[(i,a),(j,b)] = δ_ab ρ ∫ N_i N_j`. Density `ρ` is read from the optional
-    /// material component `rho`, at every Gauss point. Pure, sequential and
-    /// law-independent.
-    ///
-    /// ```
-    /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # use pyrucast::models::elasticity::law::ElasticLaw;
-    /// # use pyrucast::models::continuum::Law;
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::element_field::SubElementField;
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::continuum::Continuum;
-    /// # use pyrucast::models::kernel::assemble_block;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-    /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
-    /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["rho".into()], &[2.0])?);
-    /// # use pyrucast::models::ElementLayout;
-    /// # use pyrucast::containers::field::ABSENT_COMPONENT;
-    /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
-    /// // Mass reads only `rho`, the first **optional** component of the
-    /// // continuum's contract (`["rho", "alpha"]`): `alpha` is absent here.
-    /// let lay = ElementLayout {
-    ///     material: vec![],
-    ///     optional_material: vec![0, ABSENT_COMPONENT],
-    ///     state: vec![],
-    /// };
-    /// // The total mass is found in the sum of the entries, once per
-    /// // direction: ρ × area × space_dim.
-    /// let (duals, primals) = vars();
-    /// let block = assemble_block(
-    ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
-    ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
-    ///     |cells, m, _s, ke| c.element_mass(&cells[0], m, &lay, ke),
-    /// )?;
-    /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
-    /// assert!((total - 2.0 * 0.5 * 2.0).abs() < 1e-9);
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn element_mass(
-        &self,
-        cell: &KernelCell,
-        material: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &cell.geom;
-        let n_nodes = geom.n_nodes;
-        let space_dim = geom.space_dim;
-        let dofs = space_dim * n_nodes;
-        // `rho` is the first optional component of every continuum law:
-        // absent, there is no mass to integrate.
-        let i_rho = lay.optional_material[RHO_SLOT];
-        if i_rho == ABSENT_COMPONENT {
-            return Err(PyrucastError::Message(
-                "Continuum mass matrix: material component `rho` (density) is required".into(),
-            ));
-        }
-        // `∫ ρ Nᵢ Nⱼ`, the same scalar block on every component's diagonal.
-        let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
-        let block = &mut block[..n_nodes * n_nodes];
-        value_matrix(cell, |g| material.row(geom.cell, g)[i_rho as usize], block);
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                for a in 0..space_dim {
-                    ke[(i * space_dim + a) * dofs + j * space_dim + a] += block[i * n_nodes + j];
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Element kernel: local **geometric (initial-stress) stiffness**
-    ///   `Kg[(i,a),(j,b)] = δ_ab Σ_g Σ_cd (∂N_i/∂x_c) σ_cd (∂N_j/∂x_e) |J| w`
-    /// of one cell, written into `ke` (same flat, node-major / component-minor
-    /// dof order as [`element_stiffness`](Self::element_stiffness)). The scalar
-    /// `∇N_i·σ·∇N_j` is applied to each displacement component's diagonal block
-    /// (`δ_ab`). The current Cauchy stress `σ` (Voigt-named) is read from
-    /// `state` per Gauss point. Pure, sequential and law-independent.
-    ///
-    /// ```
-    /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # use pyrucast::models::elasticity::law::ElasticLaw;
-    /// # use pyrucast::models::continuum::Law;
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::element_field::SubElementField;
-    /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::continuum::Continuum;
-    /// # use pyrucast::models::kernel::assemble_block;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-    /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
-    /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let stress = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(),
-    /// #     vec!["sigma_xx".into(), "sigma_yy".into(), "sigma_xy".into()],
-    /// #     &[100.0, 0.0, 0.0])?);
-    /// # // The geometric stiffness reads no material; the assembler wants one,
-    /// # // so it is given a useless one rather than an Option.
-    /// # let dummy = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
-    /// # use pyrucast::models::ElementLayout;
-    /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
-    /// // The convention reads `[σ_xx, σ_xy, σ_yy]`; the field above is stored
-    /// // as `[σ_xx, σ_yy, σ_xy]`. That is all the table absorbs.
-    /// let lay = ElementLayout {
-    ///     material: vec![],
-    ///     optional_material: vec![],
-    ///     state: vec![0, 2, 1],
-    /// };
-    /// // The **geometric** stiffness, the one of buckling: it comes from the
-    /// // stress state, not from the material. Under tension it is positive
-    /// // definite; its sign is what decides the critical load.
-    /// let (duals, primals) = vars();
-    /// let block = assemble_block(
-    ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
-    ///     DofOrdering::NodesThenVars, Symmetry::Full, &dummy, Some(&stress),
-    ///     |cells, _m, s, ke| c.element_geometric(&cells[0], s.unwrap(), &lay, ke),
-    /// )?;
-    /// // It too is singular: the rigid modes cost nothing in it.
-    /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
-    /// assert!(total.abs() < 1e-9);
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    pub fn element_geometric(
-        &self,
-        cell: &KernelCell,
-        stress: &SubElementField,
-        lay: &ElementLayout,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let geom = &cell.geom;
-        let n_nodes = geom.n_nodes;
-        let d = geom.space_dim;
-        let dofs = d * n_nodes;
-        // `lay.state` is the Voigt stress in `voigt_matrix_reads` order, closed
-        // by the hoop `σ_θθ` on a body of revolution — resolved once for the zone.
-        let lay = &lay.state;
-        // `gᵢⱼ = ∫ ∇Nᵢᵀ σ ∇Nⱼ`, the same scalar block on every component's
-        // diagonal (δ_ab).
-        let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
-        let block = &mut block[..n_nodes * n_nodes];
-        gradient_matrix(
-            cell,
-            |g| {
-                let mut sig = [0.0_f64; 9]; // [c * d + e]
-                internal_force::voigt_stress_matrix(stress.row(geom.cell, g), lay, d, &mut sig);
-                Ok(GradientCoefficient::Tensor(Matrix3::from_fn(|c, e| {
-                    if c < d && e < d {
-                        sig[c * d + e]
-                    } else {
-                        0.0
-                    }
-                })))
-            },
-            block,
-        )?;
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                for a in 0..d {
-                    ke[(i * d + a) * dofs + (j * d + a)] += block[i * n_nodes + j];
-                }
-            }
-        }
-        // On a body of revolution the hoop strain's own non-linear part,
-        // ½(u_r/r)², contributes `∫ σ_θθ Nᵢ Nⱼ / r²` on the radial diagonal —
-        // the initial-stress counterpart of the `Nᵢ / r` row of `B`. The hoop
-        // closes the read list, exactly as it does for `Bᵀσ`.
-        if geom.axisymmetric {
-            block.fill(0.0);
-            let hoop = lay[lay.len() - 1] as usize;
-            value_matrix(
-                cell,
-                |g| {
-                    let r = geom.radius(g);
-                    stress.row(geom.cell, g)[hoop] / (r * r)
-                },
-                block,
-            );
-            for i in 0..n_nodes {
-                for j in 0..n_nodes {
-                    ke[(i * d) * dofs + (j * d)] += block[i * n_nodes + j];
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// The consistent tangent of one cell, `∫ Bᵀ D B`, where `D` is the
-    /// [`tangent_point`](BehaviorSubModel::tangent_point) of this continuum's
-    /// law at each Gauss point — a direct call, since the type is known.
-    ///
-    /// ```
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::element_field::ElementField;
-    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::ops::{element_field, matrix, model};
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::QUA4));
-    /// # mesh.add_cell(&[n[0].id(), n[1].id(), n[2].id(), n[3].id()])?;
-    /// # let fes = FiniteElementSpace::lagrange1(&mesh)?;
-    /// # let model = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// # let materials = element_field::material_field(
-    /// #     &model, &[("E", 210_000.0), ("nu", 0.3)])?;
-    /// # let eps = ElementField::new(
-    /// #     &fes, vec!["eps_xx".into(), "eps_yy".into(), "eps_zz".into(), "eps_xy".into()])?;
-    /// // End to end: the tangent of a linear law **is** its stiffness, and it
-    /// // reaches it by the common path — without any field of moduli having
-    /// // been materialised to carry it there.
-    /// # let rest = element_field::behavior::initial_state(&model, &materials)?;
-    /// let kt = matrix::tangent(&model, &rest, &eps, &materials, None)?;
-    /// let k = matrix::stiffness(&model, &materials)?;
-    /// assert_eq!(kt.to_dmatrix()?, k.to_dmatrix()?);
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    #[allow(clippy::too_many_arguments)]
-    pub fn element_tangent(
-        &self,
-        cells: &[KernelCell],
-        lay: &ZoneLayout,
-        start: &SubElementField,
-        end: &SubElementField,
-        material: &SubElementField,
-        dt: f64,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        let cell = &cells[0];
-        let geom = &cell.geom;
-        self.element_tangent_with(
-            cell,
-            |g, d| {
-                self.tangent_point(
-                    geom,
-                    g,
-                    lay,
-                    start.row(geom.cell, g),
-                    end.row(geom.cell, g),
-                    material.row(geom.cell, g),
-                    dt,
-                    d,
-                )
-            },
-            ke,
-        )
-    }
-
     pub(crate) fn element_tangent_with<F>(
         &self,
         cell: &KernelCell,
@@ -1224,32 +849,381 @@ impl SubModelKind for Continuum {
         }
     }
 
-    fn element_matrix(
+    /// Element kernel: local stiffness `K_e = Σ_g (Bᵀ D B) |J| w` of one cell,
+    /// written into `ke` (flat row-major, side `space_dim·n_nodes`, **node-major
+    /// / component-minor** dof order `dof = node·space_dim + component`). Pure
+    /// and sequential — driven in parallel by
+    /// [`crate::models::kernel::assemble_block`]. Law-independent: it is the
+    /// iteration operator of every law, the elastic stiffness.
+    ///
+    /// `D` is built at **every** Gauss point from that point's material: a
+    /// material field may vary inside a cell — moduli depending on the
+    /// temperature at the point, a heterogeneous `E(x)` — and the stiffness
+    /// integrates what the field holds, as the law does on the residual side.
+    ///
+    /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::element_field::SubElementField;
+    /// # use pyrucast::containers::field::SubField;
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::continuum::Continuum;
+    /// # use pyrucast::models::kernel::assemble_block;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// # let zone = fes.get(0).unwrap();
+    /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
+    /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
+    /// #                vec!["u_x".to_string(), "u_y".to_string()]);
+    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
+    /// # use pyrucast::models::{ElementLayout, SubModelKind};
+    /// let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
+    /// // The element kernel, as the driver calls it. The stiffness matrix of
+    /// // a free solid is **singular**: its rows sum to zero, a rigid-body
+    /// // motion generating no force.
+    /// //
+    /// // `E` then `nu`: the field is stored in the contract's order, so the
+    /// // table is the identity. A real assembly would have it resolved by
+    /// // `SubModel::element_layout`, which accepts any order.
+    /// let lay = ElementLayout { material: vec![0, 1], optional_material: vec![], state: vec![] };
+    /// let (duals, primals) = vars();
+    /// let block = assemble_block(
+    ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
+    ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
+    ///     |cells, m, _s, ke| c.element_stiffness(cells, m, &lay, ke),
+    /// )?;
+    /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+    /// assert!(total.abs() < 1e-6);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    fn element_stiffness(
         &self,
-        kind: MatrixKind,
         cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
-        inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
-        match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(&cells[0], material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(&cells[0], material, lay, ke),
-            (MatrixKind::Geometric, KernelState::State(stress)) => {
-                self.element_geometric(&cells[0], stress, lay, ke)
-            }
-            (
-                MatrixKind::Tangent,
-                KernelState::Behavior {
-                    lay: zone,
-                    start,
-                    end,
-                    dt,
-                },
-            ) => self.element_tangent(cells, zone, start, end, material, *dt, ke),
-            (kind, _) => Err(no_kernel(self.label(), kind)),
+        let cell = &cells[0];
+        let geom = &cell.geom;
+        // The same `Bᵀ D B` loop as the tangent, `D` being the elastic one of
+        // the point — read **by index**: the zone resolved the names once.
+        self.element_tangent_with(
+            cell,
+            |g, d| {
+                let row = material.row(geom.cell, g);
+                match &self.law {
+                    Law::Elastic(law) => law.elastic(self, &lay.material, row, d),
+                    Law::Plastic(law) => law.elastic(self, &lay.material, row, d),
+                    Law::Damage(law) => law.elastic(self, &lay.material, row, d),
+                    Law::MFront(law) => law.elastic(self, &lay.material, row, d),
+                }
+            },
+            ke,
+        )
+    }
+
+    /// Element kernel: local **consistent mass** `M_e = Σ_g ρ (Nᵀ N) |J| w` of
+    /// one cell, written into `ke` (same flat row-major, **node-major /
+    /// component-minor** dof order as [`element_stiffness`](Self::element_stiffness)).
+    /// The vector shape-function matrix is block-diagonal, so
+    /// `M[(i,a),(j,b)] = δ_ab ρ ∫ N_i N_j`. Density `ρ` is read from the optional
+    /// material component `rho`, at every Gauss point. Pure, sequential and
+    /// law-independent.
+    ///
+    /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::element_field::SubElementField;
+    /// # use pyrucast::containers::field::SubField;
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::continuum::Continuum;
+    /// # use pyrucast::models::kernel::assemble_block;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// # let zone = fes.get(0).unwrap();
+    /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
+    /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
+    /// #                vec!["u_x".to_string(), "u_y".to_string()]);
+    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["rho".into()], &[2.0])?);
+    /// # use pyrucast::models::{ElementLayout, SubModelKind};
+    /// # use pyrucast::containers::field::ABSENT_COMPONENT;
+    /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
+    /// // Mass reads only `rho`, the first **optional** component of the
+    /// // continuum's contract (`["rho", "alpha"]`): `alpha` is absent here.
+    /// let lay = ElementLayout {
+    ///     material: vec![],
+    ///     optional_material: vec![0, ABSENT_COMPONENT],
+    ///     state: vec![],
+    /// };
+    /// // The total mass is found in the sum of the entries, once per
+    /// // direction: ρ × area × space_dim.
+    /// let (duals, primals) = vars();
+    /// let block = assemble_block(
+    ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
+    ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, None,
+    ///     |cells, m, _s, ke| c.element_mass(cells, m, &lay, ke),
+    /// )?;
+    /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+    /// assert!((total - 2.0 * 0.5 * 2.0).abs() < 1e-9);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    fn element_mass(
+        &self,
+        cells: &[KernelCell],
+        material: &SubElementField,
+        lay: &ElementLayout,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        let cell = &cells[0];
+        let geom = &cell.geom;
+        let n_nodes = geom.n_nodes;
+        let space_dim = geom.space_dim;
+        let dofs = space_dim * n_nodes;
+        // `rho` is the first optional component of every continuum law:
+        // absent, there is no mass to integrate.
+        let i_rho = lay.optional_material[RHO_SLOT];
+        if i_rho == ABSENT_COMPONENT {
+            return Err(PyrucastError::Message(
+                "Continuum mass matrix: material component `rho` (density) is required".into(),
+            ));
         }
+        // `∫ ρ Nᵢ Nⱼ`, the same scalar block on every component's diagonal.
+        let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
+        let block = &mut block[..n_nodes * n_nodes];
+        value_matrix(cell, |g| material.row(geom.cell, g)[i_rho as usize], block);
+        for i in 0..n_nodes {
+            for j in 0..n_nodes {
+                for a in 0..space_dim {
+                    ke[(i * space_dim + a) * dofs + j * space_dim + a] += block[i * n_nodes + j];
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Element kernel: local **geometric (initial-stress) stiffness**
+    ///   `Kg[(i,a),(j,b)] = δ_ab Σ_g Σ_cd (∂N_i/∂x_c) σ_cd (∂N_j/∂x_e) |J| w`
+    /// of one cell, written into `ke` (same flat, node-major / component-minor
+    /// dof order as [`element_stiffness`](Self::element_stiffness)). The scalar
+    /// `∇N_i·σ·∇N_j` is applied to each displacement component's diagonal block
+    /// (`δ_ab`). The current Cauchy stress `σ` (Voigt-named) is read from
+    /// `state` per Gauss point. Pure, sequential and law-independent.
+    ///
+    /// ```
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::models::elasticity::law::ElasticLaw;
+    /// # use pyrucast::models::continuum::Law;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::element_field::SubElementField;
+    /// # use pyrucast::containers::field::SubField;
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::matrix::{DofOrdering, Symmetry};
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::continuum::Continuum;
+    /// # use pyrucast::models::kernel::assemble_block;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// # let zone = fes.get(0).unwrap();
+    /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
+    /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
+    /// #                vec!["u_x".to_string(), "u_y".to_string()]);
+    /// # let stress = Handle::new(SubElementField::from_uniform_per_component(
+    /// #     zone.clone(),
+    /// #     vec!["sigma_xx".into(), "sigma_yy".into(), "sigma_xy".into()],
+    /// #     &[100.0, 0.0, 0.0])?);
+    /// # // The geometric stiffness reads no material; the assembler wants one,
+    /// # // so it is given a useless one rather than an Option.
+    /// # let dummy = Handle::new(SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
+    /// # use pyrucast::models::{ElementLayout, SubModelKind};
+    /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
+    /// // The convention reads `[σ_xx, σ_xy, σ_yy]`; the field above is stored
+    /// // as `[σ_xx, σ_yy, σ_xy]`. That is all the table absorbs.
+    /// let lay = ElementLayout {
+    ///     material: vec![],
+    ///     optional_material: vec![],
+    ///     state: vec![0, 2, 1],
+    /// };
+    /// // The **geometric** stiffness, the one of buckling: it comes from the
+    /// // stress state, not from the material. Under tension it is positive
+    /// // definite; its sign is what decides the critical load.
+    /// let (duals, primals) = vars();
+    /// let block = assemble_block(
+    ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
+    ///     DofOrdering::NodesThenVars, Symmetry::Full, &dummy, Some(&stress),
+    ///     |cells, _m, s, ke| c.element_geometric(cells, s.unwrap(), &lay, ke),
+    /// )?;
+    /// // It too is singular: the rigid modes cost nothing in it.
+    /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
+    /// assert!(total.abs() < 1e-9);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    fn element_geometric(
+        &self,
+        cells: &[KernelCell],
+        stress: &SubElementField,
+        lay: &ElementLayout,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        let cell = &cells[0];
+        let geom = &cell.geom;
+        let n_nodes = geom.n_nodes;
+        let d = geom.space_dim;
+        let dofs = d * n_nodes;
+        // `lay.state` is the Voigt stress in `voigt_matrix_reads` order, closed
+        // by the hoop `σ_θθ` on a body of revolution — resolved once for the zone.
+        let lay = &lay.state;
+        // `gᵢⱼ = ∫ ∇Nᵢᵀ σ ∇Nⱼ`, the same scalar block on every component's
+        // diagonal (δ_ab).
+        let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
+        let block = &mut block[..n_nodes * n_nodes];
+        gradient_matrix(
+            cell,
+            |g| {
+                let mut sig = [0.0_f64; 9]; // [c * d + e]
+                internal_force::voigt_stress_matrix(stress.row(geom.cell, g), lay, d, &mut sig);
+                Ok(GradientCoefficient::Tensor(Matrix3::from_fn(|c, e| {
+                    if c < d && e < d {
+                        sig[c * d + e]
+                    } else {
+                        0.0
+                    }
+                })))
+            },
+            block,
+        )?;
+        for i in 0..n_nodes {
+            for j in 0..n_nodes {
+                for a in 0..d {
+                    ke[(i * d + a) * dofs + (j * d + a)] += block[i * n_nodes + j];
+                }
+            }
+        }
+        // On a body of revolution the hoop strain's own non-linear part,
+        // ½(u_r/r)², contributes `∫ σ_θθ Nᵢ Nⱼ / r²` on the radial diagonal —
+        // the initial-stress counterpart of the `Nᵢ / r` row of `B`. The hoop
+        // closes the read list, exactly as it does for `Bᵀσ`.
+        if geom.axisymmetric {
+            block.fill(0.0);
+            let hoop = lay[lay.len() - 1] as usize;
+            value_matrix(
+                cell,
+                |g| {
+                    let r = geom.radius(g);
+                    stress.row(geom.cell, g)[hoop] / (r * r)
+                },
+                block,
+            );
+            for i in 0..n_nodes {
+                for j in 0..n_nodes {
+                    ke[(i * d) * dofs + (j * d)] += block[i * n_nodes + j];
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The consistent tangent of one cell, `∫ Bᵀ D B`, where `D` is the
+    /// [`tangent_point`](BehaviorSubModel::tangent_point) of this continuum's
+    /// law at each Gauss point — a direct call, since the type is known.
+    ///
+    /// ```
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::element_field::ElementField;
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # use pyrucast::ops::{element_field, matrix, model};
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::QUA4));
+    /// # mesh.add_cell(&[n[0].id(), n[1].id(), n[2].id(), n[3].id()])?;
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh)?;
+    /// # let model = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+    /// # let materials = element_field::material_field(
+    /// #     &model, &[("E", 210_000.0), ("nu", 0.3)])?;
+    /// # let eps = ElementField::new(
+    /// #     &fes, vec!["eps_xx".into(), "eps_yy".into(), "eps_zz".into(), "eps_xy".into()])?;
+    /// // End to end: the tangent of a linear law **is** its stiffness, and it
+    /// // reaches it by the common path — without any field of moduli having
+    /// // been materialised to carry it there.
+    /// # let rest = element_field::behavior::initial_state(&model, &materials)?;
+    /// let kt = matrix::tangent(&model, &rest, &eps, &materials, None)?;
+    /// let k = matrix::stiffness(&model, &materials)?;
+    /// assert_eq!(kt.to_dmatrix()?, k.to_dmatrix()?);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    fn element_tangent(
+        &self,
+        cells: &[KernelCell],
+        lay: &ZoneLayout,
+        start: &SubElementField,
+        end: &SubElementField,
+        material: &SubElementField,
+        dt: f64,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        let cell = &cells[0];
+        let geom = &cell.geom;
+        self.element_tangent_with(
+            cell,
+            |g, d| {
+                self.tangent_point(
+                    geom,
+                    g,
+                    lay,
+                    start.row(geom.cell, g),
+                    end.row(geom.cell, g),
+                    material.row(geom.cell, g),
+                    dt,
+                    d,
+                )
+            },
+            ke,
+        )
     }
 
     /// `∫ Bᵀ σ` reads the Voigt stresses — or, for a large-transformation

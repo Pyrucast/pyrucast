@@ -75,8 +75,8 @@ use crate::models::kernel::{require_nodal_basis, value_matrix, MAX_CELL_DOFS, MA
 use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
+use crate::models::MatrixKind;
 use crate::models::ZoneLayout;
-use crate::models::{no_kernel, KernelState, MatrixKind};
 use crate::models::{
     BehaviorRules, BehaviorSubModel, CellGeom, KernelCell, MatrixLayout, Physics, StrainOperator,
     SubModelKind,
@@ -371,7 +371,7 @@ impl Shell {
         require_nodal_basis(&fespace, "Shell")?;
         // The shear subspace shares the mesh and differs only by quadrature. It
         // is built here rather than asked for: nothing about it is the caller's
-        // to choose, and `element_matrix` reads the two `CellGeom` as **one**
+        // to choose, and `element_stiffness` reads the two `CellGeom` as **one**
         // cell — an invariant worth establishing by construction rather than
         // validating. A discrete Kirchhoff element has no shear term at all, so
         // it declares none: a second subspace would be an integration the
@@ -555,33 +555,23 @@ impl SubModelKind for Shell {
         }
     }
 
-    fn element_matrix(
+    fn element_stiffness(
         &self,
-        kind: MatrixKind,
         cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
-        inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
-        match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => match self.formulation {
-                ShellFormulation::Thick => {
-                    thick::element_stiffness(&cells[0], &cells[1], material, lay, self.symmetry, ke)
-                }
-                ShellFormulation::Kirchhoff => {
-                    kirchhoff::element_stiffness(&cells[0], material, lay, self.symmetry, ke)
-                }
-            },
-            (MatrixKind::Mass, _) => self.element_mass(cells, material, lay, ke),
-            (kind, _) => Err(no_kernel(self.label(), kind)),
+        match self.formulation {
+            ShellFormulation::Thick => {
+                thick::element_stiffness(&cells[0], &cells[1], material, lay, self.symmetry, ke)
+            }
+            ShellFormulation::Kirchhoff => {
+                kirchhoff::element_stiffness(&cells[0], material, lay, self.symmetry, ke)
+            }
         }
     }
-}
 
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, those
-/// too long to write in its `match`.
-impl Shell {
     /// `M[(i,a),(j,a)] = Σ_g ρ h N_i N_j |J|_g w_g` on each translation `a`,
     /// node-major over `u_x, u_y, u_z` (the layout of
     /// the mass [`layout`](SubModelKind::layout)). `rho` is optional in the

@@ -71,8 +71,8 @@ use crate::models::kernel::{
 };
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::{
-    no_kernel, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelCell, KernelState,
-    MatrixKind, Physics, StrainOperator, SubModelKind, ZoneLayout,
+    BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelCell, MatrixKind, Physics,
+    StrainOperator, SubModelKind, ZoneLayout,
 };
 use serde::{Deserialize, Serialize};
 
@@ -296,58 +296,18 @@ impl SubModelKind for ScalarDiffusion {
         true
     }
 
-    fn element_matrix(
-        &self,
-        kind: MatrixKind,
-        cells: &[KernelCell],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        inputs: &KernelState,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(&cells[0], material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(&cells[0], material, lay, ke),
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
-    }
-
-    /// `Bᵀ` applied to the weak-form flux, `∫ ∇N_i · flux dx` — identical to
-    /// [`divergence`](fn@crate::ops::node_field::divergence) of the flux
-    /// vector. Single dual variable, so `fe[i]` per node.
-    fn internal_force_reads(&self) -> Vec<String> {
-        BehaviorSubModel::behavior_output_components(self)
-    }
-
-    fn internal_force_element(
-        &self,
-        cells: &[KernelCell],
-        stress: &SubElementField,
-        lay: &[u32],
-        _material: &SubElementField,
-        _mat: &[u32],
-        fe: &mut [f64],
-    ) -> Result<()> {
-        let cell = &cells[0];
-        let geom = &cell.geom;
-        gradient_vector(cell, |g, a| stress.row(geom.cell, g)[lay[a] as usize], fe)
-    }
-}
-
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one per
-/// matrix kind.
-impl ScalarDiffusion {
     /// `∫ ∇Nᵀ K ∇N`, with `K` read at the Gauss point — the constants and the
     /// material axes of an oriented diffusivity as much as an isotropic scalar:
     /// a material field may vary inside a cell, and the law reads it there. The
     /// zone resolved the names once: this reads `lay.material`, never a name.
     fn element_stiffness(
         &self,
-        cell: &KernelCell,
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
+        let cell = &cells[0];
         let geom = &cell.geom;
         let oriented = self.symmetry.has_frame();
         gradient_matrix(
@@ -372,11 +332,12 @@ impl ScalarDiffusion {
     /// the Gauss point.
     fn element_mass(
         &self,
-        cell: &KernelCell,
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
+        let cell = &cells[0];
         let geom = &cell.geom;
         // The mass components are the optional ones of the contract, in order:
         // the diffusion assembly never asks for them, the mass cannot do
@@ -404,6 +365,27 @@ impl ScalarDiffusion {
             ke,
         );
         Ok(())
+    }
+
+    /// `Bᵀ` applied to the weak-form flux, `∫ ∇N_i · flux dx` — identical to
+    /// [`divergence`](fn@crate::ops::node_field::divergence) of the flux
+    /// vector. Single dual variable, so `fe[i]` per node.
+    fn internal_force_reads(&self) -> Vec<String> {
+        BehaviorSubModel::behavior_output_components(self)
+    }
+
+    fn internal_force_element(
+        &self,
+        cells: &[KernelCell],
+        stress: &SubElementField,
+        lay: &[u32],
+        _material: &SubElementField,
+        _mat: &[u32],
+        fe: &mut [f64],
+    ) -> Result<()> {
+        let cell = &cells[0];
+        let geom = &cell.geom;
+        gradient_vector(cell, |g, a| stress.row(geom.cell, g)[lay[a] as usize], fe)
     }
 }
 

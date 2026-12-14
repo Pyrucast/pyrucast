@@ -34,7 +34,7 @@
 //! └── ...
 //!
 //! SubModelKind  (trait: what changes from one physics to the next)
-//! └── label / fespace / primal_vars / dual_vars / matrices / element_matrix / ...
+//! └── label / fespace / primal_vars / dual_vars / matrices / element_stiffness / ...
 //! ```
 //!
 //! The right-hand side comes from three sources, added together before the
@@ -1946,7 +1946,7 @@ impl SubModel {
     /// its values computed here rather than scattered into a global matrix.
     ///
     /// A single block on the stiffness layout, filled by
-    /// [`element_matrix`](crate::models::SubModelKind::element_matrix) via
+    /// [`element_stiffness`](crate::models::SubModelKind::element_stiffness) via
     /// [`kernel::assemble_block`](crate::models::kernel::assemble_block): the
     /// bit-for-bit reference the tests hold the computed (scatter) path to.
     #[cfg(test)]
@@ -1976,16 +1976,7 @@ impl SubModel {
             layout.symmetry,
             material,
             None,
-            |cells, m, _state, ke| {
-                phys.element_matrix(
-                    MatrixKind::Stiffness,
-                    cells,
-                    m,
-                    &lay,
-                    &crate::models::KernelState::MaterialOnly,
-                    ke,
-                )
-            },
+            |cells, m, _state, ke| phys.element_stiffness(cells, m, &lay, ke),
         )?;
         Ok(vec![block])
     }

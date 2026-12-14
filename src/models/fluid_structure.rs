@@ -47,7 +47,6 @@ use crate::models::acoustic_fluid::POTENTIAL;
 use crate::models::kernel::require_nodal_basis;
 use crate::models::tensor::primal_name;
 use crate::models::transfer::component_of;
-use crate::models::{no_kernel, KernelState};
 use crate::models::{ElementLayout, KernelCell, MatrixKind, Physics, SubModelKind};
 use crate::ops::mesh::orient::{facet_sign, oriented_facets};
 use serde::{Deserialize, Serialize};
@@ -293,25 +292,6 @@ impl SubModelKind for FluidStructure {
         &[MatrixKind::Mass]
     }
 
-    fn element_matrix(
-        &self,
-        kind: MatrixKind,
-        cells: &[KernelCell],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        inputs: &KernelState,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        match (kind, inputs) {
-            (MatrixKind::Mass, _) => self.element_mass(cells, material, lay, ke),
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
-    }
-}
-
-/// The cell kernels [`SubModelKind::element_matrix`] dispatches to, one
-/// per matrix kind.
-impl FluidStructure {
     /// `ρ_f ∫ N_i n_a N_j` between `u_a(i)` and `φ(j)`, both ways, node-major
     /// over `(u_x…u_d, φ)`; `n` out of the fluid. Fails only on a degenerate
     /// cell, whose normal does not exist.

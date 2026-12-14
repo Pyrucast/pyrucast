@@ -60,7 +60,7 @@ use crate::models::transfer::{
 };
 use crate::models::ElementLayout;
 use crate::models::Load;
-use crate::models::{no_kernel, KernelState, MatrixKind};
+use crate::models::MatrixKind;
 use crate::models::{KernelCell, Physics, SubModelKind};
 use serde::{Deserialize, Serialize};
 
@@ -281,25 +281,18 @@ impl SubModelKind for BoundaryTransfer {
         &[MatrixKind::Stiffness]
     }
 
-    fn element_matrix(
+    /// The film matrix — the exchange kernel with both sides on the same
+    /// cell, which is exactly what an interface's diagonal block is.
+    fn element_stiffness(
         &self,
-        kind: MatrixKind,
         cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
-        inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
-        match (kind, inputs) {
-            // The film matrix — the exchange kernel with both sides on the same
-            // cell, which is exactly what an interface's diagonal block is.
-            (MatrixKind::Stiffness, _) => {
-                let coefficients = &lay.material[..self.components.len()];
-                exchange_matrix(&cells[0], material, coefficients, 1.0, ke);
-                Ok(())
-            }
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
+        let coefficients = &lay.material[..self.components.len()];
+        exchange_matrix(&cells[0], material, coefficients, 1.0, ke);
+        Ok(())
     }
 }
 

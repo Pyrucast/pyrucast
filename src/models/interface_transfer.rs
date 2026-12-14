@@ -53,7 +53,7 @@
 //! [`Contribution::Coupling`]. This physics is its first user.
 //!
 //! The **sign** rides on the kernel, not on a factor threaded through the
-//! assembler: [`SubModelKind::element_matrix`] gives `+h∫N_iN_j` and
+//! assembler: [`SubModelKind::element_stiffness`] gives `+h∫N_iN_j` and
 //! [`SubModelKind::coupling_element`] gives `−h∫N_iN_j`. Because each block picks
 //! its kernel from its own contribution variant, the assembler needs to know
 //! nothing about interfaces.
@@ -83,7 +83,6 @@ use crate::models::transfer::{
     coefficient_name, exchange_matrix, jump_name, physics_slice, target_pairs,
 };
 use crate::models::ElementLayout;
-use crate::models::{no_kernel, KernelState};
 use crate::models::{
     Contribution, CouplingLayout, KernelCell, MatrixKind, MatrixLayout, Physics, SubModelKind,
 };
@@ -403,22 +402,15 @@ impl SubModelKind for InterfaceTransfer {
     }
 
     /// A diagonal block: `+h ∫_Γ N_i N_j dΓ`, the stiffness of one side.
-    fn element_matrix(
+    fn element_stiffness(
         &self,
-        kind: MatrixKind,
         cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
-        _inputs: &KernelState,
         ke: &mut [f64],
     ) -> Result<()> {
-        match kind {
-            MatrixKind::Stiffness => {
-                exchange_matrix(&cells[0], material, &lay.material, 1.0, ke);
-                Ok(())
-            }
-            kind => Err(no_kernel(self.label(), kind)),
-        }
+        exchange_matrix(&cells[0], material, &lay.material, 1.0, ke);
+        Ok(())
     }
 
     /// An off-diagonal block: `−h ∫_Γ N_i^row N_j^col dΓ`. The sign lives here

@@ -45,7 +45,9 @@ SubModelKind  (ce qui change d'une physique à l'autre)
 ├── material_components / optional_material_components / element_state_reads
 ├── matrices       -> &'static [MatrixKind]   les matrices calculées maille par maille
 ├── layout(kind, galerkin)                    (défaut : galerkin)
-├── element_matrix(kind, …) / coupling_element      les noyaux (défaut : erreur)
+├── element_stiffness / element_mass / element_geometric / element_tangent
+│                                             un noyau par genre (défaut : erreur)
+├── coupling_element                          entre deux maillages (défaut : erreur)
 ├── tangent_is_stiffness                      (défaut : vrai s'il tient des relations)
 ├── contributions(kind)                       (défaut : la règle commune)
 ├── internal_force_reads / internal_force_element   (défaut : rien / erreur)
@@ -208,12 +210,21 @@ pub trait SubModelKind: Sync {
     // Les matrices calculées maille par maille, et le layout de chacune :
     fn matrices(&self) -> &'static [MatrixKind] { &[] }
     fn layout(&self, kind: MatrixKind, galerkin: MatrixLayout) -> MatrixLayout { galerkin }
-    // La matrice `kind` d'une maille, pure et séquentielle : la physique fait
-    // le `match` sur `kind` et appelle son noyau. Défaut : une erreur qui
+    // La raideur d'une maille, pure et séquentielle. Chaque genre de matrice a
+    // son noyau, qui reçoit exactement ce qu'il lit. Défaut : une erreur qui
     // nomme la physique :
-    fn element_matrix(&self, kind: MatrixKind, cells: &[KernelCell],
-        material: &SubElementField, lay: &ElementLayout,
-        inputs: &KernelState, ke: &mut [f64]) -> Result<()> { /* erreur */ }
+    fn element_stiffness(&self, cells: &[KernelCell], material: &SubElementField,
+        lay: &ElementLayout, ke: &mut [f64]) -> Result<()> { /* erreur */ }
+    // La masse, avec les mêmes entrées :
+    fn element_mass(&self, cells: &[KernelCell], material: &SubElementField,
+        lay: &ElementLayout, ke: &mut [f64]) -> Result<()> { /* erreur */ }
+    // La raideur géométrique lit la contrainte courante, pas le matériau :
+    fn element_geometric(&self, cells: &[KernelCell], stress: &SubElementField,
+        lay: &ElementLayout, ke: &mut [f64]) -> Result<()> { /* erreur */ }
+    // La tangente lit les deux états du pas, le matériau et le pas de temps :
+    fn element_tangent(&self, cells: &[KernelCell], lay: &ZoneLayout,
+        start: &SubElementField, end: &SubElementField, material: &SubElementField,
+        dt: f64, ke: &mut [f64]) -> Result<()> { /* erreur */ }
     // Le bloc entre les deux maillages d'une interface (défaut : erreur) :
     fn coupling_element(&self, kind: MatrixKind, row_cells: &[KernelCell],
         col_cells: &[KernelCell], material: &SubElementField,
@@ -253,8 +264,9 @@ pub enum Load {
 ```
 
 **Pourquoi un noyau absent est une erreur, et pas une matrice nulle.** Les
-règles n'appellent un noyau que pour ce que la physique déclare :
-`element_matrix` pour un genre de `matrices()`, `external_force_element` quand
+règles n'appellent un noyau que pour ce que la physique déclare : celui d'un
+genre de `matrices()` (`element_stiffness`, `element_mass`…),
+`external_force_element` quand
 `load()` vaut `Cells`. On ne rencontre donc cette erreur que si une physique
 déclare une matrice sans écrire son noyau. Une matrice nulle passerait sans
 rien dire (une masse oubliée donne des fréquences fausses) ; l'erreur nomme la
@@ -360,7 +372,7 @@ noyau indexe. Un noyau ne compare jamais un nom de composante.
 | | déclare | résout (1× par zone) | consomme |
 |---|---|---|---|
 | voie **point de Gauss** (`BehaviorSubModel`) | `deformation_reads` / `state_reads` / `material_components` | `zone_layout` → `ZoneLayout` | `integrate_point`, `tangent_point` |
-| voie **matrice** (`SubModelKind`) | `material_components` / `element_state_reads` | la règle `element_layout` de `SubModel` → `ElementLayout` | `element_matrix`, `coupling_element` |
+| voie **matrice** (`SubModelKind`) | `material_components` / `element_state_reads` | la règle `element_layout` de `SubModel` → `ElementLayout` | `element_stiffness`, `element_mass`, `element_geometric`, `element_tangent`, `coupling_element` |
 
 ### Ce qu'un noyau reçoit d'une maille
 
@@ -388,25 +400,26 @@ Conséquences pratiques :
 - **Un terme intégré sur un espace EF** : `fespace()` rend son sous-espace —
   l'assembleur (`src/ops/matrix.rs`) y sélectionne et valide le
   `SubElementField` de matériau d'après `material_components()` —, `matrices()`
-  dit quelles matrices il calcule, et `element_matrix` fait le `match` sur le
-  genre :
+  dit quelles matrices il calcule, et il écrit le noyau de chacune, une méthode
+  par genre. Ceux de la barre (`src/models/truss.rs`) :
 
   ```text
-  fn element_matrix(&self, kind: MatrixKind, cells: &[KernelCell], material: &SubElementField,
-                    lay: &ElementLayout, inputs: &KernelState, ke: &mut [f64]) -> Result<()> {
-      match (kind, inputs) {
-          (MatrixKind::Stiffness, _) => self.element_stiffness(&cells[0], material, lay, ke),
-          (MatrixKind::Mass, _) => self.element_mass(&cells[0], material, lay, ke),
-          (MatrixKind::Geometric, KernelState::State(state)) => {
-              self.element_geometric(&cells[0], lay, state, ke)
-          }
-          (kind, _) => Err(no_kernel(self.label(), kind)),
-      }
+  fn element_stiffness(&self, cells: &[KernelCell], material: &SubElementField,
+                       lay: &ElementLayout, ke: &mut [f64]) -> Result<()> {
+      element_stiffness(&cells[0].geom, material, lay, ke)
+  }
+  fn element_mass(&self, cells: &[KernelCell], material: &SubElementField,
+                  lay: &ElementLayout, ke: &mut [f64]) -> Result<()> {
+      element_mass(&cells[0].geom, material, lay, ke)
+  }
+  fn element_geometric(&self, cells: &[KernelCell], stress: &SubElementField,
+                       lay: &ElementLayout, ke: &mut [f64]) -> Result<()> {
+      element_geometric(&cells[0].geom, stress, lay, ke)
   }
   ```
 
-  Le `match` a lieu une fois par maille, et toutes les mailles d'une zone
-  prennent la même branche.
+  L'assembleur choisit le noyau une fois par bloc, d'après le genre de la
+  matrice : aucune maille ne refait ce choix.
 - **Une loi au point** : `impl BehaviorSubModel`, et `as_behavior()` qui rend
   `Some(self)`. Déclarer `behavior_output_components()`, `deformation_reads()`,
   `strain_operator()` (quel producteur géométrique fabrique l'entrée depuis la
@@ -450,7 +463,8 @@ Conséquences pratiques :
   rendre. `SubModel::multiplier_nodes()` et `SubModel::multiplier_mesh()` en
   découlent.
 - **Terme de masse, raideur géométrique, tangente cohérente** : l'ajouter à
-  `matrices()` et écrire sa branche d'`element_matrix` (voir ci-dessous).
+  `matrices()` et écrire son noyau, `element_mass`, `element_geometric` ou
+  `element_tangent` (voir ci-dessous).
 - **Tangente d'une physique linéaire** : pas de noyau à écrire. Déclarer
   `tangent_is_stiffness()` à `true` suffit, et une demande de tangente assemble
   alors la raideur de ce sous-modèle, exactement. C'est le cas de la conduction,
@@ -523,17 +537,18 @@ relations sur `T` `&[Physics::Constraint, Physics::Thermal]`.
 L'assemblage ne dépend pas du genre de matrice. L'énum `MatrixKind`
 (`Stiffness`, `Mass`, `Geometric`, `Tangent`) est le discriminant qui fait
 tourner **la même machinerie** — recette, dispersion par coloration, cache de
-motif creux par genre — avec un noyau élémentaire différent :
+motif creux par genre — avec un noyau élémentaire différent. La dispersion lit
+le genre de chaque bloc et choisit son noyau une fois pour tout le bloc :
 
-| `MatrixKind` | intégrale | ce que reçoit `element_matrix` |
+| `MatrixKind` | intégrale | le noyau, et ce qu'il reçoit en plus de la maille |
 |---|---|---|
-| `Stiffness` | `∫ Bᵀ D B` | `KernelState::MaterialOnly` |
-| `Mass` | `∫ ρ Nᵀ N` | `KernelState::MaterialOnly` |
-| `Geometric` | `∫ Gᵀ σ̂ G` | `KernelState::State` : la contrainte courante |
-| `Tangent` | `∫ Bᵀ D_alg B` | `KernelState::Behavior` : les deux états du pas |
+| `Stiffness` | `∫ Bᵀ D B` | `element_stiffness` : le matériau |
+| `Mass` | `∫ ρ Nᵀ N` | `element_mass` : le matériau |
+| `Geometric` | `∫ Gᵀ σ̂ G` | `element_geometric` : la contrainte courante |
+| `Tangent` | `∫ Bᵀ D_alg B` | `element_tangent` : les deux états du pas, le matériau et le pas de temps |
 
-Ajouter un terme à une physique, c'est donc **deux lignes** : son genre dans
-`matrices()`, et sa branche dans `element_matrix`. Le layout est celui de
+Ajouter un terme à une physique, c'est donc son genre dans `matrices()` et la
+méthode de son noyau. Le layout est celui de
 Galerkin, sauf si `layout(kind, galerkin)` le change. Une physique sans terme
 d'un genre ne le déclare pas : elle ne contribue pas, et
 `ops::matrix::mass(...)` sur un modèle qui la contient l'ignore simplement. Côté opérateurs, un point d'entrée par genre —
@@ -585,7 +600,8 @@ comportement, parce que le résidu le relit à **chaque** itération de Newton.
 ### Le parallélisme est gratuit (et invisible)
 
 Les noyaux qu'une physique écrit — `integrate_point` (un point de Gauss),
-`element_matrix` (la matrice élémentaire d'une maille), `internal_force_element`
+`element_stiffness` et les autres noyaux de maille (la matrice élémentaire d'une
+maille), `internal_force_element`
 — sont **séquentiels et purs** : ils ne
 voient ni rayon, ni un handle, ni un verrou. Les *drivers* de `models::kernel`
 portent la parallélisation et le zéro-copie au-dessus d'eux. Voir
@@ -597,7 +613,7 @@ et l'assembleur global bâtit un bloc **calculé** puis disperse le noyau
 élémentaire directement dans le CSR, en parallèle par coloration des cellules —
 sans construire de matrice COO intermédiaire. La voie **littérale**, la règle
 `stiffness_blocks` de `SubModel`, remplit le bloc de raideur par le même
-`element_matrix` via `kernel::assemble_block` ; elle sert de référence
+`element_stiffness` via `kernel::assemble_block` ; elle sert de référence
 d'équivalence dans les tests, et une physique ne l'écrit pas.
 
 Un sous-modèle qui tient des relations (aucune matrice, rien d'intégré sur une
@@ -633,7 +649,7 @@ ligne et la maille en vis-à-vis du côté colonne. Le driver
 mailles, maille `i` face à maille `i`) et le signale sinon.
 
 C'est aussi le noyau qui porte le **signe** — `+h∫NᵢNⱼ` en diagonale via
-`element_matrix`, `−h∫NᵢNⱼ` hors diagonale via `coupling_element` — puisque
+`element_stiffness`, `−h∫NᵢNⱼ` hors diagonale via `coupling_element` — puisque
 chaque bloc choisit son noyau depuis sa propre variante de contribution.
 L'assembleur n'a rien à savoir des interfaces.
 
@@ -652,7 +668,7 @@ pour une physique de continuum, ou plusieurs — partageant un maillage, ne
 différant que par la quadrature — pour un élément **multi-quadrature**. C'est ce
 que fait la **coque de Reissner-Mindlin** (l'espace complet, puis l'espace de
 cisaillement : membrane et flexion en Gauss complet, cisaillement transverse en
-quadrature réduite, contre le verrouillage) : `element_matrix` reçoit alors deux
+quadrature réduite, contre le verrouillage) : `element_stiffness` reçoit alors deux
 `KernelCell`, `cells[0]` pour la membrane et la flexion, `cells[1]` pour le
 cisaillement, et l'élément passe par le **même** chemin de dispersion parallèle
 que le reste — la sparsité ne dépendant que de la connectivité, pas de la
@@ -827,11 +843,11 @@ quel que soit le nombre de physiques présentes. Aucune des méthodes génériqu
 n'est modifiée. Un enum où chaque méthode ferait son propre `match` forcerait,
 lui, à éditer chacune de ces méthodes à chaque physique ajoutée.
 
-La même propriété tient sur l'autre axe : un **genre de matrice** est une
-variante de `MatrixKind`, avec son point d'entrée dans `ops::matrix`, et, par
-physique concernée, sa place dans `matrices()` et sa branche
-d'`element_matrix` — le cache de motif et la dispersion ne font pas de cas
-par genre.
+Sur l'autre axe, un **genre de matrice** est une variante de `MatrixKind`, avec
+son point d'entrée dans `ops::matrix`, sa méthode de noyau dans `SubModelKind`
+(une erreur par défaut) et sa branche dans la dispersion, qui choisit ce noyau
+une fois par bloc. Puis, par physique concernée, sa place dans `matrices()` et
+son noyau. Le cache de motif ne fait pas de cas par genre.
 
 ### Pourquoi garder l'enum (et pas `Box<dyn SubModelKind>`)
 
@@ -867,7 +883,8 @@ l'opérateur (`flux`), `<Nom>` celui de la struct et de la variante (`Flux`).
 - [ ] Créer le fichier de la physique et y définir la struct `<Nom>` et son
   constructeur `new(...)` (`src/models/<nom>.rs`).
 - [ ] Implémenter `SubModelKind` pour `<Nom>` : ses variables, sa nature, son
-  espace (`fespace`), ses matrices et leur noyau (`matrices`, `element_matrix`)
+  espace (`fespace`), ses matrices et le noyau de chacune (`matrices`,
+  `element_stiffness`, `element_mass`…)
   (`src/models/<nom>.rs`).
 - [ ] Si elle a une loi au point, implémenter `BehaviorSubModel` et la rendre
   par `as_behavior()` (`src/models/<nom>.rs`).

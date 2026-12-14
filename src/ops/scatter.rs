@@ -21,7 +21,7 @@ use crate::containers::matrix::{
 };
 use crate::error::{PyrucastError, Result};
 use crate::models::kernel::{self, KernelCell};
-use crate::models::KernelState;
+use crate::models::MatrixKind;
 use crate::parallel::*;
 
 use std::collections::HashMap;
@@ -387,7 +387,8 @@ fn computed_slots(
 
 /// Assemble `k` into a CSR by scattering each block's contribution into
 /// `pattern`'s value slots **in parallel**, colour by colour. A computed block
-/// is evaluated and scattered in the same breath: for each colour of the block's cell
+/// is evaluated and scattered in the same breath, with the kernel of its
+/// matrix kind picked once for the block: for each colour of the block's cell
 /// colouring (cached on its FE subspace), that colour's cells — which touch
 /// pairwise-disjoint DOFs — produce their element matrix on a per-task scratch
 /// and pour it straight into their precomputed slots, concurrently. No cell's
@@ -456,62 +457,86 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         ))
                     })?
                     .read();
-                let state_guard = match &recipe.inputs {
-                    KernelInputs::State(h) => Some(h.read()),
-                    _ => None,
-                };
-                let behavior_guards = match &recipe.inputs {
-                    KernelInputs::Behavior { start, end, .. } => Some((start.read(), end.read())),
-                    _ => None,
-                };
-                // Resolved **once for the block**, before the parallel region: the
-                // kernels read the tables, so no cell ever compares a component name.
-                let zone = match &behavior_guards {
-                    Some((start, end)) => {
-                        let behavior = phys.as_behavior().ok_or_else(|| {
-                            PyrucastError::Message(format!(
-                                "{}: a behaviour recipe needs a law",
+                if recipe.col_fespaces.is_empty() {
+                    // The kernel of the block's kind, picked once for the block with
+                    // exactly the inputs it reads, then evaluated and scattered in the
+                    // same breath, colour by colour: each cell's `ke` is produced on a
+                    // per-task scratch and added straight into its slots. The layouts
+                    // are resolved here, before the parallel region: the kernels read
+                    // the tables, so no cell ever compares a component name.
+                    match (recipe.kind, &recipe.inputs) {
+                        (MatrixKind::Stiffness, _) => {
+                            let lay = sm.element_layout(MatrixKind::Stiffness, &material, None)?;
+                            let element = |cells: &[KernelCell], ke: &mut [f64]| {
+                                phys.element_stiffness(cells, &material, &lay, ke)
+                            };
+                            kernel::element_block_colored(
+                                &recipe.fespaces,
+                                slots,
+                                &values,
+                                factor,
+                                element,
+                            )?;
+                        }
+                        (MatrixKind::Mass, _) => {
+                            let lay = sm.element_layout(MatrixKind::Mass, &material, None)?;
+                            let element = |cells: &[KernelCell], ke: &mut [f64]| {
+                                phys.element_mass(cells, &material, &lay, ke)
+                            };
+                            kernel::element_block_colored(
+                                &recipe.fespaces,
+                                slots,
+                                &values,
+                                factor,
+                                element,
+                            )?;
+                        }
+                        (MatrixKind::Geometric, KernelInputs::State(stress)) => {
+                            let stress = stress.read();
+                            let lay = sm.element_layout(
+                                MatrixKind::Geometric,
+                                &material,
+                                Some(&*stress),
+                            )?;
+                            let element = |cells: &[KernelCell], ke: &mut [f64]| {
+                                phys.element_geometric(cells, &stress, &lay, ke)
+                            };
+                            kernel::element_block_colored(
+                                &recipe.fespaces,
+                                slots,
+                                &values,
+                                factor,
+                                element,
+                            )?;
+                        }
+                        (MatrixKind::Tangent, KernelInputs::Behavior { start, end, dt }) => {
+                            let start = start.read();
+                            let end = end.read();
+                            let behavior = phys.as_behavior().ok_or_else(|| {
+                                PyrucastError::Message(format!(
+                                    "{}: a behaviour recipe needs a law",
+                                    phys.label()
+                                ))
+                            })?;
+                            let lay = behavior.zone_layout(&start, &end, &material)?;
+                            let element = |cells: &[KernelCell], ke: &mut [f64]| {
+                                phys.element_tangent(cells, &lay, &start, &end, &material, *dt, ke)
+                            };
+                            kernel::element_block_colored(
+                                &recipe.fespaces,
+                                slots,
+                                &values,
+                                factor,
+                                element,
+                            )?;
+                        }
+                        (kind, _) => {
+                            return Err(PyrucastError::Message(format!(
+                                "{}: the inputs of this block do not go with its {kind:?} matrix",
                                 phys.label()
-                            ))
-                        })?;
-                        Some(behavior.zone_layout(start, end, &material)?)
-                    }
-                    None => None,
-                };
-                let lay = sm.element_layout(recipe.kind, &material, state_guard.as_deref())?;
-                let inputs = match (&recipe.inputs, &state_guard, &behavior_guards, &zone) {
-                    (KernelInputs::MaterialOnly, ..) => KernelState::MaterialOnly,
-                    (KernelInputs::State(_), Some(g), ..) => KernelState::State(g),
-                    (KernelInputs::Behavior { dt, .. }, _, Some((start, end)), Some(z)) => {
-                        KernelState::Behavior {
-                            lay: z,
-                            start,
-                            end,
-                            dt: *dt,
+                            )))
                         }
                     }
-                    _ => {
-                        return Err(PyrucastError::Message(format!(
-                            "{}: computed block inputs do not match its matrix kind",
-                            phys.label()
-                        )))
-                    }
-                };
-
-                if recipe.col_fespaces.is_empty() {
-                    // Evaluation and scatter in the same breath, colour by
-                    // colour: each cell's `ke` is produced on a per-task scratch
-                    // and added straight into its precomputed slots.
-                    let element = |cells: &[KernelCell], ke: &mut [f64]| {
-                        phys.element_matrix(recipe.kind, cells, &material, &lay, &inputs, ke)
-                    };
-                    kernel::element_block_colored(
-                        &recipe.fespaces,
-                        slots,
-                        &values,
-                        factor,
-                        element,
-                    )?;
                 } else {
                     // An inter-mesh block writes rows on one mesh and columns on
                     // another: a colouring of *one* connectivity no longer proves
@@ -519,6 +544,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     // in parallel; only the scatter is serial, as for a literal
                     // block. An interface carries a boundary mesh's worth of
                     // cells, so this costs nothing worth a two-sided colouring.
+                    let lay = sm.element_layout(recipe.kind, &material, None)?;
                     let element =
                         |row_cells: &[KernelCell], col_cells: &[KernelCell], ke: &mut [f64]| {
                             phys.coupling_element(

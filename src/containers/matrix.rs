@@ -345,8 +345,8 @@ pub enum KernelInputs {
 /// repeats.
 /// The recipe a **computed** [`SubMatrix`] carries *instead of* stored values:
 /// how to evaluate its contribution on the fly. The global assembler drives the
-/// sub-model's [`element_matrix`](crate::models::SubModelKind::element_matrix) kernel
-/// over `fespace`'s cells and scatters the result straight into the global
+/// sub-model's cell kernel of [`kind`](Self::kind) over `fespace`'s cells and
+/// scatters the result straight into the global
 /// matrix — a computed block never materialises a COO (its own `coo` stays an
 /// empty, correctly-sized placeholder, so structural queries still work).
 ///
@@ -407,9 +407,10 @@ pub struct ComputedRecipe {
     pub fespaces: Vec<Handle<SubFiniteElementSpace>>,
     /// Material field for the kernel; `Some` iff the physics declares one.
     pub material: Option<Handle<SubElementField>>,
-    /// Which element matrix this recipe produces — the discriminant the scatter
-    /// dispatches on to pick the sub-model's kernel
-    /// ([`SubModelKind::element_matrix`](crate::models::SubModelKind::element_matrix)).
+    /// Which element matrix this recipe produces: the scatter picks the
+    /// sub-model's kernel of this kind once for the block
+    /// ([`SubModelKind::element_stiffness`](crate::models::SubModelKind::element_stiffness)
+    /// and the others).
     pub kind: MatrixKind,
     /// What this kind's kernel reads **besides** the material — see
     /// [`KernelInputs`].

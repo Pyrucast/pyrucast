@@ -82,9 +82,8 @@ use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::{
-    frame, frame3d, no_kernel, owned_components, BehaviorRules, BehaviorSubModel, CellGeom,
-    ElementLayout, KernelCell, KernelState, MatrixKind, Physics, StrainOperator, SubModelKind,
-    ZoneLayout,
+    frame, frame3d, owned_components, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout,
+    KernelCell, MatrixKind, Physics, StrainOperator, SubModelKind, ZoneLayout,
 };
 use serde::{Deserialize, Serialize};
 
@@ -906,87 +905,18 @@ impl SubModelKind for Beam {
         true
     }
 
-    fn element_matrix(
-        &self,
-        kind: MatrixKind,
-        cells: &[KernelCell],
-        material: &SubElementField,
-        lay: &ElementLayout,
-        inputs: &KernelState,
-        ke: &mut [f64],
-    ) -> Result<()> {
-        match (kind, inputs) {
-            (MatrixKind::Stiffness, _) => self.element_stiffness(&cells[0].geom, material, lay, ke),
-            (MatrixKind::Mass, _) => self.element_mass(&cells[0].geom, material, lay, ke),
-            // The geometric stiffness reads the axial force.
-            (MatrixKind::Geometric, KernelState::State(state)) => {
-                let n = state.row(cells[0].geom.cell, 0)[lay.state[0] as usize];
-                match self.model {
-                    BeamModel::Planar1d => Err(PyrucastError::Message(format!(
-                        "{}: a pure-bending beam carries no axial force, so it has no \
-                         geometric stiffness — use a 2-D or 3-D configuration",
-                        self.label()
-                    ))),
-                    BeamModel::Frame2d => frame::element_geometric(&cells[0].geom, n, ke),
-                    BeamModel::Frame3d => {
-                        frame3d::element_geometric(&cells[0].geom, n, ke);
-                        Ok(())
-                    }
-                }
-            }
-            (kind, _) => Err(no_kernel(self.label(), kind)),
-        }
-    }
-
-    /// Internal forces `f = ∫ Bᵀ σ dx` — the **transpose** of the very `B` the
-    /// beam's deformation operator applies ([`b_into`]), integrated against
-    /// the section forces.
-    ///
-    /// The read list is the behaviour's own output, in its own order: the
-    /// section forces first, conjugate to the leading rows of `B`, then the
-    /// shear ratios its interpolation is built on. Without shear it stops where
-    /// the section forces do: `Φ = 0`, so the shear rows of `B` vanish, and the
-    /// beam reports no shear force to weigh them with.
-    fn internal_force_reads(&self) -> Vec<String> {
-        BehaviorSubModel::behavior_output_components(self)
-    }
-
-    fn internal_force_element(
-        &self,
-        cells: &[KernelCell],
-        stress: &SubElementField,
-        lay: &[u32],
-        _material: &SubElementField,
-        _mat: &[u32],
-        fe: &mut [f64],
-    ) -> Result<()> {
-        let forces = self.section_count();
-        internal_force_into(
-            self.model,
-            &cells[0].geom,
-            stress,
-            &lay[..forces],
-            &lay[forces..],
-            fe,
-        );
-        Ok(())
-    }
-}
-
-/// The stiffness and the mass, which [`SubModelKind::element_matrix`]
-/// dispatches to. The plane and space frames delegate to
-/// [`crate::models::frame`] and [`crate::models::frame3d`], which hold the
-/// rotations to the global axes; a 1-D beam has none to make, so its blocks are
-/// the bare ones. The shear stiffness `G·A_s` goes to the kernels as an
-/// `Option`: `None` is `Φ = 0`.
-impl Beam {
+    /// The plane and space frames delegate to [`crate::models::frame`] and
+    /// [`crate::models::frame3d`], which hold the rotations to the global axes;
+    /// a 1-D beam has none to make, so its blocks are the bare ones. The shear
+    /// stiffness `G·A_s` goes to the kernels as an `Option`: `None` is `Φ = 0`.
     fn element_stiffness(
         &self,
-        geom: &CellGeom,
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
+        let geom = &cells[0].geom;
         // Each configuration's contract (`material_components`), read through
         // the indices the zone resolved, in that order.
         let row = material.row(geom.cell, 0);
@@ -1033,11 +963,12 @@ impl Beam {
 
     fn element_mass(
         &self,
-        geom: &CellGeom,
+        cells: &[KernelCell],
         material: &SubElementField,
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
+        let geom = &cells[0].geom;
         let row = material.row(geom.cell, 0);
         let m = |k: usize| row[lay.material[k] as usize];
         let gas = |g: usize, a_s: usize| self.shear.then(|| m(g) * m(a_s));
@@ -1073,6 +1004,63 @@ impl Beam {
                 Ok(())
             }
         }
+    }
+
+    /// The geometric stiffness reads the axial force.
+    fn element_geometric(
+        &self,
+        cells: &[KernelCell],
+        stress: &SubElementField,
+        lay: &ElementLayout,
+        ke: &mut [f64],
+    ) -> Result<()> {
+        let n = stress.row(cells[0].geom.cell, 0)[lay.state[0] as usize];
+        match self.model {
+            BeamModel::Planar1d => Err(PyrucastError::Message(format!(
+                "{}: a pure-bending beam carries no axial force, so it has no \
+                 geometric stiffness — use a 2-D or 3-D configuration",
+                self.label()
+            ))),
+            BeamModel::Frame2d => frame::element_geometric(&cells[0].geom, n, ke),
+            BeamModel::Frame3d => {
+                frame3d::element_geometric(&cells[0].geom, n, ke);
+                Ok(())
+            }
+        }
+    }
+
+    /// Internal forces `f = ∫ Bᵀ σ dx` — the **transpose** of the very `B` the
+    /// beam's deformation operator applies ([`b_into`]), integrated against
+    /// the section forces.
+    ///
+    /// The read list is the behaviour's own output, in its own order: the
+    /// section forces first, conjugate to the leading rows of `B`, then the
+    /// shear ratios its interpolation is built on. Without shear it stops where
+    /// the section forces do: `Φ = 0`, so the shear rows of `B` vanish, and the
+    /// beam reports no shear force to weigh them with.
+    fn internal_force_reads(&self) -> Vec<String> {
+        BehaviorSubModel::behavior_output_components(self)
+    }
+
+    fn internal_force_element(
+        &self,
+        cells: &[KernelCell],
+        stress: &SubElementField,
+        lay: &[u32],
+        _material: &SubElementField,
+        _mat: &[u32],
+        fe: &mut [f64],
+    ) -> Result<()> {
+        let forces = self.section_count();
+        internal_force_into(
+            self.model,
+            &cells[0].geom,
+            stress,
+            &lay[..forces],
+            &lay[forces..],
+            fe,
+        );
+        Ok(())
     }
 }
 

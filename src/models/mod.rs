@@ -268,7 +268,8 @@ pub struct MatrixLayout {
     /// single subspace for a plain volumetric physics, or several — sharing one
     /// submesh, differing only by quadrature — for a multi-quadrature element
     /// (a shear-deformable beam, a shell). The primary (index 0) drives the cell
-    /// loop and the DOF numbering; [`element_matrix`](SubModelKind::element_matrix)
+    /// loop and the DOF numbering; a cell kernel
+    /// ([`element_stiffness`](SubModelKind::element_stiffness) and the others)
     /// receives one [`KernelCell`] per subspace, in this order. The POI1 companion
     /// of the primary's zone gives the block's row **and** column node sequence.
     pub fespaces: Vec<Handle<SubFiniteElementSpace>>,
@@ -652,9 +653,9 @@ impl std::fmt::Display for Physics {
 /// no logic. Most methods have sensible defaults so a physics overrides
 /// only what is specific to it (a plain physics on cells typically implements
 /// `primal_vars`, `dual_vars`, `fespace`, `material_components`,
-/// `matrices`, `element_matrix`, `label` and `render`).
+/// `matrices`, the cell kernel of each of its matrices, `label` and `render`).
 ///
-/// The matrix kernels ([`element_matrix`](Self::element_matrix) and the
+/// The cell kernels ([`element_stiffness`](Self::element_stiffness) and the
 /// others) are provided and error by default, naming the physics: a physics
 /// may integrate without producing a matrix of a given kind — or any matrix
 /// at all, as a distributed load does.
@@ -781,16 +782,17 @@ pub trait SubModelKind: Sync {
         Vec::new()
     }
 
-    /// The matrix `kind` of one cell — the pure, sequential kernel a physics
-    /// author writes, the matrix counterpart of
+    /// The stiffness of one cell — the pure, sequential kernel a physics author
+    /// writes, the matrix counterpart of
     /// [`integrate_point`](BehaviorSubModel::integrate_point). Fills `ke` (row-major,
     /// node-major / variable-minor: `ke[(li*n_dual+di) * n_cols_loc + (lj*n_primal+pj)]`)
-    /// from the cell geometry, the material and the `inputs` that go with
-    /// `kind`: [`KernelState::MaterialOnly`] for a stiffness or a mass,
-    /// [`KernelState::State`] (the current stress, read by `lay.state[k]`) for
-    /// a geometric stiffness, [`KernelState::Behavior`] (the two states of the
-    /// step) for a consistent tangent. A physics matches on `(kind, inputs)`
-    /// and calls its kernel for that matrix.
+    /// from the cell geometry and the material.
+    ///
+    /// Each matrix kind has its own kernel, which receives exactly what it
+    /// reads: [`element_mass`](Self::element_mass), [`element_geometric`](Self::element_geometric)
+    /// (the current stress) and [`element_tangent`](Self::element_tangent) (the
+    /// two states of the step). The assembler picks the kernel once per block,
+    /// from the block's matrix kind.
     ///
     /// `cells` holds one [`KernelCell`] per FE subspace of the block's
     /// [`layout`](Self::layout), in that order: a plain volumetric physics
@@ -807,24 +809,66 @@ pub trait SubModelKind: Sync {
     /// [`matrices`](Self::matrices). Default errors, naming the physics: a
     /// physics that declares a matrix without writing its kernel is told so at
     /// the first assembly, instead of assembling a zero block.
-    #[allow(clippy::too_many_arguments)]
-    fn element_matrix(
+    fn element_stiffness(
         &self,
-        kind: MatrixKind,
         _cells: &[KernelCell],
         _material: &SubElementField,
         _lay: &ElementLayout,
-        _inputs: &KernelState,
         _ke: &mut [f64],
     ) -> Result<()> {
-        Err(no_kernel(self.label(), kind))
+        Err(no_kernel(self.label(), MatrixKind::Stiffness))
+    }
+
+    /// The mass of one cell, from the material (a density, a capacity): same
+    /// `ke` layout and contract as [`element_stiffness`](Self::element_stiffness).
+    fn element_mass(
+        &self,
+        _cells: &[KernelCell],
+        _material: &SubElementField,
+        _lay: &ElementLayout,
+        _ke: &mut [f64],
+    ) -> Result<()> {
+        Err(no_kernel(self.label(), MatrixKind::Mass))
+    }
+
+    /// The geometric (initial-stress) stiffness of one cell, from the current
+    /// stress — the stress of a continuum, the axial force of a bar or a beam —
+    /// read by `lay.state[k]`: same `ke` layout and contract as
+    /// [`element_stiffness`](Self::element_stiffness).
+    fn element_geometric(
+        &self,
+        _cells: &[KernelCell],
+        _stress: &SubElementField,
+        _lay: &ElementLayout,
+        _ke: &mut [f64],
+    ) -> Result<()> {
+        Err(no_kernel(self.label(), MatrixKind::Geometric))
+    }
+
+    /// The consistent tangent of one cell, from the two states of the step, the
+    /// material and the step `dt`, read through the zone's [`ZoneLayout`] as
+    /// [`tangent_point`](BehaviorSubModel::tangent_point) reads them: same `ke`
+    /// layout and contract as [`element_stiffness`](Self::element_stiffness).
+    // The inputs of the law at the point, as `tangent_point` takes them.
+    #[allow(clippy::too_many_arguments)]
+    fn element_tangent(
+        &self,
+        _cells: &[KernelCell],
+        _lay: &ZoneLayout,
+        _start: &SubElementField,
+        _end: &SubElementField,
+        _material: &SubElementField,
+        _dt: f64,
+        _ke: &mut [f64],
+    ) -> Result<()> {
+        Err(no_kernel(self.label(), MatrixKind::Tangent))
     }
 
     /// Local element **coupling** matrix of one facing cell pair — the kernel
     /// behind [`Contribution::Coupling`]. `row_cells` describes the cell on the
     /// row mesh, `col_cells` the facing cell on the column mesh; `ke` is
     /// `(row nodes × dual) × (col nodes × primal)`, same node-major layout as
-    /// [`element_matrix`](Self::element_matrix).
+    /// [`element_stiffness`](Self::element_stiffness).
     ///
     /// It is the physics' job to carry the **sign**: an exchange law contributes
     /// `+h∫NᵢNⱼ` on its two diagonal blocks and `−h∫NᵢNⱼ` off-diagonal, and since
@@ -1371,41 +1415,11 @@ pub struct ElementLayout {
     pub state: Vec<u32>,
 }
 
-/// The borrowed twin of [`KernelInputs`](crate::containers::matrix::KernelInputs):
-/// what a matrix kernel reads besides its material, already borrowed and, for the
-/// tangent, already resolved.
-///
-/// The `ZoneLayout` travels **inside** the tangent variant because it belongs to
-/// it: no other kind resolves one, and hanging an `Option<&ZoneLayout>` on the
-/// signature would be a slot for three kinds to leave empty.
-///
-/// ```
-/// # use pyrucast::models::KernelState;
-/// // What a stiffness receives: nothing more than its material.
-/// let inputs = KernelState::MaterialOnly;
-/// assert!(matches!(inputs, KernelState::MaterialOnly));
-/// ```
-pub enum KernelState<'a> {
-    /// Stiffness, mass.
-    MaterialOnly,
-    /// Geometric stiffness: the current stress.
-    State(&'a SubElementField),
-    /// Consistent tangent, evaluated at the point.
-    Behavior {
-        lay: &'a ZoneLayout,
-        start: &'a SubElementField,
-        end: &'a SubElementField,
-        dt: f64,
-    },
-}
-
-/// The error of a cell kernel asked for a matrix it does not compute, or with
-/// inputs that do not go with that matrix. The rules ask a physics only for the
-/// kinds of its [`SubModelKind::matrices`], each with its own inputs: this
-/// names a physics that declares a matrix without its kernel, or a hand-built
-/// recipe.
+/// The error of a cell kernel a physics does not write. The assembler asks a
+/// physics only for the kinds of its [`SubModelKind::matrices`]: this names a
+/// physics that declares a matrix without its kernel.
 pub(crate) fn no_kernel(label: &str, kind: MatrixKind) -> PyrucastError {
-    PyrucastError::Message(format!("{label}: no {kind:?} kernel for these inputs"))
+    PyrucastError::Message(format!("{label}: no {kind:?} kernel"))
 }
 
 /// The layout of `sub`'s `kind` block, or `None` if `kind` is not among its

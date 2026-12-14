@@ -20,7 +20,10 @@ pures**.
   `assemble_block`, `element_block_colored`, `scatter_to_nodes`) sont les seuls
   porteurs de rayon côté physiques. Ils tiennent les guards de
   lecture, parallélisent par cellule et appellent un noyau pur fourni par la
-  physique. Voir [Ajouter une physique](../ajouter-une-physique.md).
+  physique. Celui de la dispersion, `element_block_colored`, ne verrouille que
+  la géométrie : l'assembleur verrouille le matériau et les états une fois
+  pour tout le bloc, et le noyau les emprunte. Voir
+  [Ajouter une physique](../ajouter-une-physique.md).
 
 ## Ce qu'un noyau au point d'intégration n'a pas le droit de faire
 

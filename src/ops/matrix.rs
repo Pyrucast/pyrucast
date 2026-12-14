@@ -88,9 +88,9 @@ pub fn stiffness(model: &Model, materials: &ElementField) -> Result<Matrix> {
 }
 
 /// What the kernels of a given [`MatrixKind`] read **besides** the material,
-/// at the aggregate level — the outermost of the three forms the same fact
-/// takes (`AssemblyInputs` borrows aggregates, `KernelInputs` owns per-zone
-/// handles, `KernelState` borrows resolved sub-fields).
+/// at the aggregate level — the outer of the two forms the same fact takes
+/// (`AssemblyInputs` borrows aggregates, `KernelInputs` owns per-zone
+/// handles).
 ///
 /// ```
 /// # use pyrucast::ops::matrix::AssemblyInputs;
