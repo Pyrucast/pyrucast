@@ -81,12 +81,11 @@ const DOFS: [&str; 6] = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"];
 /// #     .iter().map(|s| s.to_string()).collect();
 /// # let mut u = SubNodeField::from_poi1(&support, names)?;
 /// // A uniform stretch along `x`: the facet lies in the z = 0 plane and its
-/// // first edge follows `x`, so the local frame is the
-/// // repère global.
+/// // first edge follows `x`, so the local frame is the global one.
 /// u.set_value(n[1].id(), "u_x", 0.1)?;
 /// let d = shell_deformation(&NodeField::from_sub(u), &fes, ShellFormulation::Thick)?;
 /// let s = d.get(0)?.read();
-/// // ε_xx = 0,1/2 = 0,05, et rien d'autre : ni flexion, ni vrillage.
+/// // ε_xx = 0.1/2 = 0.05, and nothing else: no bending, no drilling.
 /// assert!((s.value(0, 0, "eps_xx")? - 0.05).abs() < 1e-12);
 /// assert!(s.value(0, 0, "kappa_xx")?.abs() < 1e-12);
 /// assert!(s.value(0, 0, "drill")?.abs() < 1e-12);

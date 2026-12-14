@@ -111,20 +111,20 @@ impl DofIndex {
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
 /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-/// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let materiaux = element_field::material_field(&modele,
+/// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let materials = element_field::material_field(&model,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
 /// // The pattern is **material-independent**: it is built once, then the two
 /// // numerical phases fill it — the serial one, a bit-for-bit reference, and
 /// // the parallel one by colouring.
-/// let k = matrix::stiffness(&modele, &materiaux)?;
-/// let motif = scatter::build_pattern(&k)?;
-/// let serie = scatter::scatter_serial(&k, &motif)?;
-/// let para = scatter::scatter_parallel(&k, &motif)?;
-/// assert_eq!(serie.len(), motif.nnz());
-/// assert_eq!(para.len(), serie.len());
+/// let k = matrix::stiffness(&model, &materials)?;
+/// let pattern = scatter::build_pattern(&k)?;
+/// let serial = scatter::scatter_serial(&k, &pattern)?;
+/// let parallel = scatter::scatter_parallel(&k, &pattern)?;
+/// assert_eq!(serial.len(), pattern.nnz());
+/// assert_eq!(parallel.len(), serial.len());
 /// // The same values, up to the colours' summation order.
-/// for (a, b) in serie.iter().zip(&para) {
+/// for (a, b) in serial.iter().zip(&parallel) {
 ///     assert!((a - b).abs() < 1e-12);
 /// }
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -453,20 +453,20 @@ fn computed_slots(
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
 /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-/// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let materiaux = element_field::material_field(&modele,
+/// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let materials = element_field::material_field(&model,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
 /// // The pattern is **material-independent**: it is built once, then the two
 /// // numerical phases fill it — the serial one, a bit-for-bit reference, and
 /// // the parallel one by colouring.
-/// let k = matrix::stiffness(&modele, &materiaux)?;
-/// let motif = scatter::build_pattern(&k)?;
-/// let serie = scatter::scatter_serial(&k, &motif)?;
-/// let para = scatter::scatter_parallel(&k, &motif)?;
-/// assert_eq!(serie.len(), motif.nnz());
-/// assert_eq!(para.len(), serie.len());
+/// let k = matrix::stiffness(&model, &materials)?;
+/// let pattern = scatter::build_pattern(&k)?;
+/// let serial = scatter::scatter_serial(&k, &pattern)?;
+/// let parallel = scatter::scatter_parallel(&k, &pattern)?;
+/// assert_eq!(serial.len(), pattern.nnz());
+/// assert_eq!(parallel.len(), serial.len());
 /// // The same values, up to the colours' summation order.
-/// for (a, b) in serie.iter().zip(&para) {
+/// for (a, b) in serial.iter().zip(&parallel) {
 ///     assert!((a - b).abs() < 1e-12);
 /// }
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -634,20 +634,20 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
 /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-/// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let materiaux = element_field::material_field(&modele,
+/// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let materials = element_field::material_field(&model,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
 /// // The pattern is **material-independent**: it is built once, then the two
 /// // numerical phases fill it — the serial one, a bit-for-bit reference, and
 /// // the parallel one by colouring.
-/// let k = matrix::stiffness(&modele, &materiaux)?;
-/// let motif = scatter::build_pattern(&k)?;
-/// let serie = scatter::scatter_serial(&k, &motif)?;
-/// let para = scatter::scatter_parallel(&k, &motif)?;
-/// assert_eq!(serie.len(), motif.nnz());
-/// assert_eq!(para.len(), serie.len());
+/// let k = matrix::stiffness(&model, &materials)?;
+/// let pattern = scatter::build_pattern(&k)?;
+/// let serial = scatter::scatter_serial(&k, &pattern)?;
+/// let parallel = scatter::scatter_parallel(&k, &pattern)?;
+/// assert_eq!(serial.len(), pattern.nnz());
+/// assert_eq!(parallel.len(), serial.len());
 /// // The same values, up to the colours' summation order.
-/// for (a, b) in serie.iter().zip(&para) {
+/// for (a, b) in serial.iter().zip(&parallel) {
 ///     assert!((a - b).abs() < 1e-12);
 /// }
 /// # Ok::<(), pyrucast::PyrucastError>(())

@@ -9,14 +9,14 @@
 //! # use pyrucast::containers::mesh::Mesh;
 //! # fn demo(mesh: &Mesh, temperature: &pyrucast::containers::node_field::NodeField)
 //! # -> pyrucast::error::Result<()> {
-//! archive::save("etude.pyr", &[
-//!     ("maillage fin", mesh as &dyn archive::ArchiveRoot),
+//! archive::save("study.pyr", &[
+//!     ("fine mesh", mesh as &dyn archive::ArchiveRoot),
 //!     ("T (°C)",       temperature),
 //!     ("time step", &0.05_f64),
 //! ])?;
 //!
-//! let mut objets = archive::load("etude.pyr")?;
-//! let mesh2 = objets.mesh("maillage fin")?;
+//! let mut objects = archive::load("study.pyr")?;
+//! let mesh2 = objects.mesh("fine mesh")?;
 //! # Ok(())
 //! # }
 //! ```
@@ -108,14 +108,14 @@ const FORMAT: u32 = 13;
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
-/// # let chemin = std::env::temp_dir()
+/// # let path = std::env::temp_dir()
 /// #     .join(format!("pyrucast_doc_{}_arc.pyr", std::process::id()));
 /// // What an object must be able to do to enter an archive: name itself with
 /// // a name that stays stable as long as the format number does not change.
 /// // Every shareable building block implements it.
-/// archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)])?;
-/// assert_eq!(archive::load(&chemin)?["maillage"].type_name(), "Mesh");
-/// # let _ = std::fs::remove_file(&chemin);
+/// archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)])?;
+/// assert_eq!(archive::load(&path)?["mesh"].type_name(), "Mesh");
+/// # let _ = std::fs::remove_file(&path);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub trait Archivable: Portable + Any + Send + Sync {
@@ -149,19 +149,19 @@ pub trait Archivable: Portable + Any + Send + Sync {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
-/// # let chemin = std::env::temp_dir()
+/// # let path = std::env::temp_dir()
 /// #     .join(format!("pyrucast_doc_{}_val.pyr", std::process::id()));
 /// # use pyrucast::archive::{Root, Value};
 /// // The plain values an archive carries alongside the containers: scalars
 /// // and lists, enough to store a set of parameters with the mesh it
 /// // describes.
-/// archive::save(&chemin, &[("pas", &0.25_f64 as &dyn ArchiveRoot),
-///                          ("noms", &vec!["a".to_string()] as &dyn ArchiveRoot)])?;
-/// let objets = archive::load(&chemin)?;
-/// assert_eq!(objets.float("pas")?, 0.25);
-/// assert_eq!(objets.texts("noms")?, vec!["a".to_string()]);
-/// assert!(matches!(objets["pas"], Root::Value(Value::Float(_))));
-/// # let _ = std::fs::remove_file(&chemin);
+/// archive::save(&path, &[("step", &0.25_f64 as &dyn ArchiveRoot),
+///                          ("names", &vec!["a".to_string()] as &dyn ArchiveRoot)])?;
+/// let objects = archive::load(&path)?;
+/// assert_eq!(objects.float("step")?, 0.25);
+/// assert_eq!(objects.texts("names")?, vec!["a".to_string()]);
+/// assert!(matches!(objects["step"], Root::Value(Value::Float(_))));
+/// # let _ = std::fs::remove_file(&path);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -197,15 +197,15 @@ pub enum Value {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
-/// # let chemin = std::env::temp_dir()
+/// # let path = std::env::temp_dir()
 /// #     .join(format!("pyrucast_doc_{}_root.pyr", std::process::id()));
 /// // What an archive can carry at its root: the containers, plus the plain
 /// // values. `type_name` names what was found — it is what the messages of a
 /// // badly chosen typed accessor quote.
-/// archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)])?;
-/// let objets = archive::load(&chemin)?;
-/// assert_eq!(objets["maillage"].type_name(), "Mesh");
-/// # let _ = std::fs::remove_file(&chemin);
+/// archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)])?;
+/// let objects = archive::load(&path)?;
+/// assert_eq!(objects["mesh"].type_name(), "Mesh");
+/// # let _ = std::fs::remove_file(&path);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub enum Root {
@@ -244,15 +244,15 @@ impl Root {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
     /// # let mesh = Mesh::from_submesh(sm);
-    /// # let chemin = std::env::temp_dir()
+    /// # let path = std::env::temp_dir()
     /// #     .join(format!("pyrucast_doc_{}_tn.pyr", std::process::id()));
     /// // What an archive can carry at its root: the containers, plus the plain
     /// // values. `type_name` names what was found — it is what the messages of
     /// // a badly chosen typed accessor quote.
-    /// archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)])?;
-    /// let objets = archive::load(&chemin)?;
-    /// assert_eq!(objets["maillage"].type_name(), "Mesh");
-    /// # let _ = std::fs::remove_file(&chemin);
+    /// archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)])?;
+    /// let objects = archive::load(&path)?;
+    /// assert_eq!(objects["mesh"].type_name(), "Mesh");
+    /// # let _ = std::fs::remove_file(&path);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn type_name(&self) -> &'static str {
@@ -325,15 +325,15 @@ impl std::fmt::Debug for Root {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
-/// # let chemin = std::env::temp_dir()
+/// # let path = std::env::temp_dir()
 /// #     .join(format!("pyrucast_doc_{}_objets.pyr", std::process::id()));
-/// # archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)]).unwrap();
-/// # let objets = archive::load(&chemin).unwrap();
+/// # archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)]).unwrap();
+/// # let objects = archive::load(&path).unwrap();
 /// // The `Deref` to `BTreeMap` gives `keys`, `len` and iteration — sorted,
 /// // which is also what makes an archive reproducible byte for byte.
-/// assert_eq!(objets.len(), 1);
-/// assert_eq!(objets.keys().collect::<Vec<_>>(), vec!["maillage"]);
-/// # let _ = std::fs::remove_file(&chemin);
+/// assert_eq!(objects.len(), 1);
+/// assert_eq!(objects.keys().collect::<Vec<_>>(), vec!["mesh"]);
+/// # let _ = std::fs::remove_file(&path);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Default, Debug)]
@@ -363,16 +363,16 @@ impl Objects {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
     /// # let mesh = Mesh::from_submesh(sm);
-    /// # let chemin = std::env::temp_dir()
+    /// # let path = std::env::temp_dir()
     /// #     .join(format!("pyrucast_doc_{}_inner.pyr", std::process::id()));
-    /// # archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)]).unwrap();
-    /// # let objets = archive::load(&chemin).unwrap();
+    /// # archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)]).unwrap();
+    /// # let objects = archive::load(&path).unwrap();
     /// // Walking each entry once, whatever its type — what the Python binding
     /// // does to fill its dictionary.
-    /// for (nom, racine) in objets.into_inner() {
-    ///     assert_eq!((nom.as_str(), racine.type_name()), ("maillage", "Mesh"));
+    /// for (name, root) in objects.into_inner() {
+    ///     assert_eq!((name.as_str(), root.type_name()), ("mesh", "Mesh"));
     /// }
-    /// # let _ = std::fs::remove_file(&chemin);
+    /// # let _ = std::fs::remove_file(&path);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn into_inner(self) -> BTreeMap<String, Root> {
@@ -413,17 +413,17 @@ macro_rules! accessors {
                 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
                 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
                 /// # let mesh = Mesh::from_submesh(sm);
-                /// # let chemin = std::env::temp_dir()
+                /// # let path = std::env::temp_dir()
                 /// #     .join(format!("pyrucast_doc_{}_sub.pyr", std::process::id()));
-                /// archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)])?;
-                /// let mut objets = archive::load(&chemin)?;
+                /// archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)])?;
+                /// let mut objects = archive::load(&path)?;
                 ///
                 /// // Every accessor is **typed**: asking for the wrong type
                 /// // fails, naming what was found instead.
-                /// assert_eq!(objets.mesh("maillage")?.len(), 1);
-                /// assert!(objets.int("maillage").is_err());
-                /// assert!(objets.mesh("absent").is_err());
-                /// # let _ = std::fs::remove_file(&chemin);
+                /// assert_eq!(objects.mesh("mesh")?.len(), 1);
+                /// assert!(objects.int("mesh").is_err());
+                /// assert!(objects.mesh("absent").is_err());
+                /// # let _ = std::fs::remove_file(&path);
                 /// # Ok::<(), pyrucast::PyrucastError>(())
                 /// ```
                 pub fn $name(&self, key: &str) -> Result<$ty> {
@@ -469,17 +469,17 @@ macro_rules! take_accessors {
                 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
                 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
                 /// # let mesh = Mesh::from_submesh(sm);
-                /// # let chemin = std::env::temp_dir()
+                /// # let path = std::env::temp_dir()
                 /// #     .join(format!("pyrucast_doc_{}_agg.pyr", std::process::id()));
-                /// archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)])?;
-                /// let mut objets = archive::load(&chemin)?;
+                /// archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)])?;
+                /// let mut objects = archive::load(&path)?;
                 ///
                 /// // Every accessor is **typed**: asking for the wrong type
                 /// // fails, naming what was found instead.
-                /// assert_eq!(objets.mesh("maillage")?.len(), 1);
-                /// assert!(objets.int("maillage").is_err());
-                /// assert!(objets.mesh("absent").is_err());
-                /// # let _ = std::fs::remove_file(&chemin);
+                /// assert_eq!(objects.mesh("mesh")?.len(), 1);
+                /// assert!(objects.int("mesh").is_err());
+                /// assert!(objects.mesh("absent").is_err());
+                /// # let _ = std::fs::remove_file(&path);
                 /// # Ok::<(), pyrucast::PyrucastError>(())
                 /// ```
                 pub fn $name(&mut self, key: &str) -> Result<$ty> {
@@ -526,17 +526,17 @@ macro_rules! value_accessors {
                 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
                 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
                 /// # let mesh = Mesh::from_submesh(sm);
-                /// # let chemin = std::env::temp_dir()
+                /// # let path = std::env::temp_dir()
                 /// #     .join(format!("pyrucast_doc_{}_val.pyr", std::process::id()));
-                /// archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)])?;
-                /// let mut objets = archive::load(&chemin)?;
+                /// archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)])?;
+                /// let mut objects = archive::load(&path)?;
                 ///
                 /// // Every accessor is **typed**: asking for the wrong type
                 /// // fails, naming what was found instead.
-                /// assert_eq!(objets.mesh("maillage")?.len(), 1);
-                /// assert!(objets.int("maillage").is_err());
-                /// assert!(objets.mesh("absent").is_err());
-                /// # let _ = std::fs::remove_file(&chemin);
+                /// assert_eq!(objects.mesh("mesh")?.len(), 1);
+                /// assert!(objects.int("mesh").is_err());
+                /// assert!(objects.mesh("absent").is_err());
+                /// # let _ = std::fs::remove_file(&path);
                 /// # Ok::<(), pyrucast::PyrucastError>(())
                 /// ```
                 pub fn $name(&self, key: &str) -> Result<$ty> {
@@ -594,17 +594,17 @@ pub enum Entry {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
-/// # let chemin = std::env::temp_dir()
+/// # let path = std::env::temp_dir()
 /// #     .join(format!("pyrucast_doc_{}_root2.pyr", std::process::id()));
 /// // What can be named **at the root** of an archive: a container, or a
 /// // plain value. That is the point of the `&dyn ArchiveRoot` that `save`
 /// // calls for.
-/// let racines: Vec<(&str, &dyn ArchiveRoot)> =
-///     vec![("maillage", &mesh), ("pas", &0.25_f64)];
-/// archive::save(&chemin, &racines)?;
-/// let objets = archive::load(&chemin)?;
-/// assert_eq!(objets.len(), 2);
-/// # let _ = std::fs::remove_file(&chemin);
+/// let roots: Vec<(&str, &dyn ArchiveRoot)> =
+///     vec![("mesh", &mesh), ("step", &0.25_f64)];
+/// archive::save(&path, &roots)?;
+/// let objects = archive::load(&path)?;
+/// assert_eq!(objects.len(), 2);
+/// # let _ = std::fs::remove_file(&path);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub trait ArchiveRoot {
@@ -707,19 +707,19 @@ struct Body {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
-/// # let chemin = std::env::temp_dir()
+/// # let path = std::env::temp_dir()
 /// #     .join(format!("pyrucast_doc_{}_save.pyr", std::process::id()));
 /// // Objects **shared** by several roots are written once only: that is
 /// // where the non-duplication guarantee stands. Two saves of the same
 /// // objects produce the same bytes.
-/// archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)])?;
-/// let a = std::fs::read(&chemin)?;
-/// archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)])?;
-/// assert_eq!(a, std::fs::read(&chemin)?);
+/// archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)])?;
+/// let a = std::fs::read(&path)?;
+/// archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)])?;
+/// assert_eq!(a, std::fs::read(&path)?);
 /// // A name given twice is an error.
-/// assert!(archive::save(&chemin,
+/// assert!(archive::save(&path,
 ///     &[("m", &mesh as &dyn ArchiveRoot), ("m", &mesh)]).is_err());
-/// # let _ = std::fs::remove_file(&chemin);
+/// # let _ = std::fs::remove_file(&path);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn save<P: AsRef<Path>>(path: P, roots: &[(&str, &dyn ArchiveRoot)]) -> Result<()> {
@@ -775,20 +775,20 @@ pub fn save<P: AsRef<Path>>(path: P, roots: &[(&str, &dyn ArchiveRoot)]) -> Resu
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
-/// # let chemin = std::env::temp_dir()
+/// # let path = std::env::temp_dir()
 /// #     .join(format!("pyrucast_doc_{}_load.pyr", std::process::id()));
 /// // What comes back is **fresh**: nothing already living in the session is
 /// // touched.
-/// archive::save(&chemin, &[("maillage", &mesh as &dyn ArchiveRoot)])?;
-/// let mut objets = archive::load(&chemin)?;
-/// let relu = objets.mesh("maillage")?;
+/// archive::save(&path, &[("mesh", &mesh as &dyn ArchiveRoot)])?;
+/// let mut objects = archive::load(&path)?;
+/// let reloaded = objects.mesh("mesh")?;
 /// # use pyrucast::handle::Handle as H;
-/// assert!(!H::same_object(&relu.get(0)?, &mesh.get(0)?));
-/// assert_eq!(relu.cell_count(), mesh.cell_count());
+/// assert!(!H::same_object(&reloaded.get(0)?, &mesh.get(0)?));
+/// assert_eq!(reloaded.cell_count(), mesh.cell_count());
 /// // A file that is not an archive is refused on its signature.
-/// std::fs::write(&chemin, b"pas une archive")?;
-/// assert!(archive::load(&chemin).is_err());
-/// # let _ = std::fs::remove_file(&chemin);
+/// std::fs::write(&path, b"not an archive")?;
+/// assert!(archive::load(&path).is_err());
+/// # let _ = std::fs::remove_file(&path);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn load<P: AsRef<Path>>(path: P) -> Result<Objects> {

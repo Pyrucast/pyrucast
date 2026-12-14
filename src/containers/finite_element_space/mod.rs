@@ -91,11 +91,11 @@ use std::sync::OnceLock;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // A zone of the mesh, augmented with an interpolation and a quadrature:
 /// // that is where shapes, weights and Jacobian live.
 /// let z = SubFiniteElementSpace::new(
-///     maillage.get(0)?, Interpolation::Lagrange1, QuadratureRule::Gauss)?;
+///     mesh.get(0)?, Interpolation::Lagrange1, QuadratureRule::Gauss)?;
 /// assert_eq!(z.element_type(), ElementType::TRI3);
 /// assert_eq!(z.gauss_count(), 3);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -168,9 +168,9 @@ impl SubFiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// let z = SubFiniteElementSpace::new(
-    ///     maillage.get(0)?, Interpolation::Lagrange1, QuadratureRule::Gauss)?;
+    ///     mesh.get(0)?, Interpolation::Lagrange1, QuadratureRule::Gauss)?;
     /// assert_eq!(z.nodes_per_cell(), 3);
     /// // A POI1 has no reference element to integrate on: refused.
     /// # let mut p = SubMesh::new(coords.clone(), ElementType::POI1);
@@ -302,11 +302,11 @@ impl SubFiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // The colouring is supplied by the caller — the container layer stays
     /// // free of any dependency on assembly — and computed **at most once**
     /// // per subspace.
-    /// let fes = FiniteElementSpace::lagrange1(&maillage)?;
+    /// let fes = FiniteElementSpace::lagrange1(&mesh)?;
     /// let z = fes.get(0)?;
     /// let z = z.read();
     /// assert_eq!(z.coloring(|| vec![vec![0]]), &[vec![0]]);
@@ -508,7 +508,7 @@ impl SubFiniteElementSpace {
     /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
     /// # let sub = fes.get(0).unwrap();
     /// # let s = sub.read();
-    /// assert!(!s.is_axisymmetric()); // le repère vient de la `Coords`
+    /// assert!(!s.is_axisymmetric()); // the frame comes from the `Coords`
     /// ```
     pub fn is_axisymmetric(&self) -> bool {
         self.axisymmetric
@@ -924,7 +924,7 @@ impl SubFiniteElementSpace {
     /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
     /// # let sub = fes.get(0).unwrap();
     /// # let s = sub.read();
-    /// // |J| = 4 partout : mapping affine, deux fois l'aire physique.
+    /// // |J| = 4 everywhere: an affine mapping, twice the physical area.
     /// assert!((s.det_jacobian(0, 0).unwrap() - 4.0).abs() < 1e-12);
     /// ```
     pub fn det_jacobian(&self, cell_idx: usize, g: usize) -> Result<f64> {
@@ -1089,11 +1089,11 @@ impl crate::dump::Dump for SubFiniteElementSpace {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // The aggregate: one subspace per mesh zone, each with its interpolation
 /// // and its quadrature.
-/// let fes = FiniteElementSpace::lagrange1(&maillage)?;
-/// assert_eq!(fes.len(), maillage.len());
+/// let fes = FiniteElementSpace::lagrange1(&mesh)?;
+/// assert_eq!(fes.len(), mesh.len());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize, Default)]
@@ -1139,11 +1139,11 @@ impl FiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // One (interpolation, quadrature) pair **per zone**: that is what lets
     /// // one mesh carry different formulations.
     /// let fes = FiniteElementSpace::with(
-    ///     &maillage, &[(Interpolation::Lagrange1, QuadratureRule::Gauss)])?;
+    ///     &mesh, &[(Interpolation::Lagrange1, QuadratureRule::Gauss)])?;
     /// assert_eq!(fes.get(0)?.read().interpolation(), Interpolation::Lagrange1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1185,9 +1185,9 @@ impl FiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // The same interpolation everywhere, Gauss quadrature by default.
-    /// let fes = FiniteElementSpace::new(&maillage, Interpolation::Lagrange1)?;
+    /// let fes = FiniteElementSpace::new(&mesh, Interpolation::Lagrange1)?;
     /// assert_eq!(fes.get(0)?.read().quadrature(), QuadratureRule::Gauss);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1214,9 +1214,9 @@ impl FiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // Le cas courant, en un mot.
-    /// let fes = FiniteElementSpace::lagrange1(&maillage)?;
+    /// let fes = FiniteElementSpace::lagrange1(&mesh)?;
     /// assert_eq!(fes.get(0)?.read().interpolation(), Interpolation::Lagrange1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1239,9 +1239,9 @@ impl FiniteElementSpace {
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let p = |x: &[f64]| Node::create_in(coords.clone(), x).unwrap();
     /// // A linear line and a quadratic one: each gets its own degree.
-    /// let droite = mesh::line(&p(&[0.0, 0.0]), &p(&[1.0, 0.0]), 2, ElementType::SEG2)?;
-    /// let courbe = mesh::line(&p(&[0.0, 1.0]), &p(&[1.0, 1.0]), 2, ElementType::SEG3)?;
-    /// let fes = FiniteElementSpace::lagrange(&droite.union(&courbe)?)?;
+    /// let straight = mesh::line(&p(&[0.0, 0.0]), &p(&[1.0, 0.0]), 2, ElementType::SEG2)?;
+    /// let curved = mesh::line(&p(&[0.0, 1.0]), &p(&[1.0, 1.0]), 2, ElementType::SEG3)?;
+    /// let fes = FiniteElementSpace::lagrange(&straight.union(&curved)?)?;
     /// assert_eq!(fes.get(0)?.read().interpolation(), Interpolation::Lagrange1);
     /// assert_eq!(fes.get(1)?.read().interpolation(), Interpolation::Lagrange2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1276,8 +1276,8 @@ impl FiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// let fes = FiniteElementSpace::lagrange1(&maillage)?;
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// let fes = FiniteElementSpace::lagrange1(&mesh)?;
     /// // A view on one precise cell, located by (zone, rank).
     /// assert!((fes.element(0, 0)?.det_jacobian(0)? - 4.0).abs() < 1e-12);
     /// assert!(fes.element(0, 7).is_err());
@@ -1302,8 +1302,8 @@ impl FiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// let fes = FiniteElementSpace::lagrange1(&maillage)?;
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// let fes = FiniteElementSpace::lagrange1(&mesh)?;
     /// // The sweep of one zone, without a per-element allocation.
     /// assert_eq!(fes.elements(0)?.count(), 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1331,16 +1331,16 @@ impl FiniteElementSpace {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// # use pyrucast::handle::Handle as H;
-    /// let fes = FiniteElementSpace::lagrange1(&maillage)?;
+    /// let fes = FiniteElementSpace::lagrange1(&mesh)?;
     /// // The mesh is **rebuilt**, but its zones are shared: nothing is copied,
     /// // and the identity of the supports is preserved.
-    /// assert!(H::same_object(&fes.mesh()?.get(0)?, &maillage.get(0)?));
+    /// assert!(H::same_object(&fes.mesh()?.get(0)?, &mesh.get(0)?));
     /// // Two subspaces on one zone: the zone comes back twice, so zone `i`
     /// // stays the support of subspace `i`.
     /// let centres = FiniteElementSpace::with(
-    ///     &maillage, &[(Interpolation::Lagrange1, QuadratureRule::Reduced)])?;
+    ///     &mesh, &[(Interpolation::Lagrange1, QuadratureRule::Reduced)])?;
     /// assert_eq!(fes.union(&centres)?.mesh()?.len(), 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1517,8 +1517,6 @@ pub(crate) fn build_dn_dx(
     Ok(det.sqrt())
 }
 
-// ─── Unit tests ────────────────────────────────────────────────────────────
-
 // ─── Archive ────────────────────────────────────────────────────────────────
 
 impl crate::archive::Archivable for SubFiniteElementSpace {
@@ -1528,6 +1526,8 @@ impl crate::archive::Archivable for SubFiniteElementSpace {
 impl crate::archive::Archivable for FiniteElementSpace {
     const TAG: &'static str = "FiniteElementSpace";
 }
+
+// ─── Unit tests ────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {

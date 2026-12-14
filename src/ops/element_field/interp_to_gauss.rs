@@ -54,8 +54,7 @@ use crate::models::kernel;
 /// #     z.set_value(n[2].id(), "T", 90.0).unwrap();
 /// # }
 /// // A **nodal** field carried to the Gauss points by the shape functions —
-/// // what a behaviour law expects, working at the point
-/// // d'intégration.
+/// // what a behaviour law expects, working at the integration point.
 /// let g = element_field::interp_to_gauss(&temp, &fes)?;
 /// assert_eq!(g.get(0)?.read().components(), &["T".to_string()]);
 /// // At the TRI3's edge midpoints, the mean of the two nodes involved.

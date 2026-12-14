@@ -19,7 +19,7 @@
 //! Only the 2-D configuration's kernels, driven by
 //! [`Beam`](crate::models::beam::Beam). The physics itself
 //! lives there: a plane frame is a beam in a 2-D configuration, not a model of
-//! its own — everything that used to distinguish it (three DOFs per node, an
+//! its own — everything that would distinguish it (three DOFs per node, an
 //! axial term, a rotation to the global axes) follows from the dimension of the
 //! mesh. What remains is what is genuinely two-dimensional: the local closed
 //! forms and the rotation that carries them to the global axes.
@@ -213,9 +213,9 @@ fn cell_frame(geom: &CellGeom) -> Result<(f64, f64, f64)> {
     Ok((l, dx / l, dy / l))
 }
 
-/// Element kernel: local frame **consistent mass** `M = Tᵀ M_loc T` (Cast3M
-/// `MASS`), from density `rho`, area `A` and second moment `I`. Same `ke` layout
-/// as [`element_stiffness`].
+/// Element kernel: local frame **consistent mass** `M = Tᵀ M_loc T`, from
+/// density `rho`, area `A` and second moment `I`. Same `ke` layout as
+/// [`element_stiffness`].
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -265,9 +265,9 @@ pub fn element_mass(
     Ok(())
 }
 
-/// Element kernel: local frame **geometric stiffness** `K_g = Tᵀ K_loc T`
-/// (Cast3M `KSIG`), from the axial force `N` (state component `N`). Same `ke`
-/// layout as [`element_stiffness`].
+/// Element kernel: local frame **geometric stiffness** `K_g = Tᵀ K_loc T`, from
+/// the axial force `N` (state component `N`). Same `ke` layout as
+/// [`element_stiffness`].
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;

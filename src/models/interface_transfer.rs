@@ -309,24 +309,23 @@ impl SubModelKind for InterfaceTransfer {
         subfespace: &Handle<SubFiniteElementSpace>,
         solution: &crate::containers::node_field::NodeField,
     ) -> Result<Handle<SubElementField>> {
-        let sur_a = Handle::same_object(subfespace, &self.side_a);
+        let on_a = Handle::same_object(subfespace, &self.side_a);
         let a = Self::interp_side(&self.side_a, solution)?;
         let b = Self::interp_side(&self.side_b, solution)?;
-        let (plus, moins) = if sur_a { (&a, &b) } else { (&b, &a) };
+        let (plus, minus) = if on_a { (&a, &b) } else { (&b, &a) };
         let names: Vec<String> = self.components.iter().map(|(p, _)| jump_name(p)).collect();
         let nj = names.len();
         let mut out = SubElementField::new(subfespace.clone(), names)?;
         {
-            let (p, m) = (plus.read(), moins.read());
+            let (p, m) = (plus.read(), minus.read());
             // Both interpolated fields carry **every** component of the solution, in its
             // order; the jump carries only one per primal. Indices are therefore
             // resolved by name, once for the zone, never by position — as soon as the
             // solution carries a multiplier or a second physics, the two layouts
             // diverge.
-            // divergent.
-            let primales: Vec<&str> = self.components.iter().map(|(v, _)| v.as_str()).collect();
-            let ip = p.resolve_components(&primales, "solution")?;
-            let im = m.resolve_components(&primales, "solution")?;
+            let primals: Vec<&str> = self.components.iter().map(|(v, _)| v.as_str()).collect();
+            let ip = p.resolve_components(&primals, "solution")?;
+            let im = m.resolve_components(&primals, "solution")?;
             let np = p.component_count();
             let nm = m.component_count();
             // Both sides are conforming by construction; we prove it once here rather

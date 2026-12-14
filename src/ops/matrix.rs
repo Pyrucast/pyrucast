@@ -74,7 +74,7 @@ use nalgebra_sparse::CooMatrix;
 /// let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
 /// let k = matrix::stiffness(&model, &materials).unwrap();
 ///
-/// // Un SEG2 de longueur 1, k = 1 : K = [[1, -1], [-1, 1]].
+/// // A SEG2 of length 1, k = 1: K = [[1, -1], [-1, 1]].
 /// assert_eq!(k.n_rows().unwrap(), 2);
 /// assert_eq!(k.get(a.id(), "q", a.id(), "T").unwrap(), 1.0);
 /// ```
@@ -185,16 +185,16 @@ impl AssemblyInputs<'_> {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let materiaux = element_field::material_field(&modele,
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+/// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let materials = element_field::material_field(&model,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
 /// // A single machinery for the four kinds: `stiffness` and `mass` are only
 /// // its named forms.
-/// let k = matrix::assemble_kind(&modele, &materiaux, MatrixKind::Stiffness, matrix::AssemblyInputs::MaterialOnly)?;
-/// assert_eq!(k.to_dmatrix()?, matrix::stiffness(&modele, &materiaux)?.to_dmatrix()?);
-/// let m = matrix::assemble_kind(&modele, &materiaux, MatrixKind::Mass, matrix::AssemblyInputs::MaterialOnly)?;
+/// let k = matrix::assemble_kind(&model, &materials, MatrixKind::Stiffness, matrix::AssemblyInputs::MaterialOnly)?;
+/// assert_eq!(k.to_dmatrix()?, matrix::stiffness(&model, &materials)?.to_dmatrix()?);
+/// let m = matrix::assemble_kind(&model, &materials, MatrixKind::Mass, matrix::AssemblyInputs::MaterialOnly)?;
 /// // The capacity sums to ρ·c_p × area; the conduction sums to zero.
 /// assert!((m.to_dmatrix()?.sum() - 2.0 * 3.0 * 0.5).abs() < 1e-9);
 /// assert!(k.to_dmatrix()?.sum().abs() < 1e-9);
@@ -330,15 +330,15 @@ impl Matrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// let mut k = Matrix::empty();
-    /// k.add_sub(Handle::new(bloc))?;
+    /// k.add_sub(Handle::new(block))?;
     /// // The size reads off the blocks, without assembly…
     /// assert_eq!((k.n_rows()?, k.n_cols()?), (2, 2));
     /// // …but the values exist only once the matrix is assembled.
@@ -636,14 +636,14 @@ pub fn tangent(
 /// # let materials = element_field::material_field(
 /// #     &model, &[("k", 1.0), ("rho", 2.0), ("cp", 1.0)]).unwrap();
 /// let m = matrix::mass(&model, &materials).unwrap();
-/// let diagonale = matrix::lump(&m).unwrap();
+/// let lumped = matrix::lump(&m).unwrap();
 ///
 /// // The sum is preserved; the off-diagonal terms are folded onto it.
-/// let somme = |x: &pyrucast::containers::matrix::Matrix| -> f64 {
+/// let sum = |x: &pyrucast::containers::matrix::Matrix| -> f64 {
 ///     x.to_dmatrix().unwrap().sum()
 /// };
-/// assert!((somme(&m) - somme(&diagonale)).abs() < 1e-12);
-/// assert_eq!(diagonale.get(a.id(), "q", b.id(), "T").unwrap(), 0.0);
+/// assert!((sum(&m) - sum(&lumped)).abs() < 1e-12);
+/// assert_eq!(lumped.get(a.id(), "q", b.id(), "T").unwrap(), 0.0);
 /// ```
 pub fn lump(m: &Matrix) -> Result<Matrix> {
     use crate::containers::matrix::{dof_node, dof_var, AssembledCsr, Symmetry};

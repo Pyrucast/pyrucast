@@ -218,9 +218,9 @@ impl LawKind for PlasticLaw {
     /// ends of the step are in its definition, and a law differentiated by finite
     /// differences literally replays its radial return from `start`.
     ///
-    /// It is called only by `ops::matrix::tangent`, never by COMP: that is the
-    /// whole point of the split, since eight laws out of ten pay for it twelve
-    /// retours radiaux.
+    /// It is called only by `ops::matrix::tangent`, never by the integration of
+    /// the law: that is the whole point of the split, since eight laws out of
+    /// ten pay for it twelve radial returns.
     fn tangent(
         &self,
         c: &Continuum,
@@ -602,9 +602,8 @@ mod tests {
     /// History dependence: after loading past yield, a small **partial** unload
     /// is elastic — `p` does not grow and the stress drops *off* the yield
     /// plateau (`q < σ_y`), following the elastic slope. Impossible without
-    /// threaded state: the old bug integrated the unloaded step from zero, so at
-    /// a still-past-yield strain it would sit back on the plateau (`q = σ_y`)
-    /// with a fresh `p`.
+    /// threaded state: integrated from zero, the unloaded step would sit back on
+    /// the plateau (`q = σ_y`) at a still-past-yield strain, with a fresh `p`.
     #[test]
     fn partial_unload_is_elastic_and_leaves_yield_surface() {
         let pl = unit_hex();

@@ -314,10 +314,10 @@ const GAUSS_01: [(f64, f64); 4] = [
 /// // hand.
 /// let m = beam::mass_4x4(3.0, 0.0, 1.0, None, 2.0);
 /// // The sum of the translation terms gives back the total mass ρA·L.
-/// let masse: f64 = [0usize, 2].iter()
+/// let mass: f64 = [0usize, 2].iter()
 ///     .flat_map(|&i| [0usize, 2].iter().map(move |&j| (i, j)))
 ///     .map(|(i, j)| m[i][j]).sum();
-/// assert!((masse - 6.0).abs() < 1e-9);
+/// assert!((mass - 6.0).abs() < 1e-9);
 /// ```
 pub fn mass_4x4(rho_a: f64, rho_i: f64, ei: f64, gas: Option<f64>, l: f64) -> [[f64; 4]; 4] {
     let phi = phi(ei, gas, l);
@@ -382,9 +382,9 @@ pub fn section_strains(phi: f64, l: f64, d: &[f64; 4], xi: f64) -> (f64, f64) {
 /// `γ = w' − θ`.
 ///
 /// It is what [`section_strains`] applies to a displacement — the strains *are*
-/// `B · d`, and they used to be written as that product with `B` never named.
-/// Naming it is what lets the internal forces exist: `∫ Bᵀ σ` is the transpose
-/// of this very operator, not a second derivation to keep in step with it.
+/// `B · d`. Naming `B` is what lets the internal forces exist: `∫ Bᵀ σ` is the
+/// transpose of this very operator, not a second derivation to keep in step
+/// with it.
 ///
 /// ```
 /// # use pyrucast::models::beam::{self, BeamModel};
@@ -1384,9 +1384,9 @@ mod tests {
     }
 
     /// The shear strain is **constant** along the element and the curvature
-    /// **linear** — `V' = 0` and `M' = V` on an unloaded span. The linear
-    /// element could report neither: its curvature was constant and its shear
-    /// oscillated, which is why the old recovery had to average.
+    /// **linear** — `V' = 0` and `M' = V` on an unloaded span. A linear
+    /// element could report neither: its curvature is constant and its shear
+    /// oscillates.
     #[test]
     fn the_shear_is_constant_and_the_curvature_linear() {
         let (l, ph) = (1.7, 0.8);
@@ -1549,23 +1549,12 @@ crate::physics_operator! {
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::containers::model::{Model, SubModel};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # use pyrucast::models::{Physics, RelationSense};
-    /// # use pyrucast::ops::mesh;
     /// # use pyrucast::ops::model;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let mesh = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # use pyrucast::atoms::Interpolation;
     /// # let mut b = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # b.add_cell(&[n[0].id(), n[1].id()])?;
@@ -1588,23 +1577,12 @@ crate::physics_operator! {
     /// # use pyrucast::atoms::{ElementType, Node};
     /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
     /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::containers::model::{Model, SubModel};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::symmetry::MaterialSymmetry;
-    /// # use pyrucast::models::{Physics, RelationSense};
-    /// # use pyrucast::ops::mesh;
     /// # use pyrucast::ops::model;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let mesh = Mesh::from_submesh(sm);
-    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-    /// # let zone = fes.get(0).unwrap();
-    /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # use pyrucast::atoms::Interpolation;
     /// # let mut b = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # b.add_cell(&[n[0].id(), n[1].id()])?;

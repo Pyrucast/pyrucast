@@ -14,7 +14,7 @@
 //! this layer only orchestrates the per-zone pairing and aggregation.
 //!
 //! The state read here is the material-state aggregate produced by
-//! [`crate::ops::element_field::behavior::integrate`] (`COMP`). For a **linear** law the result
+//! [`crate::ops::element_field::behavior::integrate`]. For a **linear** law the result
 //! equals `K·u` (the assembled stiffness applied to the solution); a non-linear
 //! law departs from that tangent — which is the point of forming the residual
 //! from the exact stresses.
@@ -77,13 +77,13 @@ use crate::models::ResidualContribution;
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// // The form that goes through the **model**: every sub-model brings its own
 /// // operator there, a bar not having a continuum's Bᵀ.
-/// # let modele = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+/// # let model = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
 /// # let mut s = ElementField::new(&fes,
 /// #     vec!["sigma_xx".into(), "sigma_yy".into(), "sigma_xy".into()])?;
 /// # s.get(0)?.write().set_uniform("sigma_xx", 100.0)?;
-/// # let mat = element_field::material_field(&modele, &[("E", 1.0), ("nu", 0.3)])?;
+/// # let mat = element_field::material_field(&model, &[("E", 1.0), ("nu", 0.3)])?;
 /// # let u = NodeField::empty();
-/// let f = node_field::internal_forces(&modele, &s, &u, &mat)?;
+/// let f = node_field::internal_forces(&model, &s, &u, &mat)?;
 /// assert_eq!(f.get(0)?.read().components(),
 ///            &["f_x".to_string(), "f_y".to_string()]);
 /// # Ok::<(), pyrucast::PyrucastError>(())

@@ -7907,9 +7907,9 @@ def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Mode
     # Raises
     
     `RuntimeError` if `dual` is not a dual row of `target`, or on a
-    `HERMITE3` or `MODEL_EMBEDDED` subspace: a beam carries its distributed load in
-    its own formulation. A Lagrange space on the same mesh gives the nodal forces
-    only, `qL/2`, without the moments `±qL²/12`.
+    `HERMITE3` or `MODEL_EMBEDDED` subspace, which one value per node does not
+    interpolate. On a beam, a Lagrange space on the same mesh gives the nodal
+    forces only, `qL/2`, without the moments `±qL²/12`.
     """
 
 def from_arrays(coords: Coords, node_tags: typing.Any, node_coords: typing.Any, blocks: typing.Any, *, node_fields: typing.Sequence[typing.Any] = [], cell_fields: typing.Sequence[typing.Any] = [], order: builtins.str = 'pyrucast') -> tuple[dict, builtins.list[NodeField], builtins.list[ElementField]]:

@@ -272,13 +272,13 @@ fn euler_almansi(h: &Matrix3<f64>) -> Matrix3<f64> {
 /// assert!(eps.get(0)?.read().value(0, 0, "eps_xx")?.abs() < 1e-12);
 /// // A uniform stretch u_x = 0.1·x (λ = 1.1) reads differently in each measure.
 /// # let x = node_field::positions(&mesh, None)?;
-/// let etire = NodeField::from_submesh(&support.get(0)?, vec!["u_x".into(), "u_y".into()])?;
+/// let stretched = NodeField::from_submesh(&support.get(0)?, vec!["u_x".into(), "u_y".into()])?;
 /// for i in 0..3 {
 ///     let v = x.get(0)?.read().value(n[i].id(), "X")? * 0.1;
-///     etire.get(0)?.write().set_value(n[i].id(), "u_x", v)?;
+///     stretched.get(0)?.write().set_value(n[i].id(), "u_x", v)?;
 /// }
 /// let lu = |m, c: &str| -> pyrucast::Result<f64> {
-///     element_field::deformation(&etire, &fes, m)?.get(0)?.read().value(0, 0, c)
+///     element_field::deformation(&stretched, &fes, m)?.get(0)?.read().value(0, 0, c)
 /// };
 /// assert!((lu(StrainMeasure::Linear, "eps_xx")? - 0.1).abs() < 1e-12);
 /// assert!((lu(StrainMeasure::GreenLagrange, "E_xx")? - 0.105).abs() < 1e-12);

@@ -207,7 +207,7 @@ mod tests {
         }
     }
 
-    /// COMP: uniaxial tensor strain `εxx = ε₀` in plane stress gives
+    /// A uniaxial tensor strain `εxx = ε₀` in plane stress gives
     /// `σxx = E/(1-ν²)·ε₀`, `σyy = ν·σxx`, `σxy = 0`.
     #[test]
     fn integrate_zone_plane_stress_uniaxial() {

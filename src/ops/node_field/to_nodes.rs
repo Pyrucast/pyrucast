@@ -221,18 +221,18 @@ mod tests {
             ],
         )
         .unwrap();
-        let un = ElementField::new(&fes, vec!["un".into()]).unwrap();
-        for z in &un {
-            z.write().set_uniform("un", 1.0).unwrap();
+        let one = ElementField::new(&fes, vec!["one".into()]).unwrap();
+        for z in &one {
+            z.write().set_uniform("one", 1.0).unwrap();
         }
-        let volumes = to_nodes(&cell_integral(&un, &centres).unwrap(), Reduction::Sum).unwrap();
+        let volumes = to_nodes(&cell_integral(&one, &centres).unwrap(), Reduction::Sum).unwrap();
         let v = volumes.view();
         let at = |i: usize, j: usize| ids[j * 5 + i];
-        assert!((v.value(at(2, 1), "un").unwrap() - 4.0).abs() < 1e-12); // on the seam
-        assert!((v.value(at(1, 2), "un").unwrap() - 4.0).abs() < 1e-12);
-        assert!((v.value(at(2, 0), "un").unwrap() - 2.0).abs() < 1e-12);
-        assert!((v.value(at(0, 0), "un").unwrap() - 1.0).abs() < 1e-12);
-        assert!((v.value(at(4, 3), "un").unwrap() - 1.0).abs() < 1e-12);
+        assert!((v.value(at(2, 1), "one").unwrap() - 4.0).abs() < 1e-12); // on the seam
+        assert!((v.value(at(1, 2), "one").unwrap() - 4.0).abs() < 1e-12);
+        assert!((v.value(at(2, 0), "one").unwrap() - 2.0).abs() < 1e-12);
+        assert!((v.value(at(0, 0), "one").unwrap() - 1.0).abs() < 1e-12);
+        assert!((v.value(at(4, 3), "one").unwrap() - 1.0).abs() < 1e-12);
     }
 
     /// A bilinear field interpolated at 2×2 Gauss points comes back to its

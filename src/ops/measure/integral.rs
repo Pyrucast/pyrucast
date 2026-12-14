@@ -162,8 +162,8 @@ pub fn integral_element(field: &ElementField, component: &str) -> Result<f64> {
     let mut found = false;
     for sub_h in field {
         let s = sub_h.read();
-        // L'indice était calculé ici puis **jeté**, et la boucle le
-        // used to look it up by name at every Gauss point. We keep it.
+        // The component's index, resolved once for the zone: the Gauss loop
+        // below indexes, it never looks a name up.
         let Some(idx) = s.component_index(component) else {
             continue; // this zone does not carry the component — skip it
         };

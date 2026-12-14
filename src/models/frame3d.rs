@@ -314,8 +314,8 @@ fn local_geometric(n: f64, l: f64) -> [[f64; 12]; 12] {
     k
 }
 
-/// Element kernel: local 3-D frame **consistent mass** `M = Tᵀ M_loc T` (Cast3M
-/// `MASS`), from density `rho`, area `A` and second moments `I_y`, `I_z`; `e`
+/// Element kernel: local 3-D frame **consistent mass** `M = Tᵀ M_loc T`, from
+/// density `rho`, area `A` and second moments `I_y`, `I_z`; `e`
 /// and `gas`, as for [`element_stiffness`], shape the exact element's mass of
 /// the two bending planes. Same `ke` layout as [`element_stiffness`].
 ///
@@ -375,9 +375,9 @@ pub fn element_mass(
     write_12x12(ke, &matmul(&transpose(&t), &matmul(&ml, &t)));
 }
 
-/// Element kernel: local 3-D frame **geometric stiffness** `K_g = Tᵀ K_loc T`
-/// (Cast3M `KSIG`), from the axial force `N` (state component `N`). Same `ke`
-/// layout as [`element_stiffness`].
+/// Element kernel: local 3-D frame **geometric stiffness** `K_g = Tᵀ K_loc T`,
+/// from the axial force `N` (state component `N`). Same `ke` layout as
+/// [`element_stiffness`].
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
