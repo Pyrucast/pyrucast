@@ -16,6 +16,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# fontconfig is opened at run time instead of linked: building the visualization
+# needs neither pkg-config nor a development package.
+export RUST_FONTCONFIG_DLOPEN=1
+
 bold=$(tput bold 2>/dev/null || true)
 reset=$(tput sgr0 2>/dev/null || true)
 step() { printf '\n%s>>> %s%s\n' "$bold" "$1" "$reset"; }

@@ -14,6 +14,10 @@ cd "$ROOT"
 # shellcheck source=/dev/null
 . ./.venv/bin/activate
 
+# fontconfig est ouvert à l'exécution au lieu d'être lié : compiler la visu ne
+# demande ni pkg-config ni paquet de développement.
+export RUST_FONTCONFIG_DLOPEN=1
+
 # Une étape : son nom, puis la commande. S'arrête à la première erreur
 # (`set -e`), donc l'étape affichée en dernier est celle qui a échoué.
 step() {

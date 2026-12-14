@@ -131,7 +131,7 @@ platform without a wheel.
 | Git | — | to clone the repository |
 | Rust | ≥ 1.89, edition 2024 | via [`rustup`](https://rustup.rs) |
 | Python | ≥ 3.11 | |
-| Linux only | — | `pkg-config`, plus the fontconfig and freetype headers for the visualization: `libfontconfig1-dev libfreetype6-dev` (Debian/Ubuntu) or `fontconfig-devel freetype-devel` (Fedora/RHEL). Add the Python headers, `python3-dev` / `python3-devel`, for builds that link `libpython` (`cargo --features python-api`, the stub generator). |
+| Linux only | — | the fontconfig library for the visualization, at run time only: `libfontconfig1` (Debian/Ubuntu) or `fontconfig` (Fedora/RHEL), present on most desktops. Add the Python headers, `python3-dev` / `python3-devel`, for builds that link `libpython` (`cargo --features python-api`, the stub generator). |
 
 Windows and macOS need nothing beyond the first three lines. `maturin`
 requires an **activated venv**: without one it fails with "Couldn't find a
@@ -145,6 +145,7 @@ cd pyrucast
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip maturin
+export RUST_FONTCONFIG_DLOPEN=1   # Linux: no font development package needed
 maturin develop --release --features extension-module,viz-interactive
 ```
 
@@ -164,6 +165,11 @@ editable mode. After any change to the Rust code, re-run **the same
 command**: a plain `maturin develop` builds without the visualization.
 `bash script/dev.sh` (or `.\script\dev.ps1`) does the same build and also
 regenerates the type stub.
+
+On Linux, `RUST_FONTCONFIG_DLOPEN=1` makes the module open fontconfig at run
+time instead of linking it. Without it, any build with `viz` needs `pkg-config`
+and `libfontconfig1-dev` (`fontconfig-devel` on Fedora/RHEL). The scripts in
+`script/` set it; export it yourself before calling `cargo` or `maturin` by hand.
 
 ## Development
 

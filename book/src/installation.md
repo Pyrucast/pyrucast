@@ -52,10 +52,10 @@ visualisation sur une plateforme sans wheel.
 - **Git**, pour cloner le dépôt.
 - **Rust** stable, installé via [`rustup`](https://rustup.rs).
 - **Python** ≥ 3.11.
-- **Linux uniquement** : la visualisation lie fontconfig et freetype, il faut
-  leurs en-têtes — `pkg-config libfontconfig1-dev libfreetype6-dev`
-  (Debian/Ubuntu) ou `pkg-config fontconfig-devel freetype-devel`
-  (Fedora/RHEL). Windows et macOS passent par les polices du système.
+- **Linux uniquement** : la visualisation ouvre la bibliothèque fontconfig à
+  l'exécution — `libfontconfig1` (Debian/Ubuntu) ou `fontconfig`
+  (Fedora/RHEL), présente sur la plupart des postes. Windows et macOS passent
+  par les polices du système.
 
 ### Compiler et installer
 
@@ -71,6 +71,7 @@ cd pyrucast
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip maturin
+export RUST_FONTCONFIG_DLOPEN=1   # Linux : aucun paquet de développement de polices
 maturin develop --release --features extension-module,viz-interactive
 ```
 
@@ -91,6 +92,10 @@ réel : un build de débogage est bien plus lent à l'exécution. Les features
 font le reste : `extension-module` fait du binaire un module Python, et
 `viz-interactive` ajoute la visualisation, fenêtre interactive comprise (elle
 inclut `viz`, l'export PNG/SVG).
+
+Sous Linux, `RUST_FONTCONFIG_DLOPEN=1` évite d'installer `pkg-config` et les
+paquets de développement de fontconfig — voir
+[Prérequis](compilation.md#prérequis).
 
 Après toute modification du Rust, relancer **la même commande** : sans
 `--features …viz-interactive`, le module recompilé perdrait la visualisation.

@@ -24,9 +24,24 @@ Système (uniquement pour **builds avec l'API Python**, voir features plus bas) 
   `python3-devel` (Fedora/RHEL). `pyo3` en a besoin pour l'édition de liens.
 - **Windows** : l'installateur officiel de Python inclut déjà les en-têtes.
 
-Pour la feature `viz` sous Linux (donc pour `check_rust`, qui la compile) :
-les en-têtes de fontconfig et freetype, que `plotters` lie pour le rendu du
-texte — `libfontconfig1-dev` et `libfreetype6-dev` sous Debian/Ubuntu.
+Pour la feature `viz` sous Linux, `plotters` trouve les polices par fontconfig.
+La variable `RUST_FONTCONFIG_DLOPEN` choisit comment :
+
+- **définie** : le module ouvre `libfontconfig.so.1` à l'exécution. Compiler ne
+  demande aucun paquet de développement ; tracer demande la bibliothèque,
+  `libfontconfig1` sous Debian/Ubuntu.
+- **absente** : le module est lié à fontconfig. Compiler demande `pkg-config` et
+  `libfontconfig1-dev`.
+
+Les scripts bash de `script/` la définissent. Pour lancer `cargo` ou `maturin` à
+la main avec `viz`, `viz-interactive` ou `stub-gen` :
+
+```bash
+export RUST_FONTCONFIG_DLOPEN=1
+```
+
+Les wheels publiées sont compilées sans elle : elles embarquent leur propre
+fontconfig.
 
 > **Build Rust pur.** Par défaut (`cargo build` / `cargo test`, sans feature),
 > le crate ne compile **ni `pyo3` ni `libpython`** : ni Python ni `python3-dev`

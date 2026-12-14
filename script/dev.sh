@@ -13,6 +13,10 @@ cd "$(dirname "$0")/.."
 . ./.venv/bin/activate
 python -m pip install --quiet --upgrade maturin
 
+# fontconfig est ouvert à l'exécution au lieu d'être lié : compiler la visu ne
+# demande ni pkg-config ni paquet de développement.
+export RUST_FONTCONFIG_DLOPEN=1
+
 # Compile + installe l'extension, puis régénère le stub .pyi.
 maturin develop --release --features extension-module,viz-interactive
 cargo run --quiet --bin stub_gen --features stub-gen
