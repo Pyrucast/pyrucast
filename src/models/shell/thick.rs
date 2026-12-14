@@ -145,22 +145,22 @@ pub fn shear_law(e: f64, nu: f64, h: f64, k_s: f64) -> f64 {
 /// // Without `k_s` in the material, the value of a homogeneous rectangular
 /// // section: 5/6. A thick shell's optional contract is `["rho", "k_s"]`, and
 /// // here both are missing.
-/// let sans = ElementLayout {
+/// let without = ElementLayout {
 ///     material: vec![0, 1, 2],
 ///     optional_material: vec![ABSENT_COMPONENT, ABSENT_COMPONENT],
 ///     state: vec![],
 /// };
-/// assert!((thick::shear_factor(mat.read().point_values(0, 0)?, &sans) - 5.0 / 6.0).abs() < 1e-12);
+/// assert!((thick::shear_factor(mat.read().point_values(0, 0)?, &without) - 5.0 / 6.0).abs() < 1e-12);
 /// // With it, the material's value wins.
-/// # let propre = SubElementField::from_uniform_per_component(
+/// # let own = SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["E".into(), "nu".into(), "h".into(), "k_s".into()],
 /// #     &[210_000.0, 0.3, 0.01, 0.85])?;
-/// let avec = ElementLayout {
+/// let with = ElementLayout {
 ///     material: vec![0, 1, 2],
 ///     optional_material: vec![ABSENT_COMPONENT, 3],
 ///     state: vec![],
 /// };
-/// assert!((thick::shear_factor(propre.point_values(0, 0)?, &avec) - 0.85).abs() < 1e-12);
+/// assert!((thick::shear_factor(own.point_values(0, 0)?, &with) - 0.85).abs() < 1e-12);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn shear_factor(row: &[f64], lay: &ElementLayout) -> f64 {
@@ -261,8 +261,7 @@ pub fn element_stiffness(
 
     // ── Membrane, bending and drilling: full quadrature ───────────────────
     for g in 0..geom.n_gauss {
-        b_into(full, &frame, &setup, g, &mut b)?;
-        let w = geom.det_j_w(g);
+        let w = b_into(full, &frame, &setup, g, &mut b)?;
         accumulate(&mut local, &b[0..3], &dm, w, side);
         accumulate(&mut local, &b[3..6], &db, w, side);
         accumulate_scalar(&mut local, &b[6..SHEAR_ROW], kd, w, side);
@@ -273,26 +272,14 @@ pub fn element_stiffness(
     match shear {
         ShearLaw::Isotropic(ds) => {
             for g in 0..reduced.geom.n_gauss {
-                shear_b_into(reduced, &frame, g, &mut b)?;
-                accumulate_scalar(
-                    &mut local,
-                    &b[SHEAR_ROW..],
-                    ds,
-                    reduced.geom.det_j_w(g),
-                    side,
-                );
+                let w = shear_b_into(reduced, &frame, g, &mut b)?;
+                accumulate_scalar(&mut local, &b[SHEAR_ROW..], ds, w, side);
             }
         }
         ShearLaw::Oriented(ds) => {
             for g in 0..reduced.geom.n_gauss {
-                shear_b_into(reduced, &frame, g, &mut b)?;
-                accumulate(
-                    &mut local,
-                    &b[SHEAR_ROW..],
-                    &ds,
-                    reduced.geom.det_j_w(g),
-                    side,
-                );
+                let w = shear_b_into(reduced, &frame, g, &mut b)?;
+                accumulate(&mut local, &b[SHEAR_ROW..], &ds, w, side);
             }
         }
     }

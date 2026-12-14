@@ -449,9 +449,8 @@ impl SubModelKind for Shell {
         let mut b: ShellB = [[0.0; MAX_SHELL_DOFS]; SHELL_STRAINS];
         let mut local = [0.0_f64; MAX_SHELL_DOFS];
         for g in 0..geom.n_gauss {
-            b_into(full, &frame, &setup, g, &mut b)?;
+            let w = b_into(full, &frame, &setup, g, &mut b)?;
             let row = stress.row(cell, g);
-            let w = geom.det_j_w(g);
             for (k, brow) in b[..SHEAR_ROW].iter().enumerate() {
                 let s = row[lay[k] as usize] * w;
                 for i in 0..side {
@@ -462,8 +461,7 @@ impl SubModelKind for Shell {
         if let Some(reduced) = cells.get(1) {
             let row = stress.row(cell, 0);
             for g in 0..reduced.geom.n_gauss {
-                shear_b_into(reduced, &frame, g, &mut b)?;
-                let w = reduced.geom.det_j_w(g);
+                let w = shear_b_into(reduced, &frame, g, &mut b)?;
                 for (k, brow) in b[SHEAR_ROW..].iter().enumerate() {
                     let s = row[lay[SHEAR_ROW + k] as usize] * w;
                     for i in 0..side {
@@ -794,22 +792,22 @@ pub fn local_frame(geom: &CellGeom) -> Result<[[f64; 3]; 3]> {
 }
 
 /// Shape-function derivatives with respect to the **local** in-plane axes at
-/// Gauss point `g`, `[i][a]` for `a ∈ {0, 1}`.
+/// Gauss point `g`, `[i][a]` for `a ∈ {0, 1}`. Returns the integration weight
+/// `|J|·w_g`, which the derivatives' Jacobian already gave.
 ///
 /// The tangential gradient [`KernelCell::dn_dx`] already lies in the tangent
 /// plane, so projecting it on `e₁`, `e₂` is exactly the local derivative — no
 /// inverse, no second Jacobian.
-///
 pub(crate) fn local_derivatives_into(
     cell: &KernelCell,
     frame: &[[f64; 3]; 3],
     g: usize,
     out: &mut ShellNodes2,
-) -> Result<()> {
+) -> Result<f64> {
     let geom = &cell.geom;
     let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
     let dn = &mut dn_buf[..geom.n_nodes * geom.space_dim];
-    cell.dn_dx(g, dn)?;
+    let w = cell.dn_dx(g, dn)?;
     for (i, o) in out[..geom.n_nodes].iter_mut().enumerate() {
         let grad = [dn[i * 3], dn[i * 3 + 1], dn[i * 3 + 2]];
         *o = [
@@ -817,7 +815,7 @@ pub(crate) fn local_derivatives_into(
             (0..3).map(|k| grad[k] * frame[1][k]).sum(),
         ];
     }
-    Ok(())
+    Ok(w)
 }
 
 /// The node coordinates in the element's own plane, `[i] = (x, y)`.
@@ -827,7 +825,6 @@ pub(crate) fn local_derivatives_into(
 /// needs when its basis is written on the **geometry** rather than on the
 /// reference element — a discrete-Kirchhoff element, whose side coefficients are
 /// built from edge lengths and directions.
-///
 pub(crate) fn local_coords_into(geom: &CellGeom, frame: &[[f64; 3]; 3], out: &mut ShellNodes2) {
     let origin = geom.node_coord(0);
     for (i, o) in out[..geom.n_nodes].iter_mut().enumerate() {
@@ -1027,7 +1024,7 @@ pub(crate) fn local_dofs(n_nodes: usize, frame: &[[f64; 3]; 3], dofs: &[f64], ou
 /// bending and drilling — in the element's local frame, at Gauss point `g`.
 ///
 /// Every entry of the `7 × 6n` block is written, so a caller's buffer needs no
-/// clearing between points.
+/// clearing between points. Returns the integration weight `|J|·w_g` at `g`.
 ///
 /// This is the one place a shell says how its degrees of freedom become strains.
 /// The stiffness integrates `Bᵀ D B` with it and the internal forces `Bᵀ σ`,
@@ -1039,7 +1036,7 @@ pub(crate) fn b_into(
     setup: &BendingSetup,
     g: usize,
     b: &mut ShellB,
-) -> Result<()> {
+) -> Result<f64> {
     let geom = &cell.geom;
     let n = geom.n_nodes;
     let side = 6 * n;
@@ -1047,7 +1044,7 @@ pub(crate) fn b_into(
         row[..side].fill(0.0);
     }
     let mut dn: ShellNodes2 = [[0.0; 2]; 4];
-    local_derivatives_into(cell, frame, g, &mut dn)?;
+    let w = local_derivatives_into(cell, frame, g, &mut dn)?;
     let shape = cell.field.n(g);
     for i in 0..n {
         let (dx, dy) = (dn[i][0], dn[i][1]);
@@ -1077,18 +1074,19 @@ pub(crate) fn b_into(
         }
         BendingSetup::Discrete(dk) => dk.bending_into(geom, g, &mut b[BENDING_ROW..DRILL_ROW])?,
     }
-    Ok(())
+    Ok(w)
 }
 
 /// The transverse-shear rows of `B`, at Gauss point `g` of the **reduced**
 /// geometry — the point the stiffness integrates them at, and the point a
-/// deformation operator must sample them at for the two to agree.
+/// deformation operator must sample them at for the two to agree. Returns the
+/// integration weight `|J|·w_g` at `g`.
 pub(crate) fn shear_b_into(
     cell: &KernelCell,
     frame: &[[f64; 3]; 3],
     g: usize,
     b: &mut ShellB,
-) -> Result<()> {
+) -> Result<f64> {
     let geom = &cell.geom;
     let n = geom.n_nodes;
     let side = 6 * n;
@@ -1096,7 +1094,7 @@ pub(crate) fn shear_b_into(
         row[..side].fill(0.0);
     }
     let mut dn: ShellNodes2 = [[0.0; 2]; 4];
-    local_derivatives_into(cell, frame, g, &mut dn)?;
+    let w = local_derivatives_into(cell, frame, g, &mut dn)?;
     let shape = cell.field.n(g);
     for i in 0..n {
         let (dx, dy) = (dn[i][0], dn[i][1]);
@@ -1107,7 +1105,7 @@ pub(crate) fn shear_b_into(
         b[SHEAR_ROW + 1][wz] = dy;
         b[SHEAR_ROW + 1][tx] = -shape[i];
     }
-    Ok(())
+    Ok(w)
 }
 
 /// `local += Σ_r modulus · b_rᵀ b_r · w` — the law of a strain whose modulus is
@@ -1288,11 +1286,11 @@ mod tests {
     /// `ke += Tᵀ K_loc T`: an identity frame copies the local matrix.
     #[test]
     fn to_global_on_the_identity_frame_copies() {
-        let identite = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let mut local: ShellMatrix = [0.0; MAX_SHELL_DOFS * MAX_SHELL_DOFS];
         local[0] = 5.0;
         let mut ke = vec![0.0; 36];
-        to_global(&local, &identite, 1, &mut ke);
+        to_global(&local, &identity, 1, &mut ke);
         assert_eq!(ke[0], 5.0);
     }
 

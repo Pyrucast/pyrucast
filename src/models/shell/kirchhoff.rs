@@ -369,8 +369,7 @@ pub fn element_stiffness(
     let mut local: ShellMatrix = [0.0; MAX_SHELL_DOFS * MAX_SHELL_DOFS];
     let mut b: ShellB = [[0.0; MAX_SHELL_DOFS]; SHELL_STRAINS];
     for g in 0..geom.n_gauss {
-        b_into(cell, &frame, &setup, g, &mut b)?;
-        let w = geom.det_j_w(g);
+        let w = b_into(cell, &frame, &setup, g, &mut b)?;
         accumulate(&mut local, &b[0..3], &dm, w, side);
         accumulate(&mut local, &b[3..6], &db, w, side);
         accumulate_scalar(&mut local, &b[6..7], kd, w, side);
