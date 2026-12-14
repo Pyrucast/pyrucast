@@ -25,6 +25,7 @@
 
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::{ElementField, SubElementField};
+use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::Model;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
@@ -99,7 +100,7 @@ pub fn integrate(
             // the behaviour subspace, exactly like the end of the step.
             let start_zone = start.sub_for_fespace_reading(fespace, &previous_state_names(law))?;
             let end_zone = end.sub_for_fespace_reading(fespace, &law.deformation_reads())?;
-            let mat = law_material(kind, materials)?;
+            let mat = law_material(kind, fespace, materials)?;
 
             // A rate-dependent law with no increment is refused here, before a
             // single point is integrated — where the message can name the physics,
@@ -168,36 +169,28 @@ pub fn initial_state(model: &Model, materials: &ElementField) -> Result<ElementF
     for h in model {
         let sub = h.read();
         let kind = sub.as_kind();
-        if kind.as_behavior().is_none() {
-            continue; // constraint sub-model — no behaviour
+        // A constraint sub-model has no behaviour, hence no rest state.
+        if let (Some(law), Some(fespace)) = (kind.as_behavior(), kind.fespace()) {
+            let mat = law_material(kind, fespace, materials)?;
+            out.add_sub(Handle::new(law.initial_state(&mat.read())?))?;
         }
-        let mat = law_material(kind, materials)?;
-        let state = sub.initial_state(&mat)?;
-        out.add_sub(Handle::new(state))?;
     }
     Ok(out)
 }
 
-/// The material zone the law of `kind` reads, resolved by the components the
-/// physics requires — so that a shared subspace carrying several
-/// component-disjoint material zones gives each physics its own zone without
-/// an explicit consolidate. Shared by [`integrate`] and [`initial_state`],
-/// which must read the same zone.
+/// The material zone on `fespace` that the law of `kind` reads, resolved by
+/// the components the physics requires — so that a shared subspace carrying
+/// several component-disjoint material zones gives each physics its own zone
+/// without an explicit consolidate. Shared by [`integrate`] and
+/// [`initial_state`], which must read the same zone.
 ///
 /// Takes the physics of a sub-model already read: its callers hold the read
 /// guard, and reading the handle again on the same thread could deadlock.
 fn law_material(
     kind: &dyn SubModelKind,
+    fespace: &Handle<SubFiniteElementSpace>,
     materials: &ElementField,
 ) -> Result<Handle<SubElementField>> {
-    // A physics with a behaviour declares a material FE subspace: the question
-    // is settled here, once, and nothing below asks it again.
-    let fespace = kind.fespace().ok_or_else(|| {
-        PyrucastError::Message(format!(
-            "{}: a behaviour without material data cannot be integrated",
-            kind.label()
-        ))
-    })?;
     materials.sub_for_fespace_with(
         fespace,
         &kind.material_components(),

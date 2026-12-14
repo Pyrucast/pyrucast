@@ -388,8 +388,7 @@ impl<'a> ZoneTables<'a> {
 /// #         |cells, _m, _s, _ke| check(&cells[0].geom),
 /// #     ).map(|_| ())
 /// # };
-/// // The geometry of a cell: the kernel sees only this — no radius, no
-/// // lock.
+/// // The geometry of a cell, as a kernel receives it: plain data, no lock.
 /// on_cell(&|geom| {
 ///     assert_eq!(geom.n_nodes, 3);
 ///     assert_eq!(geom.space_dim, 2);
@@ -879,8 +878,8 @@ impl<'a> CellGeom<'a> {
     /// # };
     /// // A free function: the normal derived from the tangents — the cross
     /// // product in 3-D, a quarter-turn rotation in 2-D. It carries the
-    /// // **norm** of the tangents, it is not normalized;
-    /// // [`normal`](Self::normal) s'en charge.
+    /// // **norm** of the tangents, it is not normalized:
+    /// // [`normal`](Self::normal) normalizes it.
     /// let mut nu = [0.0_f64; 2];
     /// CellGeom::normal_from_tangents(&[2.0, 0.0], 1, 2, &mut nu);
     /// assert_eq!(nu, [0.0, -2.0]);
@@ -1845,14 +1844,15 @@ pub(crate) const MAX_CELL_NODES: usize = 32;
 /// Assemble one stiffness block by a per-cell element-matrix kernel, in
 /// parallel.
 ///
-/// `element(cells, material, ke)` is a pure sequential kernel: it fills `ke` —
+/// `element(cells, material, state, ke)` is a pure sequential kernel: it fills `ke` —
 /// the cell's local dense matrix, row-major, **node-major / variable-minor**:
 ///   row `r = li * n_dual + di`, col `c = lj * n_primal + pj`
 /// (with `li/lj` local node indices, `di/pj` indices into `dual_vars` /
 /// `primal_vars`). `cells` holds one [`KernelCell`] per FE subspace of `fespaces`
 /// (same order); a single-space physics reads `cells[0]`, a multi-quadrature one
 /// reads each. The driver scatters `ke` into the block's COO serially in cell
-/// order. `material` is `Some` iff the physics supplied one.
+/// order. `state` is `Some` iff the caller passed one: a geometric stiffness
+/// reads the current stress there.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -1879,7 +1879,7 @@ pub(crate) const MAX_CELL_NODES: usize = 32;
 /// // The driver calls a **pure, sequential** kernel per cell; the
 /// // parallelism, the zero-copy borrow and the COO layout are its own.
 /// // Here, a local identity matrix.
-/// let bloc = kernel::assemble_block(
+/// let block = kernel::assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support,
 ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
 ///     &dummy_material, None,
@@ -1891,8 +1891,8 @@ pub(crate) const MAX_CELL_NODES: usize = 32;
 ///         Ok(())
 ///     },
 /// )?;
-/// assert_eq!((bloc.n_rows(), bloc.n_cols()), (3, 3));
-/// assert_eq!(bloc.get(n[0].id(), "q", n[0].id(), "T").unwrap(), 1.0);
+/// assert_eq!((block.n_rows(), block.n_cols()), (3, 3));
+/// assert_eq!(block.get(n[0].id(), "q", n[0].id(), "T").unwrap(), 1.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[allow(clippy::too_many_arguments)]
@@ -1990,7 +1990,6 @@ pub type BlockTriplets = (usize, usize, Vec<(usize, usize, f64)>);
 /// order** (within a cell: `li, di, lj, pj`), so the stream is identical to a
 /// sequential run — the assembled values are reproducible. Returns
 /// `(nrows, ncols, triplets)`.
-#[allow(clippy::too_many_arguments)]
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -2026,6 +2025,7 @@ pub type BlockTriplets = (usize, usize, Vec<(usize, usize, f64)>);
 /// assert!(!trips.is_empty());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
+#[allow(clippy::too_many_arguments)]
 pub fn element_block_triplets(
     fespaces: &[Handle<SubFiniteElementSpace>],
     row_support: &Handle<SubMesh>,
@@ -2110,7 +2110,6 @@ pub type BlockTripletsPerCell = (usize, usize, Vec<Vec<(usize, usize, f64)>>);
 /// primary (index 0) drives the cell loop and the scatter numbering, the others
 /// only add their reference tables. The kernel receives one [`KernelCell`] per
 /// subspace, in order.
-#[allow(clippy::too_many_arguments)]
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -2147,6 +2146,7 @@ pub type BlockTripletsPerCell = (usize, usize, Vec<Vec<(usize, usize, f64)>>);
 /// assert_eq!(per_cell.len(), 1); // one cell
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
+#[allow(clippy::too_many_arguments)]
 pub fn element_block_triplets_per_cell(
     fespaces: &[Handle<SubFiniteElementSpace>],
     row_support: &Handle<SubMesh>,
@@ -2196,34 +2196,17 @@ pub fn element_block_triplets_per_cell(
     let n_col_nodes = col_nodes.len();
     let nrows = n_row_nodes * n_dual;
     let ncols = n_col_nodes * n_primal;
-    let row_pos = position_map(row_nodes);
-    let col_pos = position_map(col_nodes);
     // The position of **every node of the connectivity**, in a single pass,
-    // before the parallel region. Hashing it inside the loop asked the same
-    // question at every cell and every assembly, for an answer that is a fact
-    // of the zone; and the error is named here, where we still know what for.
-    let lookup = |pos: &HashMap<NodeId, u32>, side: &str| -> Result<Vec<u32>> {
-        conn.iter()
-            .map(|nid| {
-                pos.get(nid).copied().ok_or_else(|| {
-                    PyrucastError::Message(format!(
-                        "element_block_triplets: node {nid:?} not in {side} support"
-                    ))
-                })
-            })
-            .collect()
-    };
-    let row_slot = lookup(&row_pos, "row")?;
-    let col_slot = lookup(&col_pos, "col")?;
+    // before the parallel region: a fact of the zone, not of the cell.
+    let row_slot = local_positions(conn, &position_map(row_nodes), "row")?;
+    let col_slot = local_positions(conn, &position_map(col_nodes), "column")?;
     let (row_slot, col_slot): (&[u32], &[u32]) = (&row_slot, &col_slot);
 
     // Per cell, in parallel: compute the element matrix, then emit its triplets
     // in **local** indices. Order within a cell is li,di,lj,pj; cells are
     // concatenated in order below ⇒ identical triplet stream regardless of
-    // thread count (bit-for-bit result).
-    // Per-thread scratch: the geometry list, the element matrix and the two
-    // position lists are rebuilt for every cell, and allocating them there cost
-    // four `Vec` per cell.
+    // thread count (bit-for-bit result). The cell list and the element matrix
+    // are per-thread scratch, reused from one cell to the next.
     let per_cell: Vec<Vec<(usize, usize, f64)>> = (0..n_cells)
         .into_par_iter()
         .with_min_len((MIN_PARALLEL_LEN / n_nodes.max(1)).max(1))
@@ -2268,13 +2251,13 @@ pub fn element_block_triplets_per_cell(
 
 /// The **symbolic** structure of a computed block, in compact form.
 ///
-/// It used to be the `(row, col)` index pair of every entry of every cell —
-/// five hundred and seventy-six pairs per `HEX8` in elasticity, ninety-two
-/// gigabytes for ten million cells, built only to be walked twice and thrown
-/// away. Every one of those pairs is a pure function of two things the cell
-/// already carries: where each of its nodes sits in the row support, and where
-/// it sits in the column support. So that is what is kept — eight numbers per
-/// cell per side — and the pairs are **regenerated** where they are wanted.
+/// The `(row, col)` index pair of every entry of every cell would be five
+/// hundred and seventy-six pairs per `HEX8` in elasticity, ninety-two gigabytes
+/// for ten million cells. Every one of those pairs is a pure function of two
+/// things the cell already carries: where each of its nodes sits in the row
+/// support, and where it sits in the column support. So that is what is kept —
+/// eight numbers per cell per side — and the pairs are **regenerated** where
+/// they are wanted.
 ///
 /// Carries no geometry and evaluates no kernel: only connectivity and the DOF
 /// `ordering`. An assembler builds the global CSR sparsity from it, caches the
@@ -2531,151 +2514,6 @@ fn check_conforming(
     Ok((n_row_cells, n_row_nodes, n_col_nodes))
 }
 
-/// Per-cell local triplets of an **inter-mesh** block: rows on one mesh, columns
-/// on the facing one, paired cell by cell.
-///
-/// The same shape as [`element_block_triplets_per_cell`], and the same guarantees
-/// (element matrices evaluated in parallel, triplets emitted in `li, di, lj, pj`
-/// order so the stream is reproducible). What differs is that the cell loop
-/// walks **two** connectivities: the row indices come from the row mesh, the
-/// column indices from the facing one.
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::matrix::DofOrdering;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel::{self, assemble_block};
-/// # let coords = Handle::new(Coords::new(3).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # // This kernel reads no material; the assembler wants one, so we hand
-/// # // it a useless one rather than an `Option` to unwrap.
-/// # use pyrucast::containers::element_field::SubElementField;
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
-/// // The coupling block's values, grouped per cell — the kernel receives
-/// // **two** sets of `KernelCell` there, one per side.
-/// let (nr, nc, per_cell) = kernel::coupling_block_triplets_per_cell(
-///     std::slice::from_ref(&zone), std::slice::from_ref(&zone),
-///     &support, &support, 1, 1, DofOrdering::NodesThenVars, &mat,
-///     |row_cells, col_cells, _m, ke| {
-///         assert_eq!(row_cells.len(), col_cells.len());
-///         ke[0] = row_cells[0].geom.det_j_w(0);
-///         Ok(())
-///     },
-/// )?;
-/// assert_eq!((nr, nc), (3, 3));
-/// assert_eq!(per_cell.len(), 1);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[allow(clippy::too_many_arguments)]
-pub fn coupling_block_triplets_per_cell(
-    row_fespaces: &[Handle<SubFiniteElementSpace>],
-    col_fespaces: &[Handle<SubFiniteElementSpace>],
-    row_support: &Handle<SubMesh>,
-    col_support: &Handle<SubMesh>,
-    n_dual: usize,
-    n_primal: usize,
-    ordering: DofOrdering,
-    material: &Handle<SubElementField>,
-    element: impl Fn(&[KernelCell], &[KernelCell], &SubElementField, &mut [f64]) -> Result<()> + Sync,
-) -> Result<BlockTripletsPerCell> {
-    let row_guards: Vec<_> = row_fespaces.iter().map(|h| h.read()).collect();
-    let row_fe = row_guards.first().ok_or_else(|| {
-        PyrucastError::Message("coupling_block_triplets_per_cell: no row FE subspace".into())
-    })?;
-    let col_guards: Vec<_> = col_fespaces.iter().map(|h| h.read()).collect();
-    let col_fe = col_guards.first().ok_or_else(|| {
-        PyrucastError::Message("coupling_block_triplets_per_cell: no column FE subspace".into())
-    })?;
-    let (row_sm_h, col_sm_h) = (row_fe.submesh(), col_fe.submesh());
-    let (row_sm, col_sm) = (row_sm_h.read(), col_sm_h.read());
-    let (row_coords_h, col_coords_h) = (row_sm.coords(), col_sm.coords());
-    let (row_coords, col_coords) = (row_coords_h.read(), col_coords_h.read());
-    let mat_guard = material.read();
-
-    let row_conn: &[NodeId] = row_sm.connectivity();
-    let col_conn: &[NodeId] = col_sm.connectivity();
-    // Both connectivities, checked live **once** — the cell geometries then read
-    // coordinates without asking again.
-    row_coords.ensure_all_alive(row_conn)?;
-    col_coords.ensure_all_alive(col_conn)?;
-    let (n_cells, n_row_nodes_cell, n_col_nodes_cell) =
-        check_conforming(row_fe, col_fe, row_conn, col_conn)?;
-
-    let row_zones = ZoneTables::of_block("coupling_block_triplets_per_cell", &row_guards)?;
-    let col_zones = ZoneTables::of_block("coupling_block_triplets_per_cell", &col_guards)?;
-
-    let (row_g, col_g) = support_guards(row_support, col_support);
-    let row_nodes = row_g.connectivity();
-    let col_nodes = col_g.as_deref().unwrap_or(&row_g).connectivity();
-    let (n_row_support, n_col_support) = (row_nodes.len(), col_nodes.len());
-    let (nrows, ncols) = (n_row_support * n_dual, n_col_support * n_primal);
-    let row_pos = position_map(row_nodes);
-    let col_pos = position_map(col_nodes);
-
-    let n_cols_loc = n_col_nodes_cell * n_primal;
-    let ke_len = (n_row_nodes_cell * n_dual) * n_cols_loc;
-    let (row_zones_ref, col_zones_ref) = (&row_zones[..], &col_zones[..]);
-    let (row_coords_ref, col_coords_ref): (&Coords, &Coords) = (&row_coords, &col_coords);
-    let mat_ref: &SubElementField = &mat_guard;
-
-    let per_cell: Vec<Vec<(usize, usize, f64)>> = (0..n_cells)
-        .into_par_iter()
-        .with_min_len((MIN_PARALLEL_LEN / n_row_nodes_cell.max(1)).max(1))
-        .map(|cell| -> Result<Vec<(usize, usize, f64)>> {
-            let row_cells: Vec<KernelCell> = row_zones_ref
-                .iter()
-                .map(|zone| KernelCell::new(zone, row_coords_ref, row_conn, cell))
-                .collect();
-            let col_cells: Vec<KernelCell> = col_zones_ref
-                .iter()
-                .map(|zone| KernelCell::new(zone, col_coords_ref, col_conn, cell))
-                .collect();
-            let mut ke = vec![0.0_f64; ke_len];
-            element(&row_cells, &col_cells, mat_ref, &mut ke)?;
-
-            let rpos = local_positions(
-                &row_conn[cell * n_row_nodes_cell..(cell + 1) * n_row_nodes_cell],
-                &row_pos,
-                "row",
-            )?;
-            let cpos = local_positions(
-                &col_conn[cell * n_col_nodes_cell..(cell + 1) * n_col_nodes_cell],
-                &col_pos,
-                "column",
-            )?;
-
-            let mut trips = Vec::with_capacity(ke_len);
-            for (li, &rl) in rpos.iter().enumerate() {
-                for di in 0..n_dual {
-                    let r = li * n_dual + di;
-                    let ri = ordering.to_index(rl as usize, di, n_row_support, n_dual);
-                    for (lj, &cl) in cpos.iter().enumerate() {
-                        for pj in 0..n_primal {
-                            let c = lj * n_primal + pj;
-                            let ci = ordering.to_index(cl as usize, pj, n_col_support, n_primal);
-                            trips.push((ri, ci, ke[r * n_cols_loc + c]));
-                        }
-                    }
-                }
-            }
-            Ok(trips)
-        })
-        .collect::<Result<_>>()?;
-
-    Ok((nrows, ncols, per_cell))
-}
-
 /// The element matrices of a block, **values only**, cell after cell — the form
 /// the *computed* assembly path consumes.
 ///
@@ -2683,12 +2521,11 @@ pub fn coupling_block_triplets_per_cell(
 /// and that stride. It needs neither support, nor DOF ordering, nor index maps:
 /// the triplet stream of [`element_block_triplets_per_cell`] emits `ke` in
 /// exactly this order, and the computed path pairs it position-for-position with
-/// the slots [`crate::ops::scatter`] resolved once. Asking for the `(row, col)`
-/// of each entry only to drop them cost three times the memory — 13,8 ko per
-/// cell on a 3-D mechanical HEX8 — plus a `to_index` and two hash lookups per
-/// entry, at every assembly.
+/// the slots [`crate::ops::scatter`] resolved once. The `(row, col)` of each
+/// entry would triple the memory — 13.8 kB per cell on a 3-D mechanical HEX8 —
+/// and cost a `to_index` and two hash lookups per entry, at every assembly.
 ///
-/// The *literal* path still wants triplets: it has no pattern to pair with.
+/// The *literal* path wants triplets: it has no pattern to pair with.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -2887,7 +2724,7 @@ pub fn element_block_colored(
                             .iter()
                             .map(|zone| KernelCell::new(zone, coords_ref, conn, cell)),
                     );
-                    ke.iter_mut().for_each(|v| *v = 0.0);
+                    ke.fill(0.0);
                     element(cells, mat_ref, ke)?;
                     emit(cell, ke)
                 },
@@ -3068,7 +2905,6 @@ pub fn coupling_block_pattern(
     })
 }
 
-/// Node → position in a support (first occurrence wins).
 /// Read guards on a block's two supports, taking a **single** one when rows and
 /// columns name the same handle — the square case every volumetric physics
 /// produces. The connectivities are then read in place rather than copied out
@@ -3087,6 +2923,7 @@ fn support_guards(
     (r, c)
 }
 
+/// Node → position in a support (first occurrence wins).
 fn position_map(nodes: &[NodeId]) -> HashMap<NodeId, u32> {
     let mut m = HashMap::with_capacity(nodes.len());
     for (i, &n) in nodes.iter().enumerate() {
@@ -3100,9 +2937,7 @@ fn local_positions(ids: &[NodeId], pos: &HashMap<NodeId, u32>, side: &str) -> Re
     ids.iter()
         .map(|nid| {
             pos.get(nid).copied().ok_or_else(|| {
-                PyrucastError::Message(format!(
-                    "coupling block: node {nid:?} is not in the {side} support"
-                ))
+                PyrucastError::Message(format!("block: node {nid:?} is not in the {side} support"))
             })
         })
         .collect()
@@ -3110,8 +2945,8 @@ fn local_positions(ids: &[NodeId], pos: &HashMap<NodeId, u32>, side: &str) -> Re
 
 /// Integrate a per-cell kernel over `fespaces` and **scatter the result to the
 /// nodes** of `support`, in parallel — the shared nodal integrate-and-scatter
-/// driver. It backs the `Bᵀ` operators (internal forces `∫ Bᵀ σ`, Cast3m `BSIG`;
-/// the weak divergence
+/// driver. It backs the `Bᵀ` operators (internal forces `∫ Bᵀ σ`; the weak
+/// divergence
 /// [`crate::ops::node_field::divergence`](fn@crate::ops::node_field::divergence)) and the
 /// distributed flux load `∫ φ N`
 /// ([`crate::models::flux`]) alike.
@@ -3241,9 +3076,8 @@ pub fn scatter_to_nodes(
         out_field.values_mut(),
         coloring,
         (MIN_PARALLEL_LEN / n_nodes.max(1)).max(1),
-        // The scratch carries both the element vector and the geometry list:
-        // rebuilding the latter per cell allocated a `Vec` per cell of every
-        // call, for a list that is almost always one element long.
+        // The scratch carries the element vector and the cell list, reused
+        // from one cell to the next.
         || (vec![0.0_f64; fe_len], Vec::with_capacity(zones_ref.len())),
         |cell, (fe_cell, cells), out| {
             cells.clear();
@@ -3252,7 +3086,7 @@ pub fn scatter_to_nodes(
                     .iter()
                     .map(|zone| KernelCell::new(zone, coords_ref, conn, cell)),
             );
-            fe_cell.iter_mut().for_each(|v| *v = 0.0);
+            fe_cell.fill(0.0);
             element(cells, fe_cell)?;
             let cell_slots = &slots[cell * n_nodes..(cell + 1) * n_nodes];
             for (li, &node_slot) in cell_slots.iter().enumerate() {

@@ -212,16 +212,13 @@ impl ScalarDiffusion {
                     .into(),
             ));
         }
-        let who = match quantity {
-            Quantity::Heat => "HeatConduction",
-            Quantity::Species(_) => "Fick",
-        };
-        require_nodal_basis(&fespace, who)?;
-        Ok(Self {
+        let model = Self {
             fespace,
             symmetry,
             quantity,
-        })
+        };
+        require_nodal_basis(&model.fespace, model.label())?;
+        Ok(model)
     }
 
     /// The dimension of the space, for the names; the kernels read it in
@@ -498,7 +495,7 @@ mod tests {
         .unwrap()
     }
 
-    /// COMP on a linear law returns the weak-form flux `k·∇T` — the exact
+    /// Integrating a linear law returns the weak-form flux `k·∇T` — the exact
     /// quantity the assembled stiffness integrates (`∫ Bᵀ·flux = K·T`). The
     /// deformation input (`grad_T_x`) is what [`crate::ops::element_field::gradient`]
     /// produces from a nodal temperature; here it is set directly.

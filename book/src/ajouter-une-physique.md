@@ -34,8 +34,8 @@ SubModel  (enum : les physiques, stockées et archivées)
 ├── FluidStructure(FluidStructure)
 ├── as_kind(&self) -> &dyn SubModelKind    ← le seul match sur toutes les variantes
 └── les règles : has_behavior, requires_dt, matrix_layout, element_layout,
-    stiffness_blocks, initial_state, internal_forces,
-    external_forces, et les Dump et Display du conteneur
+    stiffness_blocks, internal_forces, external_forces, et les Dump et
+    Display du conteneur
 
 SubModelKind  (ce qui change d'une physique à l'autre)
 ├── label / primal_vars / dual_vars / physics / fespace   (requis)

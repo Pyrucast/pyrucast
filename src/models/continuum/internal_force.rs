@@ -15,7 +15,6 @@
 //! drives it too, with no sub-model at all. Hence free functions.
 
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::SubField;
 use crate::error::Result;
 use crate::models::kernel::MAX_CELL_DOFS;
 use crate::models::KernelCell;
@@ -74,14 +73,11 @@ fn tensor_internal_force(
     let geom = &cell.geom;
     let d = geom.space_dim;
     let n_nodes = geom.n_nodes;
-    let stride = stress.component_count();
-    let values = stress.values();
     let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
     for g in 0..geom.n_gauss {
         let dn = &mut dn_buf[..n_nodes * d]; // [i * d + b]
         let w = cell.dn_dx(g, dn)?;
-        let start = (geom.cell * geom.n_gauss + g) * stride;
-        let row = &values[start..start + stride];
+        let row = stress.row(geom.cell, g);
         let mut sig = [0.0_f64; 9]; // [a * d + b]
         read(row, lay, d, &mut sig);
         // `zz` is the hoop component and only exists on a body of revolution.
@@ -132,7 +128,7 @@ pub(crate) fn voigt_matrix_reads(prefix: &str, space_dim: usize) -> Vec<String> 
 /// `idx` gives the position of each [`voigt_matrix_reads`] name, resolved once
 /// per zone; the tensor lands in a caller-owned `d × d` buffer. Neither the
 /// names nor the buffer are built here: this runs once per Gauss point of every
-/// cell, and it used to spend a `format!` per component doing it.
+/// cell.
 pub(crate) fn voigt_stress_matrix(row: &[f64], idx: &[u32], d: usize, sig: &mut [f64; 9]) {
     let mut k = 0;
     for i in 0..d {

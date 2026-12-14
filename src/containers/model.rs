@@ -388,8 +388,8 @@ impl SubModel {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # let target = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let charge = SubModel::flux(zone, &target, "q")?;
-    /// assert_eq!(charge.as_kind().label(), "Flux");
+    /// let load = SubModel::flux(zone, &target, "q")?;
+    /// assert_eq!(load.as_kind().label(), "Flux");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn flux(
@@ -488,10 +488,10 @@ impl SubModel {
     /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let mut boundary = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # boundary.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let fes_bord = FiniteElementSpace::lagrange1(&Mesh::from_submesh(boundary))?;
+    /// # let boundary_fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(boundary))?;
     /// // Naming the volumetric physics' DOFs is what makes the boundary term
     /// // couple straight into it.
-    /// let m = SubModel::boundary_transfer(fes_bord.get(0)?, &target, vec!["T".into()])?;
+    /// let m = SubModel::boundary_transfer(boundary_fes.get(0)?, &target, vec!["T".into()])?;
     /// assert_eq!(m.primal_vars(), vec!["T".to_string()]);
     /// assert!(m.material_components().unwrap().contains(&"h_T".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -535,9 +535,9 @@ impl SubModel {
     /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let mut b = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # b.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let barres = FiniteElementSpace::lagrange1(&Mesh::from_submesh(b))?;
+    /// # let bars = FiniteElementSpace::lagrange1(&Mesh::from_submesh(b))?;
     /// # use pyrucast::ops::element_field::StrainMeasure;
-    /// let m = SubModel::truss(barres.get(0)?, StrainMeasure::Linear)?;
+    /// let m = SubModel::truss(bars.get(0)?, StrainMeasure::Linear)?;
     /// assert_eq!(m.material_components(), Some(vec!["E".to_string(), "A".to_string()]));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -806,11 +806,11 @@ impl SubModel {
     /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// # let mut boundary = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # boundary.add_cell(&[n[0].id(), n[1].id()])?;
-    /// # let fes_bord = FiniteElementSpace::lagrange1(&Mesh::from_submesh(boundary))?;
+    /// # let boundary_fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(boundary))?;
     /// // Two **conforming** boundaries: here the same one, which is enough to
     /// // show the contract; in practice two facing faces.
     /// let m = SubModel::interface_transfer(
-    ///     fes_bord.get(0)?, fes_bord.get(0)?, &target, vec!["T".into()], 1e-6)?;
+    ///     boundary_fes.get(0)?, boundary_fes.get(0)?, &target, vec!["T".into()], 1e-6)?;
     /// assert_eq!(m.primal_vars(), vec!["T".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
@@ -1870,24 +1870,6 @@ impl SubModel {
             .is_some_and(|b| b.requires_dt())
     }
 
-    /// This sub-model's material state **at rest** — the `start` of a first step,
-    /// which [`crate::ops::element_field::behavior::integrate`] materializes so
-    /// that the state always exists.
-    pub(crate) fn initial_state(
-        &self,
-        material: &Handle<SubElementField>,
-    ) -> Result<SubElementField> {
-        self.as_kind()
-            .as_behavior()
-            .ok_or_else(|| {
-                crate::error::PyrucastError::Message(format!(
-                    "{}: no behaviour — initial_state is undefined",
-                    self.as_kind().label()
-                ))
-            })?
-            .initial_state(&material.read())
-    }
-
     /// The layout of this sub-model's `kind` block, or `None` if `kind` is not
     /// among its [`matrices`](crate::models::SubModelKind::matrices): the
     /// Galerkin layout — the FE subspace, the dual variables in rows, the
@@ -2567,12 +2549,12 @@ impl Model {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let support = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let solid = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// let bloque = solid.union(&model::dirichlet(&support, &solid, "u_x", RelationSense::Equality)?)?;
+    /// let clamped = solid.union(&model::dirichlet(&support, &solid, "u_x", RelationSense::Equality)?)?;
     /// // The support is mechanical too: it comes with the mechanics…
-    /// assert_eq!(bloque.filter(Physics::Mechanical).len(), 2);
+    /// assert_eq!(clamped.filter(Physics::Mechanical).len(), 2);
     /// // …and leaves it when constraints are excluded.
-    /// let seul = bloque.filter(Physics::Mechanical).exclude(Physics::Constraint);
-    /// assert_eq!(seul.primal_vars(), vec!["u_x".to_string(), "u_y".to_string()]);
+    /// let solid_only = clamped.filter(Physics::Mechanical).exclude(Physics::Constraint);
+    /// assert_eq!(solid_only.primal_vars(), vec!["u_x".to_string(), "u_y".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn exclude(&self, physics: Physics) -> Model {

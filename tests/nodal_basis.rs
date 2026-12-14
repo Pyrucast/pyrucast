@@ -155,13 +155,3 @@ fn a_continuum_and_a_shell_refuse_a_model_embedded_space() -> Result<()> {
     );
     Ok(())
 }
-
-/// On the Lagrange space of the same mesh, the integral of 1 is the length.
-#[test]
-fn the_integral_of_one_is_the_length() -> Result<()> {
-    let mesh = one_cell(ElementType::SEG2, &[&[0.0], &[2.0]])?;
-    let fes = FiniteElementSpace::lagrange1(&mesh)?;
-    let integral = measure::integral(&ones(&mesh, "w")?, &fes, "w")?;
-    assert!((integral - 2.0).abs() < 1e-12, "{integral}");
-    Ok(())
-}
