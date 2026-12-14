@@ -17,10 +17,10 @@
 
 use crate::containers::matrix::KernelInputs;
 use crate::containers::matrix::{
-    dof_node, dof_var, AssemblyPattern, BlockSlots, DofKey, DofOrdering, Matrix,
+    dof_node, dof_var, AssemblyPattern, BlockSlots, CellSlots, DofKey, DofOrdering, Matrix,
 };
 use crate::error::{PyrucastError, Result};
-use crate::models::kernel;
+use crate::models::kernel::{self, KernelCell};
 use crate::models::KernelState;
 use crate::parallel::*;
 
@@ -337,20 +337,19 @@ pub fn build_pattern(k: &Matrix) -> Result<AssemblyPattern> {
 }
 
 /// The CSR slots of one computed block, in the kernel's `(li, di, lj, pj)`
-/// emission order.
+/// order, one base per `run` consecutive entries.
 ///
-/// Takes the **blocked** form when the block's own numbering makes a node's
-/// primal columns consecutive — which [`DofOrdering::NodesThenVars`] intends,
-/// but which only the global numbering can settle, so it is checked rather than
-/// assumed. That check is what lets one base slot stand for `n_primal` of them.
+/// `run` is `n_primal` when the block's own numbering makes a node's primal
+/// columns consecutive — which [`DofOrdering::NodesThenVars`] intends, but which
+/// only the global numbering can settle, so it is checked rather than assumed.
+/// Otherwise `run` is 1 and each entry has its own base.
 fn computed_slots(
     pattern: &AssemblyPattern,
     pat: &kernel::BlockPattern,
     trow: &[u32],
     tcol: &[u32],
 ) -> BlockSlots {
-    let blocked = pat.n_primal > 1
-        && pat.ordering == DofOrdering::NodesThenVars
+    let consecutive = pat.ordering == DofOrdering::NodesThenVars
         && (0..pat.n_col_support).all(|q| {
             let base = tcol[pat.ordering.to_index(q, 0, pat.n_col_support, pat.n_primal)];
             (1..pat.n_primal).all(|pj| {
@@ -360,38 +359,11 @@ fn computed_slots(
                     == base + pj as u32
             })
         });
+    let run = if consecutive { pat.n_primal } else { 1 };
 
-    let rows_per_cell = pat.row_nodes_per_cell * pat.n_dual;
-    if blocked {
-        let stride = rows_per_cell * pat.col_nodes_per_cell;
-        let mut bases = vec![0u32; pat.n_cells * stride];
-        bases
-            .par_chunks_mut(stride)
-            .with_min_len((MIN_PARALLEL_LEN / stride.max(1)).max(1))
-            .enumerate()
-            .for_each(|(cell, out)| {
-                let mut w = 0;
-                for li in 0..pat.row_nodes_per_cell {
-                    for di in 0..pat.n_dual {
-                        let r = trow[pat.row_index(cell, li, di)] as usize;
-                        for lj in 0..pat.col_nodes_per_cell {
-                            let c = tcol[pat.col_index(cell, lj, 0)] as usize;
-                            out[w] = pattern.slot(r, c) as u32;
-                            w += 1;
-                        }
-                    }
-                }
-            });
-        return BlockSlots::ComputedBlocked {
-            bases,
-            stride,
-            n_primal: pat.n_primal,
-        };
-    }
-
-    let stride = pat.entries_per_cell();
-    let mut slots = vec![0u32; pat.n_cells * stride];
-    slots
+    let stride = pat.entries_per_cell() / run;
+    let mut bases = vec![0u32; pat.n_cells * stride];
+    bases
         .par_chunks_mut(stride.max(1))
         .with_min_len((MIN_PARALLEL_LEN / stride.max(1)).max(1))
         .enumerate()
@@ -401,7 +373,7 @@ fn computed_slots(
                 for di in 0..pat.n_dual {
                     let r = trow[pat.row_index(cell, li, di)] as usize;
                     for lj in 0..pat.col_nodes_per_cell {
-                        for pj in 0..pat.n_primal {
+                        for pj in (0..pat.n_primal).step_by(run) {
                             let c = tcol[pat.col_index(cell, lj, pj)] as usize;
                             out[w] = pattern.slot(r, c) as u32;
                             w += 1;
@@ -410,13 +382,12 @@ fn computed_slots(
                 }
             }
         });
-    BlockSlots::Computed { slots, stride }
+    BlockSlots::Computed(CellSlots { bases, stride, run })
 }
 
 /// Assemble `k` into a CSR by scattering each block's contribution into
 /// `pattern`'s value slots **in parallel**, colour by colour. A computed block
-/// is evaluated and scattered in the same breath
-/// ([`kernel::element_block_colored`]): for each colour of the block's cell
+/// is evaluated and scattered in the same breath: for each colour of the block's cell
 /// colouring (cached on its FE subspace), that colour's cells — which touch
 /// pairwise-disjoint DOFs — produce their element matrix on a per-task scratch
 /// and pour it straight into their precomputed slots, concurrently. No cell's
@@ -463,28 +434,28 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
     let values: Vec<AtomicU64> = (0..pattern.nnz()).map(|_| AtomicU64::new(0)).collect();
 
     for (bi, blk_h) in k.into_iter().enumerate() {
+        // Each object is locked once, for the whole block; the levels below
+        // borrow it.
         let blk = blk_h.read();
-        match blk.recipe() {
-            Some(recipe) => {
+        let factor = blk.factor();
+        match (blk.recipe(), &pattern.block_slots[bi]) {
+            (Some(recipe), BlockSlots::Computed(slots)) => {
                 let sm = recipe.submodel.read();
                 let phys = sm.as_kind();
                 // A computed block exists only for a physics with an element
                 // kernel, and such a physics declares a material FE subspace:
                 // the question is settled here, once per block, so the per-cell
                 // kernels below receive the field itself.
-                let material = recipe.material.as_ref().ok_or_else(|| {
-                    PyrucastError::Message(format!(
-                        "{}: a computed matrix block needs material data",
-                        phys.label()
-                    ))
-                })?;
-                // Resolved **once for the block**, before the parallel region:
-                // the closures below capture the table, so no cell ever matches
-                // a component name. The guards are dropped straight away — the
-                // drivers take the handles and hold their own.
-                // The inputs' guards live for the block's duration: `inputs` points inside
-                // them. The material's own is released at once — the drivers take the handle
-                // and hold theirs.
+                let material = recipe
+                    .material
+                    .as_ref()
+                    .ok_or_else(|| {
+                        PyrucastError::Message(format!(
+                            "{}: a computed matrix block needs material data",
+                            phys.label()
+                        ))
+                    })?
+                    .read();
                 let state_guard = match &recipe.inputs {
                     KernelInputs::State(h) => Some(h.read()),
                     _ => None,
@@ -493,27 +464,21 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     KernelInputs::Behavior { start, end, .. } => Some((start.read(), end.read())),
                     _ => None,
                 };
-                // Resolved **once for the block**, before the parallel region: the closures
-                // capture the tables, so no cell ever compares a component name.
-                let (lay, zone) = {
-                    let mat = material.read();
-                    let zone = match &behavior_guards {
-                        Some((start, end)) => {
-                            let behavior = phys.as_behavior().ok_or_else(|| {
-                                PyrucastError::Message(format!(
-                                    "{}: a behaviour recipe needs a law",
-                                    phys.label()
-                                ))
-                            })?;
-                            Some(behavior.zone_layout(start, end, &mat)?)
-                        }
-                        None => None,
-                    };
-                    (
-                        sm.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
-                        zone,
-                    )
+                // Resolved **once for the block**, before the parallel region: the
+                // kernels read the tables, so no cell ever compares a component name.
+                let zone = match &behavior_guards {
+                    Some((start, end)) => {
+                        let behavior = phys.as_behavior().ok_or_else(|| {
+                            PyrucastError::Message(format!(
+                                "{}: a behaviour recipe needs a law",
+                                phys.label()
+                            ))
+                        })?;
+                        Some(behavior.zone_layout(start, end, &material)?)
+                    }
+                    None => None,
                 };
+                let lay = sm.element_layout(recipe.kind, &material, state_guard.as_deref())?;
                 let inputs = match (&recipe.inputs, &state_guard, &behavior_guards, &zone) {
                     (KernelInputs::MaterialOnly, ..) => KernelState::MaterialOnly,
                     (KernelInputs::State(_), Some(g), ..) => KernelState::State(g),
@@ -532,35 +497,20 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         )))
                     }
                 };
-                let slots = &pattern.block_slots[bi];
-                if matches!(slots, BlockSlots::Literal(_)) {
-                    return Err(PyrucastError::Message(
-                        "scatter_parallel: pattern/block kind mismatch (computed block)".into(),
-                    ));
-                }
-                let factor = blk.factor();
 
                 if recipe.col_fespaces.is_empty() {
                     // Evaluation and scatter in the same breath, colour by
                     // colour: each cell's `ke` is produced on a per-task scratch
-                    // and poured straight into its precomputed slots. Within a
-                    // colour the cells touch disjoint DOFs, so the atomic stores
-                    // never race; the colours run in sequence, so each slot
-                    // accumulates in a fixed order whatever the thread count.
+                    // and added straight into its precomputed slots.
+                    let element = |cells: &[KernelCell], ke: &mut [f64]| {
+                        phys.element_matrix(recipe.kind, cells, &material, &lay, &inputs, ke)
+                    };
                     kernel::element_block_colored(
                         &recipe.fespaces,
-                        blk.dual_vars().len(),
-                        blk.primal_vars().len(),
-                        material,
-                        |cells, m, ke| {
-                            phys.element_matrix(recipe.kind, cells, m, &lay, &inputs, ke)
-                        },
-                        |cell, ke| {
-                            slots.each_entry(cell, ke, |slot, v| {
-                                add_atomic(&values[slot], v * factor)
-                            });
-                            Ok(())
-                        },
+                        slots,
+                        &values,
+                        factor,
+                        element,
                     )?;
                 } else {
                     // An inter-mesh block writes rows on one mesh and columns on
@@ -569,32 +519,39 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     // in parallel; only the scatter is serial, as for a literal
                     // block. An interface carries a boundary mesh's worth of
                     // cells, so this costs nothing worth a two-sided colouring.
+                    let element =
+                        |row_cells: &[KernelCell], col_cells: &[KernelCell], ke: &mut [f64]| {
+                            phys.coupling_element(
+                                recipe.kind,
+                                row_cells,
+                                col_cells,
+                                &material,
+                                &lay,
+                                ke,
+                            )
+                        };
                     let (cell_values, ke_len) = kernel::coupling_block_values_per_cell(
                         &recipe.fespaces,
                         &recipe.col_fespaces,
                         blk.dual_vars().len(),
                         blk.primal_vars().len(),
-                        material,
-                        |row_cells, col_cells, m, ke| {
-                            phys.coupling_element(recipe.kind, row_cells, col_cells, m, &lay, ke)
-                        },
+                        element,
                     )?;
                     for (cell, ke) in cell_values.chunks(ke_len.max(1)).enumerate() {
-                        slots.each_entry(cell, ke, |slot, v| add_atomic(&values[slot], v * factor));
+                        slots.add(cell, ke, &values, factor);
                     }
                 }
             }
-            None => {
+            (None, BlockSlots::Literal(slots)) => {
                 let (_, _, lv) = blk.local_coo_arrays();
-                let factor = blk.factor();
-                let BlockSlots::Literal(slots) = &pattern.block_slots[bi] else {
-                    return Err(PyrucastError::Message(
-                        "scatter_parallel: pattern/block kind mismatch (literal block)".into(),
-                    ));
-                };
                 for (&slot, &v) in slots.iter().zip(lv) {
                     add_atomic(&values[slot], v * factor);
                 }
+            }
+            _ => {
+                return Err(PyrucastError::Message(
+                    "scatter_parallel: pattern/block kind mismatch".into(),
+                ))
             }
         }
     }

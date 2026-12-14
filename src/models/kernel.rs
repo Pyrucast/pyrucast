@@ -57,7 +57,7 @@ use crate::containers::finite_element_space::{
     build_dn_dx, build_jacobian, jacobian_measure, SubFiniteElementSpace, MAX_JACOBIAN,
 };
 use crate::containers::matrix::Symmetry;
-use crate::containers::matrix::{DofOrdering, SubMatrix};
+use crate::containers::matrix::{CellSlots, DofOrdering, SubMatrix};
 use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeFieldView, SubNodeField};
 use crate::coords::Coords;
@@ -69,6 +69,7 @@ use nalgebra::Matrix3;
 use nalgebra_sparse::CooMatrix;
 use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::sync::atomic::AtomicU64;
 
 /// Refuse a subspace whose field basis is not **nodal** — one shape function
 /// per node —, which is what the generic kernels and operators interpolate with.
@@ -2515,67 +2516,32 @@ fn check_conforming(
 }
 
 /// Drive a computed block's element kernel **cell by cell, colour by colour**,
-/// handing each `ke` straight to `emit` instead of materialising them all.
+/// and add each `factor · ke` into `values` at the block's `slots` as soon as
+/// it is computed.
 ///
 /// An element matrix has no life of its own between the kernel and the
-/// scatter: it is produced, consumed once, and never looked at again. Kept
-/// whole, a block's matrices would be one buffer of `n_cells × ke_len` doubles
-/// — forty-six gigabytes for ten million `HEX8` in elasticity. So each task
-/// keeps **one** `ke` scratch, reused from one cell to the next; `emit(cell,
-/// ke)` receives it and scatters it wherever the caller keeps its accumulator.
+/// scatter: it is produced, added once, and never looked at again. Kept whole,
+/// a block's matrices would be one buffer of `n_cells × ke_len` doubles —
+/// forty-six gigabytes for ten million `HEX8` in elasticity. So each task keeps
+/// **one** `ke` scratch, reused from one cell to the next.
 ///
 /// The cells are visited in the colouring's order (cached on the primary FE
 /// subspace, keyed on shared nodes): within a colour the cells touch
-/// pairwise-disjoint nodes, so their scatters do not race, and the colours run
-/// in sequence. `emit` therefore sees every cell of colour 0 before any cell of
-/// colour 1, and each slot accumulates in the same order whatever the thread
-/// count.
+/// pairwise-disjoint nodes, so their additions never race, and the colours run
+/// in sequence. Each slot therefore accumulates in the same order whatever the
+/// thread count.
 ///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::SubElementField;
-/// # use pyrucast::containers::field::SubField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [2.0, 0.0], [0.0, 2.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-/// # let zone = fes.get(0)?;
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0])?);
-/// // Each cell's `ke` reaches `emit` once, then the scratch serves the next cell.
-/// let seen = std::sync::Mutex::new(Vec::new());
-/// kernel::element_block_colored(
-///     std::slice::from_ref(&zone), 1, 1, &mat,
-///     |cells, _m, ke| {
-///         ke[0] = cells[0].geom.n_nodes as f64;
-///         Ok(())
-///     },
-///     |cell, ke| {
-///         seen.lock().unwrap().push((cell, ke.len(), ke[0]));
-///         Ok(())
-///     },
-/// )?;
-/// assert_eq!(seen.into_inner().unwrap(), [(0, 3 * 3, 3.0)]); // one TRI3, one variable
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn element_block_colored(
+/// `element` borrows what its caller holds locked for the whole block (the
+/// material, the states); this driver locks the geometry, which it alone reads.
+pub(crate) fn element_block_colored(
     fespaces: &[Handle<SubFiniteElementSpace>],
-    n_dual: usize,
-    n_primal: usize,
-    material: &Handle<SubElementField>,
-    element: impl Fn(&[KernelCell], &SubElementField, &mut [f64]) -> Result<()> + Sync,
-    emit: impl Fn(usize, &[f64]) -> Result<()> + Sync,
+    slots: &CellSlots,
+    values: &[AtomicU64],
+    factor: f64,
+    element: impl Fn(&[KernelCell], &mut [f64]) -> Result<()> + Sync,
 ) -> Result<()> {
-    // Reference data, coordinates and material resolved once, guards held for
-    // the whole drive so the per-cell work stays lock-free.
+    // The geometry is locked once, for the whole drive, so the per-cell work
+    // stays lock-free.
     let guards: Vec<_> = fespaces.iter().map(|h| h.read()).collect();
     let fe = guards
         .first()
@@ -2584,7 +2550,6 @@ pub fn element_block_colored(
     let sm = submesh.read();
     let coords_h = sm.coords();
     let coords = coords_h.read();
-    let mat_guard = material.read();
 
     let zones = ZoneTables::of_block("element_block_colored", &guards)?;
 
@@ -2594,8 +2559,7 @@ pub fn element_block_colored(
     coords.ensure_all_alive(conn)?;
     let zones_ref: &[ZoneTables] = &zones;
     let coords_ref: &Coords = &coords;
-    let mat_ref: &SubElementField = &mat_guard;
-    let ke_len = (n_nodes * n_dual) * (n_nodes * n_primal);
+    let ke_len = slots.entries_per_cell();
 
     let coloring =
         fe.coloring(|| coloring::greedy_color_nodes(n_cells, n_nodes, conn, coords.node_count()));
@@ -2616,8 +2580,9 @@ pub fn element_block_colored(
                             .map(|zone| KernelCell::new(zone, coords_ref, conn, cell)),
                     );
                     ke.fill(0.0);
-                    element(cells, mat_ref, ke)?;
-                    emit(cell, ke)
+                    element(cells, ke)?;
+                    slots.add(cell, ke, values, factor);
+                    Ok(())
                 },
             )?;
     }
@@ -2651,12 +2616,10 @@ pub fn element_block_colored(
 /// # sm.add_cell(&[n[0].id(), n[1].id()])?;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
 /// # let zone = fes.get(0)?;
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["h".into()], &[1.0])?);
 /// // An interface conforming with itself: two SEG2 facing each other.
 /// let (values, ke_len) = kernel::coupling_block_values_per_cell(
-///     std::slice::from_ref(&zone), std::slice::from_ref(&zone), 1, 1, &mat,
-///     |row_cells, _col_cells, _m, ke| {
+///     std::slice::from_ref(&zone), std::slice::from_ref(&zone), 1, 1,
+///     |row_cells, _col_cells, ke| {
 ///         ke[0] = row_cells[0].geom.det_j_w(0);
 ///         Ok(())
 ///     },
@@ -2670,8 +2633,7 @@ pub fn coupling_block_values_per_cell(
     col_fespaces: &[Handle<SubFiniteElementSpace>],
     n_dual: usize,
     n_primal: usize,
-    material: &Handle<SubElementField>,
-    element: impl Fn(&[KernelCell], &[KernelCell], &SubElementField, &mut [f64]) -> Result<()> + Sync,
+    element: impl Fn(&[KernelCell], &[KernelCell], &mut [f64]) -> Result<()> + Sync,
 ) -> Result<(Vec<f64>, usize)> {
     let row_guards: Vec<_> = row_fespaces.iter().map(|h| h.read()).collect();
     let row_fe = row_guards.first().ok_or_else(|| {
@@ -2685,7 +2647,6 @@ pub fn coupling_block_values_per_cell(
     let (row_sm, col_sm) = (row_sm_h.read(), col_sm_h.read());
     let (row_coords_h, col_coords_h) = (row_sm.coords(), col_sm.coords());
     let (row_coords, col_coords) = (row_coords_h.read(), col_coords_h.read());
-    let mat_guard = material.read();
 
     let row_conn: &[NodeId] = row_sm.connectivity();
     let col_conn: &[NodeId] = col_sm.connectivity();
@@ -2698,7 +2659,6 @@ pub fn coupling_block_values_per_cell(
     let col_zones = ZoneTables::of_block("coupling_block_values_per_cell", &col_guards)?;
     let (row_zones_ref, col_zones_ref) = (&row_zones[..], &col_zones[..]);
     let (row_coords_ref, col_coords_ref): (&Coords, &Coords) = (&row_coords, &col_coords);
-    let mat_ref: &SubElementField = &mat_guard;
 
     let ke_len = (n_row_nodes_cell * n_dual) * (n_col_nodes_cell * n_primal);
     let mut values = vec![0.0_f64; n_cells * ke_len];
@@ -2726,7 +2686,7 @@ pub fn coupling_block_values_per_cell(
                         .iter()
                         .map(|zone| KernelCell::new(zone, col_coords_ref, col_conn, cell)),
                 );
-                element(row_cells, col_cells, mat_ref, ke)
+                element(row_cells, col_cells, ke)
             },
         )?;
     Ok((values, ke_len))

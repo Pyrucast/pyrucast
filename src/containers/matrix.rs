@@ -95,6 +95,7 @@ use nalgebra_sparse::{CooMatrix, CscMatrix, CsrMatrix};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::atomic::AtomicU64;
 
 /// A single COO entry with DOFs materialised as `(NodeId, var_name)` pairs:
 /// `(row_node, row_var, col_node, col_var, value)`.
@@ -3043,12 +3044,11 @@ pub struct AssemblyPattern {
     pub block_slots: Vec<BlockSlots>,
 }
 
-/// Precomputed CSR value-array slots for one block, aligned with the order that
-/// block emits its entries at scatter time. A computed block's cells are
-/// evaluated cell-by-cell, so its slots are grouped per cell, matching
-/// `element_block_triplets_per_cell`'s `per_cell` (and, entry-for-entry, the
-/// `(li, di, lj, pj)` emission order of `element_block_pattern`). A literal
-/// block's slots follow its `local_coo_arrays` order.
+/// Precomputed CSR value-array slots for one block, aligned with the order in
+/// which the scatter reads its values. A computed block's slots are grouped per
+/// cell ([`CellSlots`]), in the `(li, di, lj, pj)` order of
+/// `element_block_pattern` in which its kernels write `ke`. A literal block's
+/// slots follow its `local_coo_arrays` order.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -3083,7 +3083,7 @@ pub struct AssemblyPattern {
 /// k.assemble()?;
 /// // A **literal** block lays its slots out in its COO order;
 /// // a computed block groups them per cell, in the order the kernel
-/// // produit.
+/// // writes them.
 /// let motif = scatter::build_pattern(&k)?;
 /// match &motif.block_slots[0] {
 ///     BlockSlots::Literal(slots) => assert_eq!(slots.len(), 4),
@@ -3093,67 +3093,74 @@ pub struct AssemblyPattern {
 /// ```
 #[derive(Clone)]
 pub enum BlockSlots {
-    /// A computed block, one **flat** run of `stride` slots per cell, in the
-    /// kernel's `(li, di, lj, pj)` emission order.
-    ///
-    /// A `Vec` per cell meant ten million allocations on a solid mesh, each
-    /// holding a few hundred indices. One buffer holds them all instead, and
-    /// `u32` is twice as narrow as the `usize` it replaces.
-    Computed { slots: Vec<u32>, stride: usize },
-    /// A computed block whose trailing primal variable is **factored out**:
-    /// `stride` base slots per cell in `(li, di, lj)` order, the entry for
-    /// primal variable `pj` sitting at `base + pj`.
-    ///
-    /// The columns of one node are consecutive integers under
-    /// [`DofOrdering::NodesThenVars`], and a CSR row keeps its columns sorted,
-    /// so they land in consecutive slots. Storing one base instead of
-    /// `n_primal` slots divides this block's index memory by as much — three,
-    /// for a 3-D elasticity. The assembler only takes this form after
-    /// **checking** the consecutiveness on the block's own numbering.
-    ComputedBlocked {
-        bases: Vec<u32>,
-        stride: usize,
-        n_primal: usize,
-    },
+    /// A computed block: its slots, cell by cell.
+    Computed(CellSlots),
     /// One slot per COO entry (literal block).
     Literal(Vec<usize>),
 }
 
-impl BlockSlots {
-    /// Hand `add(slot, value)` every entry of `cell`, pairing that cell's `ke`
-    /// with the CSR slot each value lands in.
+/// The CSR slots of a computed block, cell by cell: `stride` bases per cell, in
+/// the kernel's `(li, di, lj, pj)` order taken `run` entries at a time. Base `b`
+/// stands for the `run` consecutive slots `b, b + 1, …`.
+///
+/// `run` is `n_primal` when the pattern checked that a node's primal columns
+/// are consecutive: [`DofOrdering::NodesThenVars`] numbers them so, and a CSR
+/// row keeps its columns sorted, so they land in consecutive slots. One base
+/// then stands for `n_primal` slots, which divides the block's index memory by
+/// as much — three, for a 3-D elasticity. Otherwise `run` is 1, and each entry
+/// has its own base.
+///
+/// One buffer holds the bases of every cell: a `Vec` per cell would mean ten
+/// million allocations on a solid mesh, and `u32` is half the width of `usize`.
+///
+/// ```
+/// # use pyrucast::models::symmetry::MaterialSymmetry;
+/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+/// # use pyrucast::coords::Coords;
+/// # use pyrucast::handle::Handle;
+/// # use pyrucast::ops::{element_field, matrix, model, scatter};
+/// # let coords = Handle::new(Coords::new(2).unwrap());
+/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+/// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
+/// use pyrucast::containers::matrix::BlockSlots;
+/// let k = matrix::stiffness(&model, &materials)?;
+/// let pattern = scatter::build_pattern(&k)?;
+/// // The conduction's block is computed by its kernel: its slots, cell by cell.
+/// assert!(matches!(pattern.block_slots[0], BlockSlots::Computed(_)));
+/// # Ok::<(), pyrucast::PyrucastError>(())
+/// ```
+#[derive(Clone)]
+pub struct CellSlots {
+    pub(crate) bases: Vec<u32>,
+    pub(crate) stride: usize,
+    pub(crate) run: usize,
+}
+
+impl CellSlots {
+    /// The number of values in the `ke` of one cell.
+    pub(crate) fn entries_per_cell(&self) -> usize {
+        self.stride * self.run
+    }
+
+    /// Add `factor · ke`, the element matrix of `cell`, into `values` at its
+    /// slots.
     ///
-    /// The two computed forms differ only in how the slot is found, and both
-    /// walk `ke` in the kernel's `(li, di, lj, pj)` emission order — so the
-    /// scatter is written once, and the compression stays an implementation
-    /// detail of the pattern. A literal block has no cells and contributes
-    /// nothing here.
-    pub(crate) fn each_entry(&self, cell: usize, ke: &[f64], mut add: impl FnMut(usize, f64)) {
-        match self {
-            BlockSlots::Computed { slots, stride } => {
-                let base = cell * stride;
-                for (k, &v) in ke.iter().enumerate() {
-                    add(slots[base + k] as usize, v);
-                }
+    /// The caller makes sure that no other thread writes these slots at the
+    /// same time: the cells of one colour share no node.
+    #[inline]
+    pub(crate) fn add(&self, cell: usize, ke: &[f64], values: &[AtomicU64], factor: f64) {
+        let bases = &self.bases[cell * self.stride..(cell + 1) * self.stride];
+        for (&base, entries) in bases.iter().zip(ke.chunks_exact(self.run)) {
+            for (p, &v) in entries.iter().enumerate() {
+                add_atomic(&values[base as usize + p], v * factor);
             }
-            BlockSlots::ComputedBlocked {
-                bases,
-                stride,
-                n_primal,
-            } => {
-                // `k = (…, lj) · n_primal + pj`, and the pattern checked that a
-                // node's primal columns sit in consecutive slots — so one base
-                // per `(li, di, lj)` names all `n_primal` of them.
-                let row = &bases[cell * stride..(cell + 1) * stride];
-                let mut k = 0;
-                for &base in row {
-                    for pj in 0..*n_primal {
-                        add(base as usize + pj, ke[k]);
-                        k += 1;
-                    }
-                }
-            }
-            BlockSlots::Literal(_) => {}
         }
     }
 }
