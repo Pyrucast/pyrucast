@@ -10,16 +10,10 @@
 //! function of the model structure only, so it can be built once and reused
 //! across assemblies (materials change, sparsity does not).
 //!
-//! **Numeric** ([`scatter_serial`]): evaluate each block's contribution and add
-//! it into the CSR values at its precomputed slot. Both numeric phases yield
-//! the **values alone**, in the pattern's slot order: the sparsity is the
-//! pattern's, and the assembled matrix shares it rather than copying it.
-//!
-//! [`scatter_serial`] visits blocks — and, within a block, cells / COO entries —
-//! in the order the triplet path takes them, accumulating each slot in that
-//! order, so its result is **bit-for-bit** identical to it. The
-//! parallel colour-driven scatter (the actual speed-up) builds on this same
-//! pattern.
+//! **Numeric** ([`scatter_parallel`]): evaluate each block's contribution and
+//! add it into the CSR values at its precomputed slot, colour by colour. It
+//! yields the **values alone**, in the pattern's slot order: the sparsity is
+//! the pattern's, and the assembled matrix shares it rather than copying it.
 
 use crate::containers::matrix::KernelInputs;
 use crate::containers::matrix::{
@@ -114,19 +108,13 @@ impl DofIndex {
 /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// # let materials = element_field::material_field(&model,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
-/// // The pattern is **material-independent**: it is built once, then the two
-/// // numerical phases fill it — the serial one, a bit-for-bit reference, and
-/// // the parallel one by colouring.
 /// let k = matrix::stiffness(&model, &materials)?;
+/// // The sparsity of the assembled matrix, found without evaluating a kernel:
+/// // it does not depend on the material, so it is built once and reused.
 /// let pattern = scatter::build_pattern(&k)?;
-/// let serial = scatter::scatter_serial(&k, &pattern)?;
-/// let parallel = scatter::scatter_parallel(&k, &pattern)?;
-/// assert_eq!(serial.len(), pattern.nnz());
-/// assert_eq!(parallel.len(), serial.len());
-/// // The same values, up to the colours' summation order.
-/// for (a, b) in serial.iter().zip(&parallel) {
-///     assert!((a - b).abs() < 1e-12);
-/// }
+/// let (offsets, cols, _) = k.csr_arrays()?;
+/// assert_eq!(&pattern.row_offsets[..], offsets);
+/// assert_eq!(&pattern.col_indices[..], cols);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn build_pattern(k: &Matrix) -> Result<AssemblyPattern> {
@@ -426,181 +414,6 @@ fn computed_slots(
 }
 
 /// Assemble `k` into a CSR by scattering each block's contribution into
-/// `pattern`'s value slots, **serially in block order** (and, within a block,
-/// in cell / COO order). Because every slot accumulates in the same order the
-/// triplet stream had, the result is bit-for-bit identical to the triplet path.
-/// This is the reference numeric phase; the colour-parallel scatter reuses the
-/// same pattern and slots.
-///
-/// ```
-/// # use pyrucast::models::symmetry::MaterialSymmetry;
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::ElementField;
-/// # use pyrucast::containers::field::SubField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::containers::model::Model;
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::MatrixKind;
-/// # use pyrucast::ops::{element_field, matrix, mesh, scatter};
-/// # use pyrucast::ops::model;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let mesh = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-/// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let materials = element_field::material_field(&model,
-/// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
-/// // The pattern is **material-independent**: it is built once, then the two
-/// // numerical phases fill it — the serial one, a bit-for-bit reference, and
-/// // the parallel one by colouring.
-/// let k = matrix::stiffness(&model, &materials)?;
-/// let pattern = scatter::build_pattern(&k)?;
-/// let serial = scatter::scatter_serial(&k, &pattern)?;
-/// let parallel = scatter::scatter_parallel(&k, &pattern)?;
-/// assert_eq!(serial.len(), pattern.nnz());
-/// assert_eq!(parallel.len(), serial.len());
-/// // The same values, up to the colours' summation order.
-/// for (a, b) in serial.iter().zip(&parallel) {
-///     assert!((a - b).abs() < 1e-12);
-/// }
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>> {
-    let mut values = vec![0.0f64; pattern.nnz()];
-    for (bi, blk_h) in k.into_iter().enumerate() {
-        let blk = blk_h.read();
-        match blk.recipe() {
-            Some(recipe) => {
-                // Read the sub-model once (not per cell) so the element kernel
-                // stays lock-free while it runs in parallel over cells.
-                let sm = recipe.submodel.read();
-                let phys = sm.as_kind();
-                // A computed block exists only for a physics with an element
-                // kernel, and such a physics declares a material FE subspace:
-                // the question is settled here, once per block, so the per-cell
-                // kernels below receive the field itself.
-                let material = recipe.material.as_ref().ok_or_else(|| {
-                    PyrucastError::Message(format!(
-                        "{}: a computed matrix block needs material data",
-                        phys.label()
-                    ))
-                })?;
-                // Resolved **once for the block**, before the parallel region:
-                // the closures below capture the table, so no cell ever matches
-                // a component name. The guards are dropped straight away — the
-                // drivers take the handles and hold their own.
-                // The inputs' guards live for the block's duration: `inputs` points inside
-                // them. The material's own is released at once — the drivers take the handle
-                // and hold theirs.
-                let state_guard = match &recipe.inputs {
-                    KernelInputs::State(h) => Some(h.read()),
-                    _ => None,
-                };
-                let behavior_guards = match &recipe.inputs {
-                    KernelInputs::Behavior { start, end, .. } => Some((start.read(), end.read())),
-                    _ => None,
-                };
-                // Resolved **once for the block**, before the parallel region: the closures
-                // capture the tables, so no cell ever compares a component name.
-                let (lay, zone) = {
-                    let mat = material.read();
-                    let zone = match &behavior_guards {
-                        Some((start, end)) => {
-                            let behavior = phys.as_behavior().ok_or_else(|| {
-                                PyrucastError::Message(format!(
-                                    "{}: a behaviour recipe needs a law",
-                                    phys.label()
-                                ))
-                            })?;
-                            Some(behavior.zone_layout(start, end, &mat)?)
-                        }
-                        None => None,
-                    };
-                    (
-                        sm.element_layout(recipe.kind, &mat, state_guard.as_deref())?,
-                        zone,
-                    )
-                };
-                let inputs = match (&recipe.inputs, &state_guard, &behavior_guards, &zone) {
-                    (KernelInputs::MaterialOnly, ..) => KernelState::MaterialOnly,
-                    (KernelInputs::State(_), Some(g), ..) => KernelState::State(g),
-                    (KernelInputs::Behavior { dt, .. }, _, Some((start, end)), Some(z)) => {
-                        KernelState::Behavior {
-                            lay: z,
-                            start,
-                            end,
-                            dt: *dt,
-                        }
-                    }
-                    _ => {
-                        return Err(PyrucastError::Message(format!(
-                            "{}: computed block inputs do not match its matrix kind",
-                            phys.label()
-                        )))
-                    }
-                };
-                // Values only: `ke` comes out row-major, which is exactly the
-                // order the precomputed slots were built in. Asking for the
-                // `(row, col)` of each entry here would be asking for indices
-                // the pattern already holds — and then dropping them.
-                let (cell_values, ke_len) = if recipe.col_fespaces.is_empty() {
-                    kernel::element_block_values_per_cell(
-                        &recipe.fespaces,
-                        blk.dual_vars().len(),
-                        blk.primal_vars().len(),
-                        material,
-                        |cells, m, ke| {
-                            phys.element_matrix(recipe.kind, cells, m, &lay, &inputs, ke)
-                        },
-                    )?
-                } else {
-                    kernel::coupling_block_values_per_cell(
-                        &recipe.fespaces,
-                        &recipe.col_fespaces,
-                        blk.dual_vars().len(),
-                        blk.primal_vars().len(),
-                        material,
-                        |row_cells, col_cells, m, ke| {
-                            phys.coupling_element(recipe.kind, row_cells, col_cells, m, &lay, ke)
-                        },
-                    )?
-                };
-                let slots = &pattern.block_slots[bi];
-                if matches!(slots, BlockSlots::Literal(_)) {
-                    return Err(PyrucastError::Message(
-                        "scatter_serial: pattern/block kind mismatch (computed block)".into(),
-                    ));
-                }
-                let factor = blk.factor();
-                for (cell, ke) in cell_values.chunks(ke_len.max(1)).enumerate() {
-                    slots.each_entry(cell, ke, |slot, v| values[slot] += v * factor);
-                }
-            }
-            None => {
-                let (_, _, lv) = blk.local_coo_arrays();
-                let factor = blk.factor();
-                let BlockSlots::Literal(slots) = &pattern.block_slots[bi] else {
-                    return Err(PyrucastError::Message(
-                        "scatter_serial: pattern/block kind mismatch (literal block)".into(),
-                    ));
-                };
-                for (&slot, &v) in slots.iter().zip(lv) {
-                    values[slot] += v * factor;
-                }
-            }
-        }
-    }
-
-    Ok(values)
-}
-
-/// Assemble `k` into a CSR by scattering each block's contribution into
 /// `pattern`'s value slots **in parallel**, colour by colour. A computed block
 /// is evaluated and scattered in the same breath
 /// ([`kernel::element_block_colored`]): for each colour of the block's cell
@@ -608,10 +421,9 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
 /// pairwise-disjoint DOFs — produce their element matrix on a per-task scratch
 /// and pour it straight into their precomputed slots, concurrently. No cell's
 /// `ke` outlives its scatter, so nothing block-wide is ever materialised.
-/// Literal blocks scatter serially. The colouring is deterministic, so
-/// the assembled values are reproducible regardless of thread count (though the
-/// per-slot summation order differs from the serial path, hence not bit-for-bit
-/// with it).
+/// Literal blocks scatter serially. The colouring is fixed and the colours run
+/// in sequence, so each slot sums in the same order whatever the thread count:
+/// the assembled values are reproducible to the bit.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -637,19 +449,12 @@ pub fn scatter_serial(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>>
 /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 /// # let materials = element_field::material_field(&model,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
-/// // The pattern is **material-independent**: it is built once, then the two
-/// // numerical phases fill it — the serial one, a bit-for-bit reference, and
-/// // the parallel one by colouring.
 /// let k = matrix::stiffness(&model, &materials)?;
 /// let pattern = scatter::build_pattern(&k)?;
-/// let serial = scatter::scatter_serial(&k, &pattern)?;
-/// let parallel = scatter::scatter_parallel(&k, &pattern)?;
-/// assert_eq!(serial.len(), pattern.nnz());
-/// assert_eq!(parallel.len(), serial.len());
-/// // The same values, up to the colours' summation order.
-/// for (a, b) in serial.iter().zip(&parallel) {
-///     assert!((a - b).abs() < 1e-12);
-/// }
+/// let values = scatter::scatter_parallel(&k, &pattern)?;
+/// // One value per slot of the pattern: `stiffness` assembles through this same
+/// // scatter, so they are the assembled matrix's values, to the bit.
+/// assert_eq!(values, k.csr_arrays()?.2);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64>> {

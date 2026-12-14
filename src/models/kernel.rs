@@ -2514,126 +2514,22 @@ fn check_conforming(
     Ok((n_row_cells, n_row_nodes, n_col_nodes))
 }
 
-/// The element matrices of a block, **values only**, cell after cell — the form
-/// the *computed* assembly path consumes.
-///
-/// Returns the concatenated `ke` of every cell (row-major, `ke_len` values each)
-/// and that stride. It needs neither support, nor DOF ordering, nor index maps:
-/// the triplet stream of [`element_block_triplets_per_cell`] emits `ke` in
-/// exactly this order, and the computed path pairs it position-for-position with
-/// the slots [`crate::ops::scatter`] resolved once. The `(row, col)` of each
-/// entry would triple the memory — 13.8 kB per cell on a 3-D mechanical HEX8 —
-/// and cost a `to_index` and two hash lookups per entry, at every assembly.
-///
-/// The *literal* path wants triplets: it has no pattern to pair with.
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::SubElementField;
-/// # use pyrucast::containers::field::SubField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
-/// # let zone = fes.get(0)?;
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0])?);
-/// // A kernel writing the identity: `ke` comes back in row-major order,
-/// // cell after cell, and nothing else — no row, no column.
-/// let (values, ke_len) = kernel::element_block_values_per_cell(
-///     std::slice::from_ref(&zone), 1, 1, &mat,
-///     |cells, _m, ke| {
-///         let n = cells[0].geom.n_nodes;
-///         for i in 0..n {
-///             ke[i * n + i] = 1.0;
-///         }
-///         Ok(())
-///     },
-/// )?;
-/// assert_eq!(ke_len, 3 * 3); // a TRI3, one variable on each side
-/// assert_eq!(values.len(), ke_len); // a single cell
-/// assert_eq!(values[0], 1.0);
-/// assert_eq!(values[1], 0.0);
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub fn element_block_values_per_cell(
-    fespaces: &[Handle<SubFiniteElementSpace>],
-    n_dual: usize,
-    n_primal: usize,
-    material: &Handle<SubElementField>,
-    element: impl Fn(&[KernelCell], &SubElementField, &mut [f64]) -> Result<()> + Sync,
-) -> Result<(Vec<f64>, usize)> {
-    let guards: Vec<_> = fespaces.iter().map(|h| h.read()).collect();
-    let fe = guards.first().ok_or_else(|| {
-        PyrucastError::Message("element_block_values_per_cell: no FE subspace".into())
-    })?;
-    let submesh = fe.submesh();
-    let sm = submesh.read();
-    let coords_h = sm.coords();
-    let coords = coords_h.read();
-    let mat_guard = material.read();
-
-    let zones = ZoneTables::of_block("element_block_values_per_cell", &guards)?;
-
-    let n_cells = fe.cell_count();
-    let n_nodes = zones[0].n_nodes;
-    let conn: &[NodeId] = sm.connectivity();
-    coords.ensure_all_alive(conn)?;
-    let zones_ref: &[ZoneTables] = &zones;
-    let coords_ref: &Coords = &coords;
-    let mat_ref: &SubElementField = &mat_guard;
-
-    let ke_len = (n_nodes * n_dual) * (n_nodes * n_primal);
-    // One flat buffer, written by disjoint chunks: each cell owns its own slice,
-    // so the result is bit-for-bit independent of the thread count.
-    let mut values = vec![0.0_f64; n_cells * ke_len];
-    values
-        .par_chunks_mut(ke_len.max(1))
-        .with_min_len((MIN_PARALLEL_LEN / n_nodes.max(1)).max(1))
-        .enumerate()
-        .try_for_each_init(
-            || Vec::with_capacity(zones_ref.len()),
-            |cells, (cell, ke)| -> Result<()> {
-                cells.clear();
-                cells.extend(
-                    zones_ref
-                        .iter()
-                        .map(|zone| KernelCell::new(zone, coords_ref, conn, cell)),
-                );
-                element(cells, mat_ref, ke)
-            },
-        )?;
-    Ok((values, ke_len))
-}
-
 /// Drive a computed block's element kernel **cell by cell, colour by colour**,
 /// handing each `ke` straight to `emit` instead of materialising them all.
 ///
-/// [`element_block_values_per_cell`] returns every element matrix of the block
-/// at once. On a solid mesh that is one buffer of `n_cells × ke_len` doubles —
-/// forty-six gigabytes for ten million `HEX8` in elasticity — written in full,
-/// then read back in full by the scatter that follows. The values have no life
-/// of their own between the two: each is produced, consumed once, and never
-/// looked at again.
-///
-/// So this form produces and consumes them in the same breath. Each task keeps
-/// **one** `ke` scratch, reused from one cell to the next; `emit(cell, ke)`
-/// receives it and scatters it wherever the caller keeps its accumulator.
+/// An element matrix has no life of its own between the kernel and the
+/// scatter: it is produced, consumed once, and never looked at again. Kept
+/// whole, a block's matrices would be one buffer of `n_cells × ke_len` doubles
+/// — forty-six gigabytes for ten million `HEX8` in elasticity. So each task
+/// keeps **one** `ke` scratch, reused from one cell to the next; `emit(cell,
+/// ke)` receives it and scatters it wherever the caller keeps its accumulator.
 ///
 /// The cells are visited in the colouring's order (cached on the primary FE
 /// subspace, keyed on shared nodes): within a colour the cells touch
 /// pairwise-disjoint nodes, so their scatters do not race, and the colours run
 /// in sequence. `emit` therefore sees every cell of colour 0 before any cell of
-/// colour 1 — the same order the two-phase form's caller imposed, hence the same
-/// accumulation order and the same result.
+/// colour 1, and each slot accumulates in the same order whatever the thread
+/// count.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -2654,24 +2550,20 @@ pub fn element_block_values_per_cell(
 /// # let zone = fes.get(0)?;
 /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["k".into()], &[1.0])?);
-/// // The same values as the two-step form, with cells never all
-/// // materialized: each `ke` is produced then consumed on the spot.
-/// let element = |cells: &[kernel::KernelCell], _m: &SubElementField, ke: &mut [f64]| {
-///     ke[0] = cells[0].geom.det_j_w(0);
-///     Ok(())
-/// };
-/// let (expected, ke_len) = kernel::element_block_values_per_cell(
-///     std::slice::from_ref(&zone), 1, 1, &mat, element)?;
-/// let seen = std::sync::Mutex::new(vec![0.0; expected.len()]);
+/// // Each cell's `ke` reaches `emit` once, then the scratch serves the next cell.
+/// let seen = std::sync::Mutex::new(Vec::new());
 /// kernel::element_block_colored(
-///     std::slice::from_ref(&zone), 1, 1, &mat, element,
+///     std::slice::from_ref(&zone), 1, 1, &mat,
+///     |cells, _m, ke| {
+///         ke[0] = cells[0].geom.n_nodes as f64;
+///         Ok(())
+///     },
 ///     |cell, ke| {
-///         seen.lock().unwrap()[cell * ke_len..(cell + 1) * ke_len]
-///             .copy_from_slice(ke);
+///         seen.lock().unwrap().push((cell, ke.len(), ke[0]));
 ///         Ok(())
 ///     },
 /// )?;
-/// assert_eq!(seen.into_inner().unwrap(), expected);
+/// assert_eq!(seen.into_inner().unwrap(), [(0, 3 * 3, 3.0)]); // one TRI3, one variable
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn element_block_colored(
@@ -2682,9 +2574,8 @@ pub fn element_block_colored(
     element: impl Fn(&[KernelCell], &SubElementField, &mut [f64]) -> Result<()> + Sync,
     emit: impl Fn(usize, &[f64]) -> Result<()> + Sync,
 ) -> Result<()> {
-    // Same block prologue as `element_block_values_per_cell`: reference data,
-    // coordinates and material resolved once, guards held for the whole drive so
-    // the per-cell work stays lock-free.
+    // Reference data, coordinates and material resolved once, guards held for
+    // the whole drive so the per-cell work stays lock-free.
     let guards: Vec<_> = fespaces.iter().map(|h| h.read()).collect();
     let fe = guards
         .first()
@@ -2733,10 +2624,15 @@ pub fn element_block_colored(
     Ok(())
 }
 
-/// [`element_block_values_per_cell`] for an **inter-mesh coupling** block.
+/// The element matrices of an **inter-mesh coupling** block, **values only**:
+/// the concatenated `ke` of every facing cell pair (row-major, `ke_len` values
+/// each) and that stride `ke_len`.
 ///
-/// Same contract: the concatenated `ke` of every facing cell pair, row-major,
-/// and its stride.
+/// The rows are read on one mesh and the columns on the facing one, so no
+/// colouring of one connectivity proves two cells' slots disjoint: the matrices
+/// are evaluated in parallel, each cell writing its own chunk, and the caller
+/// scatters them serially. They come in the order of the slots
+/// [`crate::ops::scatter`] resolved once, so no `(row, col)` is carried.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;

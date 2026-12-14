@@ -100,10 +100,8 @@ sans `unsafe`) — les couleurs étant traitées en séquence. Chaque tâche gar
 aucun ensemble de matrices élémentaires n'est stocké en mémoire. La coloration
 étant fixe, le résultat est **déterministe** (indépendant du nombre de threads),
 mais **pas bit-à-bit** face à une réduction séquentielle : la somme de chaque
-case est réordonnée par couleur. La dispersion **séquentielle**
-`ops::scatter::scatter_serial` (en ordre de bloc, bit-à-bit) sert de référence
-dans les tests ; elle calcule d'abord toutes les matrices élémentaires d'un
-bloc, puis les additionne.
+case est réordonnée par couleur. Les tests comparent donc la matrice assemblée
+à une référence écrite entrée par entrée, à 1e-12 près.
 
 Le motif lui-même ne matérialise **pas** les paires `(ligne, colonne)` de chaque
 entrée : elles se déduisent de la position de chaque nœud dans les supports

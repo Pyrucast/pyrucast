@@ -1399,49 +1399,10 @@ mod tests {
         k
     }
 
-    /// The **serial** scatter (`build_pattern` + `scatter_serial`) reproduces the
-    /// literal reference **bit-for-bit**: same sparsity and same values to the
-    /// last bit (it accumulates each slot in the triplet-stream order).
-    #[test]
-    fn serial_scatter_equals_literal_bit_for_bit() {
-        let (model, materials) = chain_heat_with_dirichlet(6);
-        let k = assemble_computed_blocks(&model, &materials);
-        let pattern = crate::ops::scatter::build_pattern(&k).unwrap();
-        let values = crate::ops::scatter::scatter_serial(&k, &pattern).unwrap();
-
-        let k_ref = assemble_literal_reference(&model, &materials).unwrap();
-        let (offsets_ref, cols_ref, values_ref) = k_ref.csr_arrays().unwrap();
-
-        assert_eq!(&pattern.row_offsets[..], offsets_ref);
-        assert_eq!(&pattern.col_indices[..], cols_ref);
-        assert_eq!(values, values_ref);
-    }
-
-    #[test]
-    fn scatter_serial_applies_factor_to_computed_and_literal_blocks() {
-        let (model, materials) = chain_heat_with_dirichlet(6);
-        let k = assemble_computed_blocks(&model, &materials);
-        let pattern = crate::ops::scatter::build_pattern(&k).unwrap();
-        let unscaled = crate::ops::scatter::scatter_serial(&k, &pattern).unwrap();
-
-        let scaled = &k * 3.0;
-        let pattern_scaled = crate::ops::scatter::build_pattern(&scaled).unwrap();
-        let scaled_values = crate::ops::scatter::scatter_serial(&scaled, &pattern_scaled).unwrap();
-
-        assert_eq!(pattern_scaled.row_offsets, pattern.row_offsets);
-        assert_eq!(pattern_scaled.col_indices, pattern.col_indices);
-        for (x, y) in scaled_values.iter().zip(&unscaled) {
-            assert!(
-                (x - 3.0 * y).abs() <= 1e-9 * (1.0 + y.abs()),
-                "value mismatch: {x} vs 3×{y}"
-            );
-        }
-    }
-
-    /// The **parallel** colour-driven scatter (`stiffness`) matches the literal
-    /// reference to floating tolerance — the sparsity is identical, the values
-    /// agree up to the reordered summation the colouring induces (so *not*
-    /// bit-for-bit with the serial path, by construction).
+    /// The colour-driven scatter (`stiffness`) matches the literal reference to
+    /// floating tolerance: the sparsity is identical, and the values agree up to
+    /// the summation order the colouring induces, which is not the order of the
+    /// reference's triplets.
     #[test]
     fn parallel_scatter_matches_literal_within_tol() {
         let (model, materials) = chain_heat_with_dirichlet(6);
@@ -1726,28 +1687,10 @@ mod tests {
         assert_eq!(a.to_csr().unwrap().values(), b.to_csr().unwrap().values());
     }
 
-    /// A **multi-fespace** element (a thick shell: membrane/bending at full
-    /// Gauss + transverse shear reduced, two subspaces over one mesh) assembles
-    /// through the computed serial scatter **bit-for-bit** identically to its
-    /// literal reference — the two `KernelCell` per cell produce the exact same
-    /// triplet stream as the single-block driver.
-    #[test]
-    fn multi_fespace_serial_equals_literal_bit_for_bit() {
-        let (model, materials) = multi_fespace_shell(5);
-        let k = assemble_computed_blocks(&model, &materials);
-        let pattern = crate::ops::scatter::build_pattern(&k).unwrap();
-        let values = crate::ops::scatter::scatter_serial(&k, &pattern).unwrap();
-
-        let k_ref = assemble_literal_reference(&model, &materials).unwrap();
-        let (offsets_ref, cols_ref, values_ref) = k_ref.csr_arrays().unwrap();
-
-        assert_eq!(&pattern.row_offsets[..], offsets_ref);
-        assert_eq!(&pattern.col_indices[..], cols_ref);
-        assert_eq!(values, values_ref);
-    }
-
-    /// The same shell through the **parallel** colour-driven scatter (the real
-    /// `stiffness` path): identical sparsity, values within tolerance.
+    /// A **multi-fespace** element (a thick shell: membrane and bending at full
+    /// Gauss, transverse shear reduced, two subspaces over one mesh) through the
+    /// colour-driven scatter (`stiffness`): the two `KernelCell` of each cell give
+    /// the literal reference's sparsity, and its values within tolerance.
     #[test]
     fn multi_fespace_parallel_matches_literal_within_tol() {
         let (model, materials) = multi_fespace_shell(5);
