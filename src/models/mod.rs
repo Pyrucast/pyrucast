@@ -873,10 +873,13 @@ pub trait SubModelKind: Sync {
     /// It is the physics' job to carry the **sign**: an exchange law contributes
     /// `+h∫NᵢNⱼ` on its two diagonal blocks and `−h∫NᵢNⱼ` off-diagonal, and since
     /// the two go through different kernels there is no factor to thread through
-    /// the assembler. Default errors: only an interface couples two meshes.
+    /// the assembler.
+    ///
+    /// Only a stiffness has blocks between two meshes: an interface law adds no
+    /// mass and no geometric stiffness. Default errors: only an interface
+    /// couples two meshes.
     fn coupling_element(
         &self,
-        _kind: MatrixKind,
         _row_cells: &[KernelCell],
         _col_cells: &[KernelCell],
         _material: &SubElementField,

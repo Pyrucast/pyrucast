@@ -226,9 +226,9 @@ pub trait SubModelKind: Sync {
         start: &SubElementField, end: &SubElementField, material: &SubElementField,
         dt: f64, ke: &mut [f64]) -> Result<()> { /* erreur */ }
     // Le bloc entre les deux maillages d'une interface (défaut : erreur) :
-    fn coupling_element(&self, kind: MatrixKind, row_cells: &[KernelCell],
-        col_cells: &[KernelCell], material: &SubElementField,
-        lay: &ElementLayout, ke: &mut [f64]) -> Result<()> { /* erreur */ }
+    fn coupling_element(&self, row_cells: &[KernelCell], col_cells: &[KernelCell],
+        material: &SubElementField, lay: &ElementLayout,
+        ke: &mut [f64]) -> Result<()> { /* erreur */ }
     // Physique linéaire sans noyau de tangente (ou contrainte) : sa tangente
     // EST sa raideur. Défaut : vrai s'il tient des relations :
     fn tangent_is_stiffness(&self) -> bool { self.relations().is_some() }
@@ -641,9 +641,10 @@ dont aucune autre physique n'a besoin :
 Pas de champ `symmetric` : un bloc de couplage n'est jamais symétrique seul —
 seule la réunion des quatre l'est, comme la paire C / Cᵀ.
 
-Le noyau correspondant est `coupling_element(kind, row_cells, col_cells,
-material, lay, ke)` : il reçoit **deux** jeux de `KernelCell`, la maille du côté
-ligne et la maille en vis-à-vis du côté colonne. Le driver
+Le noyau correspondant est `coupling_element(row_cells, col_cells, material,
+lay, ke)` : il reçoit **deux** jeux de `KernelCell`, la maille du côté ligne et
+la maille en vis-à-vis du côté colonne. Seule une raideur a de tels blocs : une
+loi d'interface n'ajoute ni masse ni raideur géométrique. Le driver
 `kernel::coupling_block_values_per_cell` parcourt les deux connectivités en pas
 à pas ; il exige des maillages **conformes** (même type d'élément, même nombre de
 mailles, maille `i` face à maille `i`) et le signale sinon.

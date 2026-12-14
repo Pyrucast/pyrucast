@@ -547,14 +547,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     let lay = sm.element_layout(recipe.kind, &material, None)?;
                     let element =
                         |row_cells: &[KernelCell], col_cells: &[KernelCell], ke: &mut [f64]| {
-                            phys.coupling_element(
-                                recipe.kind,
-                                row_cells,
-                                col_cells,
-                                &material,
-                                &lay,
-                                ke,
-                            )
+                            phys.coupling_element(row_cells, col_cells, &material, &lay, ke)
                         };
                     let (cell_values, ke_len) = kernel::coupling_block_values_per_cell(
                         &recipe.fespaces,

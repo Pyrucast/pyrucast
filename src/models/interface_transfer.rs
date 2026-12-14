@@ -417,7 +417,6 @@ impl SubModelKind for InterfaceTransfer {
     /// rather than in a factor, because the two kernels are already distinct.
     fn coupling_element(
         &self,
-        _kind: MatrixKind,
         row_cells: &[KernelCell],
         _col_cells: &[KernelCell],
         material: &SubElementField,
