@@ -5,8 +5,7 @@
 //!
 //! A beam is in one of three configurations — pure bending, plane frame, space
 //! frame — and which one is settled by the dimension of the mesh it lives on.
-//! It was once an argument, and every constructor rejected any value but the
-//! matching one: an argument that can hold exactly one value carries no
+//! It is no argument: one that can hold exactly one value carries no
 //! information, it only offers a way to contradict oneself.
 //!
 //! Everything that distinguishes the three follows from the dimension, and none
@@ -302,8 +301,7 @@ const GAUSS_01: [(f64, f64); 4] = [
 /// It is *integrated* from the element's own shape functions rather than
 /// transcribed from the published table of `Φ`-polynomials. That table is
 /// correct, but a coefficient mistyped out of twenty would produce a plausible,
-/// symmetric, positive-definite matrix describing a different beam — the
-/// failure mode that cost a wrong tangent earlier in this project. Integrating
+/// symmetric, positive-definite matrix describing a different beam. Integrating
 /// cannot be mistyped: the shape functions are the same ones the stiffness
 /// uses, and four Gauss points make the quadrature exact.
 ///
@@ -344,8 +342,8 @@ pub fn mass_4x4(rho_a: f64, rho_i: f64, ei: f64, gas: Option<f64>, l: f64) -> [[
 /// `γ = w' − θ`.
 ///
 /// Both come from the same shape functions the stiffness and mass use, so the
-/// three finally describe one element. And they say something the linear
-/// element could not:
+/// three describe one element. Each carries the shape an unloaded span gives
+/// it:
 ///
 /// - `κ` is **linear** in `ξ` — the moment varies along an unloaded span, as
 ///   `M' = V` requires;
@@ -353,9 +351,8 @@ pub fn mass_4x4(rho_a: f64, rho_i: f64, ei: f64, gas: Option<f64>, l: f64) -> [[
 ///   of freedom: an unloaded span carries a constant shear force, which is
 ///   `V' = 0`.
 ///
-/// Both depend on the material through `Φ`. A recovery that did not take a
-/// material could therefore only ever report a mean — which is what the
-/// previous one did.
+/// Both depend on the material through `Φ`: the strains are a fact of the
+/// section, not a geometric accident of the mesh.
 ///
 /// ```
 /// # use pyrucast::models::beam::{self, BeamModel};
@@ -1165,9 +1162,7 @@ impl BehaviorSubModel for Beam {
     /// physics in the crate a material argument it would ignore.
     ///
     /// It earns its place in the field rather than being recomputed because the
-    /// residual re-reads it at **every** Newton iteration — which is the same
-    /// test the consistent tangent was measured against before it stopped being
-    /// stored.
+    /// residual re-reads it at **every** Newton iteration.
     fn behavior_output_components(&self) -> Vec<String> {
         // Paired by position with `BeamModel::strains`: the shear force of
         // each bending plane closes the list.
@@ -1451,9 +1446,9 @@ mod tests {
     }
 
     /// The shear strain is **constant** along the element and the curvature
-    /// **linear** — `V' = 0` and `M' = V` on an unloaded span. A linear
-    /// element could report neither: its curvature is constant and its shear
-    /// oscillates.
+    /// **linear** — `V' = 0` and `M' = V` on an unloaded span. Neither field
+    /// is degenerate: the test says κ genuinely varies, and that γ is
+    /// constant *and present*.
     #[test]
     fn the_shear_is_constant_and_the_curvature_linear() {
         let (l, ph) = (1.7, 0.8);
