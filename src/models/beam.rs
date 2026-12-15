@@ -442,6 +442,22 @@ pub fn phi(ei: f64, gas: Option<f64>, l: f64) -> f64 {
     }
 }
 
+/// The shear stiffness `G·A_s` of one bending plane, read from the material.
+/// Non-positive is refused and named: `Φ = 12EI/(G·A_s·L²)` then blows up, and
+/// a zero area read as « no shear » would give the *opposite* physics — an
+/// absent `A_s` (`None`) is the only way to say « no shear ».
+pub(crate) fn shear_gas(g: f64, a_s: f64, a_s_name: &str, label: &str) -> Result<f64> {
+    let gas = g * a_s;
+    if gas <= 0.0 {
+        return Err(PyrucastError::Message(format!(
+            "{label}: the shear stiffness `G·{a_s_name}` must be positive, got {gas} \
+             (G = {g}, {a_s_name} = {a_s}) — a beam without shear declares no \
+             `{a_s_name}` at all"
+        )));
+    }
+    Ok(gas)
+}
+
 // ─── The strain-displacement matrix ─────────────────────────────────────────
 
 /// A beam's generalised strain-displacement matrix, on the stack.
@@ -639,6 +655,20 @@ pub(crate) fn span(xa: &[f64], xb: &[f64]) -> f64 {
         .map(|(a, b)| (b - a) * (b - a))
         .sum::<f64>()
         .sqrt()
+}
+
+/// The 1-D configuration's span, guarded: the bending and mass kernels divide
+/// by `l`, and two coincident nodes would answer with `NaN` rather than an
+/// error.
+fn span1d(geom: &CellGeom, label: &str) -> Result<f64> {
+    let l = (geom.node_coord(1)[0] - geom.node_coord(0)[0]).abs();
+    if l <= f64::EPSILON {
+        return Err(PyrucastError::Message(format!(
+            "{label}: cell {} has zero length",
+            geom.cell
+        )));
+    }
+    Ok(l)
 }
 
 // ─── The 3-D triad ──────────────────────────────────────────────────────────
@@ -921,19 +951,18 @@ impl SubModelKind for Beam {
         // the indices the zone resolved, in that order.
         let row = material.row(geom.cell, 0);
         let m = |k: usize| row[lay.material[k] as usize];
-        let gas = |g: usize, a_s: usize| self.shear.then(|| m(g) * m(a_s));
+        let gas = |g: usize, a_s: usize, name: &str| -> Result<Option<f64>> {
+            if self.shear {
+                Ok(Some(shear_gas(m(g), m(a_s), name, self.label())?))
+            } else {
+                Ok(None)
+            }
+        };
         match self.model {
             // [E, I] (+ G, A_s), on `[w_A, θ_A, w_B, θ_B]`.
             BeamModel::Planar1d => {
-                let l = (geom.node_coord(1)[0] - geom.node_coord(0)[0]).abs();
-                if l <= f64::EPSILON {
-                    return Err(PyrucastError::Message(format!(
-                        "{}: cell {} has zero length",
-                        self.label(),
-                        geom.cell
-                    )));
-                }
-                let block = bending_4x4(m(0) * m(1), gas(2, 3), l);
+                let l = span1d(geom, self.label())?;
+                let block = bending_4x4(m(0) * m(1), gas(2, 3, "A_s")?, l);
                 for (out, v) in ke.iter_mut().zip(block.as_flattened()) {
                     *out += v;
                 }
@@ -941,11 +970,18 @@ impl SubModelKind for Beam {
             }
             // [E, A, I] (+ G, A_s)
             BeamModel::Frame2d => {
-                frame::element_stiffness(geom, m(0) * m(1), m(0) * m(2), gas(3, 4), ke)
+                frame::element_stiffness(geom, m(0) * m(1), m(0) * m(2), gas(3, 4, "A_s")?, ke)
             }
             // [E, A, I_y, I_z, J, G] (+ A_sy, A_sz)
             BeamModel::Frame3d => {
-                let gas = self.shear.then(|| (m(5) * m(6), m(5) * m(7)));
+                let gas = if self.shear {
+                    Some((
+                        shear_gas(m(5), m(6), "A_sy", self.label())?,
+                        shear_gas(m(5), m(7), "A_sz", self.label())?,
+                    ))
+                } else {
+                    None
+                };
                 frame3d::element_stiffness(
                     geom,
                     m(0) * m(1),
@@ -955,7 +991,7 @@ impl SubModelKind for Beam {
                     m(3),
                     gas,
                     ke,
-                );
+                )?;
                 Ok(())
             }
         }
@@ -971,7 +1007,13 @@ impl SubModelKind for Beam {
         let geom = &cells[0].geom;
         let row = material.row(geom.cell, 0);
         let m = |k: usize| row[lay.material[k] as usize];
-        let gas = |g: usize, a_s: usize| self.shear.then(|| m(g) * m(a_s));
+        let gas = |g: usize, a_s: usize, name: &str| -> Result<Option<f64>> {
+            if self.shear {
+                Ok(Some(shear_gas(m(g), m(a_s), name, self.label())?))
+            } else {
+                Ok(None)
+            }
+        };
         // `rho` closes each configuration's list of optional components;
         // without it there is no mass to integrate.
         let rho = optional(
@@ -986,21 +1028,33 @@ impl SubModelKind for Beam {
             // inertia on `[w_A, θ_A, w_B, θ_B]`.
             BeamModel::Planar1d => {
                 let a = optional(row, lay, 0, "A", self.label())?;
-                let l = (geom.node_coord(1)[0] - geom.node_coord(0)[0]).abs();
-                let block = mass_4x4(rho * a, rho * m(1), m(0) * m(1), gas(2, 3), l);
+                let l = span1d(geom, self.label())?;
+                let block = mass_4x4(rho * a, rho * m(1), m(0) * m(1), gas(2, 3, "A_s")?, l);
                 for (out, v) in ke.iter_mut().zip(block.as_flattened()) {
                     *out += v;
                 }
                 Ok(())
             }
             // [E, A, I] (+ G, A_s)
-            BeamModel::Frame2d => {
-                frame::element_mass(geom, rho * m(1), rho * m(2), m(0) * m(2), gas(3, 4), ke)
-            }
+            BeamModel::Frame2d => frame::element_mass(
+                geom,
+                rho * m(1),
+                rho * m(2),
+                m(0) * m(2),
+                gas(3, 4, "A_s")?,
+                ke,
+            ),
             // [E, A, I_y, I_z, J, G] (+ A_sy, A_sz)
             BeamModel::Frame3d => {
-                let gas = self.shear.then(|| (m(5) * m(6), m(5) * m(7)));
-                frame3d::element_mass(geom, rho, m(1), m(2), m(3), m(0), gas, ke);
+                let gas = if self.shear {
+                    Some((
+                        shear_gas(m(5), m(6), "A_sy", self.label())?,
+                        shear_gas(m(5), m(7), "A_sz", self.label())?,
+                    ))
+                } else {
+                    None
+                };
+                frame3d::element_mass(geom, rho, m(1), m(2), m(3), m(0), gas, ke)?;
                 Ok(())
             }
         }
@@ -1023,7 +1077,7 @@ impl SubModelKind for Beam {
             ))),
             BeamModel::Frame2d => frame::element_geometric(&cells[0].geom, n, ke),
             BeamModel::Frame3d => {
-                frame3d::element_geometric(&cells[0].geom, n, ke);
+                frame3d::element_geometric(&cells[0].geom, n, ke)?;
                 Ok(())
             }
         }
@@ -1130,8 +1184,9 @@ impl BehaviorSubModel for Beam {
                 if self.shear {
                     // The span: the only geometry `Φ` needs, and it is right there.
                     let l = span(geom.node_coord(0), geom.node_coord(1));
-                    out[1] = m(2) * m(3) * e(1); // G·A_s·γ
-                    out[2] = phi(m(0) * m(1), Some(m(2) * m(3)), l);
+                    let gas = shear_gas(m(2), m(3), "A_s", self.label())?;
+                    out[1] = gas * e(1); // G·A_s·γ
+                    out[2] = phi(m(0) * m(1), Some(gas), l);
                 }
             }
             // [E, A, I] (+ G, A_s) × [ε, κ] (+ γ)
@@ -1140,8 +1195,9 @@ impl BehaviorSubModel for Beam {
                 out[1] = m(0) * m(2) * e(1); // E·I·κ
                 if self.shear {
                     let l = span(geom.node_coord(0), geom.node_coord(1));
-                    out[2] = m(3) * m(4) * e(2); // G·A_s·γ
-                    out[3] = phi(m(0) * m(2), Some(m(3) * m(4)), l);
+                    let gas = shear_gas(m(3), m(4), "A_s", self.label())?;
+                    out[2] = gas * e(2); // G·A_s·γ
+                    out[3] = phi(m(0) * m(2), Some(gas), l);
                 }
             }
             // [E, A, I_y, I_z, J, G] (+ A_sy, A_sz) × [ε, κ_y, κ_z, torsion] (+ γ_y, γ_z)
@@ -1152,14 +1208,16 @@ impl BehaviorSubModel for Beam {
                 out[3] = m(5) * m(4) * e(3); // G·J·torsion
                 if self.shear {
                     let l = span(geom.node_coord(0), geom.node_coord(1));
-                    out[4] = m(5) * m(6) * e(4); // G·A_sy·γ_y
-                    out[5] = m(5) * m(7) * e(5); // G·A_sz·γ_z
+                    let gas_y = shear_gas(m(5), m(6), "A_sy", self.label())?;
+                    let gas_z = shear_gas(m(5), m(7), "A_sz", self.label())?;
+                    out[4] = gas_y * e(4); // G·A_sy·γ_y
+                    out[5] = gas_z * e(5); // G·A_sz·γ_z
 
                     // One `Φ` per bending plane, with its inertia and its
                     // reduced section, as `b_into` expects: x'-y' carries `I_z`
                     // and `A_sy`, x'-z' the other two.
-                    out[6] = phi(m(0) * m(3), Some(m(5) * m(6)), l);
-                    out[7] = phi(m(0) * m(2), Some(m(5) * m(7)), l);
+                    out[6] = phi(m(0) * m(3), Some(gas_y), l);
+                    out[7] = phi(m(0) * m(2), Some(gas_z), l);
                 }
             }
         }
