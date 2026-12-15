@@ -89,6 +89,11 @@ dépend.
 La sortie porte \\(\Phi\\) (`phi`) à côté des efforts : le noyau des forces
 internes reçoit l'état, pas le matériau, et son \\(B\\) dépend de \\(\Phi\\).
 
+Le produit \\(G A_s\\) (et \\(G A_{sy}\\), \\(G A_{sz}\\) en 3-D) doit être
+positif : une aire nulle ferait lire la flexion à la valeur
+d'Euler-Bernoulli, la physique opposée. Une poutre sans cisaillement ne
+porte pas d'aire de cisaillement du tout — c'est le cas de Bernoulli.
+
 ## Ce qu'elle produit
 
 | | |
