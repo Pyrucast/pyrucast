@@ -57,8 +57,8 @@
 <path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M615 458H585" marker-end="url(#km)"/>
 <path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M500 486V520" marker-end="url(#km)"/>
 <path fill="none" stroke="#0d7680" stroke-width="2" d="M20 605H66" marker-end="url(#ka)"/>
-<text font-size="11" fill="#5b4f4a" x="76" y="609">automatic: the CI starts by itself</text>
+<text font-size="11" fill="#5b4f4a" x="76" y="609" text-anchor="start">automatic: the CI starts by itself</text>
 <path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M300 605H346" marker-end="url(#km)"/>
-<text font-size="11" fill="#5b4f4a" x="356" y="609">manual: the maintainer, or an agent the maintainer starts</text>
+<text font-size="11" fill="#5b4f4a" x="356" y="609" text-anchor="start">manual: the maintainer, or an agent the maintainer starts</text>
 </g>
 </svg>
