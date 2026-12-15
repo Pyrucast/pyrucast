@@ -211,7 +211,8 @@ jobs:
         run: |
           crate="$(sed -nE 's/^name = "(.*)"/\1/p' Cargo.toml | head -1)"
           version="${{ needs.version.outputs.version }}"
-          code="$(curl -s -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")"
+          # crates.io answers 403 to curl's default user agent.
+          code="$(curl -s -A 'pyrucast-release-workflow' -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")"
           echo "already=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: cargo publish
         if: steps.check.outputs.already == 'false'
