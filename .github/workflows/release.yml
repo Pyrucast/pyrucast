@@ -1,27 +1,19 @@
-name: CI
+name: Release
 
-# One workflow for every pull request to master (see process/README.md).
-#
-# - `check` runs on every pull request; it is the check master requires. On a
-#   `release/*` branch it adds the heavy checks.
-# - The release jobs run only on a `release/*` pull request opened from the
-#   maintainer's account (repository variable MAINTAINER): they build the
-#   packages, merge, tag, and publish those same packages.
-#
-# The push trigger on master only refreshes the caches: a pull request can read
-# its own cache and master's, nothing else.
+# Started by the push of a `release/*` branch, which `set_new_version.sh` makes
+# from the maintainer's account (see process/README.md): checks, packages, then
+# merge of the pull request, tag and publication of those packages. A draft
+# pull request stops before the merge.
 #
 # Prerequisites (GitHub and PyPI settings, outside the repository):
 #   - crates.io: secret CARGO_REGISTRY_TOKEN.
-#   - PyPI: Trusted Publisher pointing to this repository, workflow "ci.yml",
-#     environment "pypi". No PyPI token (OIDC).
+#   - PyPI: Trusted Publisher pointing to this repository, workflow
+#     "release.yml", environment "pypi". No PyPI token (OIDC).
 #   - Repository variable MAINTAINER: the maintainer's GitHub login.
 
 on:
-  pull_request:
-    branches: [master]
   push:
-    branches: [master]
+    branches: ['release/**']
 
 permissions:
   contents: read
@@ -33,153 +25,9 @@ env:
   # target below 11.0): what comes out is checked, and a change becomes a
   # decision.
   MACOS_PLATFORM_TAG: macosx_10_12_universal2
-  # TFEL version used by `check_mfront`, and the checksum of its archive: the
-  # two change together.
-  TFEL_VERSION: '5.1.0'
-  TFEL_SHA256: '1afd98200de332e97e86d109ce0e1aaa8f18cc6c6c81daec3218809509cdfad7'
 
 jobs:
-  # One step per block, not `check_all.sh` at once: the Actions page shows which
-  # one fails. One job, because the order matters: `check_doc` imports the
-  # module `check_python` builds.
-  check:
-    runs-on: ubuntu-latest
-    env:
-      FULL: ${{ startsWith(github.head_ref, 'release/') }}
-    steps:
-      - uses: actions/checkout@v7
-      # `@stable`, deliberately not pinned: a pinned version would be decided in
-      # a file nobody opens. Known price: `check_clippy` runs with
-      # `-D warnings`, so a lint added by a Rust release can block a release.
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: check
-
-      # `requires-python = ">=3.11"`: the job's venv must meet it.
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-
-      - name: System dependencies
-        # The `gmsh` wheel ships a `libgmsh.so` linked to OpenGL even when only
-        # its API is used: without `libGLU.so.1` and `libOpenGL.so.0`,
-        # `import gmsh` raises an `OSError`.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libexpat1-dev \
-                                  libglu1-mesa libopengl0
-
-      - name: Install mdBook and mdbook-mermaid
-        # `check_doc` builds the book; the mermaid preprocessor must be on the
-        # PATH.
-        env:
-          # The two versions go together: `mdbook-mermaid` 0.17 speaks the
-          # protocol of mdBook 0.5, 0.16 that of 0.4. A mismatched pair dies on
-          # "Unable to parse the input". Same pair in pages.yml.
-          MDBOOK_VERSION: '0.5.4'
-          MDBOOK_MERMAID_VERSION: '0.17.1'
-        run: |
-          base=https://github.com/rust-lang/mdBook/releases/download
-          curl -sSL "$base/v${MDBOOK_VERSION}/mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin
-          base=https://github.com/badboy/mdbook-mermaid/releases/download
-          curl -sSL "$base/v${MDBOOK_MERMAID_VERSION}/mdbook-mermaid-v${MDBOOK_MERMAID_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin
-          mdbook --version && mdbook-mermaid --version
-
-      - name: Create the venv
-        # The `check_*.sh` scripts source `_common.sh`, which requires `.venv`.
-        # `ruff` and `maturin` are pinned: `ruff` compares to the defaults of
-        # one version, and `maturin` builds the module everything imports.
-        # `pytest` has no output contract.
-        run: |
-          python3 -m venv .venv
-          . ./.venv/bin/activate
-          pip install --quiet --upgrade pip
-          pip install --quiet maturin==1.14.1 pytest ruff==0.16.4
-
-      - name: The check_all blocks are the five expected
-        # The steps below list the blocks a second time. A sixth block added to
-        # `check_all.sh` and not here turns this step red.
-        run: |
-          expected='format rust python examples doc'
-          found="$(sed -nE 's/^CHECKS=\((.*)\)$/\1/p' script/check_all.sh)"
-          if [ "$found" != "$expected" ]; then
-            echo "check_all.sh runs « $found », the CI runs « $expected »" >&2
-            exit 1
-          fi
-
-      - name: check_format
-        run: bash script/check_format.sh
-      - name: check_rust
-        run: bash script/check_rust.sh
-      - name: check_python
-        run: bash script/check_python.sh
-
-      # Heavy checks, release only. TFEL, whose `mfront` compiler
-      # `check_mfront` uses, has no up-to-date package: it is built here.
-      - name: Restore TFEL from the cache
-        if: env.FULL == 'true'
-        id: tfel
-        uses: actions/cache@v6
-        with:
-          path: ~/tfel
-          key: tfel-${{ env.TFEL_VERSION }}-${{ runner.os }}-${{ runner.arch }}
-      - name: Build TFEL
-        if: env.FULL == 'true' && steps.tfel.outputs.cache-hit != 'true'
-        # `portable-build`: the machine that restores the cache may not have
-        # the processor of the one that filled it.
-        run: |
-          curl -sSL -o "$RUNNER_TEMP/tfel.tar.gz" \
-            "https://github.com/thelfer/tfel/archive/refs/tags/TFEL-${TFEL_VERSION}.tar.gz"
-          echo "${TFEL_SHA256}  $RUNNER_TEMP/tfel.tar.gz" | sha256sum --check
-          mkdir "$RUNNER_TEMP/tfel"
-          tar -xzf "$RUNNER_TEMP/tfel.tar.gz" -C "$RUNNER_TEMP/tfel" --strip-components=1
-          cmake -S "$RUNNER_TEMP/tfel" -B "$RUNNER_TEMP/tfel-build" \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/tfel" \
-            -Denable-portable-build=ON -Denable-testing=OFF -Denable-reference-doc=OFF \
-            -Denable-website=OFF
-          cmake --build "$RUNNER_TEMP/tfel-build" --parallel "$(nproc)"
-          cmake --install "$RUNNER_TEMP/tfel-build"
-      - name: Put mfront on the PATH, gmsh and medcoupling in the venv
-        if: env.FULL == 'true'
-        # gmsh and medcoupling stay unpinned: the point of their checks is to
-        # test the interface against the current version.
-        run: |
-          echo "$HOME/tfel/bin" >> "$GITHUB_PATH"
-          echo "LD_LIBRARY_PATH=$HOME/tfel/lib" >> "$GITHUB_ENV"
-          ./.venv/bin/pip install --quiet gmsh medcoupling
-      - name: check_gmsh
-        if: env.FULL == 'true'
-        run: bash script/check_gmsh.sh
-      - name: check_medcoupling
-        if: env.FULL == 'true'
-        run: bash script/check_medcoupling.sh
-      - name: check_mfront
-        if: env.FULL == 'true'
-        run: bash script/check_mfront.sh
-
-      - name: check_examples
-        run: bash script/check_examples.sh
-      - name: check_doc
-        run: bash script/check_doc.sh
-
-      - name: check_clippy
-        if: env.FULL == 'true'
-        run: bash script/check_clippy.sh
-      # A green repository says nothing about the package: `cargo package`
-      # unpacks the .crate and compiles it, the only pass that sees what
-      # `exclude` took along.
-      - name: cargo package
-        if: env.FULL == 'true'
-        run: cargo package --quiet
-
-  check-version:
-    # Release pull request from this repository (a fork gets no secret).
-    if: startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository
+  version:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -187,12 +35,12 @@ jobs:
       - uses: actions/checkout@v7
       - id: v
         env:
-          BRANCH: ${{ github.head_ref }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BRANCH: ${{ github.ref_name }}
+          AUTHOR: ${{ github.actor }}
           MAINTAINER: ${{ vars.MAINTAINER }}
         run: |
           if [ -z "$MAINTAINER" ] || [ "$AUTHOR" != "$MAINTAINER" ]; then
-            echo "only the maintainer publishes a release (author: $AUTHOR)" >&2
+            echo "only the maintainer publishes a release (pushed by: $AUTHOR)" >&2
             exit 1
           fi
           version="${BRANCH#release/}"
@@ -214,8 +62,25 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  check-release:
+    needs: version
+    uses: ./.github/workflows/check.yml
+    with:
+      release: true
+
+  # The package of crates.io, as `sdist` and `wheels` are those of PyPI.
+  # `cargo package` unpacks the .crate and compiles it: the only pass that sees
+  # what `exclude` took along. `cargo publish` builds it again from the tag.
+  crate:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo package
+
   sdist:
-    needs: check-version
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -233,7 +98,7 @@ jobs:
           path: dist/*.tar.gz
 
   wheels:
-    needs: check-version
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -273,27 +138,36 @@ jobs:
           name: wheel-${{ matrix.name }}
           path: dist/*.whl
 
-  # The packages above were built from github.sha, the pull request merged into
-  # master. The merge happens only if all of them and `check` are green, and is
-  # published only if the merged commit holds that exact tree.
+  # The merge happens only if every job above is green, and the publication only
+  # if the merged commit holds the exact tree they ran on.
   merge-tag:
-    needs: [check, check-version, sdist, wheels]
-    # A draft is a dry run: checks and packages, nothing merged or published.
-    if: ${{ !github.event.pull_request.draft }}
+    needs: [version, check-release, crate, sdist, wheels]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
     steps:
       - uses: actions/checkout@v7
       - name: Merge the pull request, then tag the merged commit
+        id: merge
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          VERSION: ${{ needs.check-version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          gh pr merge "$PR" --rebase
-          merged="$(gh pr view "$PR" --json mergeCommit --jq .mergeCommit.oid)"
+          pr="$(gh pr list --head "$GITHUB_REF_NAME" --base master --state open \
+            --json number,isDraft,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not))[0] // empty')"
+          [ -n "$pr" ] || { echo "no open pull request for $GITHUB_REF_NAME" >&2; exit 1; }
+          number="$(jq .number <<< "$pr")"
+          if [ "$(jq .isDraft <<< "$pr")" = true ]; then
+            echo "Draft pull request: dry run, nothing merged or published." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Refused if the branch moved since this run started.
+          gh pr merge "$number" --rebase --match-head-commit "$GITHUB_SHA"
+          merged="$(gh pr view "$number" --json mergeCommit --jq .mergeCommit.oid)"
           git fetch --quiet --depth=1 origin "$merged"
           if [ "$(git rev-parse "$merged^{tree}")" != "$(git rev-parse "$GITHUB_SHA^{tree}")" ]; then
             echo "the merged commit $merged differs from the packages' source $GITHUB_SHA" >&2
@@ -303,23 +177,26 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git tag -a "v$VERSION" -m "pyrucast v$VERSION" "$merged"
           git push origin "v$VERSION"
+          echo "merged=true" >> "$GITHUB_OUTPUT"
 
   # Publishing on crates.io is one-way: it waits for the sdist and the wheels.
   # Without that dependency, 0.3.2 left for crates.io while the matrix failed,
   # and its number was burnt.
   crates-io:
-    needs: [check-version, merge-tag]
+    needs: [version, merge-tag]
+    # Not on a dry run; the jobs below depend on this one.
+    if: needs.merge-tag.outputs.merged == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: v${{ needs.check-version.outputs.version }}
+          ref: v${{ needs.version.outputs.version }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Already published?
         id: check
         run: |
           crate="$(sed -nE 's/^name = "(.*)"/\1/p' Cargo.toml | head -1)"
-          version="${{ needs.check-version.outputs.version }}"
+          version="${{ needs.version.outputs.version }}"
           code="$(curl -s -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")"
           echo "already=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: cargo publish
@@ -359,17 +236,17 @@ jobs:
   # crates.io and PyPI carry this version, and that the attached artefacts
   # carry the expected compatibility tags.
   github-release:
-    needs: [check-version, crates-io, publish-pypi]
+    needs: [version, crates-io, publish-pypi]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: write
     env:
-      VERSION: ${{ needs.check-version.outputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: v${{ needs.check-version.outputs.version }}
+          ref: v${{ needs.version.outputs.version }}
           # git-cliff reads the history and the tags.
           fetch-depth: 0
 

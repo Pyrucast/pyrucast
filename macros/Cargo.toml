@@ -2,7 +2,7 @@
 name = "pyrucast-macros"
 # Its **own** version, deliberately decoupled from `pyrucast`'s: this tooling
 # moves far more slowly than the library, and nothing would gain from
-# republishing it at every release. `ci.yml` publishes only the root package;
+# republishing it at every release. `release.yml` publishes only the root package;
 # this crate is published by hand with `script/publish_macros.sh`, before the
 # `pyrucast` tag that needs this version — `cargo publish` of `pyrucast` looks
 # it up on crates.io.

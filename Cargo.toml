@@ -7,7 +7,7 @@ members = ["macros"]
 
 # Champs communs aux deux paquets, hérités par `x.workspace = true`. La version
 # n'est ainsi déclarée qu'**une fois** dans tout le dépôt — c'est l'invariant
-# que `check-version` vérifie sur la PR de release (.github/workflows/ci.yml).
+# que le job `version` vérifie à la release (.github/workflows/release.yml).
 [workspace.package]
 version = "0.18.0"
 edition = "2024"
@@ -195,7 +195,7 @@ stub-gen = ["python-api", "dep:pyo3-stub-gen", "viz"]
 # minor version. One published wheel then installs on any supported
 # interpreter, instead of `pip install` silently falling back to recompiling
 # the sdist when the local Python doesn't match the wheel's exact cp3XX tag.
-# Off by default: only the release jobs (.github/workflows/ci.yml) add it
+# Off by default: only the release jobs (.github/workflows/release.yml) add it
 # — everyday `maturin develop` / `check.sh` / `build.sh` stay on pyo3's full
 # (non-limited) API.
 #

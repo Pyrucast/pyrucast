@@ -44,7 +44,7 @@ jobs:
         # `mdbook-mermaid` manquait ici, et son absence n'est qu'un
         # avertissement : le book se publiait avec son diagramme laissé sous
         # forme de bloc de code brut. Versions épinglées comme dans
-        # ci.yml, où le commentaire explique pourquoi elles vont ensemble.
+        # check.yml, où le commentaire explique pourquoi elles vont ensemble.
         env:
           MDBOOK_VERSION: '0.5.4'
           MDBOOK_MERMAID_VERSION: '0.17.1'

@@ -2,7 +2,7 @@
 # pyrucast — checks, then publishes `pyrucast-macros` on crates.io.
 #
 # A **manual** step, and a rare one: the macro tooling moves far more slowly
-# than the library, and `ci.yml` publishes only the root package. As long
+# than the library, and `release.yml` publishes only the root package. As long
 # as the version declared in `Cargo.toml` does not exist on crates.io,
 # `cargo package` / `cargo publish` of `pyrucast` fail — the dependency has a
 # `path` **and** a version, so cargo looks it up in the index.

@@ -463,7 +463,7 @@ Les runners GitHub sont hébergés et gratuits sur dépôt public — pas de run
 Une version part d'une **PR de release** : `bash script/set_new_version.sh`
 ouvre la PR de la branche `release/X.Y.Z`, qui ne change que le numéro dans
 `Cargo.toml`. Quand cette PR vient du compte du mainteneur, la CI
-(`.github/workflows/ci.yml`) la vérifie, construit les paquets, la fusionne,
+(`.github/workflows/release.yml`) la vérifie, construit les paquets, la fusionne,
 pose le tag `vX.Y.Z`, publie le crate sur crates.io, les wheels et la sdist sur
 PyPI, puis crée la **Release GitHub**, dont les notes sont écrites
 automatiquement à partir des messages de commit. Le déroulé complet, avec ses
@@ -543,10 +543,18 @@ dangereux partout ailleurs.
 ### Chaque PR est vérifiée
 
 Aucune modification n'entre dans `master` sans passer par une PR, et aucune PR
-n'est fusionnée sans que le job `check` de la CI soit vert. Ce job lance les
-cinq blocs de `check_all`. Sur une PR de release, il lance aussi
-`check_gmsh`, `check_medcoupling` et `check_mfront` (après `check_python`, qui
-a construit le module), puis `check_clippy` et `cargo package`.
+n'est fusionnée sans que le job `check` (`.github/workflows/check.yml`) soit
+vert. Ce job lance les cinq blocs de `check_all`.
+
+Sur une PR de release, `check` est sauté : le job `check-release`
+(`.github/workflows/release.yml`) le remplace. Il lance les mêmes blocs, et en
+plus `check_gmsh`, `check_medcoupling` et `check_mfront` (après `check_python`,
+qui a construit le module), puis `check_clippy`. En même temps, trois autres
+jobs construisent les paquets : `crate` pour crates.io (`cargo package`),
+`sdist` et `wheels` pour PyPI. La fusion attend que tous soient verts.
+
+Seul le mainteneur publie : une PR venant d'une branche `release/…` d'un autre
+compte est refusée par `check`.
 
 Un bloc par étape nommée, et non `check_all.sh` en une fois : l'interface
 Actions montre alors laquelle rougit sans qu'il faille dérouler tout le journal.
@@ -562,9 +570,10 @@ fontconfig, freetype et expat, mdBook et son préprocesseur mermaid, un venv
 avec maturin, pytest et ruff ; pour une release, en plus, les bibliothèques
 OpenGL qu'exige `gmsh`, gmsh, medcoupling et TFEL.
 
-Les paquets publiés sont ceux que la PR de release a construits. Avant de
-publier, la CI vérifie que le commit fusionné contient exactement le code à
-partir duquel ils ont été construits.
+La sdist et les wheels publiées sont celles que la PR de release a construites ;
+le paquet de crates.io, lui, est refait par `cargo publish` à partir du tag.
+Avant de publier, la CI vérifie que le commit fusionné contient exactement le
+code à partir duquel les paquets ont été construits.
 
 `check_new_version.sh` lance en local tout ce que vérifie une PR de release :
 c'est l'échec **rapide**, avant d'attendre la CI.
@@ -576,7 +585,8 @@ racine. `pyrucast` dépend pourtant de `pyrucast-macros` en `path` **et** en
 version, donc `cargo package` comme `cargo publish` cherchent ce numéro dans
 l'index de crates.io. Tant qu'il n'y est pas, les deux échouent sur
 `no matching package named pyrucast-macros found` — y compris
-`check_new_version.sh` et la PR de release, à leur étape `cargo package`.
+`check_new_version.sh`, à son étape `cargo package`, et le job `crate` de la PR
+de release.
 
 L'outillage de macros bouge bien plus lentement que la bibliothèque, et sa
 version est délibérément décorrélée de la sienne : le publier à chaque version

@@ -12,8 +12,8 @@
 # Ce bloc n'appartient pas à `check_all` : il coûte trop cher pour la boucle
 # quotidienne, qui ne garde que la première passe (`check_rust.sh`). Il est
 # appelé aux deux moments où l'on prépare une version —
-# `check_new_version.sh` en local, et le job `check` de `ci.yml` sur une PR de
-# release.
+# `check_new_version.sh` en local, et le job `check-release` de
+# `release.yml`.
 step "cargo clippy (défaut) -D warnings" \
     cargo clippy --workspace --all-targets -- -D warnings
 step "cargo clippy --features viz -D warnings" \
