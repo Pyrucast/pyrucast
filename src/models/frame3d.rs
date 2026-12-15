@@ -33,27 +33,13 @@
 //! convention, the torsion, and the 12×12 rotation.
 
 use crate::error::Result;
+use crate::models::beam::local_axes;
 use crate::models::CellGeom;
 
 // ─── Geometry helpers ────────────────────────────────────────────────────────
 
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-fn norm(a: [f64; 3]) -> f64 {
-    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
-}
-fn normalize(a: [f64; 3]) -> [f64; 3] {
-    let n = norm(a);
-    [a[0] / n, a[1] / n, a[2] / n]
-}
-
 /// The direction `d` of one 3-D frame `SEG2` cell and its length, guarded:
-/// `d` feeds `normalize` and every division by `l`, and the length goes
+/// `d` feeds the local axes and every division by `l`, and the length goes
 /// through the beam's shared guard, so a degenerate cell errors the same way
 /// as everywhere else.
 fn cell_axis(geom: &CellGeom) -> Result<([f64; 3], f64)> {
@@ -62,21 +48,6 @@ fn cell_axis(geom: &CellGeom) -> Result<([f64; 3], f64)> {
     let l = crate::models::beam::guarded_span(xa, xb, geom.cell, "Frame3d")?;
     let d = [xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2]];
     Ok((d, l))
-}
-
-/// Local axes `R = [x'; y'; z']` (rows, in global coords) from the beam
-/// direction `d`. `x'` is along the beam; `y'`/`z'` come from a global-Z
-/// reference (global Y if the beam is ~vertical) — automatic orientation.
-fn local_axes(d: [f64; 3]) -> [[f64; 3]; 3] {
-    let x = normalize(d);
-    let z_ref = if x[2].abs() > 0.999 {
-        [0.0, 1.0, 0.0]
-    } else {
-        [0.0, 0.0, 1.0]
-    };
-    let y = normalize(cross(z_ref, x)); // ⟂ x' and ref
-    let z = cross(x, y); // completes the right-handed triad
-    [x, y, z]
 }
 
 /// Local 12×12 Timoshenko frame stiffness, DOF order per node
