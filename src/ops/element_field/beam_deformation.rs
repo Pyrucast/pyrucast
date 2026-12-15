@@ -450,6 +450,94 @@ mod tests {
         assert!((total - 0.25 * l).abs() < 1e-10, "∫κ_z = {total}");
     }
 
+    /// The sign of `κ_y`: the x'-z' plane feeds its rotation negated and takes
+    /// its curvature back negated with it, so `∫κ_y dx = Δθ_y` — the same
+    /// relation the x'-y' plane holds. A sign slip anywhere in the flip would
+    /// give a wrong `M_y`, and nothing else here would notice.
+    #[test]
+    fn the_y_plane_curvature_integrates_to_its_rotation() {
+        let l = 2.0;
+        let (fes, _a, b, support) = one_element(3, &[0.0, 0.0, 0.0], &[l, 0.0, 0.0]);
+        let mut f = SubNodeField::from_poi1(
+            &support,
+            ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"]
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+        )
+        .unwrap();
+        // A rotation about y alone: the x'-z' plane's own rotation.
+        f.set_value(b.id(), "r_y", 0.25 * l).unwrap();
+        let f = NodeField::from_sub(f);
+        let mat = material(
+            &fes,
+            &[
+                ("E", 1.0),
+                ("A", 1.0),
+                ("I_y", 1.0),
+                ("I_z", 1.0),
+                ("G", 1.0),
+                ("A_sy", 1.0),
+                ("A_sz", 1.0),
+            ],
+        );
+
+        let def = beam_deformation(&f, &fes, &mat).unwrap();
+        let s = def.get(0).unwrap().read();
+        let total = integrated_curvature(&s, &fes, "kappa_y", l);
+        assert!(
+            (total - 0.25 * l).abs() < 1e-10,
+            "∫κ_y = {total}, want Δθ_y = {}",
+            0.25 * l
+        );
+    }
+
+    /// A rigid rotation about the global Y axis strains nothing: the deflection
+    /// `−φ·x` together with the rotation `φ` is exactly what the x'-z' plane's
+    /// sign flip asks for — `γ_z = w'_,x + θy'` and `κ_y = θy'_,x` both
+    /// vanish. A wrong sign between the rotation and the deflection would
+    /// leave a shear or a curvature behind.
+    #[test]
+    fn a_rigid_rotation_about_y_strains_nothing() {
+        let (l, phi) = (2.0, 0.1);
+        let (fes, a, b, support) = one_element(3, &[0.0, 0.0, 0.0], &[l, 0.0, 0.0]);
+        let mut f = SubNodeField::from_poi1(
+            &support,
+            ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"]
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+        )
+        .unwrap();
+        // A point at x moves to z = −φ·x under the rotation; the section
+        // follows it with r_y = φ.
+        f.set_value(a.id(), "r_y", phi).unwrap();
+        f.set_value(b.id(), "u_z", -phi * l).unwrap();
+        f.set_value(b.id(), "r_y", phi).unwrap();
+        let f = NodeField::from_sub(f);
+        let mat = material(
+            &fes,
+            &[
+                ("E", 1.0),
+                ("A", 1.0),
+                ("I_y", 1.0),
+                ("I_z", 1.0),
+                ("G", 1.0),
+                ("A_sy", 1.0),
+                ("A_sz", 1.0),
+            ],
+        );
+
+        let def = beam_deformation(&f, &fes, &mat).unwrap();
+        let s = def.get(0).unwrap().read();
+        for g in 0..s.gauss_count() {
+            for comp in s.components() {
+                let v = s.value(0, g, comp).unwrap();
+                assert!(v.abs() < 1e-12, "{comp}({g}) = {v} under a rigid rotation");
+            }
+        }
+    }
+
     /// The field must carry every DOF of the configuration, said up front
     /// rather than as a missing-component failure deep in the loop.
     #[test]
