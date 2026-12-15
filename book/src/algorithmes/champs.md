@@ -582,10 +582,10 @@ sont évaluées **à chaque point de Gauss** : la courbure varie le long d'une
 travée non chargée (`M' = V`), seul le cisaillement est constant (`V' = 0`).
 
 Le **matériau** est exigé, et c'est la signature honnête : `Φ = 12EI/(G·A_s·L²)`
-décide de la distribution de courbure. Un matériau sans constantes de
-cisaillement — celui d'une poutre de Bernoulli, qui ne demande ni `G` ni `A_s` —
-signifie `Φ = 0`, si bien que le même opérateur sert les deux théories sans
-qu'on ait à lui dire laquelle. Le résultat se donne au
+décide de la distribution de courbure. Un matériau sans aire de cisaillement —
+celui d'une poutre de Bernoulli, sans `A_s` (ni `A_sy`, `A_sz` en 3-D, où `G`
+reste pour la torsion) — signifie `Φ = 0`, si bien que le même opérateur sert
+les deux théories sans qu'on ait à lui dire laquelle. Le résultat se donne au
 [comportement](comportement.md) pour obtenir les efforts de section.
 
 ### `shell_deformation(field, fespace, formulation)` → `ElementField`

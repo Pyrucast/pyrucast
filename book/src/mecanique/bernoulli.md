@@ -74,10 +74,11 @@ est déduit d'une référence globale `Z` (ou `Y` pour une barre presque
 verticale), sans donnée d'orientation, ce qui convient aux sections
 symétriques.
 
-Bernoulli est la limite sans cisaillement de [Timoshenko](timoshenko.md). Une
-physique à part évite d'y arriver par \\(G A_s \to \infty\\), où le terme de
-cisaillement noierait la flexion en virgule flottante, et évite de demander
-`G` et `A_s`, que cette théorie n'utilise pas.
+Bernoulli est la limite sans cisaillement de [Timoshenko](timoshenko.md) : sa
+matrice est la limite de la matrice exacte de Timoshenko quand \\(G A_s\\) croît,
+sans verrouillage d'aucun côté. La physique à part évite de demander les
+constantes de cisaillement sans emploi — en 3-D, `G` reste, pour la torsion —
+et s'écrit sur la base Hermite tabulable.
 
 ## Variables
 
