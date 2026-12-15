@@ -138,10 +138,24 @@ jobs:
           name: wheel-${{ matrix.name }}
           path: dist/*.whl
 
-  # The merge happens only if every job above is green, and the publication only
-  # if the merged commit holds the exact tree they ran on.
-  merge-tag:
+  # The check master requires, reported once every job above is done: until
+  # then, the release pull request cannot be merged, not even by hand.
+  # `always()`: skipped after a failure, it would count as a success.
+  check:
     needs: [version, check-release, crate, sdist, wheels]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success success success" ]
+
+  # The publication happens only if the merged commit holds the exact tree the
+  # jobs above ran on.
+  merge-tag:
+    needs: [version, check]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -546,12 +546,13 @@ Aucune modification n'entre dans `master` sans passer par une PR, et aucune PR
 n'est fusionnée sans que le job `check` (`.github/workflows/check.yml`) soit
 vert. Ce job lance les cinq blocs de `check_all`.
 
-Sur une PR de release, `check` est sauté : le job `check-release`
-(`.github/workflows/release.yml`) le remplace. Il lance les mêmes blocs, et en
+Sur une PR de release, le job `check-release` (`.github/workflows/release.yml`)
+le remplace. Il lance les mêmes blocs, et en
 plus `check_gmsh`, `check_medcoupling` et `check_mfront` (après `check_python`,
 qui a construit le module), puis `check_clippy`. En même temps, trois autres
 jobs construisent les paquets : `crate` pour crates.io (`cargo package`),
-`sdist` et `wheels` pour PyPI. La fusion attend que tous soient verts.
+`sdist` et `wheels` pour PyPI. `release.yml` ne met `check` au vert que lorsque
+tous le sont : d'ici là, GitHub bloque le bouton de fusion.
 
 Seul le mainteneur publie : une PR venant d'une branche `release/…` d'un autre
 compte est refusée par `check`.

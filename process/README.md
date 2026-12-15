@@ -22,7 +22,7 @@ Nothing enters `master` without a pull request and a green CI.
 1. The **maintainer** runs all the checks, then opens the release pull request, which changes only the version number. Another developer who needs a release asks the maintainer.
 2. The CI runs the full checks and builds the packages. If everything is green, it merges, tags and publishes by itself.
 
-The **reviewer** does not take part. The **maintainer** never merges a release pull request by hand: the version would enter `master` without being published.
+The **reviewer** does not take part. Nobody merges a release pull request by hand: GitHub blocks it until everything is green, then the CI merges it.
 
 For a dry run, the **maintainer** opens the pull request as a draft: the CI checks and builds, without merging or publishing. The draft is then closed.
 
