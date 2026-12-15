@@ -10,6 +10,7 @@
 //! at fault.
 
 use pyrucast::atoms::{ElementType, Interpolation, Node};
+use pyrucast::containers::element_field::ElementField;
 use pyrucast::containers::finite_element_space::FiniteElementSpace;
 use pyrucast::containers::mesh::{Mesh, SubMesh};
 use pyrucast::containers::model::Model;
@@ -20,6 +21,22 @@ use pyrucast::ops::element_field::material_field;
 use pyrucast::ops::element_field::{beam_deformation, behavior};
 use pyrucast::ops::{matrix, model, node_field};
 use pyrucast::Result;
+
+/// The 3-D material, with the two shear areas set apart so that one of them
+/// alone can be the non-positive one, plus the mass's optional `rho`.
+fn material_pairs_3d(a_sy: f64, a_sz: f64) -> Vec<(&'static str, f64)> {
+    vec![
+        ("E", 1.0),
+        ("A", 1.0),
+        ("I_y", 1.0),
+        ("I_z", 1.0),
+        ("J", 1.0),
+        ("G", 1.0),
+        ("A_sy", a_sy),
+        ("A_sz", a_sz),
+        ("rho", 1.0),
+    ]
+}
 
 /// The Timoshenko material of each configuration, with the mass's optional
 /// components (`A` in 1-D, `rho` everywhere) so that a guard elsewhere is
@@ -42,34 +59,8 @@ fn material_pairs(dim: u8, a_s: f64) -> Vec<(&'static str, f64)> {
             ("A_s", a_s),
             ("rho", 1.0),
         ],
-        _ => vec![
-            ("E", 1.0),
-            ("A", 1.0),
-            ("I_y", 1.0),
-            ("I_z", 1.0),
-            ("J", 1.0),
-            ("G", 1.0),
-            ("A_sy", a_s),
-            ("A_sz", a_s),
-            ("rho", 1.0),
-        ],
+        _ => material_pairs_3d(a_s, a_s),
     }
-}
-
-/// The 3-D material with the two shear areas set apart, so one of them alone
-/// can be the non-positive one.
-fn material_pairs_3d(a_sy: f64, a_sz: f64) -> Vec<(&'static str, f64)> {
-    vec![
-        ("E", 1.0),
-        ("A", 1.0),
-        ("I_y", 1.0),
-        ("I_z", 1.0),
-        ("J", 1.0),
-        ("G", 1.0),
-        ("A_sy", a_sy),
-        ("A_sz", a_sz),
-        ("rho", 1.0),
-    ]
 }
 
 /// One `SEG2` cell from `a` to `b`, as a `MODEL_EMBEDDED` space, with the two
@@ -94,6 +85,36 @@ fn zero_solution(model: &Model, nodes: &[Node]) -> Result<NodeField> {
     Ok(NodeField::from_sub(u))
 }
 
+/// The three readers of the shear area — the stiffness, the mass and the
+/// deformation — all refuse the material, and each error names `name`.
+fn shear_area_refused(
+    context: &str,
+    name: &str,
+    m: &Model,
+    mat: &ElementField,
+    fes: &FiniteElementSpace,
+    u: &NodeField,
+) {
+    let checks: [(&str, Option<String>); 3] = [
+        (
+            "stiffness",
+            matrix::stiffness(m, mat).err().map(|e| e.to_string()),
+        ),
+        ("mass", matrix::mass(m, mat).err().map(|e| e.to_string())),
+        (
+            "deformation",
+            beam_deformation(u, fes, mat).err().map(|e| e.to_string()),
+        ),
+    ];
+    for (where_, err) in checks {
+        let err = err.unwrap_or_else(|| panic!("{context} {where_}: the material was accepted"));
+        assert!(
+            err.contains(name) && err.contains("shear stiffness"),
+            "{context} {where_}: {err}"
+        );
+    }
+}
+
 /// A cell whose two nodes coincide, in each dimension.
 fn coincident(dim: u8) -> (Vec<f64>, Vec<f64>) {
     let at = vec![0.0; dim as usize];
@@ -102,8 +123,7 @@ fn coincident(dim: u8) -> (Vec<f64>, Vec<f64>) {
 
 /// Every kernel that divides by the cell's length refuses a cell of zero
 /// length — the stiffness, the mass, the geometric stiffness, the internal
-/// forces and the deformation operator, in the three configurations. Before
-/// the guards, all of them answered `Ok` with `NaN`.
+/// forces and the deformation operator, in the three configurations.
 #[test]
 fn a_zero_length_cell_is_refused_everywhere() -> Result<()> {
     for dim in 1..=3 {
@@ -145,38 +165,17 @@ fn a_zero_length_cell_is_refused_everywhere() -> Result<()> {
 /// `A_s` says, and the two give opposite physics.
 #[test]
 fn a_non_positive_shear_area_is_refused() -> Result<()> {
-    // 1-D and 2-D: the single area `A_s`, in the stiffness, the mass and the
-    // deformation.
+    // 1-D and 2-D: the single area `A_s`.
     for dim in [1u8, 2] {
-        let (fes, nodes) = one_cell(dim, &vec![0.0; dim as usize], &{
-            let mut b = vec![0.0; dim as usize];
-            b[0] = 1.0;
-            b
-        })?;
+        let a = vec![0.0; dim as usize];
+        let mut b = vec![0.0; dim as usize];
+        b[0] = 1.0;
+        let (fes, nodes) = one_cell(dim, &a, &b)?;
         let m = model::timoshenko(&fes)?;
         let u = zero_solution(&m, &nodes)?;
         for a_s in [0.0, -2.0] {
             let mat = material_field(&m, &material_pairs(dim, a_s))?;
-            let checks: [(&str, Option<String>); 3] = [
-                (
-                    "stiffness",
-                    matrix::stiffness(&m, &mat).err().map(|e| e.to_string()),
-                ),
-                ("mass", matrix::mass(&m, &mat).err().map(|e| e.to_string())),
-                (
-                    "deformation",
-                    beam_deformation(&u, &fes, &mat)
-                        .err()
-                        .map(|e| e.to_string()),
-                ),
-            ];
-            for (where_, err) in checks {
-                let err = err.unwrap();
-                assert!(
-                    err.contains("A_s") && err.contains("shear stiffness"),
-                    "{dim}-D {where_}, A_s = {a_s}: {err}"
-                );
-            }
+            shear_area_refused(&format!("{dim}-D, A_s = {a_s}"), "A_s", &m, &mat, &fes, &u);
         }
     }
     // 3-D: the two areas, one non-positive at a time, each named in turn.
@@ -185,26 +184,14 @@ fn a_non_positive_shear_area_is_refused() -> Result<()> {
     let u = zero_solution(&m, &nodes)?;
     for (a_sy, a_sz, name) in [(0.0, 2.0, "A_sy"), (2.0, 0.0, "A_sz")] {
         let mat = material_field(&m, &material_pairs_3d(a_sy, a_sz))?;
-        let checks: [(&str, Option<String>); 3] = [
-            (
-                "stiffness",
-                matrix::stiffness(&m, &mat).err().map(|e| e.to_string()),
-            ),
-            ("mass", matrix::mass(&m, &mat).err().map(|e| e.to_string())),
-            (
-                "deformation",
-                beam_deformation(&u, &fes, &mat)
-                    .err()
-                    .map(|e| e.to_string()),
-            ),
-        ];
-        for (where_, err) in checks {
-            let err = err.unwrap();
-            assert!(
-                err.contains(name) && err.contains("shear stiffness"),
-                "3-D {where_}, {name} = non-positive: {err}"
-            );
-        }
+        shear_area_refused(
+            &format!("3-D, {name} non-positive"),
+            name,
+            &m,
+            &mat,
+            &fes,
+            &u,
+        );
     }
     Ok(())
 }
