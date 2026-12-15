@@ -291,7 +291,7 @@ Et les totaux, dans le même régime :
 | `check_medcoupling` | l'interface MED, 37 tests (exige `pip install medcoupling`) | 2 s |
 | **`check_quick`** | **formatage + Rust — la boucle de commit** | **~8 min** |
 | `check_all` | les cinq blocs | ~13 min |
-| `check_new_version` | `check_all`, gmsh, medcoupling, MFront, `check_clippy`, puis `cargo package` (non chronométré) | ~14 min et plus |
+| `check_new_version` | `check_all`, gmsh, medcoupling, MFront, `check_clippy`, puis `cargo package` | non mesuré |
 
 `check_gmsh` ne fait pas partie de `check_all`, pour la même raison que
 `check_clippy` n'en fait pas partie : on ne l'impose pas à la boucle
@@ -566,10 +566,10 @@ Ce sont les mêmes scripts, appelés un à un plutôt que par leur boucle — et
 Un seul job, parce que l'ordre contraint : `doc_lint.py` importe `pyrucast`,
 donc `check_doc` exige que `check_python` ait construit le module.
 
-Le job reconstitue l'environnement de développement — toolchain Rust, en-têtes
-fontconfig, freetype et expat, mdBook et son préprocesseur mermaid, un venv
-avec maturin, pytest et ruff ; pour une release, en plus, les bibliothèques
-OpenGL qu'exige `gmsh`, gmsh, medcoupling et TFEL.
+Le job reconstitue l'environnement de développement — toolchain Rust, mdBook et
+son préprocesseur mermaid, un venv avec maturin, pytest et ruff ; pour une
+release, en plus, les bibliothèques OpenGL qu'exige `gmsh`, gmsh, medcoupling
+et TFEL.
 
 La sdist et les wheels publiées sont celles que la PR de release a construites ;
 le paquet de crates.io, lui, est refait par `cargo publish` à partir du tag.

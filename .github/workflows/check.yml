@@ -66,14 +66,14 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: System dependencies
+      - name: OpenGL libraries, for gmsh
+        if: inputs.release
         # The `gmsh` wheel ships a `libgmsh.so` linked to OpenGL even when only
         # its API is used: without `libGLU.so.1` and `libOpenGL.so.0`,
         # `import gmsh` raises an `OSError`.
         run: |
           sudo apt-get update
-          sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libexpat1-dev \
-                                  libglu1-mesa libopengl0
+          sudo apt-get install -y libglu1-mesa libopengl0
 
       - name: Install mdBook and mdbook-mermaid
         # `check_doc` builds the book; the mermaid preprocessor must be on the

@@ -5,9 +5,9 @@
 [workspace]
 members = ["macros"]
 
-# Champs communs aux deux paquets, hérités par `x.workspace = true`. La version
-# n'est ainsi déclarée qu'**une fois** dans tout le dépôt — c'est l'invariant
-# que le job `version` vérifie à la release (.github/workflows/release.yml).
+# Fields shared by the two packages, inherited through `x.workspace = true`. The
+# version is thus declared only **once** in the whole repository: the `version`
+# job checks it at release time (.github/workflows/release.yml).
 [workspace.package]
 version = "0.18.0"
 edition = "2024"
