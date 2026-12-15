@@ -3,7 +3,7 @@
 #
 # Ce bloc n'appartient pas à `check_all` : un développeur qui ne touche pas à
 # cette interface n'a pas à installer gmsh. Il est appelé quand on y touche,
-# et par le job `check` de `ci.yml` sur une PR de release.
+# et par le job `check-release` de `release.yml`.
 #
 # Il ne recompile pas l'extension : `check_python.sh` s'en charge.
 
