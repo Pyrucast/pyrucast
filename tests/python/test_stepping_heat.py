@@ -255,3 +255,99 @@ def test_a_heat_capacity_law_makes_the_heat_transient():
     )
     assert 0.0 < constant[1] < 1.0  # transient: the middle cools, not at once
     assert by_law == pytest.approx(constant, rel=1e-12)
+
+
+@pytest.mark.parametrize("scheme", ["nonlinear", "linear"])
+def test_the_thermal_reactions_balance_the_injected_power(scheme):
+    """A steady rod fed by a uniform source and held at T = 0 at both ends:
+    the reactions at the imposed temperatures carry the injected power away.
+    Their sum balances it — the reaction being ``−Cᵀλ``, as the mechanical one
+    is — the power measured on the source alone, not off the reactions."""
+    length, k, phi = 2.0, 3.0, 5.0
+    _, fes, nodes = _rod(4, length)
+    conduction = pc.model.heat_conduction(fes)
+    source = pc.model.flux(fes, conduction, "q")
+    ends, _ = _held(conduction, [nodes[0], nodes[-1]], "T")
+    model = conduction | source | ends
+    materials = pc.element_field.material_field_per_sub_model(
+        model, [[("k", k)], [("phi_q", phi)], []]
+    )
+    injected = pc.node_field.external_forces(source, materials).sum("q")
+    data = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": materials,
+        "heat_scheme": scheme,
+    }
+    pc.stepping.step_by_step(data)
+    reactions = data["results"][-1]["reactions"]
+    assert reactions is not None
+    assert "q" in reactions.components()
+    assert reactions.sum("q") == pytest.approx(-injected, rel=1e-9)
+
+
+def test_a_coupled_problem_keeps_the_mechanical_and_thermal_reactions():
+    """A thermo-mechanical problem: one ``reactions`` field holds the
+    mechanical forces and the thermal flux together, the thermal part still
+    carrying the injected power away."""
+    c = pc.Coords(2)
+    grille = [c.add_node([0.5 * i, 0.5 * j]) for j in range(2) for i in range(3)]
+
+    def noeud(i, j):
+        return grille[j * 3 + i]
+
+    maillage = pc.Mesh(c, "QUA4")
+    for i in range(2):
+        maillage.unit().add_cell(
+            [noeud(i, 0), noeud(i + 1, 0), noeud(i + 1, 1), noeud(i, 1)]
+        )
+    fes = pc.FiniteElementSpace(maillage)
+    conduction = pc.model.heat_conduction(fes)
+    solide = pc.model.elasticity(fes, "plane_stress")
+    source = pc.model.flux(fes, conduction, "q")
+    gauche = [noeud(0, 0), noeud(0, 1)]
+    chauffe, _ = _held(conduction, gauche, "T")
+    bloque, _ = _held(solide, gauche, "u_x")
+    model = conduction | solide | source | chauffe | bloque
+    materials = pc.element_field.material_field_per_sub_model(
+        model,
+        [[("k", 1.0)], [("E", 1.0), ("nu", 0.3)], [("phi_q", 2.0)], [], []],
+    )
+    injected = pc.node_field.external_forces(source, materials).sum("q")
+    data = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": materials,
+    }
+    pc.stepping.step_by_step(data)
+    reactions = data["results"][-1]["reactions"]
+    components = reactions.components()
+    assert "f_x" in components  # the mechanical reaction is kept
+    assert "q" in components  # and the thermal one
+    assert reactions.sum("q") == pytest.approx(-injected, rel=1e-9)
+
+
+def test_the_dupont_scheme_records_the_reactions():
+    """Dupont's three-level scheme records the thermal reactions too: a
+    transient problem, past its first step where it falls back on the
+    θ-scheme, holds them at every instant."""
+    length, k, phi = 2.0, 3.0, 5.0
+    _, fes, nodes = _rod(4, length)
+    conduction = pc.model.heat_conduction(fes)
+    source = pc.model.flux(fes, conduction, "q")
+    ends, _ = _held(conduction, [nodes[0], nodes[-1]], "T")
+    model = conduction | source | ends
+    materials = pc.element_field.material_field_per_sub_model(
+        model, [[("k", k), ("rho", 1.0), ("cp", 2.0)], [("phi_q", phi)], []]
+    )
+    data = {
+        "model": model,
+        "times": [0.1 * n for n in range(1, 4)],
+        "materials": materials,
+        "heat_scheme": "dupont",
+    }
+    pc.stepping.step_by_step(data)
+    for record in data["results"][1:]:
+        reactions = record["reactions"]
+        assert reactions is not None
+        assert "q" in reactions.components()
