@@ -8,18 +8,16 @@
 <rect fill="#f7d3ca" x="0" y="0" width="200" height="660"/>
 <rect fill="#f7d3ca" x="400" y="0" width="200" height="660"/>
 <text font-size="13" font-weight="800" fill="#1a1817" x="100" y="22" text-anchor="middle">Maintainer</text>
-<text font-size="11" fill="#5b4f4a" x="100" y="38" text-anchor="middle">the only one to release</text>
 <text font-size="13" font-weight="800" fill="#1a1817" x="300" y="22" text-anchor="middle">CI: release pull request</text>
 <text font-size="13" font-weight="800" fill="#1a1817" x="500" y="22" text-anchor="middle">CI: publication</text>
 <rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="15" y="60" width="170" height="56" rx="8"/>
-<text font-size="13" font-weight="600" fill="#1a1817" x="100.0" y="83" text-anchor="middle">check_new_version.sh</text>
-<text font-size="11" fill="#5b4f4a" x="100.0" y="101" text-anchor="middle">all checks, locally</text>
+<text font-size="13" font-weight="600" fill="#1a1817" x="100.0" y="92" text-anchor="middle">Run all the checks</text>
 <rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="15" y="150" width="170" height="56" rx="8"/>
-<text font-size="13" font-weight="600" fill="#1a1817" x="100.0" y="173" text-anchor="middle">set_new_version.sh</text>
-<text font-size="11" fill="#5b4f4a" x="100.0" y="191" text-anchor="middle">branch, version, commit, PR</text>
+<text font-size="13" font-weight="600" fill="#1a1817" x="100.0" y="173" text-anchor="middle">Open the release</text>
+<text font-size="11" fill="#5b4f4a" x="100.0" y="191" text-anchor="middle">new version number</text>
 <rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="215" y="240" width="170" height="56" rx="8"/>
-<text font-size="13" font-weight="600" fill="#1a1817" x="300.0" y="263" text-anchor="middle">Checks and packages</text>
-<text font-size="11" fill="#5b4f4a" x="300.0" y="281" text-anchor="middle">check-release, crate, sdist, wheels</text>
+<text font-size="13" font-weight="600" fill="#1a1817" x="300.0" y="263" text-anchor="middle">Check and build</text>
+<text font-size="11" fill="#5b4f4a" x="300.0" y="281" text-anchor="middle">full checks, packages</text>
 <rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="15" y="330" width="170" height="56" rx="8"/>
 <text font-size="13" font-weight="600" fill="#1a1817" x="100.0" y="353" text-anchor="middle">Fix</text>
 <text font-size="11" fill="#5b4f4a" x="100.0" y="371" text-anchor="middle">through a regular PR</text>
@@ -28,10 +26,9 @@
 <text font-size="11" fill="#5b4f4a" x="300.0" y="371" text-anchor="middle">branch up to date with master</text>
 <rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="215" y="420" width="170" height="56" rx="8"/>
 <text font-size="13" font-weight="600" fill="#1a1817" x="300.0" y="443" text-anchor="middle">Tag</text>
-<text font-size="11" fill="#5b4f4a" x="300.0" y="461" text-anchor="middle">vX.Y.Z on the merged commit</text>
+<text font-size="11" fill="#5b4f4a" x="300.0" y="461" text-anchor="middle">the merged commit</text>
 <rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="415" y="510" width="170" height="56" rx="8"/>
-<text font-size="13" font-weight="600" fill="#1a1817" x="500.0" y="533" text-anchor="middle">Publish</text>
-<text font-size="11" fill="#5b4f4a" x="500.0" y="551" text-anchor="middle">crates.io, PyPI, then GitHub</text>
+<text font-size="13" font-weight="600" fill="#1a1817" x="500.0" y="542" text-anchor="middle">Publish</text>
 <path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M100 116V150" marker-end="url(#km)"/>
 <text font-size="11" font-weight="600" fill="#990f3d" x="108" y="138" text-anchor="start">all green</text>
 <path fill="none" stroke="#0d7680" stroke-width="2" d="M185 178H300V240" marker-end="url(#ka)"/>
@@ -44,10 +41,10 @@
 <text font-size="11" font-weight="600" fill="#0d7680" x="308" y="317" text-anchor="start">green, not a draft</text>
 <path fill="none" stroke="#0d7680" stroke-width="2" d="M300 386V420" marker-end="url(#ka)"/>
 <path fill="none" stroke="#0d7680" stroke-width="2" d="M385 448H500V510" marker-end="url(#ka)"/>
-<text font-size="11" font-weight="600" fill="#0d7680" x="442" y="442" text-anchor="middle">calls the publication</text>
+<text font-size="11" font-weight="600" fill="#0d7680" x="442" y="442" text-anchor="middle">publication</text>
 <path fill="none" stroke="#0d7680" stroke-width="2" d="M20 605H66" marker-end="url(#ka)"/>
 <text font-size="11" fill="#5b4f4a" x="76" y="609" text-anchor="start">automatic: the CI starts by itself</text>
 <path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M20 625H66" marker-end="url(#km)"/>
-<text font-size="11" fill="#5b4f4a" x="76" y="629" text-anchor="start">manual: the maintainer, or an agent the maintainer starts</text>
+<text font-size="11" fill="#5b4f4a" x="76" y="629" text-anchor="start">manual: someone starts the step</text>
 </g>
 </svg>
