@@ -32,6 +32,7 @@
 //! taken from a global-Z reference, the two bending planes with their sign
 //! convention, the torsion, and the 12×12 rotation.
 
+use crate::error::{PyrucastError, Result};
 use crate::models::CellGeom;
 
 // ─── Geometry helpers ────────────────────────────────────────────────────────
@@ -49,6 +50,23 @@ fn norm(a: [f64; 3]) -> f64 {
 fn normalize(a: [f64; 3]) -> [f64; 3] {
     let n = norm(a);
     [a[0] / n, a[1] / n, a[2] / n]
+}
+
+/// The direction `d` of one 3-D frame `SEG2` cell and its length, guarded:
+/// `d` feeds `normalize` and every division by `l`, and a degenerate cell
+/// would answer with `NaN` rather than an error.
+fn cell_axis(geom: &CellGeom) -> Result<([f64; 3], f64)> {
+    let xa = geom.node_coord(0);
+    let xb = geom.node_coord(1);
+    let d = [xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2]];
+    let l = norm(d);
+    if l <= f64::EPSILON {
+        return Err(PyrucastError::Message(format!(
+            "Frame3d: cell {} has zero length",
+            geom.cell
+        )));
+    }
+    Ok((d, l))
 }
 
 /// Local axes `R = [x'; y'; z']` (rows, in global coords) from the beam
@@ -215,8 +233,7 @@ fn transpose(a: &[[f64; 12]; 12]) -> [[f64; 12]; 12] {
 ///     |cells, m, s, ke| {
 ///         frame3d::element_stiffness(
 ///             &cells[0].geom, 210000.0 * 0.01, 80000.0 * 2e-05, 210000.0,
-///             1e-05, 1e-05, Some((80000.0 * 0.008, 80000.0 * 0.008)), ke);
-///         Ok(())
+///             1e-05, 1e-05, Some((80000.0 * 0.008, 80000.0 * 0.008)), ke)
 ///     },
 /// )?;
 /// // A space frame: axial, torsion and bending about the two principal
@@ -239,11 +256,8 @@ pub fn element_stiffness(
     iz: f64,
     gas: Option<(f64, f64)>,
     ke: &mut [f64],
-) {
-    let xa = geom.node_coord(0);
-    let xb = geom.node_coord(1);
-    let d = [xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2]];
-    let l = norm(d);
+) -> Result<()> {
+    let (d, l) = cell_axis(geom)?;
     let kl = local_stiffness(ea, gj, e, iy, iz, gas, l);
     let t = rotation(&local_axes(d));
     let kg = matmul(&transpose(&t), &matmul(&kl, &t)); // Tᵀ K_loc T
@@ -253,6 +267,7 @@ pub fn element_stiffness(
             ke[r * 12 + c] = kg[r][c];
         }
     }
+    Ok(())
 }
 
 /// Local 12×12 **consistent mass**: the linear field's `(ρAL/6)[[2,1],[1,2]]`
@@ -348,8 +363,7 @@ fn local_geometric(n: f64, l: f64) -> [[f64; 12]; 12] {
 ///     |cells, m, s, ke| {
 ///         frame3d::element_mass(
 ///             &cells[0].geom, 3.0, 0.01, 1e-05, 1e-05, 210000.0,
-///             Some((80000.0 * 0.008, 80000.0 * 0.008)), ke);
-///         Ok(())
+///             Some((80000.0 * 0.008, 80000.0 * 0.008)), ke)
 ///     },
 /// )?;
 /// assert_eq!((block.n_rows(), block.n_cols()), (12, 12));
@@ -365,14 +379,12 @@ pub fn element_mass(
     e: f64,
     gas: Option<(f64, f64)>,
     ke: &mut [f64],
-) {
-    let xa = geom.node_coord(0);
-    let xb = geom.node_coord(1);
-    let d = [xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2]];
-    let l = norm(d);
+) -> Result<()> {
+    let (d, l) = cell_axis(geom)?;
     let ml = local_mass(rho, area, iy, iz, e, gas, l);
     let t = rotation(&local_axes(d));
     write_12x12(ke, &matmul(&transpose(&t), &matmul(&ml, &t)));
+    Ok(())
 }
 
 /// Element kernel: local 3-D frame **geometric stiffness** `K_g = Tᵀ K_loc T`,
@@ -406,22 +418,19 @@ pub fn element_mass(
 ///     std::slice::from_ref(&zone), &support, &support, duals, primals,
 ///     DofOrdering::NodesThenVars, Symmetry::Full, &mat, Some(&mat),
 ///     |cells, m, s, ke| {
-///         frame3d::element_geometric(&cells[0].geom, 100.0, ke);
-///         Ok(())
+///         frame3d::element_geometric(&cells[0].geom, 100.0, ke)
 ///     },
 /// )?;
 /// let total: f64 = block.iter_entries()?.into_iter().map(|(_, _, _, _, v)| v).sum();
 /// assert!(total.abs() < 1e-6);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn element_geometric(geom: &CellGeom, n: f64, ke: &mut [f64]) {
-    let xa = geom.node_coord(0);
-    let xb = geom.node_coord(1);
-    let d = [xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2]];
-    let l = norm(d);
+pub fn element_geometric(geom: &CellGeom, n: f64, ke: &mut [f64]) -> Result<()> {
+    let (d, l) = cell_axis(geom)?;
     let kl = local_geometric(n, l);
     let t = rotation(&local_axes(d));
     write_12x12(ke, &matmul(&transpose(&t), &matmul(&kl, &t)));
+    Ok(())
 }
 
 /// Scatter a 12×12 matrix into the flat row-major `ke` (accumulating).

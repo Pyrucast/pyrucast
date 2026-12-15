@@ -193,11 +193,18 @@ pub(crate) fn beam_deformation_zone(
             d[dofs.len() + k] = view.value(ids[1], c)?;
         }
         // `Φ` too is a fact of the cell: it depends on the material and the
-        // span, neither of which moves between Gauss points.
+        // span, neither of which moves between Gauss points. The span is
+        // guarded: `b_into` divides by it, and two coincident nodes would
+        // answer with `NaN` rather than an error.
         let l = crate::models::beam::span(xa, xb);
+        if l <= f64::EPSILON {
+            return Err(PyrucastError::Message(format!(
+                "beam_deformation: cell {cell} has zero length"
+            )));
+        }
         let mut phi = [0.0_f64; 2];
         for (plane, slot) in slots.iter().enumerate() {
-            phi[plane] = slot.phi(row, l);
+            phi[plane] = slot.phi(row, l)?;
         }
 
         for g in 0..n_g {
@@ -216,12 +223,12 @@ pub(crate) fn beam_deformation_zone(
 /// Where a bending plane's section constants sit in the material row, resolved
 /// **once for the zone**.
 ///
-/// A material carrying **no shear constants** has `Φ = 0`, and that is not a
+/// A material carrying **no shear area** has `Φ = 0`, and that is not a
 /// fallback: each theory declares its own material contract, and
-/// [Bernoulli](crate::models::beam::Beam) deliberately asks for neither `G` nor
-/// `A_s`. The absence *is* the statement that there is no shear compliance — so
-/// this operator needs no model to tell the two theories apart, the material it
-/// is handed having already said which.
+/// [Bernoulli](crate::models::beam::Beam) deliberately declares no shear area
+/// (`A_s`, or `A_sy`/`A_sz` in 3-D). The absence *is* the statement that there
+/// is no shear compliance — so this operator needs no model to tell the two
+/// theories apart, the material it is handed having already said which.
 ///
 /// Saying it in the layout rather than in the kernel matters twice: the question
 /// is a fact of the zone, and it used to be answered by **swallowing an error**
@@ -232,10 +239,16 @@ struct BendingSlots {
     i: usize,
     /// `(G, A_s)`, or `None` when the theory declares no shear compliance.
     shear: Option<(usize, usize)>,
+    /// The area's name, for the error when `G·A_s` is not positive.
+    a_s_name: &'static str,
 }
 
 impl BendingSlots {
-    fn resolve(mat: &SubElementField, i_name: &str, a_s_name: &str) -> Result<Self> {
+    fn resolve(
+        mat: &SubElementField,
+        i_name: &'static str,
+        a_s_name: &'static str,
+    ) -> Result<Self> {
         let need = |name: &str| -> Result<usize> {
             mat.component_index(name).ok_or_else(|| {
                 PyrucastError::Message(format!(
@@ -247,14 +260,23 @@ impl BendingSlots {
             e: need("E")?,
             i: need(i_name)?,
             shear: mat.component_index("G").zip(mat.component_index(a_s_name)),
+            a_s_name,
         })
     }
 
     /// `Φ`, the ratio of bending to shear compliance, from this cell's row.
-    fn phi(&self, row: &[f64], l: f64) -> f64 {
+    fn phi(&self, row: &[f64], l: f64) -> Result<f64> {
         let ei = row[self.e] * row[self.i];
-        let gas = self.shear.map(|(g, a_s)| row[g] * row[a_s]);
-        crate::models::beam::phi(ei, gas, l)
+        let gas = match self.shear {
+            Some((g, a_s)) => Some(crate::models::beam::shear_gas(
+                row[g],
+                row[a_s],
+                self.a_s_name,
+                "beam_deformation",
+            )?),
+            None => None,
+        };
+        Ok(crate::models::beam::phi(ei, gas, l))
     }
 }
 
