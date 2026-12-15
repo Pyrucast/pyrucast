@@ -3,7 +3,7 @@
 #
 # Ce bloc n'appartient pas à `check_all` : un développeur qui ne touche pas à
 # cette interface n'a pas à installer TFEL. Il est appelé quand on y touche,
-# et par le job `verify` de `release.yml`.
+# et par le job `check` de `ci.yml` sur une PR de release.
 #
 # `mfront` doit être dans le PATH et ses bibliothèques trouvables (sous Linux,
 # LD_LIBRARY_PATH si TFEL n'est pas installé dans un répertoire du système).

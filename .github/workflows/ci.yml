@@ -1,0 +1,479 @@
+name: CI
+
+# One workflow for every pull request to master (see process/README.md).
+#
+# - `check` runs on every pull request; it is the check master requires. On a
+#   `release/*` branch it adds the heavy checks.
+# - The release jobs run only on a `release/*` pull request opened from the
+#   maintainer's account (repository variable MAINTAINER): they build the
+#   packages, merge, tag, and publish those same packages.
+#
+# The push trigger on master only refreshes the caches: a pull request can read
+# its own cache and master's, nothing else.
+#
+# Prerequisites (GitHub and PyPI settings, outside the repository):
+#   - crates.io: secret CARGO_REGISTRY_TOKEN.
+#   - PyPI: Trusted Publisher pointing to this repository, workflow "ci.yml",
+#     environment "pypi". No PyPI token (OIDC).
+#   - Repository variable MAINTAINER: the maintainer's GitHub login.
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+env:
+  MATURIN_FEATURES: extension-module,viz,viz-interactive,abi3
+  # Compatibility tag expected on the macOS wheel. Nothing is forced on the
+  # compiler (MACOSX_DEPLOYMENT_TARGET would break the arm64 half, which cannot
+  # target below 11.0): what comes out is checked, and a change becomes a
+  # decision.
+  MACOS_PLATFORM_TAG: macosx_10_12_universal2
+  # TFEL version used by `check_mfront`, and the checksum of its archive: the
+  # two change together.
+  TFEL_VERSION: '5.1.0'
+  TFEL_SHA256: '1afd98200de332e97e86d109ce0e1aaa8f18cc6c6c81daec3218809509cdfad7'
+
+jobs:
+  # One step per block, not `check_all.sh` at once: the Actions page shows which
+  # one fails. One job, because the order matters: `check_doc` imports the
+  # module `check_python` builds.
+  check:
+    runs-on: ubuntu-latest
+    env:
+      FULL: ${{ startsWith(github.head_ref, 'release/') }}
+    steps:
+      - uses: actions/checkout@v7
+      # `@stable`, deliberately not pinned: a pinned version would be decided in
+      # a file nobody opens. Known price: `check_clippy` runs with
+      # `-D warnings`, so a lint added by a Rust release can block a release.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: check
+
+      # `requires-python = ">=3.11"`: the job's venv must meet it.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: System dependencies
+        # The `gmsh` wheel ships a `libgmsh.so` linked to OpenGL even when only
+        # its API is used: without `libGLU.so.1` and `libOpenGL.so.0`,
+        # `import gmsh` raises an `OSError`.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libexpat1-dev \
+                                  libglu1-mesa libopengl0
+
+      - name: Install mdBook and mdbook-mermaid
+        # `check_doc` builds the book; the mermaid preprocessor must be on the
+        # PATH.
+        env:
+          # The two versions go together: `mdbook-mermaid` 0.17 speaks the
+          # protocol of mdBook 0.5, 0.16 that of 0.4. A mismatched pair dies on
+          # "Unable to parse the input". Same pair in pages.yml.
+          MDBOOK_VERSION: '0.5.4'
+          MDBOOK_MERMAID_VERSION: '0.17.1'
+        run: |
+          base=https://github.com/rust-lang/mdBook/releases/download
+          curl -sSL "$base/v${MDBOOK_VERSION}/mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin
+          base=https://github.com/badboy/mdbook-mermaid/releases/download
+          curl -sSL "$base/v${MDBOOK_MERMAID_VERSION}/mdbook-mermaid-v${MDBOOK_MERMAID_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin
+          mdbook --version && mdbook-mermaid --version
+
+      - name: Create the venv
+        # The `check_*.sh` scripts source `_common.sh`, which requires `.venv`.
+        # `ruff` and `maturin` are pinned: `ruff` compares to the defaults of
+        # one version, and `maturin` builds the module everything imports.
+        # `pytest` has no output contract.
+        run: |
+          python3 -m venv .venv
+          . ./.venv/bin/activate
+          pip install --quiet --upgrade pip
+          pip install --quiet maturin==1.14.1 pytest ruff==0.16.4
+
+      - name: The check_all blocks are the five expected
+        # The steps below list the blocks a second time. A sixth block added to
+        # `check_all.sh` and not here turns this step red.
+        run: |
+          expected='format rust python examples doc'
+          found="$(sed -nE 's/^CHECKS=\((.*)\)$/\1/p' script/check_all.sh)"
+          if [ "$found" != "$expected" ]; then
+            echo "check_all.sh runs « $found », the CI runs « $expected »" >&2
+            exit 1
+          fi
+
+      - name: check_format
+        run: bash script/check_format.sh
+      - name: check_rust
+        run: bash script/check_rust.sh
+      - name: check_python
+        run: bash script/check_python.sh
+
+      # Heavy checks, release only. TFEL, whose `mfront` compiler
+      # `check_mfront` uses, has no up-to-date package: it is built here.
+      - name: Restore TFEL from the cache
+        if: env.FULL == 'true'
+        id: tfel
+        uses: actions/cache@v6
+        with:
+          path: ~/tfel
+          key: tfel-${{ env.TFEL_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Build TFEL
+        if: env.FULL == 'true' && steps.tfel.outputs.cache-hit != 'true'
+        # `portable-build`: the machine that restores the cache may not have
+        # the processor of the one that filled it.
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/tfel.tar.gz" \
+            "https://github.com/thelfer/tfel/archive/refs/tags/TFEL-${TFEL_VERSION}.tar.gz"
+          echo "${TFEL_SHA256}  $RUNNER_TEMP/tfel.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/tfel"
+          tar -xzf "$RUNNER_TEMP/tfel.tar.gz" -C "$RUNNER_TEMP/tfel" --strip-components=1
+          cmake -S "$RUNNER_TEMP/tfel" -B "$RUNNER_TEMP/tfel-build" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/tfel" \
+            -Denable-portable-build=ON -Denable-testing=OFF -Denable-reference-doc=OFF \
+            -Denable-website=OFF
+          cmake --build "$RUNNER_TEMP/tfel-build" --parallel "$(nproc)"
+          cmake --install "$RUNNER_TEMP/tfel-build"
+      - name: Put mfront on the PATH, gmsh and medcoupling in the venv
+        if: env.FULL == 'true'
+        # gmsh and medcoupling stay unpinned: the point of their checks is to
+        # test the interface against the current version.
+        run: |
+          echo "$HOME/tfel/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$HOME/tfel/lib" >> "$GITHUB_ENV"
+          ./.venv/bin/pip install --quiet gmsh medcoupling
+      - name: check_gmsh
+        if: env.FULL == 'true'
+        run: bash script/check_gmsh.sh
+      - name: check_medcoupling
+        if: env.FULL == 'true'
+        run: bash script/check_medcoupling.sh
+      - name: check_mfront
+        if: env.FULL == 'true'
+        run: bash script/check_mfront.sh
+
+      - name: check_examples
+        run: bash script/check_examples.sh
+      - name: check_doc
+        run: bash script/check_doc.sh
+
+      - name: check_clippy
+        if: env.FULL == 'true'
+        run: bash script/check_clippy.sh
+      # A green repository says nothing about the package: `cargo package`
+      # unpacks the .crate and compiles it, the only pass that sees what
+      # `exclude` took along.
+      - name: cargo package
+        if: env.FULL == 'true'
+        run: cargo package --quiet
+
+  check-version:
+    # Release pull request from this repository (a fork gets no secret).
+    if: startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          BRANCH: ${{ github.head_ref }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          MAINTAINER: ${{ vars.MAINTAINER }}
+        run: |
+          if [ -z "$MAINTAINER" ] || [ "$AUTHOR" != "$MAINTAINER" ]; then
+            echo "only the maintainer publishes a release (author: $AUTHOR)" >&2
+            exit 1
+          fi
+          version="${BRANCH#release/}"
+          file_version="$(sed -nE 's/^version = "(.*)"/\1/p' Cargo.toml | head -1)"
+          if [ "$file_version" != "$version" ]; then
+            echo "Cargo.toml declares $file_version on branch $BRANCH (expected $version)" >&2
+            exit 1
+          fi
+          # A single source of truth: pyproject delegates, it does not
+          # redeclare. A static version there would win over Cargo.toml in
+          # maturin and leave alone for PyPI.
+          if ! grep -qE '^[[:space:]]*dynamic[[:space:]]*=.*"version"' pyproject.toml; then
+            echo 'pyproject.toml must carry dynamic = ["version"] (read from Cargo.toml)' >&2
+            exit 1
+          fi
+          if sed -n '/^\[project\]/,/^\[/p' pyproject.toml | grep -qE '^version[[:space:]]*='; then
+            echo 'pyproject.toml redeclares version: one declaration, in Cargo.toml' >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  sdist:
+    needs: check-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          # Without this line the action takes `latest`: the maturin shaping
+          # the published artefacts would be whatever came out last.
+          maturin-version: 'v1.14.1'
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+
+  wheels:
+    needs: check-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            manylinux: '2014'
+            name: linux-x86_64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            name: windows-x86_64
+          - os: macos-latest
+            target: universal2-apple-darwin
+            name: macos-universal2
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      # `pyo3-build-config` refuses to build when the Python it finds is older
+      # than the abi3 floor: the interpreter is not left to the runner.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Build wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: 'v1.14.1'  # see the sdist job
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux || 'auto' }}
+          # `--interpreter 3.11` also for Linux, where maturin runs in the
+          # manylinux container: `setup-python` does not reach it, and the
+          # image carries CPython versions below the floor.
+          args: --release --features ${{ env.MATURIN_FEATURES }} --interpreter 3.11 --out dist
+          before-script-linux: |
+            yum install -y fontconfig-devel freetype-devel expat-devel || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.name }}
+          path: dist/*.whl
+
+  # The packages above were built from github.sha, the pull request merged into
+  # master. The merge happens only if all of them and `check` are green, and is
+  # published only if the merged commit holds that exact tree.
+  merge-tag:
+    needs: [check, check-version, sdist, wheels]
+    # A draft is a dry run: checks and packages, nothing merged or published.
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Merge the pull request, then tag the merged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          gh pr merge "$PR" --rebase
+          merged="$(gh pr view "$PR" --json mergeCommit --jq .mergeCommit.oid)"
+          git fetch --quiet --depth=1 origin "$merged"
+          if [ "$(git rev-parse "$merged^{tree}")" != "$(git rev-parse "$GITHUB_SHA^{tree}")" ]; then
+            echo "the merged commit $merged differs from the packages' source $GITHUB_SHA" >&2
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "v$VERSION" -m "pyrucast v$VERSION" "$merged"
+          git push origin "v$VERSION"
+
+  # Publishing on crates.io is one-way: it waits for the sdist and the wheels.
+  # Without that dependency, 0.3.2 left for crates.io while the matrix failed,
+  # and its number was burnt.
+  crates-io:
+    needs: [check-version, merge-tag]
+    runs-on: ubuntu-latest
+    environment: crates-io
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.check-version.outputs.version }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Already published?
+        id: check
+        run: |
+          crate="$(sed -nE 's/^name = "(.*)"/\1/p' Cargo.toml | head -1)"
+          version="${{ needs.check-version.outputs.version }}"
+          code="$(curl -s -o /dev/null -w '%{http_code}' "https://crates.io/api/v1/crates/$crate/$version")"
+          echo "already=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: cargo publish
+        if: steps.check.outputs.already == 'false'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish
+
+  # PyPI comes after crates.io, never in parallel: only `cargo publish` checks
+  # what it sends (it unpacks and compiles the .crate), `twine` only uploads.
+  # On 0.5.0, crates.io refused a package missing `src/archive/` while PyPI,
+  # in parallel, received the same broken sdist and burnt the number.
+  publish-pypi:
+    needs: [crates-io, sdist, wheels]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sdist
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - name: Publish on PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
+
+  # Last job, the only one depending on both publications: it attests that
+  # crates.io and PyPI carry this version, and that the attached artefacts
+  # carry the expected compatibility tags.
+  github-release:
+    needs: [check-version, crates-io, publish-pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.check-version.outputs.version }}
+          # git-cliff reads the history and the tags.
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sdist
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Check the compatibility tags
+        run: |
+          # Without `abi3` in MATURIN_FEATURES, the wheels would be
+          # cp3XX-cp3XX, valid for a single interpreter: this step turns red.
+          ls -1 dist/
+          [ "$(ls -1 dist/*.whl | wc -l)" = 3 ] || { echo "three wheels expected" >&2; exit 1; }
+          [ "$(ls -1 dist/*.tar.gz | wc -l)" = 1 ] || { echo "one sdist expected" >&2; exit 1; }
+          for w in dist/*.whl; do
+            case "$(basename "$w")" in
+              *-cp311-abi3-*) ;;
+              *) echo "$w is not an abi3-py311 wheel: Python floor not met" >&2; exit 1 ;;
+            esac
+          done
+          for tag in manylinux2014_x86_64 win_amd64 "${MACOS_PLATFORM_TAG}"; do
+            ls dist/*"$tag"*.whl >/dev/null 2>&1 || { echo "no $tag wheel" >&2; exit 1; }
+          done
+
+      - name: Compare the two forms of the version
+        id: coherence
+        run: |
+          # The PyPI form is not recomputed: it is read on the sdist maturin
+          # produced, the only authority on PEP 440 normalisation (`0.4.0-rc1`
+          # for the crate, `0.4.0rc1` for the wheel).
+          sdist="$(ls dist/pyrucast-*.tar.gz)"
+          pypi_version="$(basename "$sdist" .tar.gz)"
+          pypi_version="${pypi_version#pyrucast-}"
+          # The dash ends the class: first, `tr` would read it as an option,
+          # fail, and return two empty, thus equal, strings.
+          norm() { printf '%s' "$1" | tr -d '._-' | tr 'A-Z' 'a-z'; }
+          if [ "$(norm "$VERSION")" != "$(norm "$pypi_version")" ]; then
+            echo "the crate publishes $VERSION and the wheel $pypi_version" >&2
+            exit 1
+          fi
+          echo "pypi_version=$pypi_version" >> "$GITHUB_OUTPUT"
+
+      - name: Check that both registries carry the version
+        env:
+          PYPI_VERSION: ${{ steps.coherence.outputs.pypi_version }}
+        run: |
+          # `cargo publish` and the PyPI action both skip a version already
+          # there: useful to rerun a job, dangerous anywhere else.
+          wait_for() {
+            for _ in $(seq 1 20); do
+              code="$(curl -s -A 'pyrucast-release-workflow' -o /dev/null -w '%{http_code}' "$2")"
+              [ "$code" = 200 ] && { echo "$1: present"; return 0; }
+              sleep 15
+            done
+            echo "$1: missing after 5 minutes ($2)" >&2
+            return 1
+          }
+          wait_for "crates.io $VERSION" "https://crates.io/api/v1/crates/pyrucast/$VERSION"
+          wait_for "PyPI $PYPI_VERSION" "https://pypi.org/pypi/pyrucast/$PYPI_VERSION/json"
+
+      - name: Install git-cliff
+        env:
+          GIT_CLIFF_VERSION: '2.13.1'
+        run: |
+          url="https://github.com/orhun/git-cliff/releases/download/v${GIT_CLIFF_VERSION}/git-cliff-${GIT_CLIFF_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSL "$url" | tar -xz --strip-components=1 -C /usr/local/bin \
+            "git-cliff-${GIT_CLIFF_VERSION}/git-cliff"
+          git-cliff --version
+
+      - name: Write the release body
+        env:
+          PYPI_VERSION: ${{ steps.coherence.outputs.pypi_version }}
+        run: |
+          # The checkout is on the tag: "the current tag" is exact.
+          git-cliff --current --strip header -o NOTES.md
+          [ -s NOTES.md ] || { echo "empty release notes" >&2; exit 1; }
+          {
+            printf '**crates.io** [pyrucast %s](https://crates.io/crates/pyrucast/%s) · ' "$VERSION" "$VERSION"
+            printf '**PyPI** [pyrucast %s](https://pypi.org/project/pyrucast/%s/)\n\n' "$PYPI_VERSION" "$PYPI_VERSION"
+            printf 'Wheels `cp311-abi3` (Python ≥ 3.11) pour Linux x86_64, Windows x86_64 et macOS universal2.\n'
+            printf 'La sdist se compile sans la visualisation : `pyrucast.__features__` dit ce que porte votre installation.\n\n'
+            cat NOTES.md
+          } > BODY.md
+          cat BODY.md
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" dist/* \
+            --title "pyrucast v$VERSION" \
+            --notes-file BODY.md
+
+      # A merge made with the workflow token starts no workflow: pages.yml is
+      # started explicitly so the published docs follow the release.
+      - name: Rebuild the documentation site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref master

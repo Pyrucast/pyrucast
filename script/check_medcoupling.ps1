@@ -4,7 +4,7 @@
 #
 # Ce bloc n'appartient pas a `check_all` : un developpeur qui ne touche pas a
 # cette interface n'a pas a installer medcoupling. Il est appele quand on y touche,
-# et par le job `verify` de `release.yml`.
+# et par le job `check` de `ci.yml` sur une PR de release.
 #
 # Il ne recompile pas l'extension : `check_python.ps1` s'en charge.
 
