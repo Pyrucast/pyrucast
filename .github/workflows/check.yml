@@ -34,8 +34,11 @@ jobs:
   # one fails. One job, because the order matters: `check_doc` imports the
   # module `check_python` builds.
   check:
-    # The maintainer's release pull request is checked by `check-release`: this
-    # job is skipped there, which GitHub counts as a success.
+    # The maintainer's release pull request is checked by `check-release`, so
+    # this job is skipped there. GitHub counts a skipped check as a success:
+    # under another name, it leaves the required `check` without a result, and
+    # the merge button blocked until `release.yml` reports it.
+    name: ${{ startsWith(github.head_ref, 'release/') && 'done by check-release' || 'check' }}
     if: >-
       !(startsWith(github.head_ref, 'release/')
       && github.event.pull_request.user.login == vars.MAINTAINER
