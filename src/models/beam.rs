@@ -1200,15 +1200,17 @@ impl BehaviorSubModel for Beam {
         let m = |k: usize| material[lay.material[k] as usize];
         let e = |k: usize| end[lay.deformation[k] as usize];
         match self.model {
-            // [E, I] (+ G, A_s) × [κ] (+ γ)
+            // [E, I] (+ G, A_s) × [κ] (+ γ). No test on the material: the
+            // deformation operator, which produces this input, has already
+            // refused a non-positive `G·A_s`, and a Gauss point repeats the
+            // question at every point of every cell.
             BeamModel::Planar1d => {
                 out[0] = m(0) * m(1) * e(0); // E·I·κ
                 if self.shear {
                     // The span: the only geometry `Φ` needs, and it is right there.
                     let l = span(geom.node_coord(0), geom.node_coord(1));
-                    let gas = shear_gas(m(2), m(3), "A_s", self.label())?;
-                    out[1] = gas * e(1); // G·A_s·γ
-                    out[2] = phi(m(0) * m(1), Some(gas), l);
+                    out[1] = m(2) * m(3) * e(1); // G·A_s·γ
+                    out[2] = phi(m(0) * m(1), Some(m(2) * m(3)), l);
                 }
             }
             // [E, A, I] (+ G, A_s) × [ε, κ] (+ γ)
@@ -1217,9 +1219,8 @@ impl BehaviorSubModel for Beam {
                 out[1] = m(0) * m(2) * e(1); // E·I·κ
                 if self.shear {
                     let l = span(geom.node_coord(0), geom.node_coord(1));
-                    let gas = shear_gas(m(3), m(4), "A_s", self.label())?;
-                    out[2] = gas * e(2); // G·A_s·γ
-                    out[3] = phi(m(0) * m(2), Some(gas), l);
+                    out[2] = m(3) * m(4) * e(2); // G·A_s·γ
+                    out[3] = phi(m(0) * m(2), Some(m(3) * m(4)), l);
                 }
             }
             // [E, A, I_y, I_z, J, G] (+ A_sy, A_sz) × [ε, κ_y, κ_z, torsion] (+ γ_y, γ_z)
@@ -1230,16 +1231,14 @@ impl BehaviorSubModel for Beam {
                 out[3] = m(5) * m(4) * e(3); // G·J·torsion
                 if self.shear {
                     let l = span(geom.node_coord(0), geom.node_coord(1));
-                    let gas_y = shear_gas(m(5), m(6), "A_sy", self.label())?;
-                    let gas_z = shear_gas(m(5), m(7), "A_sz", self.label())?;
-                    out[4] = gas_y * e(4); // G·A_sy·γ_y
-                    out[5] = gas_z * e(5); // G·A_sz·γ_z
+                    out[4] = m(5) * m(6) * e(4); // G·A_sy·γ_y
+                    out[5] = m(5) * m(7) * e(5); // G·A_sz·γ_z
 
                     // One `Φ` per bending plane, with its inertia and its
                     // reduced section, as `b_into` expects: x'-y' carries `I_z`
                     // and `A_sy`, x'-z' the other two.
-                    out[6] = phi(m(0) * m(3), Some(gas_y), l);
-                    out[7] = phi(m(0) * m(2), Some(gas_z), l);
+                    out[6] = phi(m(0) * m(3), Some(m(5) * m(6)), l);
+                    out[7] = phi(m(0) * m(2), Some(m(5) * m(7)), l);
                 }
             }
         }
