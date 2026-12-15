@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 630" width="800" height="630" role="img" aria-label="Regular pull request: process, actors and automatic or manual steps.">
+<defs>
+<marker id="ka" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0d7680"/></marker>
+<marker id="km" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#990f3d"/></marker>
+</defs>
+<g font-family="Helvetica Neue, Arial, sans-serif">
+<rect x="0" y="0" width="800" height="630" fill="#fff8f5"/>
+<rect fill="#f7d3ca" x="0" y="0" width="200" height="630"/>
+<rect fill="#f7d3ca" x="400" y="0" width="200" height="630"/>
+<text font-size="13" font-weight="800" fill="#1a1817" x="100" y="22" text-anchor="middle">Developer</text>
+<text font-size="11" fill="#5b4f4a" x="100" y="38" text-anchor="middle">maintainer, contributor, agents</text>
+<text font-size="13" font-weight="800" fill="#1a1817" x="300" y="22" text-anchor="middle">CI</text>
+<text font-size="13" font-weight="800" fill="#1a1817" x="500" y="22" text-anchor="middle">Opus reviewer</text>
+<text font-size="11" fill="#5b4f4a" x="500" y="38" text-anchor="middle">fresh session</text>
+<text font-size="13" font-weight="800" fill="#1a1817" x="700" y="22" text-anchor="middle">Maintainer</text>
+<rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="15" y="60" width="170" height="56" rx="8"/>
+<text font-size="13" font-weight="600" fill="#1a1817" x="100.0" y="83" text-anchor="middle">Open the pull request</text>
+<text font-size="11" fill="#5b4f4a" x="100.0" y="101" text-anchor="middle">code, tests, docs, issue</text>
+<rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="215" y="150" width="170" height="56" rx="8"/>
+<text font-size="13" font-weight="600" fill="#1a1817" x="300.0" y="173" text-anchor="middle">Check the branch</text>
+<text font-size="11" fill="#5b4f4a" x="300.0" y="191" text-anchor="middle">check_all</text>
+<rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="415" y="240" width="170" height="56" rx="8"/>
+<text font-size="13" font-weight="600" fill="#1a1817" x="500.0" y="263" text-anchor="middle">Review</text>
+<text font-size="11" fill="#5b4f4a" x="500.0" y="281" text-anchor="middle">issue + diff, repository rules</text>
+<rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="615" y="240" width="170" height="56" rx="8"/>
+<text font-size="13" font-weight="600" fill="#1a1817" x="700.0" y="263" text-anchor="middle">Decide</text>
+<text font-size="11" fill="#5b4f4a" x="700.0" y="281" text-anchor="middle">after 2 round trips</text>
+<rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="15" y="330" width="170" height="56" rx="8"/>
+<text font-size="13" font-weight="600" fill="#1a1817" x="100.0" y="353" text-anchor="middle">Fix</text>
+<text font-size="11" fill="#5b4f4a" x="100.0" y="371" text-anchor="middle">new commits</text>
+<rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="415" y="430" width="170" height="56" rx="8"/>
+<text font-size="13" font-weight="600" fill="#1a1817" x="500.0" y="462" text-anchor="middle">Merge</text>
+<rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="615" y="430" width="170" height="56" rx="8"/>
+<text font-size="13" font-weight="600" fill="#1a1817" x="700.0" y="462" text-anchor="middle">Approve</text>
+<rect fill="#fff8f5" stroke="#1a1817" stroke-width="1.2" x="415" y="520" width="370" height="50" rx="8"/>
+<text font-size="13" font-weight="600" fill="#1a1817" x="600.0" y="543" text-anchor="middle">master</text>
+<text font-size="11" fill="#5b4f4a" x="600.0" y="561" text-anchor="middle">branch up to date before merging</text>
+<path fill="none" stroke="#0d7680" stroke-width="2" d="M185 88H300V150" marker-end="url(#ka)"/>
+<text font-size="11" font-weight="600" fill="#0d7680" x="242" y="82" text-anchor="middle">push</text>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M215 185H70V330" marker-end="url(#km)"/>
+<text font-size="11" font-weight="600" fill="#990f3d" x="140" y="179" text-anchor="middle">red</text>
+<path fill="none" stroke="#0d7680" stroke-width="2" d="M130 330V225H300V206" marker-end="url(#ka)"/>
+<text font-size="11" font-weight="600" fill="#0d7680" x="215" y="219" text-anchor="middle">push, CI runs again</text>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M385 178H500V240" marker-end="url(#km)"/>
+<text font-size="11" font-weight="600" fill="#990f3d" x="442" y="172" text-anchor="middle">green</text>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M415 285H360V358H185" marker-end="url(#km)"/>
+<text font-size="11" font-weight="600" fill="#990f3d" x="272" y="352" text-anchor="middle">changes requested</text>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M585 268H615" marker-end="url(#km)"/>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M500 296V430" marker-end="url(#km)"/>
+<text font-size="11" font-weight="600" fill="#990f3d" x="492" y="392" text-anchor="end">from maintainer's account,</text>
+<text font-size="11" font-weight="600" fill="#990f3d" x="492" y="405" text-anchor="end">accepted</text>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M540 296V400H700V430" marker-end="url(#km)"/>
+<text font-size="11" font-weight="600" fill="#990f3d" x="620" y="381" text-anchor="middle">from other account,</text>
+<text font-size="11" font-weight="600" fill="#990f3d" x="620" y="394" text-anchor="middle">accepted</text>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M700 296V400"/>
+<text font-size="11" font-weight="600" fill="#990f3d" x="708" y="352" text-anchor="start">decided</text>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M615 458H585" marker-end="url(#km)"/>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M500 486V520" marker-end="url(#km)"/>
+<path fill="none" stroke="#0d7680" stroke-width="2" d="M20 605H66" marker-end="url(#ka)"/>
+<text font-size="11" fill="#5b4f4a" x="76" y="609">automatic: the CI starts by itself</text>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M300 605H346" marker-end="url(#km)"/>
+<text font-size="11" fill="#5b4f4a" x="356" y="609">manual: the maintainer, or an agent the maintainer starts</text>
+</g>
+</svg>
