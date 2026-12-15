@@ -32,7 +32,7 @@
 //! taken from a global-Z reference, the two bending planes with their sign
 //! convention, the torsion, and the 12×12 rotation.
 
-use crate::error::{PyrucastError, Result};
+use crate::error::Result;
 use crate::models::CellGeom;
 
 // ─── Geometry helpers ────────────────────────────────────────────────────────
@@ -53,19 +53,14 @@ fn normalize(a: [f64; 3]) -> [f64; 3] {
 }
 
 /// The direction `d` of one 3-D frame `SEG2` cell and its length, guarded:
-/// `d` feeds `normalize` and every division by `l`, and a degenerate cell
-/// would answer with `NaN` rather than an error.
+/// `d` feeds `normalize` and every division by `l`, and the length goes
+/// through the beam's shared guard, so a degenerate cell errors the same way
+/// as everywhere else.
 fn cell_axis(geom: &CellGeom) -> Result<([f64; 3], f64)> {
     let xa = geom.node_coord(0);
     let xb = geom.node_coord(1);
+    let l = crate::models::beam::guarded_span(xa, xb, geom.cell, "Frame3d")?;
     let d = [xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2]];
-    let l = norm(d);
-    if l <= f64::EPSILON {
-        return Err(PyrucastError::Message(format!(
-            "Frame3d: cell {} has zero length",
-            geom.cell
-        )));
-    }
     Ok((d, l))
 }
 
@@ -100,9 +95,10 @@ fn local_stiffness(
     let a = ea / l; // axial
     let t = gj / l; // torsion
 
-    // The shear parameter of each bending plane: `Φ = 0` without shear.
+    // The shear parameter of each bending plane: `Φ = 0` without shear, from
+    // the beam's own `Φ`.
     let (gas_y, gas_z) = gas.unzip();
-    let phi = |i: f64, gas: Option<f64>| gas.map_or(0.0, |gas| 12.0 * e * i / (gas * l * l));
+    let phi = |i: f64, gas: Option<f64>| crate::models::beam::phi(e * i, gas, l);
     let phi_y = phi(iz, gas_y); // x'-y' plane (I_z, A_sy)
     let phi_z = phi(iy, gas_z); // x'-z' plane (I_y, A_sz)
 
