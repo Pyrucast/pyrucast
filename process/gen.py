@@ -8,7 +8,7 @@ spans several lines.
 
 from pathlib import Path
 
-W = 800
+LANE_W = 200
 INK = "#1a1817"
 MUTED = "#5b4f4a"
 CARD = "#fff8f5"
@@ -42,13 +42,14 @@ def text(x, y, content, size=11, weight=None, fill=MUTED, anchor="middle"):
 
 
 def lanes(h, heads):
-    out = [f'<rect x="0" y="0" width="{W}" height="{h}" fill="{CARD}"/>']
+    w = LANE_W * len(heads)
+    out = [f'<rect x="0" y="0" width="{w}" height="{h}" fill="{CARD}"/>']
     out += [
-        f'<rect fill="{LANE}" x="{x}" y="0" width="200" height="{h}"/>'
-        for x in (0, 400)
+        f'<rect fill="{LANE}" x="{x}" y="0" width="{LANE_W}" height="{h}"/>'
+        for x in range(0, w, 2 * LANE_W)
     ]
     for i, (title, sub) in enumerate(heads):
-        cx = 100 + 200 * i
+        cx = LANE_W // 2 + LANE_W * i
         out.append(text(cx, 22, title, 13, 800, INK))
         if sub:
             out.append(text(cx, 38, sub))
@@ -82,19 +83,19 @@ def legend(y):
     return [
         *edge("a", f"M20 {y}H66"),
         text(76, y + 4, "automatic: the CI starts by itself", anchor="start"),
-        *edge("m", f"M300 {y}H346"),
+        *edge("m", f"M20 {y + 20}H66"),
         text(
-            356,
-            y + 4,
+            76,
+            y + 24,
             "manual: the maintainer, or an agent the maintainer starts",
             anchor="start",
         ),
     ]
 
 
-def svg(h, label, body):
+def svg(w, h, label, body):
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
         f'role="img" aria-label="{label}">\n{HEAD}'
         + "\n".join(body)
         + "\n</g>\n</svg>\n"
@@ -102,7 +103,7 @@ def svg(h, label, body):
 
 
 def pull_request():
-    h = 630
+    h = 650
     b = lanes(
         h,
         [
@@ -135,45 +136,43 @@ def pull_request():
     b += edge("m", "M500 486V520")
     b += legend(605)
     return svg(
-        h, "Regular pull request: process, actors and automatic or manual steps.", b
+        800,
+        h,
+        "Regular pull request: process, actors and automatic or manual steps.",
+        b,
     )
 
 
 def release():
-    h = 890
+    h = 660
     b = lanes(
         h,
         [
-            ("Release developer", "maintainer or contributor"),
+            ("Maintainer", "the only one to release"),
             ("CI: release pull request", ""),
-            ("Maintainer", ""),
             ("CI: publication", ""),
         ],
     )
     b += box(15, 60, "check_new_version.sh", "all checks, locally")
     b += box(15, 150, "set_new_version.sh", "branch, version, commit, PR")
-    b += box(215, 240, "Full checks", "+ gmsh, MFront, cargo package")
+    b += box(215, 240, "Checks and packages", "in parallel, nothing published")
     b += box(15, 330, "Fix", "through a regular PR")
-    b += box(215, 330, "Build the packages", "sdist, Linux, Windows, macOS")
-    b += box(415, 420, "Approve")
-    b += box(215, 510, "Merge", "branch up to date with master")
-    b += box(215, 600, "Tag", "vX.Y.Z on the merged commit")
-    b += box(615, 690, "Rebuild the packages", "from the tag")
-    b += box(615, 780, "Publish", "crates.io, PyPI, then GitHub")
+    b += box(215, 330, "Merge", "branch up to date with master")
+    b += box(215, 420, "Tag", "vX.Y.Z on the merged commit")
+    b += box(415, 510, "Publish", "the packages built above")
     b += edge("m", "M100 116V150", "all green", (108, 138), "start")
     b += edge("a", "M185 178H300V240", "push", (242, 172))
     b += edge("m", "M215 268H130V330", "red", (172, 262))
     b += edge("m", "M70 330V206", "run again", (62, 272), "end")
-    b += edge("a", "M300 296V330", "green", (308, 317), "start")
-    b += edge("a", "M300 386V510", "from maintainer's account", (308, 496), "start")
-    b += edge("a", "M385 358H500V420", "from other account", (442, 352))
-    b += edge("m", "M500 476V538H385", "approval", (442, 532))
-    b += edge("a", "M300 566V600")
-    b += edge("a", "M300 656V718H615", "calls the publication", (458, 712))
-    b += edge("a", "M700 746V780")
-    b += legend(865)
+    b += edge("a", "M300 296V330", "green, not a draft", (308, 317), "start")
+    b += edge("a", "M300 386V420")
+    b += edge("a", "M385 448H500V510", "calls the publication", (442, 442))
+    b += legend(605)
     return svg(
-        h, "Release pull request: process, actors and automatic or manual steps.", b
+        600,
+        h,
+        "Release pull request: process, actors and automatic or manual steps.",
+        b,
     )
 
 
