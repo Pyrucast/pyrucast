@@ -87,7 +87,7 @@ def legend(y):
         text(
             76,
             y + 24,
-            "manual: the maintainer, or an agent the maintainer starts",
+            "manual: someone starts the step",
             anchor="start",
         ),
     ]
@@ -107,14 +107,14 @@ def pull_request():
     b = lanes(
         h,
         [
-            ("Developer", "maintainer, contributor, agents"),
+            ("Developer", ""),
             ("CI", ""),
-            ("Opus reviewer", "fresh session"),
+            ("Reviewer", ""),
             ("Maintainer", ""),
         ],
     )
     b += box(15, 60, "Open the pull request", "code, tests, docs, issue")
-    b += box(215, 150, "Check the branch", "check_all")
+    b += box(215, 150, "Check the branch")
     b += box(415, 240, "Review", "issue + diff, repository rules")
     b += box(615, 240, "Decide", "after 2 round trips")
     b += box(15, 330, "Fix", "new commits")
@@ -127,10 +127,10 @@ def pull_request():
     b += edge("m", "M385 178H500V240", "green", (442, 172))
     b += edge("m", "M415 285H360V358H185", "changes requested", (272, 352))
     b += edge("m", "M585 268H615")
+    b += edge("m", "M500 296V430", "from the maintainer,|accepted", (492, 392), "end")
     b += edge(
-        "m", "M500 296V430", "from maintainer's account,|accepted", (492, 392), "end"
+        "m", "M540 296V400H700V430", "from another developer,|accepted", (620, 381)
     )
-    b += edge("m", "M540 296V400H700V430", "from other account,|accepted", (620, 381))
     b += edge("m", "M700 296V400", "decided", (708, 352), "start", head=False)
     b += edge("m", "M615 458H585")
     b += edge("m", "M500 486V520")
@@ -148,25 +148,25 @@ def release():
     b = lanes(
         h,
         [
-            ("Maintainer", "the only one to release"),
+            ("Maintainer", ""),
             ("CI: release pull request", ""),
             ("CI: publication", ""),
         ],
     )
-    b += box(15, 60, "check_new_version.sh", "all checks, locally")
-    b += box(15, 150, "set_new_version.sh", "branch, version, commit, PR")
-    b += box(215, 240, "Checks and packages", "check-release, crate, sdist, wheels")
+    b += box(15, 60, "Run all the checks")
+    b += box(15, 150, "Open the release", "new version number")
+    b += box(215, 240, "Check and build", "full checks, packages")
     b += box(15, 330, "Fix", "through a regular PR")
     b += box(215, 330, "Merge", "branch up to date with master")
-    b += box(215, 420, "Tag", "vX.Y.Z on the merged commit")
-    b += box(415, 510, "Publish", "crates.io, PyPI, then GitHub")
+    b += box(215, 420, "Tag", "the merged commit")
+    b += box(415, 510, "Publish")
     b += edge("m", "M100 116V150", "all green", (108, 138), "start")
     b += edge("a", "M185 178H300V240", "push", (242, 172))
     b += edge("m", "M215 268H130V330", "red", (172, 262))
     b += edge("m", "M70 330V206", "run again", (62, 272), "end")
     b += edge("a", "M300 296V330", "green, not a draft", (308, 317), "start")
     b += edge("a", "M300 386V420")
-    b += edge("a", "M385 448H500V510", "calls the publication", (442, 442))
+    b += edge("a", "M385 448H500V510", "publication", (442, 442))
     b += legend(605)
     return svg(
         600,

@@ -16,7 +16,8 @@
 # account, the CI then merges, tags and publishes (process/README.md).
 #
 # A draft is closed after the dry run, never turned into a ready pull request:
-# the CI does not run again on that change.
+# the CI does not run again on that change. Delete the branch of a closed release
+# pull request, here and on GitHub, before opening the same version again.
 
 set -euo pipefail
 
