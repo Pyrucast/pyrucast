@@ -400,21 +400,22 @@ pub fn section_strains(phi: f64, l: f64, d: &[f64; 4], xi: f64) -> (f64, f64) {
 /// assert!(beam::bending_b(0.0, 2.0, 0.3)[1].iter().all(|v| v.abs() < 1e-15));
 /// ```
 pub fn bending_b(phi: f64, l: f64, xi: f64) -> [[f64; 4]; 2] {
-    let dd = 1.0 / (1.0 + phi);
+    // The same 1/(1+Φ) the shape functions carry.
+    let d = 1.0 / (1.0 + phi);
     // ∂N_θ/∂ξ — the curvature is its physical derivative, `κ = (1/L)·∂N_θ/∂ξ`.
     let dn_t = [
-        dd * (6.0 / l) * (2.0 * xi - 1.0),
-        dd * (6.0 * xi - (4.0 + phi)),
-        dd * (6.0 / l) * (1.0 - 2.0 * xi),
-        dd * (6.0 * xi - (2.0 - phi)),
+        d * (6.0 / l) * (2.0 * xi - 1.0),
+        d * (6.0 * xi - (4.0 + phi)),
+        d * (6.0 / l) * (1.0 - 2.0 * xi),
+        d * (6.0 * xi - (2.0 - phi)),
     ];
     // ∂N_w/∂ξ, for `γ = (1/L)·∂N_w/∂ξ − N_θ`.
     let x2 = xi * xi;
     let dn_w = [
-        dd * (6.0 * x2 - 6.0 * xi - phi),
-        dd * l * (3.0 * x2 - (4.0 + phi) * xi + 1.0 + phi / 2.0),
-        dd * (-6.0 * x2 + 6.0 * xi + phi),
-        dd * l * (3.0 * x2 - (2.0 - phi) * xi - phi / 2.0),
+        d * (6.0 * x2 - 6.0 * xi - phi),
+        d * l * (3.0 * x2 - (4.0 + phi) * xi + 1.0 + phi / 2.0),
+        d * (-6.0 * x2 + 6.0 * xi + phi),
+        d * l * (3.0 * x2 - (2.0 - phi) * xi - phi / 2.0),
     ];
     let (_, n_t) = shape_functions(phi, l, xi);
     let mut b = [[0.0_f64; 4]; 2];
@@ -617,8 +618,10 @@ fn plane_rows(
 /// shear compliance, one entry per bending plane otherwise.
 ///
 /// No validation and no allocation: this runs at every Gauss point of every
-/// cell, and the caller resolved the layout once for the zone.
-pub(crate) fn internal_force_into(
+/// cell, and the caller resolved the layout once for the zone. The length
+/// guard lives in [`internal_force_element`](SubModelKind::internal_force_element),
+/// above the Gauss loop.
+fn internal_force_into(
     model: BeamModel,
     geom: &CellGeom,
     stress: &SubElementField,
@@ -700,10 +703,10 @@ fn normalize(a: [f64; 3]) -> [f64; 3] {
 /// pointing along `d`: `x'` along the beam, `y'`/`z'` from an automatic
 /// global-Z reference (global Y for a member within a thousandth of vertical).
 ///
-/// The same convention as the [`frame3d`](crate::models::frame3d) stiffness
-/// kernel, so strains, forces and stiffness share one orientation — which is
-/// what makes `∫ Bᵀσ` and `K·u` comparable at all.
-fn local_axes(d: [f64; 3]) -> [[f64; 3]; 3] {
+/// The [`frame3d`](crate::models::frame3d) kernels share this copy, so
+/// strains, forces and stiffness share one orientation — which is what makes
+/// `∫ Bᵀσ` and `K·u` comparable at all.
+pub(crate) fn local_axes(d: [f64; 3]) -> [[f64; 3]; 3] {
     let x = normalize(d);
     let z_ref = if x[2].abs() > 0.999 {
         [0.0, 1.0, 0.0]
@@ -1336,7 +1339,7 @@ mod tests {
         let l = 1.7;
         for k in 0..=10 {
             let xi = k as f64 / 10.0;
-            let (n_w, n_t) = shape_functions(0.0, l, xi);
+            let (_, n_t) = shape_functions(0.0, l, xi);
             // d(N_w)/dx by a central difference, against N_θ.
             let h = 1e-6;
             let (plus, _) = shape_functions(0.0, l, xi + h);
@@ -1350,7 +1353,6 @@ mod tests {
                     n_t[i]
                 );
             }
-            let _ = n_w;
         }
     }
 
@@ -1493,8 +1495,8 @@ mod tests {
             assert!(gamma.abs() < 1e-12, "shear-free γ = {gamma}");
             // κ against a central difference of the deflection interpolation.
             let h = 1e-4;
-            let w_of = |x: f64| -> f64 {
-                let (n_w, _) = shape_functions(0.0, l, x);
+            let w_of = |xi: f64| -> f64 {
+                let (n_w, _) = shape_functions(0.0, l, xi);
                 (0..4).map(|i| n_w[i] * d[i]).sum()
             };
             let fd = (w_of(xi + h) - 2.0 * w_of(xi) + w_of(xi - h)) / (h * h * l * l);
@@ -1554,9 +1556,11 @@ mod tests {
     /// The exact element combines the bending and shear compliances **in
     /// series** — bend the member and shear it, and the two give way one after
     /// the other. That is the physical content of the `Φ` correction, and it
-    /// holds in every configuration.
+    /// holds in every configuration. What is asserted is the **direct**
+    /// stiffness `K[w, w]`, not a tip stiffness: the tip of a cantilever
+    /// condenses the rotations out, and this entry does not.
     #[test]
-    fn the_tip_stiffness_is_the_two_compliances_in_series() {
+    fn the_direct_stiffness_is_the_two_compliances_in_series() {
         let l = 2.0;
         let (e, i, g, a_s) = (3.0, 2.0, 5.0, 2.0);
         let (ei, gas) = (e * i, g * a_s);
