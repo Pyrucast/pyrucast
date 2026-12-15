@@ -591,21 +591,22 @@ de release.
 
 L'outillage de macros bouge bien plus lentement que la bibliothèque, et sa
 version est délibérément décorrélée de la sienne : le publier à chaque version
-n'aurait aucun sens. Il se publie donc à la main, à chaque fois qu'il change :
+n'aurait aucun sens. Il se publie donc à la main, à chaque fois qu'il change.
+Le nouveau numéro passe d'abord par une PR ordinaire, qui l'écrit des deux
+côtés : dans `macros/Cargo.toml` et dans la dépendance de `Cargo.toml`. Une fois
+cette PR fusionnée, depuis `master` à jour :
 
 ```bash
-bash script/publish_macros.sh          # publie la version courante
-bash script/publish_macros.sh 0.1.1    # la passe à 0.1.1, puis publie
+bash script/publish_macros.sh
 ```
 
 Le script vérifie la crate seule (format, clippy `-D warnings`, tests, rustdoc)
 puis son **consommateur** — une macro procédurale ne prouve rien tant qu'un
 appelant ne l'a pas expansée —, empaquette, fait un `--dry-run`, et ne publie
-qu'après confirmation. Avec un numéro, il le reporte des deux côtés : dans
-`macros/Cargo.toml` et dans la dépendance de `Cargo.toml`, qui ne peuvent pas
-diverger sans que la publication cesse de débloquer quoi que ce soit. Il attend
-enfin que l'index serve la version, faute de quoi le `cargo package` suivant
-échouerait sur le même `no matching package`.
+qu'après confirmation. Il ne modifie aucun fichier, et s'arrête si les deux
+numéros diffèrent : la publication ne débloquerait rien. Il attend enfin que
+l'index serve la version, faute de quoi le `cargo package` suivant échouerait
+sur le même `no matching package`.
 
 ### On construit tout avant de publier
 
