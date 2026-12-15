@@ -13,8 +13,8 @@ cd "$(dirname "$0")/.."
 . ./.venv/bin/activate
 python -m pip install --quiet --upgrade maturin
 
-# fontconfig est ouvert à l'exécution au lieu d'être lié : compiler la visu ne
-# demande ni pkg-config ni paquet de développement.
+# fontconfig is opened at run time instead of linked: building the visualization
+# needs neither pkg-config nor a development package.
 export RUST_FONTCONFIG_DLOPEN=1
 
 # Compile + installe l'extension, puis régénère le stub .pyi.

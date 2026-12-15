@@ -24,10 +24,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-draft=()
+draft=""
 case "${1:-}" in
     "") ;;
-    --draft) draft=(--draft) ;;
+    --draft) draft=yes ;;
     *) echo "usage: $0 [--draft]" >&2; exit 2 ;;
 esac
 
@@ -83,6 +83,6 @@ step "Commit, push and pull request"
 git add Cargo.toml
 git commit -m "chore: version $new_version"
 git push --set-upstream origin "$release"
-gh pr create "${draft[@]}" --base master --head "$release" \
+gh pr create ${draft:+--draft} --base master --head "$release" \
     --title "chore: version $new_version" \
     --body "Release pull request of v$new_version (process/README.md)."
