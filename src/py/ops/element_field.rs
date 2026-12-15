@@ -674,7 +674,7 @@ pub fn cell_integral(
 /// - `fespace`: the FE space of the beam, on SEG2 cells.
 /// - `material`: the material field. It is required: the element's
 ///   interpolation depends on `Φ = 12EI/(G·A_s·L²)`. A material without shear
-///   constants — a Bernoulli beam's — means `Φ = 0`, so one operator serves both
+///   area — a Bernoulli beam's — means `Φ = 0`, so one operator serves both
 ///   theories.
 ///
 /// # Returns
@@ -683,7 +683,9 @@ pub fn cell_integral(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if the cells of `fespace` are not SEG2.
+/// `RuntimeError` if the cells of `fespace` are not SEG2, if a cell has zero
+/// length, or if a shear stiffness `G·A_s` is not positive — a zero area would
+/// read as « no shear », the opposite physics.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn beam_deformation(

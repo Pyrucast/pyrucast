@@ -6512,7 +6512,7 @@ def beam_deformation(field: NodeField, fespace: FiniteElementSpace, material: El
     - `fespace`: the FE space of the beam, on SEG2 cells.
     - `material`: the material field. It is required: the element's
       interpolation depends on `Φ = 12EI/(G·A_s·L²)`. A material without shear
-      constants — a Bernoulli beam's — means `Φ = 0`, so one operator serves both
+      area — a Bernoulli beam's — means `Φ = 0`, so one operator serves both
       theories.
     
     # Returns
@@ -6521,7 +6521,9 @@ def beam_deformation(field: NodeField, fespace: FiniteElementSpace, material: El
     
     # Raises
     
-    `RuntimeError` if the cells of `fespace` are not SEG2.
+    `RuntimeError` if the cells of `fespace` are not SEG2, if a cell has zero
+    length, or if a shear stiffness `G·A_s` is not positive — a zero area would
+    read as « no shear », the opposite physics.
     """
 
 def bernoulli(fespace: FiniteElementSpace) -> Model:
