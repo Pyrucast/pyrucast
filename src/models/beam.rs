@@ -429,7 +429,10 @@ pub fn bending_b(phi: f64, l: f64, xi: f64) -> [[f64; 4]; 2] {
 }
 
 /// `Φ = 12EI/(G·A_s·L²)`, the ratio the whole element hangs on. `gas = None`
-/// means no shear compliance.
+/// means no shear compliance — and it is the **only** way to get `Φ = 0`:
+/// a non-positive `gas` is refused upstream ([`shear_gas`]), and computed as
+/// written here it would answer with an infinity, not with the no-shear
+/// value.
 ///
 /// ```
 /// # use pyrucast::models::beam::{self, BeamModel};
@@ -438,11 +441,13 @@ pub fn bending_b(phi: f64, l: f64, xi: f64) -> [[f64; 4]; 2] {
 /// assert!((beam::phi(1.0, Some(3.0), 2.0) - 1.0).abs() < 1e-12);
 /// // It fades as the beam lengthens: the thin theory is the limit.
 /// assert!(beam::phi(1.0, Some(3.0), 100.0) < 1e-3);
+/// // Only `None` gives zero: a zero area computes as written.
+/// assert!(beam::phi(1.0, Some(0.0), 2.0).is_infinite());
 /// ```
 pub fn phi(ei: f64, gas: Option<f64>, l: f64) -> f64 {
     match gas {
-        Some(g) if g.abs() > f64::MIN_POSITIVE => 12.0 * ei / (g * l * l),
-        _ => 0.0,
+        Some(g) => 12.0 * ei / (g * l * l),
+        None => 0.0,
     }
 }
 
@@ -661,15 +666,15 @@ pub(crate) fn span(xa: &[f64], xb: &[f64]) -> f64 {
         .sqrt()
 }
 
-/// The 1-D configuration's span, guarded: the bending and mass kernels divide
-/// by `l`, and two coincident nodes would answer with `NaN` rather than an
-/// error.
-fn span1d(geom: &CellGeom, label: &str) -> Result<f64> {
-    let l = (geom.node_coord(1)[0] - geom.node_coord(0)[0]).abs();
+/// The span of one cell, guarded: every kernel that divides by the length
+/// goes through here, so a cell of zero length gets the same error
+/// everywhere instead of a `NaN`. Works in the three dimensions — `span` is
+/// the distance, whatever the coordinates carry.
+pub(crate) fn guarded_span(xa: &[f64], xb: &[f64], cell: usize, label: &str) -> Result<f64> {
+    let l = span(xa, xb);
     if l <= f64::EPSILON {
         return Err(PyrucastError::Message(format!(
-            "{label}: cell {} has zero length",
-            geom.cell
+            "{label}: cell {cell} has zero length"
         )));
     }
     Ok(l)
@@ -965,7 +970,12 @@ impl SubModelKind for Beam {
         match self.model {
             // [E, I] (+ G, A_s), on `[w_A, θ_A, w_B, θ_B]`.
             BeamModel::Planar1d => {
-                let l = span1d(geom, self.label())?;
+                let l = guarded_span(
+                    &geom.node_coord(0),
+                    &geom.node_coord(1),
+                    geom.cell,
+                    self.label(),
+                )?;
                 let block = bending_4x4(m(0) * m(1), gas(2, 3, "A_s")?, l);
                 for (out, v) in ke.iter_mut().zip(block.as_flattened()) {
                     *out += v;
@@ -1032,7 +1042,12 @@ impl SubModelKind for Beam {
             // inertia on `[w_A, θ_A, w_B, θ_B]`.
             BeamModel::Planar1d => {
                 let a = optional(row, lay, 0, "A", self.label())?;
-                let l = span1d(geom, self.label())?;
+                let l = guarded_span(
+                    &geom.node_coord(0),
+                    &geom.node_coord(1),
+                    geom.cell,
+                    self.label(),
+                )?;
                 let block = mass_4x4(rho * a, rho * m(1), m(0) * m(1), gas(2, 3, "A_s")?, l);
                 for (out, v) in ke.iter_mut().zip(block.as_flattened()) {
                     *out += v;
@@ -1110,14 +1125,17 @@ impl SubModelKind for Beam {
         fe: &mut [f64],
     ) -> Result<()> {
         let forces = self.section_count();
-        internal_force_into(
-            self.model,
-            &cells[0].geom,
-            stress,
-            &lay[..forces],
-            &lay[forces..],
-            fe,
-        );
+        // The guard sits here, once per cell and before the Gauss loop:
+        // `b_into` divides by the span, and a zero-length cell would write
+        // `NaN` into every force rather than error.
+        let geom = &cells[0].geom;
+        guarded_span(
+            &geom.node_coord(0),
+            &geom.node_coord(1),
+            geom.cell,
+            self.label(),
+        )?;
+        internal_force_into(self.model, geom, stress, &lay[..forces], &lay[forces..], fe);
         Ok(())
     }
 }

@@ -194,15 +194,9 @@ pub(crate) fn beam_deformation_zone(
             d[dofs.len() + k] = view.value(ids[1], c)?;
         }
         // `Φ` too is a fact of the cell: it depends on the material and the
-        // span, neither of which moves between Gauss points. The span is
-        // guarded: `b_into` divides by it, and two coincident nodes would
-        // answer with `NaN` rather than an error.
-        let l = crate::models::beam::span(xa, xb);
-        if l <= f64::EPSILON {
-            return Err(PyrucastError::Message(format!(
-                "beam_deformation: cell {cell} has zero length"
-            )));
-        }
+        // span, neither of which moves between Gauss points. The span goes
+        // through the shared guard: `b_into` divides by it.
+        let l = crate::models::beam::guarded_span(&xa, &xb, cell, "beam_deformation")?;
         let mut phi = [0.0_f64; 2];
         for (plane, slot) in slots.iter().enumerate() {
             phi[plane] = slot.phi(row, l)?;
