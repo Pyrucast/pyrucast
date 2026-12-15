@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Lois MFront — les tests qui compilent une loi avec `mfront`.
 #
-# Ce bloc n'appartient pas à `check_all` : un développeur qui ne touche pas à
-# cette interface n'a pas à installer TFEL. Il est appelé quand on y touche,
-# et par le job `check-release` de `release.yml`.
+# This block is not part of `check_all`: a developer who does not touch this
+# interface does not have to install TFEL. It is run when the interface is
+# touched, and by the `check-release` job of `release.yml`.
 #
 # `mfront` doit être dans le PATH et ses bibliothèques trouvables (sous Linux,
 # LD_LIBRARY_PATH si TFEL n'est pas installé dans un répertoire du système).

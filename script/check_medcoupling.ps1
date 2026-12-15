@@ -2,9 +2,9 @@
 #
 # Lancer :   .\script\check_medcoupling.ps1
 #
-# Ce bloc n'appartient pas a `check_all` : un developpeur qui ne touche pas a
-# cette interface n'a pas a installer medcoupling. Il est appele quand on y touche,
-# et par le job `check-release` de `release.yml`.
+# This block is not part of `check_all`: a developer who does not touch this
+# interface does not have to install medcoupling. It is run when the interface is
+# touched, and by the `check-release` job of `release.yml`.
 #
 # Il ne recompile pas l'extension : `check_python.ps1` s'en charge.
 

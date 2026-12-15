@@ -6,8 +6,8 @@ name: Check
 # `release.yml` calls this same workflow with `release: true`, which adds gmsh,
 # medcoupling, MFront and clippy: the checks are written once.
 #
-# The push trigger on master only refreshes the caches: a branch can read its
-# own cache and master's, nothing else.
+# The push trigger on master runs the checks again after each merge, to refresh
+# the caches: a branch can read its own cache and master's, nothing else.
 
 on:
   pull_request:

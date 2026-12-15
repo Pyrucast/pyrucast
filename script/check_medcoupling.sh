@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Interface medcoupling — les tests qui exigent le module medcoupling installé.
 #
-# Ce bloc n'appartient pas à `check_all` : un développeur qui ne touche pas à
-# cette interface n'a pas à installer medcoupling. Il est appelé quand on y touche,
-# et par le job `check-release` de `release.yml`.
+# This block is not part of `check_all`: a developer who does not touch this
+# interface does not have to install medcoupling. It is run when the interface is
+# touched, and by the `check-release` job of `release.yml`.
 #
 # Il ne recompile pas l'extension : `check_python.sh` s'en charge.
 
