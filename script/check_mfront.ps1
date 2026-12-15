@@ -4,7 +4,7 @@
 #
 # Ce bloc n'appartient pas a `check_all` : un developpeur qui ne touche pas a
 # cette interface n'a pas a installer TFEL. Il est appele quand on y touche,
-# et par le job `verify` de `release.yml`.
+# et par le job `check` de `ci.yml` sur une PR de release.
 #
 # `mfront` et les bibliotheques de TFEL doivent etre dans le PATH.
 #

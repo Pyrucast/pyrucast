@@ -53,7 +53,7 @@ extend-exclude = ["python/pyrucast/_pyrucast/__init__.pyi"]
 
 [tool.ruff.lint]
 # ruff's default rules for the version CI pins (0.16.4, see
-# .github/workflows/release.yml); `ruff check` runs in script/check_format.sh.
+# .github/workflows/ci.yml); `ruff check` runs in script/check_format.sh.
 
 [tool.ruff.lint.per-file-ignores]
 # The book's examples come from these files, and an example shows its own
