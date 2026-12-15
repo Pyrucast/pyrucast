@@ -24,7 +24,7 @@
 //! mesh. What remains is what is genuinely two-dimensional: the local closed
 //! forms and the rotation that carries them to the global axes.
 
-use crate::error::{PyrucastError, Result};
+use crate::error::Result;
 use crate::models::CellGeom;
 
 /// Local 6×6 frame stiffness (DOFs `[u'_A, w'_A, θ_A, u'_B, w'_B, θ_B]`) from
@@ -196,20 +196,13 @@ fn local_geometric(n: f64, l: f64) -> [[f64; 6]; 6] {
     k
 }
 
-/// Length + direction cosines of one frame `SEG2` cell.
+/// Length + direction cosines of one frame `SEG2` cell, through the beam's
+/// shared length guard.
 fn cell_frame(geom: &CellGeom) -> Result<(f64, f64, f64)> {
     let xa = geom.node_coord(0);
     let xb = geom.node_coord(1);
     let (dx, dy) = (xb[0] - xa[0], xb[1] - xa[1]);
-    let l = (dx * dx + dy * dy).sqrt();
-    // The `Result` guarded emptiness: we divided by `l` without testing it, and a
-    // degenerate cell returned `Ok(NaN, NaN, NaN)`. Now it guards.
-    if l <= f64::EPSILON {
-        return Err(PyrucastError::Message(format!(
-            "Frame: cell {} has zero length",
-            geom.cell
-        )));
-    }
+    let l = crate::models::beam::guarded_span(xa, xb, geom.cell, "Frame")?;
     Ok((l, dx / l, dy / l))
 }
 
