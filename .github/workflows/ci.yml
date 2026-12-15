@@ -310,7 +310,6 @@ jobs:
   crates-io:
     needs: [check-version, merge-tag]
     runs-on: ubuntu-latest
-    environment: crates-io
     steps:
       - uses: actions/checkout@v7
         with:
