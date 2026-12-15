@@ -9,11 +9,10 @@
 # l'a montre - `cargo clippy --fix` lance sur le jeu par defaut avait laisse
 # intacts les `if` imbriques de `src/viz/`, que la quatrieme passe a rattrapes.
 #
-# Ce bloc n'appartient pas a `check_all` : il coute trop cher pour la boucle
-# quotidienne, qui ne garde que la premiere passe (`check_rust.ps1`). Il est
-# appele aux deux moments ou l'on prepare une version -
-# `check_new_version.sh` en local, et le job `check-release` de
-# `release.yml`.
+# This block is not part of `check_all`: it costs too much for the daily loop,
+# which keeps only the first pass (`check_rust.ps1`). It is run when a version
+# is prepared: by `check_new_version.sh` locally, and by the `check-release`
+# job of `release.yml`.
 Step "cargo clippy (defaut) -D warnings" `
     { cargo clippy --workspace --all-targets -- -D warnings }
 Step "cargo clippy --features viz -D warnings" `

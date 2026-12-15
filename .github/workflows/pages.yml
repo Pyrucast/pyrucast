@@ -41,10 +41,9 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Installer mdBook et mdbook-mermaid
-        # `mdbook-mermaid` manquait ici, et son absence n'est qu'un
-        # avertissement : le book se publiait avec son diagramme laissé sous
-        # forme de bloc de code brut. Versions épinglées comme dans
-        # check.yml, où le commentaire explique pourquoi elles vont ensemble.
+        # Without `mdbook-mermaid`, mdBook only warns and publishes the diagram
+        # as a raw code block. The versions are pinned as in check.yml, whose
+        # comment explains why they go together.
         env:
           MDBOOK_VERSION: '0.5.4'
           MDBOOK_MERMAID_VERSION: '0.17.1'
