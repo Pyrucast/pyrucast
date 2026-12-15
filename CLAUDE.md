@@ -12,9 +12,11 @@ Rust finite-element library with Python bindings (maturin, mixed layout, abi3-py
 - A suite is run ONCE, output to a file, then analysed.
 
 ## Git
-- One commit per major step.
-- Never amend. Never push.
-- Exploratory work goes on a dedicated branch, created before the first edit.
+Process: `process/README.md`.
+- Every change goes on a dedicated branch, created before the first edit.
+- One commit per major step. Never amend.
+- Never push to `master`: push your branch and open a pull request linked to its issue (two lines in the description for a small fix).
+- Never merge a pull request unless you are its reviewer.
 
 ## Language and docs
 - Code, docstrings, comments and `.md` files: English. `book/` only: French.
