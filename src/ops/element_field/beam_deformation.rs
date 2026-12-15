@@ -195,7 +195,7 @@ pub(crate) fn beam_deformation_zone(
         // `Φ` too is a fact of the cell: it depends on the material and the
         // span, neither of which moves between Gauss points. The span goes
         // through the shared guard: `b_into` divides by it.
-        let l = crate::models::beam::guarded_span(&xa, &xb, cell, "beam_deformation")?;
+        let l = crate::models::beam::guarded_span(xa, xb, cell, "beam_deformation")?;
         let mut phi = [0.0_f64; 2];
         for (plane, slot) in slots.iter().enumerate() {
             phi[plane] = slot.phi(row, l)?;
