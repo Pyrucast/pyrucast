@@ -971,8 +971,8 @@ impl SubModelKind for Beam {
             // [E, I] (+ G, A_s), on `[w_A, θ_A, w_B, θ_B]`.
             BeamModel::Planar1d => {
                 let l = guarded_span(
-                    &geom.node_coord(0),
-                    &geom.node_coord(1),
+                    geom.node_coord(0),
+                    geom.node_coord(1),
                     geom.cell,
                     self.label(),
                 )?;
@@ -1043,8 +1043,8 @@ impl SubModelKind for Beam {
             BeamModel::Planar1d => {
                 let a = optional(row, lay, 0, "A", self.label())?;
                 let l = guarded_span(
-                    &geom.node_coord(0),
-                    &geom.node_coord(1),
+                    geom.node_coord(0),
+                    geom.node_coord(1),
                     geom.cell,
                     self.label(),
                 )?;
@@ -1130,8 +1130,8 @@ impl SubModelKind for Beam {
         // `NaN` into every force rather than error.
         let geom = &cells[0].geom;
         guarded_span(
-            &geom.node_coord(0),
-            &geom.node_coord(1),
+            geom.node_coord(0),
+            geom.node_coord(1),
             geom.cell,
             self.label(),
         )?;
