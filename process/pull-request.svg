@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 630" width="800" height="630" role="img" aria-label="Regular pull request: process, actors and automatic or manual steps.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 650" width="800" height="650" role="img" aria-label="Regular pull request: process, actors and automatic or manual steps.">
 <defs>
 <marker id="ka" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0d7680"/></marker>
 <marker id="km" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#990f3d"/></marker>
 </defs>
 <g font-family="Helvetica Neue, Arial, sans-serif">
-<rect x="0" y="0" width="800" height="630" fill="#fff8f5"/>
-<rect fill="#f7d3ca" x="0" y="0" width="200" height="630"/>
-<rect fill="#f7d3ca" x="400" y="0" width="200" height="630"/>
+<rect x="0" y="0" width="800" height="650" fill="#fff8f5"/>
+<rect fill="#f7d3ca" x="0" y="0" width="200" height="650"/>
+<rect fill="#f7d3ca" x="400" y="0" width="200" height="650"/>
 <text font-size="13" font-weight="800" fill="#1a1817" x="100" y="22" text-anchor="middle">Developer</text>
 <text font-size="11" fill="#5b4f4a" x="100" y="38" text-anchor="middle">maintainer, contributor, agents</text>
 <text font-size="13" font-weight="800" fill="#1a1817" x="300" y="22" text-anchor="middle">CI</text>
@@ -58,7 +58,7 @@
 <path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M500 486V520" marker-end="url(#km)"/>
 <path fill="none" stroke="#0d7680" stroke-width="2" d="M20 605H66" marker-end="url(#ka)"/>
 <text font-size="11" fill="#5b4f4a" x="76" y="609" text-anchor="start">automatic: the CI starts by itself</text>
-<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M300 605H346" marker-end="url(#km)"/>
-<text font-size="11" fill="#5b4f4a" x="356" y="609" text-anchor="start">manual: the maintainer, or an agent the maintainer starts</text>
+<path fill="none" stroke="#990f3d" stroke-width="2" stroke-dasharray="6 4" d="M20 625H66" marker-end="url(#km)"/>
+<text font-size="11" fill="#5b4f4a" x="76" y="629" text-anchor="start">manual: the maintainer, or an agent the maintainer starts</text>
 </g>
 </svg>
