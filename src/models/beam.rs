@@ -1455,6 +1455,13 @@ mod tests {
         }
         // …and it genuinely varies, so "linear" is not "constant".
         assert!((sample[0].0 - sample[10].0).abs() > 1e-6);
+        // …and the shear is genuinely there: a zero `γ` at every sample would
+        // satisfy every assertion above while proving nothing about shear.
+        assert!(
+            sample[0].1.abs() > 1e-6,
+            "γ = {} — the test would pass with no shear at all",
+            sample[0].1
+        );
     }
 
     /// Without shear compliance the curvature is the second derivative of the
