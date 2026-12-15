@@ -58,8 +58,6 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-        with:
-          key: check
 
       # `requires-python = ">=3.11"`: the job's venv must meet it.
       - uses: actions/setup-python@v7
