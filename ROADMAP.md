@@ -111,9 +111,9 @@ tangents all confronted with a finite difference of the internal forces),
 `Damage` (**law as an attribute** too: scalar Mazars, two-variable Damage TC —
 the only one that gives its stiffness back to a crack that closes again — and
 orthotropic SiC/SiC, whose damage directions are the weaving frame reused from
-elastic orthotropy), `Timoshenko`,
-`Frame` (2-D frame), `Frame3d`, `Bernoulli` (beam without transverse shear, 1-D
-/ plane / spatial, exact at the nodes through Hermite interpolation),
+elastic orthotropy), `Beam` (**the theory as an attribute**: exact
+Timoshenko with shear, or Bernoulli without transverse shear; the
+configuration — 1-D / plane / spatial — read from the mesh),
 `Shell` (**formulation as an attribute**: Reissner-Mindlin with under-integrated
 shear against locking, or discrete Kirchhoff DKT/DKQ which has no shear to lock;
 six DOF per node, drilling tied to the membrane rotation, membrane and drilling

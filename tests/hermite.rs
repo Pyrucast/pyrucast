@@ -1,7 +1,7 @@
 //! The cubic Hermite family, checked against the one thing that can falsify it:
 //! the Euler-Bernoulli stiffness matrix.
 //!
-//! `src/models/bernoulli.rs` carries that matrix as a **closed form** — twelve
+//! `closed_form` below carries that matrix as a **closed form** — twelve
 //! numbers written by hand from the classical derivation. It is therefore an
 //! oracle that owes nothing to this basis, and integrating
 //!

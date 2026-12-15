@@ -37,11 +37,15 @@
 //! | material 3-D | `E, A, I_y, I_z, J, G` | `+ A_sy, A_sz` |
 //! | section forces | `M` / `N, M` / `N, M_y, M_z, T` | `+ V` (`V_y, V_z` in 3-D) and `Φ` |
 //!
-//! Bernoulli is **not** reached by a shear area of infinity: in floating point
-//! the shear term would then dominate the stiffness by many orders of magnitude
-//! and the bending response drown in it — shear locking, arrived at from the
-//! other side. Without shear, the kernels receive no shear compliance at all
-//! (`None`), and `Φ = 0` exactly.
+//! Bernoulli is **not** a Timoshenko element reached by a huge shear area —
+//! it does not need to be: the kernels are closed in `Φ`, and as `G·A_s`
+//! grows the exact element converges to the Bernoulli matrix term by term,
+//! without locking from either side (`a_stiff_shear_converges_to_the_shear_free_matrix`
+//! measures the convergence). The separate theory buys what a huge area cannot:
+//! no shear constants to declare (in 3-D `G` stays, for the torsion), and the
+//! tabulated Hermite basis instead of the material-dependent `MODEL_EMBEDDED`
+//! one. Without shear, the kernels receive no shear compliance at all (`None`),
+//! and `Φ = 0` exactly.
 //!
 //! The interpolation says how the beam interpolates; its own kernels, closed
 //! forms, read no basis. `HERMITE3` carries the cubic Hermite basis, the exact
@@ -1645,5 +1649,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn bernoulli(fespace) via SubModel::bernoulli;
-    python: "Euler-Bernoulli beam, without transverse shear, on SEG2 cells.\n\nPlane sections stay normal to the deflected axis. The configuration follows\nthe mesh: a 1-D `Coords` gives a pure-bending beam (unknowns `w`, `theta`;\nmaterial `E`, `I`), a 2-D one a plane frame (`u_x, u_y, r_z`; `+ A`), a 3-D\none a space frame (six unknowns; `+ I_y, I_z, J, G`). Read them back with\n`model.primal_vars()`.\n\nThe cubic Hermite basis makes the element **nodally exact** wherever the\ninterior carries no distributed load, so one element per member suffices for\na frame. Prefer `pyrucast.model.timoshenko` for a stocky member, where the\nshear compliance matters: reaching Bernoulli by making the shear area huge\nwould work in exact arithmetic and lock in floating point.\n\n# Parameters\n\n- `fespace`: the FE space, on SEG2 cells with the `HERMITE3` interpolation —\n  `FiniteElementSpace(mesh, interpolation=\"HERMITE3\")`. A Lagrange subspace\n  would carry a linear deflection, of zero curvature, and is refused.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if a cell is not SEG2, or for a subspace that is not\n`HERMITE3`."
+    python: "Euler-Bernoulli beam, without transverse shear, on SEG2 cells.\n\nPlane sections stay normal to the deflected axis. The configuration follows\nthe mesh: a 1-D `Coords` gives a pure-bending beam (unknowns `w`, `theta`;\nmaterial `E`, `I`), a 2-D one a plane frame (`u_x, u_y, r_z`; `+ A`), a 3-D\none a space frame (six unknowns; `+ I_y, I_z, J, G`). Read them back with\n`model.primal_vars()`.\n\nThe cubic Hermite basis makes the element **nodally exact** wherever the\ninterior carries no distributed load, so one element per member suffices for\na frame. Prefer `pyrucast.model.timoshenko` for a stocky member, where the\nshear compliance matters. The exact Timoshenko element converges to this one\nas the shear stiffness grows — no locking on the way — so Bernoulli is chosen\nfor what it does not ask: no shear constants to supply (in 3-D, `G` remains,\nfor the torsion), and a tabulable Hermite basis.\n\n# Parameters\n\n- `fespace`: the FE space, on SEG2 cells with the `HERMITE3` interpolation —\n  `FiniteElementSpace(mesh, interpolation=\"HERMITE3\")`. A Lagrange subspace\n  would carry a linear deflection, of zero curvature, and is refused.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if a cell is not SEG2, or for a subspace that is not\n`HERMITE3`."
 }

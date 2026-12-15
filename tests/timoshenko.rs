@@ -2,10 +2,11 @@
 //!
 //! A **slender** cantilever of length `L`, clamped at the left end
 //! (`w = θ = 0`), with a transverse tip load `P`. The analytical Timoshenko
-//! tip deflection is `w = P·L³/(3·E·I) + P·L/(G·A_s)` (bending + shear). With
-//! reduced integration of the shear term the linear element **does not lock**:
-//! refining the mesh converges to that value — a locking element would instead
-//! return a deflection orders of magnitude too small.
+//! tip deflection is `w = P·L³/(3·E·I) + P·L/(G·A_s)` (bending + shear). The
+//! element is the **exact** Timoshenko one — the closed form driven by
+//! `Φ = 12EI/(G·A_s·L²)` — so it does not lock: the mesh reproduces the
+//! analytical value, where a locking element would return a deflection orders
+//! of magnitude too small.
 //!
 //! Single source for the « Timoshenko » example of the mechanics book chapter;
 //! runs under `cargo test`.
@@ -54,7 +55,7 @@ fn timoshenko_cantilever_converges_without_locking() -> Result<()> {
     model = model.union(&clamp(&model, &nodes[0], "w")?)?;
     model = model.union(&clamp(&model, &nodes[0], "theta")?)?;
 
-    // ── Matériau E, I, G, A_s ──────────────────────────────────────────────
+    // ── Material: E, I, G, A_s ──────────────────────────────────────────────
     let materials = pyrucast::ops::element_field::material_field(
         &model,
         &[("E", E), ("I", I), ("G", G), ("A_s", A_S)],
@@ -68,15 +69,15 @@ fn timoshenko_cantilever_converges_without_locking() -> Result<()> {
     rhs.set_value(nodes[N].id(), "f_w", P)?;
     let rhs = NodeField::from_sub(rhs);
 
-    // ── Assemblage + résolution ────────────────────────────────────────────
+    // ── Assembly and solve ──────────────────────────────────────────────────
     let solution = solve(&pyrucast::ops::matrix::stiffness(&model, &materials)?, &rhs)?;
 
-    // ── Comparaison : w_tip = P·L³/(3·E·I) + P·L/(G·A_s) ───────────────────
+    // ── Comparison: w_tip = P·L³/(3·E·I) + P·L/(G·A_s) ─────────────────────
     let w_tip = solution.value(nodes[N].id(), "w")?;
     let analytical = P * L.powi(3) / (3.0 * E * I) + P * L / (G * A_S);
     assert!(
         (w_tip - analytical).abs() < 1e-2 * analytical,
-        "w_tip = {w_tip}, analytique {analytical}"
+        "w_tip = {w_tip}, analytical {analytical}"
     );
     Ok(())
 }
@@ -130,7 +131,7 @@ fn timoshenko_section_forces_cantilever() -> Result<()> {
     let rhs = NodeField::from_sub(rhs);
     let solution = solve(&pyrucast::ops::matrix::stiffness(&model, &materials)?, &rhs)?;
 
-    // (κ, γ) puis efforts de section M = EI·κ, V = GA_s·γ.
+    // (κ, γ), then the section forces M = EI·κ, V = GA_s·γ.
     let deformation = pyrucast::ops::element_field::beam_deformation(&solution, &fes, &materials)?;
     let rest = pyrucast::ops::element_field::behavior::initial_state(&model, &materials)?;
     let forces = pyrucast::ops::element_field::behavior::integrate(
@@ -145,7 +146,7 @@ fn timoshenko_section_forces_cantilever() -> Result<()> {
     for cell in 0..f.cell_count() {
         assert!(
             (f.value(cell, 0, "V")?.abs() - P).abs() < 2e-2 * P,
-            "V non constant ≈ P"
+            "V not constant, ≈ P"
         );
     }
     assert!(

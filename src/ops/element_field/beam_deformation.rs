@@ -15,10 +15,11 @@
 //! there is no frame to build here and nothing to rotate back.
 //!
 //! The **material** is required, `Φ = 12EI/(G·A_s·L²)` deciding how the
-//! curvature is distributed. A material carrying no shear constants — a
-//! [Bernoulli](crate::models::beam::Beam) beam's, which asks for neither `G` nor
-//! `A_s` — means `Φ = 0`, so the same operator serves both theories without
-//! being told which. The material contract each declares already says it.
+//! curvature is distributed. A material carrying no shear area — a
+//! [Bernoulli](crate::models::beam::Beam) beam's, which declares no `A_s`
+//! (nor `A_sy`/`A_sz` in 3-D, where `G` stays for the torsion) — means `Φ = 0`,
+//! so the same operator serves both theories without being told which. The
+//! material contract each declares already says it.
 //!
 //! | `Coords` | DOFs read | components produced |
 //! |---|---|---|

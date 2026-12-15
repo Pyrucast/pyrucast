@@ -6537,8 +6537,10 @@ def bernoulli(fespace: FiniteElementSpace) -> Model:
     The cubic Hermite basis makes the element **nodally exact** wherever the
     interior carries no distributed load, so one element per member suffices for
     a frame. Prefer `pyrucast.model.timoshenko` for a stocky member, where the
-    shear compliance matters: reaching Bernoulli by making the shear area huge
-    would work in exact arithmetic and lock in floating point.
+    shear compliance matters. The exact Timoshenko element converges to this one
+    as the shear stiffness grows — no locking on the way — so Bernoulli is chosen
+    for what it does not ask: no shear constants to supply (in 3-D, `G` remains,
+    for the torsion), and a tabulable Hermite basis.
     
     # Parameters
     
