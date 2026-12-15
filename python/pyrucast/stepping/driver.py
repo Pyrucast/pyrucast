@@ -66,6 +66,7 @@ def _commit(problem, state, instant, heat, mechanics, temperature):
     if heat is not None:
         state.temperature_before = state.temperature
         state.temperature = temperature
+        state.heat_constraint_forces = heat.constraint_forces
     if heat is not None:
         state.heat_behaviour = heat.behaviour
     converged = True

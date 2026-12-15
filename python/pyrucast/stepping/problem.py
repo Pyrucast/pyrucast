@@ -136,6 +136,8 @@ class Problem:
     displacement_names: tuple
     multiplier_names: tuple
     heat_multiplier_names: tuple
+    # The duals of the heat domain: where the thermal reactions land.
+    heat_dual_names: tuple
     translation_names: tuple
     rotation_names: tuple
     force_names: tuple
@@ -208,6 +210,8 @@ def describe_problem(data, options):
         heat = heat_domain = heat_constraints = None
     elif len(heat_constraints) == 0:
         heat_constraints = None
+    # Where the thermal reactions land: the heat domain's own duals (`q`).
+    heat_dual_names = tuple(heat_domain.dual_vars()) if heat_domain is not None else ()
     if mechanics is None and heat is None:
         raise ValueError(
             "step_by_step: the model has neither a mechanical nor a thermal domain"
@@ -347,6 +351,7 @@ def describe_problem(data, options):
         heat_multiplier_names=(
             tuple(v for v in heat.primal_vars() if v != "T") if heat is not None else ()
         ),
+        heat_dual_names=heat_dual_names,
         translation_names=translation_names,
         rotation_names=rotation_names,
         force_names=force_names,
