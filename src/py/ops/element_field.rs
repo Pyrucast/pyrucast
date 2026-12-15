@@ -684,8 +684,7 @@ pub fn cell_integral(
 /// # Raises
 ///
 /// `RuntimeError` if the cells of `fespace` are not SEG2, if a cell has zero
-/// length, or if a shear stiffness `G·A_s` is not positive — a zero area would
-/// read as « no shear », the opposite physics.
+/// length, or if a shear stiffness `G·A_s` is not positive.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn beam_deformation(

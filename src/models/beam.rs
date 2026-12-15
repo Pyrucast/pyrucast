@@ -351,8 +351,8 @@ pub fn mass_4x4(rho_a: f64, rho_i: f64, ei: f64, gas: Option<f64>, l: f64) -> [[
 ///   of freedom: an unloaded span carries a constant shear force, which is
 ///   `V' = 0`.
 ///
-/// Both depend on the material through `Φ`: the strains are a fact of the
-/// section, not a geometric accident of the mesh.
+/// Both depend on the material through `Φ`, which is why computing the
+/// strains requires the material to be read.
 ///
 /// ```
 /// # use pyrucast::models::beam::{self, BeamModel};
@@ -499,11 +499,10 @@ pub type BeamB = [[f64; 12]; 6];
 /// caller's buffer needs no clearing between Gauss points; nothing outside that
 /// block is touched.
 ///
-/// This is the matrix both directions of the beam were already using without
-/// naming it: the deformation operator applies it to a displacement, the
-/// internal forces integrate its transpose against the section forces. Naming
-/// it makes them one derivation read forwards and backwards, instead of two
-/// kept in step by hand.
+/// One matrix serves both directions of the beam: the deformation operator
+/// applies it to a displacement, the internal forces integrate its transpose
+/// against the section forces — a single derivation read forwards and
+/// backwards.
 ///
 /// ```
 /// # use pyrucast::models::beam::{self, BeamModel};

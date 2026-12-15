@@ -223,10 +223,6 @@ pub(crate) fn beam_deformation_zone(
 /// (`A_s`, or `A_sy`/`A_sz` in 3-D). The absence *is* the statement that there
 /// is no shear compliance — so this operator needs no model to tell the two
 /// theories apart, the material it is handed having already said which.
-///
-/// Saying it in the layout rather than in the kernel matters: the question is
-/// a fact of the zone, answered once, where a failed lookup can only be an
-/// error — never a silent « no shear ».
 #[derive(Clone, Copy)]
 struct BendingSlots {
     e: usize,
