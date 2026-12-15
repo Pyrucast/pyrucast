@@ -428,9 +428,9 @@ pub fn bending_b(phi: f64, l: f64, xi: f64) -> [[f64; 4]; 2] {
 
 /// `Φ = 12EI/(G·A_s·L²)`, the ratio the whole element hangs on. `gas = None`
 /// means no shear compliance — and it is the **only** way to get `Φ = 0`:
-/// a non-positive `gas` is refused upstream ([`shear_gas`]), and computed as
-/// written here it would answer with an infinity, not with the no-shear
-/// value.
+/// a non-positive `gas` is refused where the material is read (the `shear_gas`
+/// guard), and computed as written here it would answer with an infinity, not
+/// with the no-shear value.
 ///
 /// ```
 /// # use pyrucast::models::beam::{self, BeamModel};
