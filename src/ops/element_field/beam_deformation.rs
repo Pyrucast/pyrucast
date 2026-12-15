@@ -3,9 +3,8 @@
 //! a [`Beam`](crate::models::beam::Beam), Timoshenko or Bernoulli.
 //!
 //! One operator for the three configurations, dispatching on the dimension of
-//! the mesh exactly as the physics does. It was two — a `beam_deformation` for
-//! the 1-D beam and a `beam_deformation` for the oriented ones — which was the
-//! same irregularity, one layer down, as the three beam models it served.
+//! the mesh exactly as the physics does: there is no per-configuration
+//! variant, the dispatch is the whole surface.
 //!
 //! Per element it applies the beam's own strain-displacement matrix
 //! [`crate::models::beam::b_into`] to the nodal degrees of freedom — the
@@ -162,9 +161,9 @@ pub(crate) fn beam_deformation_zone(
         subfespace.clone(),
         out_comps.iter().map(|s| s.to_string()).collect(),
     )?;
-    // The section constants, located **once for the zone**: one bending plane in
-    // 1-D/2-D, two in 3-D. They used to be looked up by name at every Gauss point
-    // of every cell.
+    // The section constants, located **once for the zone**: one bending plane
+    // in 1-D/2-D, two in 3-D — resolved here, not by name at every Gauss
+    // point of every cell.
     let slots: Vec<BendingSlots> = if space_dim == 3 {
         vec![
             BendingSlots::resolve(&mat, "I_z", "A_sy")?,
@@ -225,9 +224,9 @@ pub(crate) fn beam_deformation_zone(
 /// is no shear compliance — so this operator needs no model to tell the two
 /// theories apart, the material it is handed having already said which.
 ///
-/// Saying it in the layout rather than in the kernel matters twice: the question
-/// is a fact of the zone, and it used to be answered by **swallowing an error**
-/// — any failure at all, a wrong index included, read as « no shear ».
+/// Saying it in the layout rather than in the kernel matters: the question is
+/// a fact of the zone, answered once, where a failed lookup can only be an
+/// error — never a silent « no shear ».
 #[derive(Clone, Copy)]
 struct BendingSlots {
     e: usize,
@@ -319,9 +318,9 @@ mod tests {
     }
 
     /// `∫₀^L κ dx = θ(L) − θ(0)`, by construction of the curvature. It holds
-    /// for **any** `Φ`, which is what makes it the right assertion: the old
-    /// tests pinned a constant curvature, and a constant is precisely what the
-    /// exact element does not have.
+    /// for **any** `Φ`, which is what makes it the right assertion: the exact
+    /// element's curvature is not constant, so pinning one value would test
+    /// the wrong thing.
     fn integrated_curvature(
         s: &SubElementField,
         fes: &FiniteElementSpace,
