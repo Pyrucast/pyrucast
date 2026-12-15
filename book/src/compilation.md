@@ -227,10 +227,12 @@ créent) le venv automatiquement et s'arrêtent à la première erreur.
 Autour d'eux gravitent quelques utilitaires : `dev.sh` / `dev.ps1` (build
 minimal — module Python en release avec la visu interactive + stub, rien
 d'autre), `run_examples.sh` / `run_examples.ps1` (exemples et tutoriel de bout
-en bout, appelés par `check_examples`), `set_new_version.sh` (passe de version :
-`check_all`, `check_clippy` et `cargo package`, puis reporter le numéro dans
-`Cargo.toml` — seule déclaration de version du projet —, commit + tag : il ne
-pousse rien),
+en bout, appelés par `check_examples`), `check_new_version.sh` (tout ce que
+vérifie une PR de release : `check_all`, `check_gmsh`, `check_medcoupling`,
+`check_mfront`, `check_clippy` et `cargo package`), `set_new_version.sh` (ouvre
+la PR de release : reporte le numéro dans `Cargo.toml` — seule déclaration de
+version du projet — sur une branche `release/X.Y.Z`, commite, pousse et ouvre
+la PR),
 `publish_macros.sh` (vérifie et publie `pyrucast-macros` sur crates.io, le seul
 paquet que la CI ne publie pas),
 `scaling.sh` (mesure de montée en charge du parallélisme),
@@ -289,13 +291,13 @@ Et les totaux, dans le même régime :
 | `check_medcoupling` | l'interface MED, 37 tests (exige `pip install medcoupling`) | 2 s |
 | **`check_quick`** | **formatage + Rust — la boucle de commit** | **~8 min** |
 | `check_all` | les cinq blocs | ~13 min |
-| `set_new_version` | `check_all` + `check_clippy`, puis `cargo package` (non chronométré) | ~14 min et plus |
+| `check_new_version` | `check_all`, gmsh, medcoupling, MFront, `check_clippy`, puis `cargo package` (non chronométré) | ~14 min et plus |
 
 `check_gmsh` ne fait pas partie de `check_all`, pour la même raison que
 `check_clippy` n'en fait pas partie : on ne l'impose pas à la boucle
 quotidienne. Un développeur qui ne touche pas à l'import gmsh n'a donc pas à
 installer gmsh — les tests concernés se sautent proprement. On le lance en
-touchant à cette interface, et le job `verify` de la CI le lance toujours.
+touchant à cette interface, et la CI le lance sur chaque PR de release.
 Sous Linux, la roue `gmsh` embarque un `libgmsh` lié à OpenGL : il faut aussi
 les paquets système `libglu1-mesa` et `libopengl0`.
 
@@ -345,9 +347,9 @@ du module compilé le dit plutôt que d'échouer obscurément.
 raccourci du cas courant : il ne remplace pas `check_all`, il le précède — les
 exemples, Python et la doc restent à passer avant de pousser.
 
-`set_new_version.sh` **appelle** `check_all` plutôt que de recopier ses pas :
+`check_new_version.sh` **appelle** `check_all` plutôt que de recopier ses pas :
 une copie pourrait diverger, et ne plus lancer les garde-fous de documentation
-ou les exemples au moment précis où l'on pose un tag.
+ou les exemples au moment précis où l'on prépare une version.
 
 Trois points valent d'être notés :
 
@@ -458,10 +460,18 @@ Les runners GitHub sont hébergés et gratuits sur dépôt public — pas de run
 
 ## Journal des versions et publication
 
-Poser un tag `vX.Y.Z` déclenche `.github/workflows/release.yml`, qui publie le
-crate sur crates.io, les wheels et la sdist sur PyPI, puis crée la **Release
-GitHub** dont les notes sont écrites automatiquement à partir des messages de
-commit.
+Une version part d'une **PR de release** : `bash script/set_new_version.sh`
+ouvre la PR de la branche `release/X.Y.Z`, qui ne change que le numéro dans
+`Cargo.toml`. Quand cette PR vient du compte du mainteneur, la CI
+(`.github/workflows/ci.yml`) la vérifie, construit les paquets, la fusionne,
+pose le tag `vX.Y.Z`, publie le crate sur crates.io, les wheels et la sdist sur
+PyPI, puis crée la **Release GitHub**, dont les notes sont écrites
+automatiquement à partir des messages de commit. Le déroulé complet, avec ses
+schémas, est dans `process/README.md`.
+
+`bash script/set_new_version.sh --draft` ouvre une PR brouillon : la CI vérifie
+et construit les paquets, sans rien fusionner ni publier. C'est un essai à
+blanc ; on ferme ensuite la PR, sans la passer en PR prête.
 
 ### La convention de message de commit
 
@@ -497,7 +507,7 @@ est téléchargé par le workflow, dans une version épinglée, comme mdBook l'e
 pour le book. Le tableau des prérequis en tête de page ne gagne donc aucune
 ligne.
 
-Pour relire les notes avant de poser le tag, si on le souhaite :
+Pour relire les notes avant d'ouvrir la PR de release, si on le souhaite :
 
 ```sh
 cargo install git-cliff
@@ -530,46 +540,46 @@ wheels `cp311-abi3` et une sdist. `cargo publish` comme l'action PyPI savent
 sauter une version déjà présente ; ce silence est utile pour rejouer un job, et
 dangereux partout ailleurs.
 
-### Le tag est le seul point de contrôle
+### Chaque PR est vérifiée
 
-Les push sur `master` ne sont **pas vérifiés** : la vérification se fait là où
-elle est irréversible, au tag. Le job `verify` précède tout le reste et lance
-les cinq blocs de `check_all`, `check_gmsh`, `check_medcoupling` et
-`check_mfront` (après `check_python`, qui a construit le module), puis
-`check_clippy`. `set_new_version.sh` lance en local les cinq blocs de
-`check_all` et `check_clippy`.
+Aucune modification n'entre dans `master` sans passer par une PR, et aucune PR
+n'est fusionnée sans que le job `check` de la CI soit vert. Ce job lance les
+cinq blocs de `check_all`. Sur une PR de release, il lance aussi
+`check_gmsh`, `check_medcoupling` et `check_mfront` (après `check_python`, qui
+a construit le module), puis `check_clippy` et `cargo package`.
 
 Un bloc par étape nommée, et non `check_all.sh` en une fois : l'interface
 Actions montre alors laquelle rougit sans qu'il faille dérouler tout le journal.
 Ce sont les mêmes scripts, appelés un à un plutôt que par leur boucle — et une
 étape vérifie que la liste des cinq blocs de la CI est celle de
-`check_all.sh`, faute de quoi un sixième bloc ne serait jamais lancé au moment
-de publier.
+`check_all.sh`, faute de quoi un sixième bloc ne serait jamais lancé.
 
 Un seul job, parce que l'ordre contraint : `doc_lint.py` importe `pyrucast`,
 donc `check_doc` exige que `check_python` ait construit le module.
 
 Le job reconstitue l'environnement de développement — toolchain Rust, en-têtes
-fontconfig, freetype et expat, les bibliothèques OpenGL qu'exige `gmsh`, mdBook
-et son préprocesseur mermaid, un venv avec maturin, pytest, ruff, gmsh et
-medcoupling. Compter 12 à 15 minutes avec le cache Cargo (les cinq
-dernières publications), davantage quand ce cache est à reconstruire.
+fontconfig, freetype et expat, mdBook et son préprocesseur mermaid, un venv
+avec maturin, pytest et ruff ; pour une release, en plus, les bibliothèques
+OpenGL qu'exige `gmsh`, gmsh, medcoupling et TFEL.
 
-`set_new_version.sh` garde malgré tout son quart d'heure : c'est l'échec
-**rapide**, avant que le tag existe. Découvrir la panne après coup obligerait à
-déplacer un tag, ou à brûler un numéro.
+Les paquets publiés sont ceux que la PR de release a construits. Avant de
+publier, la CI vérifie que le commit fusionné contient exactement le code à
+partir duquel ils ont été construits.
+
+`check_new_version.sh` lance en local tout ce que vérifie une PR de release :
+c'est l'échec **rapide**, avant d'attendre la CI.
 
 ### `pyrucast-macros` se publie à la main, et **avant**
 
-Le workspace porte deux paquets, et `release.yml` n'en publie qu'un : le paquet
+Le workspace porte deux paquets, et la CI n'en publie qu'un : le paquet
 racine. `pyrucast` dépend pourtant de `pyrucast-macros` en `path` **et** en
 version, donc `cargo package` comme `cargo publish` cherchent ce numéro dans
 l'index de crates.io. Tant qu'il n'y est pas, les deux échouent sur
 `no matching package named pyrucast-macros found` — y compris
-`set_new_version.sh`, à son étape `cargo package`, avant même de poser le tag.
+`check_new_version.sh` et la PR de release, à leur étape `cargo package`.
 
 L'outillage de macros bouge bien plus lentement que la bibliothèque, et sa
-version est délibérément décorrélée de la sienne : le publier à chaque tag
+version est délibérément décorrélée de la sienne : le publier à chaque version
 n'aurait aucun sens. Il se publie donc à la main, à chaque fois qu'il change :
 
 ```bash
