@@ -4,7 +4,7 @@ Rust finite-element library with Python bindings (maturin, mixed layout, abi3-py
 `pyo3` is optional. Do not use `--all-features`.
 
 ## Workflow
-- After any code change, run `cargo fmt` and `.venv/bin/ruff format .`, then `script/check.sh` (never piped: `| head` swallows the exit code).
+- After a code change (Rust or Python in `src/` or `python/`), run `cargo fmt` and `.venv/bin/ruff format .`, then `script/check.sh` (never piped: `| head` swallows the exit code).
 - No code change: run `script/check_doc.sh` if `book/` changed, nothing otherwise. Doc comments in `src/` count as code.
 - Tests: `cargo test --workspace --features viz`, never `--all-features`.
 - Fix every warning you meet, even a pre-existing one.
