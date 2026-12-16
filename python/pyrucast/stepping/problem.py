@@ -120,7 +120,8 @@ class Problem:
     ``*_domain`` the same without, ``*_constraints`` the constraints alone
     (``None`` when absent). The name tuples are what the convergence tests
     read: forces and moments of the mechanical duals, the multipliers of the
-    constraints.
+    constraints. ``heat_dual_names`` is the exception: the records read it,
+    where the thermal reactions land.
     """
 
     model: object
@@ -210,7 +211,6 @@ def describe_problem(data, options):
         heat = heat_domain = heat_constraints = None
     elif len(heat_constraints) == 0:
         heat_constraints = None
-    # Where the thermal reactions land: the heat domain's own duals (`q`).
     heat_dual_names = tuple(heat_domain.dual_vars()) if heat_domain is not None else ()
     if mechanics is None and heat is None:
         raise ValueError(

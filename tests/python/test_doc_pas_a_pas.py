@@ -104,7 +104,7 @@ assert all(r["converged"] for r in data["results"])
 dernier = data["results"][-1]
 dernier["temperature"]  # T at the nodes
 dernier["displacement"]  # u, multipliers left out
-dernier["reactions"]  # the forces the supports exert, −Cᵀλ
+dernier["reactions"]  # the forces the supports exert, the heat they bring in, −Cᵀλ
 dernier["behaviour"]  # stresses, internal variables, strains at the Gauss points
 # ANCHOR_END: resultats
 

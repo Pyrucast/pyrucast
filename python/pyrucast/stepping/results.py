@@ -6,9 +6,9 @@ __all__ = ["store_step"]
 
 
 def _reactions(problem, state):
-    """The reactions ``−Cᵀλ``: the forces the mechanical supports exert and the
-    heat fluxes the thermal ones carry away; ``None`` when no constraint holds
-    the model."""
+    """The reactions ``−Cᵀλ``: the forces the mechanical supports exert on the
+    part, and the heat the thermal ones bring into it, negative where they
+    take it out; ``None`` when no constraint holds the model."""
     parts = []
     if state.constraint_forces is not None:
         parts.append(
@@ -29,8 +29,9 @@ def store_step(data, problem, state, options, initial=False):
     ``save_times`` and the step converged (the initial state is always kept).
 
     Each record holds ``time``, ``displacement`` (multipliers left out),
-    ``reactions`` (``−Cᵀλ``, the forces the mechanical supports exert and the
-    heat fluxes the thermal ones carry away), ``behaviour``
+    ``reactions`` (``−Cᵀλ``, the forces the mechanical supports exert on the
+    part and the heat the thermal ones bring into it, negative where they
+    take it out), ``behaviour``
     (stresses, internal variables, strains), ``temperature``, ``velocity`` and
     ``acceleration`` in dynamics, the pilot ``load_multiplier`` under
     indirect control, and the counts ``iterations``, ``accelerations``,
