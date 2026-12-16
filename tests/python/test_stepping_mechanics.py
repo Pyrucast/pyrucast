@@ -556,6 +556,165 @@ def test_a_law_reads_a_provided_variable():
         assert extreme == pytest.approx(0.75 * E * 1e-3, rel=1e-9)
 
 
+# ─── Rigid motions: the round-off floor of the residual test ────────────────
+
+
+def _translated_square(young, move):
+    """The square of issue 51: a TRI3 mesh, u_x held on the bottom edge, the
+    bottom edge translated in y by ``move`` — a rigid motion, no strain. The
+    translation ramps from 0 to ``move`` over [0, 1]."""
+    c = pc.Coords(dim=2)
+    a, b = c.add_node([0.0, 0.0]), c.add_node([1.0, 0.0])
+    d, e = c.add_node([1.0, 1.0]), c.add_node([0.0, 1.0])
+    border = pc.mesh.consolidate(
+        pc.mesh.line(a, b, 10)
+        | pc.mesh.line(b, d, 10)
+        | pc.mesh.line(d, e, 10)
+        | pc.mesh.line(e, a, 10)
+    )
+    mesh = pc.mesh.triangulate_surface(border, "TRI3", size=0.1)
+    bottom = pc.mesh.consolidate(pc.mesh.points_on_line(mesh, [0.0, 0.0], [1.0, 0.0]))
+    solid = pc.model.elasticity(pc.FiniteElementSpace(mesh), "plane_stress")
+    fix_x = pc.model.dirichlet(bottom, solid, "u_x")
+    fix_y = pc.model.dirichlet(bottom, solid, "u_y")
+    model = solid | fix_x | fix_y
+    nodes = [bottom.node(0, i, 0) for i in range(bottom.cell_count)]
+    load = fix_y.constraint_rhs([(n, move) for n in nodes])
+    data = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": pc.element_field.material_field(
+            model, [("E", young), ("nu", 0.35)]
+        ),
+        "loads": pc.Evolution([(0.0, load * 0.0), (1.0, load)], abscissa_type="t"),
+    }
+    return data, mesh
+
+
+def _every_node(mesh):
+    """Every node of the mesh, once, as (node, position)."""
+    seen = {}
+    for i in range(mesh[0].cell_count):
+        for n in mesh.cell(0, i).nodes():
+            seen[n.id] = n
+    return list(seen.values())
+
+
+@pytest.mark.parametrize("young", [15.0, 2.1e11])
+def test_a_rigid_translation_converges_at_once(young):
+    """A step that moves the body without straining it (issue 51): the
+    residual is round-off against a reference that is round-off too. The
+    round-off floor lets the step converge at once — whatever the modulus, 15
+    or steel. The body follows the bottom edge rigidly, and the supports
+    carry nothing."""
+    move = 0.015
+    data, mesh = _translated_square(young, move)
+    pc.stepping.step_by_step(data)
+    last = data["results"][-1]
+    assert last["converged"]
+    assert last["iterations"] <= 2
+    u = last["displacement"]
+    for n in _every_node(mesh):
+        assert u.value(n, "u_x") == pytest.approx(0.0, abs=1e-12)
+        assert u.value(n, "u_y") == pytest.approx(move, abs=1e-12)
+    assert last["behaviour"].abs().max("sigma_xx") < 1e-9 * young
+    assert last["reactions"].abs().max("f_y") < 1e-9 * young
+
+
+def test_a_translated_and_stretched_bar_keeps_its_stress():
+    """Issue 51 beyond the pure translation: F_ref divides the work by the
+    largest displacement, translation included, so a bar translated by 1 and
+    stretched by 1e-6 fails the same way. The round-off floor lets it
+    converge, and the stress is E·1e-6 — the translation strains nothing."""
+    young, eps, length = 2.1e11, 1e-6, 1.0
+    _mesh, fes, node = _strip(nx=4, ny=1, length=length)
+    solid = pc.model.elasticity(fes, "plane_stress")
+    left = [node(0, j) for j in range(2)]
+    right = [node(4, j) for j in range(2)]
+    bottom = [node(i, 0) for i in range(5)]
+    pull_left, support_left = _fix(solid, left, "u_x")
+    pull_right, support_right = _fix(solid, right, "u_x")
+    hold = _fix(solid, bottom, "u_y")[0]
+    model = solid | pull_left | pull_right | hold
+    materials = pc.element_field.material_field(model, [("E", young), ("nu", NU)])
+    stretch = pc.Evolution(
+        [
+            (
+                0.0,
+                _on(support_left, "imposed", 0.0) | _on(support_right, "imposed", 0.0),
+            ),
+            (
+                1.0,
+                _on(support_left, "imposed", 1.0)
+                | _on(support_right, "imposed", 1.0 + eps * length),
+            ),
+        ],
+        abscissa_type="t",
+    )
+    data = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": materials,
+        "loads": stretch,
+    }
+    pc.stepping.step_by_step(data)
+    last = data["results"][-1]
+    assert last["converged"]
+    stress = young * eps
+    assert last["behaviour"].max("sigma_xx") == pytest.approx(stress, rel=1e-6)
+    assert last["behaviour"].min("sigma_xx") == pytest.approx(stress, rel=1e-6)
+
+
+def test_a_beam_translated_then_turned_about_its_end_keeps_no_moment():
+    """A Timoshenko beam translated by 0.1, then turned by 0.05 about its
+    left end: a rigid motion, read as nothing by the operator. The moment
+    reference is round-off too, and the round-off floor lets both phases
+    converge; the beam keeps its shape, and the supports carry no moment."""
+    n, length = 10, 1.0
+    c = pc.Coords(1)
+    nodes = [c.add_node([i * length / n]) for i in range(n + 1)]
+    mesh = pc.Mesh(c, "SEG2")
+    for i in range(n):
+        mesh.unit().add_cell([nodes[i], nodes[i + 1]])
+    fes = pc.FiniteElementSpace(mesh, interpolation="MODEL_EMBEDDED")
+    beam = pc.model.timoshenko(fes)
+    hold_w = _fix(beam, nodes, "w")[0]
+    hold_t = _fix(beam, nodes, "theta")[0]
+    model = beam | hold_w | hold_t
+    materials = pc.element_field.material_field(
+        model, [("E", 1.0), ("I", 1.0), ("G", 30.0), ("A_s", 1.0)]
+    )
+    shift, turn = 0.1, 0.05
+
+    def at(t):
+        if t <= 0.5:
+            w = [(node, shift * t / 0.5) for node in nodes]
+            theta = [(node, 0.0) for node in nodes]
+        else:
+            reached = (t - 0.5) / 0.5
+            w = [(node, shift + turn * reached * node.position()[0]) for node in nodes]
+            theta = [(node, turn * reached) for node in nodes]
+        return hold_w.constraint_rhs(w) | hold_t.constraint_rhs(theta)
+
+    data = {
+        "model": model,
+        "times": [0.0, 0.5, 1.0],
+        "materials": materials,
+        "loads": pc.Evolution([(t, at(t)) for t in (0.0, 0.5, 1.0)], abscissa_type="t"),
+    }
+    pc.stepping.step_by_step(data)
+    last = data["results"][-1]
+    assert last["converged"]
+    assert all(record["iterations"] <= 2 for record in data["results"][1:])
+    u = last["displacement"]
+    for node in nodes:
+        x = node.position()[0]
+        assert u.value(node, "w") == pytest.approx(shift + turn * x, abs=1e-12)
+        assert u.value(node, "theta") == pytest.approx(turn, abs=1e-12)
+    assert last["reactions"].abs().max("m_theta") < 1e-9
+    assert last["reactions"].abs().max("f_w") < 1e-9
+
+
 def test_variables_cannot_carry_T_beside_a_thermal_model():
     _mesh, fes, node = _strip()
     thermal = pc.model.heat_conduction(fes)

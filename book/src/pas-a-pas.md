@@ -185,7 +185,11 @@ pour chaque sous-pas (max_substeps au plus)
 ```
 
 `F_ref = |δx⁰·(F_ext ; −g)| / ‖δu⁰‖∞ + 2 F_s`, borné par la plus grande force
-appliquée (`F_s` : la plus grande force interne au début du pas).
+appliquée (`F_s` : la plus grande force interne au début du pas), et par un
+plancher d'arrondi (`roundoff_forces`) : cent fois l'epsilon machine fois le
+plus grand coefficient de `K` fois le déplacement atteint, forces et moments
+chacun. Les termes `K_ij·u_j` d'une ligne se compensent jusqu'à un résidu
+dont l'erreur reste de cet ordre : en dessous, le résidu ne dit plus rien.
 `F_NL = K Δx − ΔR⁰ + r` mesure ce que l'opérateur n'a pas prévu ; le pas
 suivant en reprend la part `a`, rapport des incréments de charge projetés,
 borné par `Δt/Δt_prec`.
@@ -227,6 +231,11 @@ des moments. Non-convergence détectée quand le résidu n'a pas baissé de 1 % 
 `delta_iterations` itérations, ou au plafond d'itérations : le plafond triple,
 et l'échec est déclaré quand la déformation ne bouge plus. Rien n'est détecté
 sous pilotage.
+
+Un pas qui déplace une pièce sans la déformer — une translation rigide — ne
+laisse qu'un résidu d'arrondi. Le plancher de `F_ref` le fait converger du
+premier coup : sans lui, on comparerait cet arrondi à une référence elle-même
+d'arrondi, et le pas ne convergerait jamais.
 
 ### Dynamique, contact, pilotages
 

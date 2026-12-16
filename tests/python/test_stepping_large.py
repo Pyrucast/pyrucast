@@ -135,6 +135,55 @@ def test_computing_again_reuses_the_current_configuration():
     assert again == pytest.approx(first, abs=1e-12)
 
 
+def test_a_rigid_translation_in_green_lagrange_converges_at_once():
+    """The square of issue 51 in green_lagrange, moved in four steps: every
+    step moves the body without straining it, and the converged state reads
+    F = I, no strain at all. The round-off floor lets every step converge at
+    once, and the body follows the bottom edge rigidly."""
+    move = 0.015
+    c = pc.Coords(dim=2)
+    a, b = c.add_node([0.0, 0.0]), c.add_node([1.0, 0.0])
+    d, e = c.add_node([1.0, 1.0]), c.add_node([0.0, 1.0])
+    border = pc.mesh.consolidate(
+        pc.mesh.line(a, b, 10)
+        | pc.mesh.line(b, d, 10)
+        | pc.mesh.line(d, e, 10)
+        | pc.mesh.line(e, a, 10)
+    )
+    mesh = pc.mesh.triangulate_surface(border, "TRI3", size=0.1)
+    bottom = pc.mesh.consolidate(pc.mesh.points_on_line(mesh, [0.0, 0.0], [1.0, 0.0]))
+    solid = pc.model.elasticity(
+        pc.FiniteElementSpace(mesh), "plane_stress", strain_measure="green_lagrange"
+    )
+    fix_x = pc.model.dirichlet(bottom, solid, "u_x")
+    fix_y = pc.model.dirichlet(bottom, solid, "u_y")
+    model = solid | fix_x | fix_y
+    nodes = [bottom.node(0, i, 0) for i in range(bottom.cell_count)]
+    load = fix_y.constraint_rhs([(n, move) for n in nodes])
+    times = [0.25 * k for k in range(5)]
+    data = {
+        "model": model,
+        "times": times,
+        "materials": pc.element_field.material_field(
+            model, [("E", 15.0), ("nu", 0.35)]
+        ),
+        "loads": pc.Evolution(
+            [(t, load * (t / times[-1])) for t in times], abscissa_type="t"
+        ),
+    }
+    pc.stepping.step_by_step(data)
+    for record in data["results"][1:]:
+        assert record["converged"]
+        assert record["iterations"] <= 2
+    last = data["results"][-1]
+    u = last["displacement"]
+    for i in range(mesh[0].cell_count):
+        for n in mesh.cell(0, i).nodes():
+            assert u.value(n, "u_x") == pytest.approx(0.0, abs=1e-12)
+            assert u.value(n, "u_y") == pytest.approx(move, abs=1e-12)
+    assert last["behaviour"].abs().max("S_xx") < 1e-9
+
+
 def test_the_linear_strain_of_the_same_motion_is_not_zero():
     """The contrast: read on the linear strain, the same imposed rotation
     builds a stress of the order of E (ε = cos θ − 1 = −1 at 90°)."""
