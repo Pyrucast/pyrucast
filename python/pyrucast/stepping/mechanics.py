@@ -24,6 +24,7 @@ by integrating the laws, Anderson acceleration every other iteration, and
 substeps of forced convergence when an iteration stalls.
 """
 
+import sys
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 
@@ -49,10 +50,13 @@ __all__ = [
     "mechanics_at",
     "nonlinear_predictor",
     "reference_forces",
+    "roundoff_forces",
     "step_data",
 ]
 
 _TINY = 1e-300
+# A residual is round-off below this share of the terms that cancel in K·u.
+_ROUNDOFF = 100.0 * sys.float_info.epsilon
 # Large displacements: the operator is rebuilt at least every so many
 # iterations, and a substep that needs more rebuilds than this has failed.
 _REBUILD_EVERY = 20
@@ -299,8 +303,42 @@ def _mass(problem, state, materials):
 # ─── F_ref, and the predictor of the next step ──────────────────────────────
 
 
+def roundoff_forces(problem, operator, solution, first_correction):
+    """The force and the moment below which a residual is only round-off.
+
+    The terms ``K_ij·u_j`` of one row cancel down to a residual whose error
+    stays of the order of ``eps · max|K| · max|u|`` — below that, a residual
+    says nothing. ``max|K|`` is read on the operator, row by row variable
+    (``duals``) and column by column variable: the translations with what
+    moved (``‖uₙ‖∞ + ‖δu⁰‖∞``, the strain being computed on the total
+    displacement), the rotations with what turned. The filters drop the
+    constraint's coefficients, unrelated to the stiffness, and tell the
+    forces from the moments; without rotation the lists are empty and the
+    norm is 0.
+    """
+    moved, turned = (
+        solution.norm(0, names) + first_correction.norm(0, names)
+        for names in (problem.translation_names, problem.rotation_names)
+    )
+
+    def level(duals):
+        return _ROUNDOFF * (
+            operator.norm(0, duals, problem.translation_names) * moved
+            + operator.norm(0, duals, problem.rotation_names) * turned
+        )
+
+    return level(problem.force_names), level(problem.moment_names)
+
+
 def reference_forces(
-    problem, step, first_correction, balance_start, internal_scale, floor=0.0
+    problem,
+    step,
+    first_correction,
+    balance_start,
+    internal_scale,
+    options,
+    roundoff,
+    floor=0.0,
 ):
     """The force and moment scales the residual is compared to (``F_ref``,
     ``M_ref``), from the first solve of the step.
@@ -311,6 +349,12 @@ def reference_forces(
     strain — and by ``floor`` (in large displacements ``‖K uₙ‖∞``).
     ``M_ref`` divides the same work by the largest rotation. Each falls back to
     1 when vanishing (a step with nothing applied).
+
+    ``roundoff`` (from :func:`roundoff_forces`) bounds the reference from
+    below too, over ``options.precision``: a residual below the round-off
+    floor passes whatever ``F_ref`` says, a step that moves the body without
+    straining it converging at once instead of comparing round-off to
+    round-off.
     """
     applied = sum(
         (node_field.restrict_like(load, balance_start.system) for load in step.loads),
@@ -326,7 +370,12 @@ def reference_forces(
     largest_move = first_correction.norm(0, problem.translation_names)
     work = abs(work) + internal_scale * largest_move
     force = work / (largest_move + _TINY) + internal_scale
-    force = max(force, applied.norm(0, problem.force_names), floor)
+    force = max(
+        force,
+        applied.norm(0, problem.force_names),
+        floor,
+        roundoff[0] / options.precision,
+    )
     if force < _TINY:
         force = 1.0
     moment = 1.0
@@ -334,6 +383,7 @@ def reference_forces(
         moment = (
             work / (first_correction.norm(0, problem.rotation_names) + _TINY) + _TINY
         )
+    moment = max(moment, roundoff[1] / options.moment_precision)
     return force, moment
 
 
@@ -924,8 +974,20 @@ def mechanical_step(data, problem, state, t_end, temperature, options):
                 floor = (operator * start.solution[problem.displacement_names]).norm(
                     0, problem.force_names
                 )
+            # Once per step: one walk over the operator's values, negligible
+            # beside the solve.
+            roundoff = roundoff_forces(
+                problem, operator, start.solution, first_correction
+            )
             reference = reference_forces(
-                problem, step, first_correction, first, internal_scale, floor
+                problem,
+                step,
+                first_correction,
+                first,
+                internal_scale,
+                options,
+                roundoff,
+                floor,
             )
         controller, control_step = _controller(
             data,
