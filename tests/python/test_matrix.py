@@ -306,6 +306,95 @@ def test_entries_reads_what_get_reads():
     ]
 
 
+# ─── Matrix — norm ──────────────────────────────────────────────────────────
+
+
+def test_norm_reads_the_largest_coefficient():
+    """Without a filter, the norm is the largest |v| read on `entries()` —
+    a negative coefficient may dominate."""
+    c = pyrucast.Coords(1)
+    a = c.add_node([0.0])
+    b = c.add_node([1.0])
+    block = _make_block(c, [a, b], [a, b], ["q"], ["T"], symmetry="full")
+    block.add_entry(a, "q", a, "T", 2.0)
+    block.add_entry(a, "q", b, "T", -1.0)
+    block.add_entry(b, "q", a, "T", -1.0)
+    block.add_entry(b, "q", b, "T", -5.0)
+    k = pyrucast.Matrix()
+    k.add_sub(block)
+    k.assemble()
+    assert k.norm() == max(abs(v) for *_, v in k.entries())
+    assert k.norm() == 5.0
+    # The same, with the filters that keep every row and column.
+    assert k.norm(0, ["q"], ["T"]) == 5.0
+
+
+def test_norm_filters_rows_and_columns():
+    """`dual_vars` selects the rows, `primal_vars` the columns; a name the
+    matrix does not carry is ignored, and an empty list keeps nothing."""
+    c = pyrucast.Coords(dim=1)
+    o = c.add_node([0.0])
+    l = c.add_node([1.0])
+    barre = pyrucast.mesh.line(o, l, 2)
+    fes = pyrucast.FiniteElementSpace(barre)
+    conduction = pyrucast.model.heat_conduction(fes)
+    appui = pyrucast.model.dirichlet(
+        pyrucast.mesh.poi1_from_nodes([o]), conduction, "T"
+    )
+    modele = conduction | appui
+    materiaux = pyrucast.element_field.material_field(modele, [("k", 1.0)])
+    k = pyrucast.matrix.stiffness(modele, materiaux)
+    assert k.norm() == 4.0
+    assert k.norm(0, ["imposed"]) == 1.0  # the constraint's row
+    assert k.norm(0, None, ["lambda"]) == 1.0  # the multiplier's column
+    assert k.norm(0, ["q", "absent"]) == 4.0  # the absent name is ignored
+    assert k.norm(0, ["lambda"]) == 0.0  # no row carries it: nothing kept
+    assert k.norm(0, []) == 0.0
+
+
+def test_norm_reads_what_assembly_summed():
+    """Two contributions to the same coefficient are summed in the assembled
+    values: the norm reads the sum, not what was written."""
+    c = pyrucast.Coords(1)
+    a = c.add_node([0.0])
+    block = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
+    block.add_entry(a, "q", a, "T", 2.0)
+    block.add_entry(a, "q", a, "T", -3.0)
+    k = pyrucast.Matrix()
+    k.add_sub(block)
+    k.assemble()
+    assert k.norm() == 1.0
+
+
+def test_norm_of_an_empty_matrix_is_zero():
+    assert pyrucast.Matrix.empty().norm() == 0.0
+
+
+def test_norm_refuses_any_other_order():
+    c = pyrucast.Coords(1)
+    a = c.add_node([0.0])
+    block = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
+    block.add_entry(a, "q", a, "T", 2.0)
+    k = pyrucast.Matrix()
+    k.add_sub(block)
+    k.assemble()
+    with pytest.raises(RuntimeError, match="only the norm 0 is implemented"):
+        k.norm(2)
+
+
+def test_norm_refuses_an_unassembled_matrix():
+    c = pyrucast.Coords(1)
+    a = c.add_node([0.0])
+    b = c.add_node([1.0])
+    fes = pyrucast.FiniteElementSpace(pyrucast.mesh.line(a, b, 1))
+    model = pyrucast.model.heat_conduction(fes)
+    materials = pyrucast.element_field.material_field(model, [("k", 1.0)])
+    k = pyrucast.matrix.stiffness(model, materials)
+    without_values = k.filter("thermal")
+    with pytest.raises(RuntimeError, match="no assembled values"):
+        without_values.norm()
+
+
 def test_matrix_mul_field_returns_matrix_vector_product():
     """`matrix * NodeField` (unchanged despite `__mul__` now also accepting a
     `float` — the two are dispatched by `extract`)."""

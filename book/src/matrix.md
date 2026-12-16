@@ -37,6 +37,15 @@ toutes les valeurs, ligne par ligne, chacune en tuple (nœud, duale, nœud,
 inconnue, valeur). `dump()` affiche la matrice en tableau, une lecture à
 réserver aux petites matrices.
 
+`norm()` rend la plus grande valeur absolue des coefficients assemblés.
+`dual_vars` et `primal_vars` y filtrent les lignes et les colonnes, avec les
+noms qu'un bloc porte ; un nom que la matrice ne porte pas est ignoré. Seule
+la norme 0 existe : tout autre ordre lève une erreur.
+
+```python
+{{#include ../../tests/python/test_doc_matrice.py:norme}}
+```
+
 ## Les blocs
 
 `K[i]` est une vue sur un bloc. Un bloc a deux supports, les nœuds de ses

@@ -1630,6 +1630,29 @@ class Matrix:
         several tags when the matrix aggregates several physics (e.g. a heat model
         with a Dirichlet → `["thermal", "constraint"]`).
         """
+    def norm(self, order: builtins.int = 0, dual_vars: typing.Optional[typing.Sequence[builtins.str]] = None, primal_vars: typing.Optional[typing.Sequence[builtins.str]] = None) -> builtins.float:
+        r"""
+        The largest absolute value of the matrix's assembled coefficients.
+        
+        # Parameters
+        
+        - `order`: the norm's order; only `0`, the largest `|v|` (the infinity
+          norm), is implemented.
+        - `dual_vars`: the row variables (duals) to measure, the other rows
+          ignored; `None` takes every row. A name the matrix does not carry is
+          ignored; an empty list keeps nothing.
+        - `primal_vars`: the column variables (primals), by the same rule.
+        
+        # Returns
+        
+        The norm, a `float`; `0.0` for a matrix without blocks, or keeping no
+        coefficient.
+        
+        # Raises
+        
+        `RuntimeError` for an `order` other than `0`, or on a matrix without
+        assembled values (a computed block never assembled).
+        """
     def field_names(self) -> builtins.list[builtins.str]:
         r"""
         Variable (field) names across the whole matrix.

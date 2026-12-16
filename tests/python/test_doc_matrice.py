@@ -44,9 +44,20 @@ K.dump()
 # (3,imposed)   1.000   0.000   0.000       0.000
 # ANCHOR_END: lire
 
+# ANCHOR: norme
+print(K.norm())  # 4.0 : la plus grande valeur absolue des coefficients
+print(K.norm(0, ["imposed"]))  # 1.0 : la ligne de la contrainte
+try:
+    K.norm(2)
+except RuntimeError as erreur:
+    print(erreur)  # Matrix::norm: only the norm 0 is implemented for matrices
+# ANCHOR_END: norme
+
 assert K.row_dofs() == [(0, "q"), (2, "q"), (1, "q"), (3, "imposed")]
 assert K.col_dofs() == [(0, "T"), (2, "T"), (1, "T"), (3, "lambda")]
 assert K.get(o, "q", o, "T") == 2.0
+assert K.norm() == 4.0
+assert K.norm(0, ["imposed"]) == 1.0
 assert K.entries() == [
     (0, "q", 0, "T", 2.0),
     (0, "q", 2, "T", -2.0),
