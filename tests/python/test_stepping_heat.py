@@ -260,9 +260,10 @@ def test_a_heat_capacity_law_makes_the_heat_transient():
 @pytest.mark.parametrize("scheme", ["nonlinear", "linear"])
 def test_the_thermal_reactions_balance_the_injected_power(scheme):
     """A steady rod fed by a uniform source and held at T = 0 at both ends:
-    the reactions at the imposed temperatures carry the injected power away.
-    Their sum balances it — the reaction being ``−Cᵀλ``, as the mechanical one
-    is — the power measured on the source alone, not off the reactions."""
+    the reactions at the imposed temperatures balance the injected power —
+    their sum is its opposite, the reaction being ``−Cᵀλ`` as the mechanical
+    one is. The power is measured on the source alone, not off the
+    reactions."""
     length, k, phi = 2.0, 3.0, 5.0
     _, fes, nodes = _rod(4, length)
     conduction = pc.model.heat_conduction(fes)
@@ -288,49 +289,58 @@ def test_the_thermal_reactions_balance_the_injected_power(scheme):
 
 def test_a_coupled_problem_keeps_the_mechanical_and_thermal_reactions():
     """A thermo-mechanical problem: one ``reactions`` field holds the
-    mechanical forces and the thermal flux together, the thermal part still
-    carrying the injected power away."""
+    mechanical forces and the thermal flux together. The mechanical part
+    balances the force pulled along x at the right edge, the thermal one the
+    injected power."""
     c = pc.Coords(2)
-    grille = [c.add_node([0.5 * i, 0.5 * j]) for j in range(2) for i in range(3)]
+    grid = [c.add_node([0.5 * i, 0.5 * j]) for j in range(2) for i in range(3)]
 
-    def noeud(i, j):
-        return grille[j * 3 + i]
+    def node(i, j):
+        return grid[j * 3 + i]
 
-    maillage = pc.Mesh(c, "QUA4")
+    mesh = pc.Mesh(c, "QUA4")
     for i in range(2):
-        maillage.unit().add_cell(
-            [noeud(i, 0), noeud(i + 1, 0), noeud(i + 1, 1), noeud(i, 1)]
-        )
-    fes = pc.FiniteElementSpace(maillage)
+        mesh.unit().add_cell([node(i, 0), node(i + 1, 0), node(i + 1, 1), node(i, 1)])
+    fes = pc.FiniteElementSpace(mesh)
     conduction = pc.model.heat_conduction(fes)
-    solide = pc.model.elasticity(fes, "plane_stress")
+    solid = pc.model.elasticity(fes, "plane_stress")
     source = pc.model.flux(fes, conduction, "q")
-    gauche = [noeud(0, 0), noeud(0, 1)]
-    chauffe, _ = _held(conduction, gauche, "T")
-    bloque, _ = _held(solide, gauche, "u_x")
-    model = conduction | solide | source | chauffe | bloque
+    left = [node(0, 0), node(0, 1)]
+    heat_hold, _ = _held(conduction, left, "T")
+    x_hold, _ = _held(solid, left, "u_x")
+    y_hold, _ = _held(solid, [node(0, 0)], "u_y")  # no rigid translation in y
+    model = conduction | solid | source | heat_hold | x_hold | y_hold
     materials = pc.element_field.material_field_per_sub_model(
         model,
-        [[("k", 1.0)], [("E", 1.0), ("nu", 0.3)], [("phi_q", 2.0)], [], []],
+        [[("k", 1.0)], [("E", 1.0), ("nu", 0.3)], [("phi_q", 2.0)], [], [], []],
     )
+    pull = pc.NodeField(mesh, ["f_x"])
+    each = 0.5
+    for j in (0, 1):
+        pull[0].set_value(node(2, j), "f_x", each)
     injected = pc.node_field.external_forces(source, materials).sum("q")
     data = {
         "model": model,
         "times": [0.0, 1.0],
         "materials": materials,
+        "loads": pull,
     }
     pc.stepping.step_by_step(data)
     reactions = data["results"][-1]["reactions"]
     components = reactions.components()
     assert "f_x" in components  # the mechanical reaction is kept
     assert "q" in components  # and the thermal one
+    assert reactions.sum("f_x") == pytest.approx(-2 * each, rel=1e-9)
     assert reactions.sum("q") == pytest.approx(-injected, rel=1e-9)
 
 
 def test_the_dupont_scheme_records_the_reactions():
-    """Dupont's three-level scheme records the thermal reactions too: a
-    transient problem, past its first step where it falls back on the
-    θ-scheme, holds them at every instant."""
+    """Dupont's three-level scheme records the thermal reactions too, and
+    every step obeys the energy balance: the injected power splits between
+    what the capacity stores and what the supports take out, so
+    ``reactions.sum("q")`` is the stored rate less the injected power. The
+    first step, where the scheme falls back on the θ-scheme, and the Dupont
+    ones alike."""
     length, k, phi = 2.0, 3.0, 5.0
     _, fes, nodes = _rod(4, length)
     conduction = pc.model.heat_conduction(fes)
@@ -340,14 +350,19 @@ def test_the_dupont_scheme_records_the_reactions():
     materials = pc.element_field.material_field_per_sub_model(
         model, [[("k", k), ("rho", 1.0), ("cp", 2.0)], [("phi_q", phi)], []]
     )
+    mass = pc.matrix.mass(conduction, materials)
+    injected = pc.node_field.external_forces(source, materials).sum("q")
     data = {
         "model": model,
-        "times": [0.1 * n for n in range(1, 4)],
+        "times": [0.1 * n for n in range(1, 5)],
         "materials": materials,
         "heat_scheme": "dupont",
     }
     pc.stepping.step_by_step(data)
-    for record in data["results"][1:]:
-        reactions = record["reactions"]
-        assert reactions is not None
-        assert "q" in reactions.components()
+    records = data["results"]
+    for before, after in itertools.pairwise(records):
+        dt = after["time"] - before["time"]
+        stored = (mass * (after["temperature"] - before["temperature"])).sum("q") / dt
+        assert after["reactions"].sum("q") == pytest.approx(
+            stored - injected, rel=1e-9, abs=1e-12
+        )

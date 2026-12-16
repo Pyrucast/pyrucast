@@ -34,9 +34,10 @@ class State:
     temperature_before: object | None = None
     velocity: object | None = None
     acceleration: object | None = None
-    # Cᵀλ, the opposite of the reactions, at the last converged step.
+    # Cᵀλ of the mechanics, the opposite of the mechanical reactions, at the
+    # last converged step.
     constraint_forces: object | None = None
-    # The heat problem's Cᵀλ, the opposite of the thermal reactions.
+    # Cᵀλ of the heat, the opposite of the thermal reactions.
     heat_constraint_forces: object | None = None
     heat_behaviour: object | None = None
     # The iteration operator, kept while it stays valid: the

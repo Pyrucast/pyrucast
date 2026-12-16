@@ -129,23 +129,25 @@ def _system(problem, loads, evaluated, behaviour, constrained, materials, extra=
         system = system + node_field.restrict_like(load, internal)
     if extra is not None:
         system = system - node_field.restrict_like(extra, internal)
-    multipliers = constrained[problem.heat_multiplier_names]
-    if len(multipliers) == 0 or problem.heat_constraints is None:
-        return system, system
-    constraint_forces = node_field.internal_forces(
-        problem.heat_constraints, behaviour, multipliers, materials
+    constraint_forces = _constraint_forces(
+        problem, constrained, system, behaviour, materials
     )
-    return system, system - node_field.restrict_like(constraint_forces, system)
+    if constraint_forces is None:
+        return system, system
+    return system, system - constraint_forces
 
 
-def _constraint_forces(problem, temperature, behaviour, materials):
-    """``Cᵀλ`` at the temperature reached: the thermal reactions' opposite, as
+def _constraint_forces(problem, temperature, system, behaviour, materials):
+    """``Cᵀλ`` on the rows of ``system``, the thermal reactions' opposite, as
     the mechanics' ``balance`` gives the mechanical one."""
     multipliers = temperature[problem.heat_multiplier_names]
     if len(multipliers) == 0:
         return None
-    return node_field.internal_forces(
-        problem.heat_constraints, behaviour, multipliers, materials
+    return node_field.restrict_like(
+        node_field.internal_forces(
+            problem.heat_constraints, behaviour, multipliers, materials
+        ),
+        system,
     )
 
 
@@ -254,7 +256,7 @@ def heat_step(data, problem, state, t_end, options):
                 temperature,
                 behaviour,
                 materials,
-                _constraint_forces(problem, temperature, behaviour, materials),
+                _constraint_forces(problem, temperature, system, behaviour, materials),
                 i,
             )
         if problem.laws is not None:
@@ -266,7 +268,7 @@ def heat_step(data, problem, state, t_end, options):
         temperature,
         behaviour,
         materials,
-        _constraint_forces(problem, temperature, behaviour, materials),
+        _constraint_forces(problem, temperature, system, behaviour, materials),
         options.max_iterations,
     )
 
@@ -322,7 +324,7 @@ def heat_step_linear(data, problem, state, t_end, options):
         temperature,
         behaviour,
         materials,
-        _constraint_forces(problem, temperature, behaviour, materials),
+        _constraint_forces(problem, temperature, system, behaviour, materials),
         1,
     )
 
@@ -411,6 +413,6 @@ def heat_step_dupont(data, problem, state, t_end, options):
         temperature,
         behaviour,
         materials,
-        _constraint_forces(problem, temperature, behaviour, materials),
+        _constraint_forces(problem, temperature, system, behaviour, materials),
         1,
     )
