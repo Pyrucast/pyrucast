@@ -350,6 +350,44 @@ impl PyMatrix {
         self.inner.symmetric()
     }
 
+    /// The largest absolute value of the matrix's assembled coefficients.
+    ///
+    /// # Parameters
+    ///
+    /// - `order`: the norm's order; only `0`, the largest `|v|` (the infinity
+    ///   norm), is implemented.
+    /// - `dual_vars`: the row variables (duals) to measure, the other rows
+    ///   ignored; `None` takes every row. A name the matrix does not carry is
+    ///   ignored; an empty list keeps nothing.
+    /// - `primal_vars`: the column variables (primals), by the same rule.
+    ///
+    /// # Returns
+    ///
+    /// The norm, a `float`; `0.0` for a matrix without blocks, or keeping no
+    /// coefficient.
+    ///
+    /// # Raises
+    ///
+    /// `RuntimeError` for an `order` other than `0`, or on a matrix without
+    /// assembled values (a computed block never assembled).
+    #[pyo3(signature = (order = 0, dual_vars = None, primal_vars = None))]
+    fn norm(
+        &self,
+        order: u32,
+        dual_vars: Option<Vec<String>>,
+        primal_vars: Option<Vec<String>>,
+    ) -> PyResult<f64> {
+        let duals: Option<Vec<&str>> = dual_vars
+            .as_ref()
+            .map(|v| v.iter().map(String::as_str).collect());
+        let primals: Option<Vec<&str>> = primal_vars
+            .as_ref()
+            .map(|v| v.iter().map(String::as_str).collect());
+        Ok(self
+            .inner
+            .norm(order, duals.as_deref(), primals.as_deref())?)
+    }
+
     /// Variable (field) names across the whole matrix.
     fn field_names(&self) -> Vec<String> {
         self.inner.field_names()

@@ -3962,6 +3962,116 @@ impl Matrix {
         })
     }
 
+    /// The infinity norm of the assembled values: the largest `|v|` among the
+    /// retained coefficients. `dual_vars` filters the rows, `primal_vars` the
+    /// columns — the dual and primal variable names a block declares —; a name
+    /// the matrix does not carry is ignored, and an empty list keeps nothing.
+    /// `None` on one side pools that side entirely. The values read are the
+    /// assembled ones: what several cells contribute to the same coefficient
+    /// is already summed there.
+    ///
+    /// Only the norm `0` is implemented; any other `order` raises. Requires an
+    /// assembled matrix, as every read of the values does.
+    ///
+    /// ```
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::matrix::Matrix;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::RelationSense;
+    /// # use pyrucast::ops::{element_field, matrix, mesh, model};
+    /// # let coords = Handle::new(Coords::new(1).unwrap());
+    /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
+    /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
+    /// # let mut maillage = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+    /// # maillage.add_cell(&[a.id(), b.id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+    /// # let appui = mesh::poi1_from_nodes(&[a.clone()]).unwrap();
+    /// # let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+    /// # let modele = conduction.union(&model::dirichlet(&appui, &conduction, "T", RelationSense::Equality)?)?;
+    /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
+    /// # let k = matrix::stiffness(&modele, &materiaux)?;
+    /// // Without a filter: the largest |v| read on the dense matrix.
+    /// let m = k.to_dmatrix()?;
+    /// let max_abs = m.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    /// assert_eq!(k.norm(0, None, None)?, max_abs);
+    /// // With a filter: the same maximum over the rows the name selects.
+    /// let entries = k.iter_entries()?;
+    /// let sur_lignes = |nom: &str| {
+    ///     entries
+    ///         .iter()
+    ///         .filter(|(_, row_var, _, _, _)| row_var == nom)
+    ///         .map(|(_, _, _, _, v)| v.abs())
+    ///         .fold(0.0, f64::max)
+    /// };
+    /// assert_eq!(k.norm(0, Some(&["imposed"]), None)?, sur_lignes("imposed"));
+    /// // A name the matrix does not carry is ignored; an empty list keeps nothing.
+    /// assert_eq!(k.norm(0, Some(&["q", "absent"]), None)?, sur_lignes("q"));
+    /// assert_eq!(k.norm(0, Some(&[]), None)?, 0.0);
+    /// // A matrix without blocks has no value either.
+    /// assert_eq!(Matrix::empty().norm(0, None, None)?, 0.0);
+    /// // Any other norm raises.
+    /// assert!(k.norm(2, None, None).is_err());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn norm(
+        &self,
+        order: u32,
+        dual_vars: Option<&[&str]>,
+        primal_vars: Option<&[&str]>,
+    ) -> Result<f64> {
+        if order != 0 {
+            return Err(PyrucastError::Message(
+                "Matrix::norm: only the norm 0 is implemented for matrices".into(),
+            ));
+        }
+        if self.is_empty() {
+            return Ok(0.0);
+        }
+        let (offsets, cols, values) = self.csr_arrays()?;
+        if dual_vars.is_none() && primal_vars.is_none() {
+            // No filter: the values read flat.
+            return Ok(values
+                .par_iter()
+                .with_min_len(MIN_PARALLEL_LEN)
+                .map(|v| v.abs())
+                .reduce(|| 0.0, f64::max));
+        }
+        // The filters become row and column masks, resolved once: each row's
+        // walk below carries no name comparison. A name absent from the table
+        // is ignored, as a field's component filter does.
+        let vars = self.dof_vars();
+        let mask = |keys: &DofOrder, wanted: Option<&[&str]>| -> Vec<bool> {
+            match wanted {
+                None => vec![true; keys.len()],
+                Some(names) => keys
+                    .iter()
+                    .map(|k| names.contains(&vars[dof_var(*k) as usize].as_str()))
+                    .collect(),
+            }
+        };
+        let rows = self.row_dof_keys()?;
+        let columns = self.col_dof_keys()?;
+        let (row_keep, col_keep) = (mask(&rows, dual_vars), mask(&columns, primal_vars));
+        Ok((0..offsets.len() - 1)
+            .into_par_iter()
+            .with_min_len(MIN_PARALLEL_LEN)
+            .map(|r| {
+                if !row_keep[r] {
+                    return 0.0;
+                }
+                (offsets[r]..offsets[r + 1])
+                    .filter(|&j| col_keep[cols[j]])
+                    .map(|j| values[j].abs())
+                    .fold(0.0, f64::max)
+            })
+            .reduce(|| 0.0, f64::max))
+    }
+
     /// Whether a block declares inequality relation rows
     /// ([`SubMatrix::row_sense`]) — what sends a solve down the active-set
     /// path. Read off the blocks, no assembly needed.
