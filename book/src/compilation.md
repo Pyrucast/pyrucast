@@ -499,10 +499,10 @@ jamais publié — il reste pour qui lit `git log`. Trois cas particuliers sont
 traités par la configuration :
 
 - `chore: version X.Y.Z` est sauté ;
-- un sujet qui ne nomme qu'une relecture (« review round », « maintainer's
-  review », « the review found ») est sauté aussi, sauf avec un `!`. Une
-  correction faite après une relecture n'apparaît donc dans les notes que si son
-  sujet dit ce qu'elle change ;
+- un sujet qui ne dit rien d'autre que « corrections d'une relecture » est sauté
+  aussi : `corrections from the first review round`, `the six points of the first
+  review round`, `the four points of the maintainer's review`. Dès que le sujet
+  dit ce qui change, ou porte un `!`, le commit est dans les notes ;
 - les commits `docs(rustdoc)` sont remplacés par une seule ligne qui en donne le
   nombre, sans quoi ils noieraient tout le reste.
 
