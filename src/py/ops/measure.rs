@@ -1,6 +1,7 @@
 //! Python wrappers for [`crate::ops::measure`] — the operators that reduce
 //! containers to a number.
 
+use crate::py::borrowed_names;
 use crate::py::element_field::{PyElementField, PySubElementField};
 use crate::py::finite_element_space::PyFiniteElementSpace;
 use crate::py::node_field::{PyNodeField, PySubNodeField};
@@ -94,9 +95,7 @@ pub fn integral(
 #[pyo3(signature = (x, components = None))]
 pub fn xtx(x: &Bound<'_, PyAny>, components: Option<Vec<String>>) -> PyResult<f64> {
     use crate::containers::field::{Field, SubField};
-    let names: Option<Vec<&str>> = components
-        .as_ref()
-        .map(|v| v.iter().map(String::as_str).collect());
+    let names = borrowed_names(&components);
     let names = names.as_deref();
     if let Ok(a) = x.extract::<PyRef<PyNodeField>>() {
         return Ok(Field::xtx(&a.inner, names));

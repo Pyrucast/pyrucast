@@ -25,6 +25,15 @@ pub mod ops;
 pub mod signals;
 pub mod spill;
 
+/// An optional list of names as a Python signature gives it, as the Rust
+/// operators take it: the same names, borrowed. `None` pools every name, an
+/// empty list keeps none — the two are not the same request.
+pub(crate) fn borrowed_names(wanted: &Option<Vec<String>>) -> Option<Vec<&str>> {
+    wanted
+        .as_ref()
+        .map(|v| v.iter().map(String::as_str).collect())
+}
+
 /// Build the [`View`](crate::viz::View) every `plot()` shares from the
 /// arguments they all take: the optional `(yaw, pitch, scale)` triple (`None`
 /// ⇒ the iso default), the gizmo flag, and the axisymmetric revolution.

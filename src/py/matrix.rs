@@ -6,6 +6,7 @@ use crate::atoms::NodeId;
 use crate::containers::matrix::{DofOrdering, Matrix, SubMatrix, Symmetry};
 use crate::handle::Handle;
 use crate::models::Physics;
+use crate::py::borrowed_names;
 use crate::py::mesh::submesh_handle;
 use crate::py::node::PyNode;
 use crate::py::node_field::PyNodeField;
@@ -377,12 +378,8 @@ impl PyMatrix {
         dual_vars: Option<Vec<String>>,
         primal_vars: Option<Vec<String>>,
     ) -> PyResult<f64> {
-        let duals: Option<Vec<&str>> = dual_vars
-            .as_ref()
-            .map(|v| v.iter().map(String::as_str).collect());
-        let primals: Option<Vec<&str>> = primal_vars
-            .as_ref()
-            .map(|v| v.iter().map(String::as_str).collect());
+        let duals = borrowed_names(&dual_vars);
+        let primals = borrowed_names(&primal_vars);
         Ok(self
             .inner
             .norm(order, duals.as_deref(), primals.as_deref())?)
