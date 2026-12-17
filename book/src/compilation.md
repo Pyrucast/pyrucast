@@ -481,7 +481,8 @@ casse l'API :
 
 | Préfixe | Section du journal |
 |---|---|
-| `type(portée)!:` — n'importe quel type suivi de `!` | Ruptures d'API, en tête |
+| portée `script`, `ci`, `process` ou `claude`, quel que soit le type, même avec `!` | Compilation et outillage |
+| `type(portée)!:` — n'importe quel autre commit avec `!` | Ruptures d'API, en tête |
 | `feat` | Nouveautés |
 | `fix` | Corrections |
 | `perf` | Performances |
@@ -494,10 +495,16 @@ casse l'API :
 
 Le **sujet est repris tel quel** dans les notes : il est écrit une fois, au
 moment du commit, et jamais retouché ensuite. Le corps du message, lui, n'est
-jamais publié — il reste pour qui lit `git log`. Deux cas particuliers sont
-traités par la configuration : `chore: version X.Y.Z` est sauté, et les commits
-`docs(rustdoc)` sont remplacés par une seule ligne qui en donne le nombre, sans
-quoi ils noieraient tout le reste.
+jamais publié — il reste pour qui lit `git log`. Trois cas particuliers sont
+traités par la configuration :
+
+- `chore: version X.Y.Z` est sauté ;
+- un sujet qui ne nomme qu'une relecture (« review round », « maintainer's
+  review », « the review found ») est sauté aussi, sauf avec un `!`. Une
+  correction faite après une relecture n'apparaît donc dans les notes que si son
+  sujet dit ce qu'elle change ;
+- les commits `docs(rustdoc)` sont remplacés par une seule ligne qui en donne le
+  nombre, sans quoi ils noieraient tout le reste.
 
 ### git-cliff n'est pas un prérequis
 
