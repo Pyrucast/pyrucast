@@ -6,6 +6,7 @@ use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::handle::Handle;
+use crate::py::borrowed_names;
 use crate::py::finite_element_space::{PyFiniteElementSpace, PySubFiniteElementSpace};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -203,9 +204,7 @@ impl PySubElementField {
     /// of `components`.
     #[pyo3(signature = (order = 2, components = None))]
     fn norm(&self, order: u32, components: Option<Vec<String>>) -> f64 {
-        let names: Option<Vec<&str>> = components
-            .as_ref()
-            .map(|v| v.iter().map(String::as_str).collect());
+        let names = borrowed_names(&components);
         SubField::norm(&*self.handle.read(), order, names.as_deref())
     }
 
@@ -489,9 +488,7 @@ impl PyElementField {
     /// of `components`.
     #[pyo3(signature = (order = 2, components = None))]
     fn norm(&self, order: u32, components: Option<Vec<String>>) -> f64 {
-        let names: Option<Vec<&str>> = components
-            .as_ref()
-            .map(|v| v.iter().map(String::as_str).collect());
+        let names = borrowed_names(&components);
         crate::containers::field::Field::norm(&self.inner, order, names.as_deref())
     }
 

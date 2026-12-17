@@ -3962,7 +3962,7 @@ impl Matrix {
         })
     }
 
-    /// The largest `|v|` among the assembled values' retained coefficients —
+    /// The largest `|v|` among the retained assembled coefficients —
     /// the max norm, not the infinity norm, which sums each row. `dual_vars`
     /// filters the rows, `primal_vars` the columns (the dual and primal
     /// variable names a block declares); a name the matrix does not carry is

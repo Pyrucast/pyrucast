@@ -100,11 +100,11 @@ The sections of *L'algorithme* on the book page follow the numbering of the
   the kernel of the operator, so `K Δx` reads forces where nothing deforms,
   and the operator changes from one step to the next.
 - **The round-off floor of `F_ref` and `M_ref`** (`mechanics.roundoff_forces`):
-  the residual passes below `precision · F_ref` or below a floor of
-  `eps · max|K| · max|u|`, below which it is round-off only. A step that moves
-  the body without straining it leaves a round-off residual: pyrucast
-  converges at the first iteration, where Cast3M converges only at the next
-  substep, by forced convergence.
+  the residual is accepted when it is below `precision · F_ref`, or below a
+  floor of `100 · eps · max|K| · max|u|`, under which it is only round-off. A
+  step that moves the body without straining it leaves a round-off residual:
+  pyrucast converges at the first iteration, where Cast3M converges only at
+  the next substep, by forced convergence.
 - **The axes of an oriented conduction in large displacements** turn with the
   rotation `R` of `F = R U`. Cast3M stores them in the local frame of each
   element, recomputed on the current geometry: the two agree under a rigid

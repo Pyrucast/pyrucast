@@ -320,14 +320,14 @@ def roundoff_forces(problem, operator, solution, first_correction):
         solution.norm(0, names) + first_correction.norm(0, names)
         for names in (problem.translation_names, problem.rotation_names)
     )
-
-    def level(duals):
-        return _ROUNDOFF * (
+    return tuple(
+        _ROUNDOFF
+        * (
             operator.norm(0, duals, problem.translation_names) * moved
             + operator.norm(0, duals, problem.rotation_names) * turned
         )
-
-    return level(problem.force_names), level(problem.moment_names)
+        for duals in (problem.force_names, problem.moment_names)
+    )
 
 
 def reference_forces(
@@ -350,11 +350,12 @@ def reference_forces(
     ``M_ref`` divides the same work by the largest rotation. Each falls back to
     1 when vanishing (a step with nothing applied).
 
-    ``roundoff`` (from :func:`roundoff_forces`) bounds the reference from
-    below too, over ``options.precision``: a residual below the round-off
-    floor passes whatever ``F_ref`` says, a step that moves the body without
-    straining it converging at once instead of comparing round-off to
-    round-off.
+    ``roundoff`` (from :func:`roundoff_forces`) bounds the references from
+    below too, each over its precision: the force floor over
+    ``options.precision``, the moment floor over
+    ``options.moment_precision``. A residual below its floor passes whatever
+    the reference says. A step that moves the body without straining it thus
+    converges at once, instead of comparing round-off to round-off.
     """
     applied = sum(
         (node_field.restrict_like(load, balance_start.system) for load in step.loads),
