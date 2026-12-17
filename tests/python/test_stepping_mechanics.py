@@ -592,7 +592,7 @@ def _translated_square(young, move):
 
 
 def _every_node(mesh):
-    """Every node of the mesh, once, as (node, position)."""
+    """Every node of the mesh, once."""
     seen = {}
     for i in range(mesh[0].cell_count):
         for n in mesh.cell(0, i).nodes():
@@ -667,9 +667,10 @@ def test_a_translated_and_stretched_bar_keeps_its_stress():
 
 def test_a_beam_translated_then_turned_about_its_end_keeps_no_moment():
     """A Timoshenko beam translated by 0.1, then turned by 0.05 about its
-    left end: a rigid motion, read as nothing by the operator. The moment
-    reference is round-off too, and the round-off floor lets both phases
-    converge; the beam keeps its shape, and the supports carry no moment."""
+    left end: a rigid motion, for which the operator gives no force. The
+    moment reference is round-off too, and the round-off floor lets both
+    phases converge; the beam keeps its shape, and the supports carry no
+    moment."""
     n, length = 10, 1.0
     c = pc.Coords(1)
     nodes = [c.add_node([i * length / n]) for i in range(n + 1)]

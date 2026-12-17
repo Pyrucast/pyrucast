@@ -308,8 +308,8 @@ def roundoff_forces(problem, operator, solution, first_correction):
 
     The terms ``K_ij·u_j`` of one row cancel down to a residual whose error
     stays of the order of ``eps · max|K| · max|u|`` — below that, a residual
-    says nothing. ``max|K|`` is read on the operator, row by row variable
-    (``duals``) and column by column variable: the translations with what
+    says nothing. ``max|K|`` is read on the operator for each pair of a row
+    variable (``duals``) and a column variable: the translations with what
     moved (``‖uₙ‖∞ + ‖δu⁰‖∞``, the strain being computed on the total
     displacement), the rotations with what turned. The filters drop the
     constraint's coefficients, unrelated to the stiffness, and tell the

@@ -354,8 +354,8 @@ impl PyMatrix {
     ///
     /// # Parameters
     ///
-    /// - `order`: the norm's order; only `0`, the largest `|v|` (the infinity
-    ///   norm), is implemented.
+    /// - `order`: the norm's order; only `0`, the largest `|v|`, is
+    ///   implemented.
     /// - `dual_vars`: the row variables (duals) to measure, the other rows
     ///   ignored; `None` takes every row. A name the matrix does not carry is
     ///   ignored; an empty list keeps nothing.

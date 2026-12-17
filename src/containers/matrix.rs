@@ -3962,10 +3962,11 @@ impl Matrix {
         })
     }
 
-    /// The infinity norm of the assembled values: the largest `|v|` among the
-    /// retained coefficients. `dual_vars` filters the rows, `primal_vars` the
-    /// columns — the dual and primal variable names a block declares —; a name
-    /// the matrix does not carry is ignored, and an empty list keeps nothing.
+    /// The largest `|v|` among the assembled values' retained coefficients —
+    /// the max norm, not the infinity norm, which sums each row. `dual_vars`
+    /// filters the rows, `primal_vars` the columns (the dual and primal
+    /// variable names a block declares); a name the matrix does not carry is
+    /// ignored, and an empty list keeps nothing.
     /// `None` on one side pools that side entirely. The values read are the
     /// assembled ones: what several cells contribute to the same coefficient
     /// is already summed there.

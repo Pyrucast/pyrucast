@@ -186,10 +186,14 @@ pour chaque sous-pas (max_substeps au plus)
 
 `F_ref = |δx⁰·(F_ext ; −g)| / ‖δu⁰‖∞ + 2 F_s`, borné par la plus grande force
 appliquée (`F_s` : la plus grande force interne au début du pas), et par un
-plancher d'arrondi (`roundoff_forces`) : cent fois l'epsilon machine fois le
-plus grand coefficient de `K` fois le déplacement atteint, forces et moments
-chacun. Les termes `K_ij·u_j` d'une ligne se compensent jusqu'à un résidu
-dont l'erreur reste de cet ordre : en dessous, le résidu ne dit plus rien.
+plancher d'arrondi divisé par `precision` — `M_ref` est borné de même, par le
+plancher des moments divisé par la précision des moments. Le plancher
+(`roundoff_forces`), calculé séparément pour les forces et pour les moments,
+vaut cent fois l'epsilon machine fois le plus grand coefficient de `K` fois le
+déplacement atteint : les termes `K_ij·u_j` d'une ligne se compensent
+jusqu'à un résidu dont l'erreur reste de cet ordre, en dessous duquel le
+résidu ne dit plus rien. Le plancher porte sur le seuil : un résidu passe
+sous `max(precision · F_ref, plancher)`.
 `F_NL = K Δx − ΔR⁰ + r` mesure ce que l'opérateur n'a pas prévu ; le pas
 suivant en reprend la part `a`, rapport des incréments de charge projetés,
 borné par `Δt/Δt_prec`.
