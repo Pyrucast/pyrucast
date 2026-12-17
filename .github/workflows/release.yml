@@ -368,3 +368,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --ref master
+
+      # GitHub does not delete the branch after a merge made with the workflow
+      # token. Last step: until the version is published, a failed job can be
+      # started again on its branch.
+      - name: Delete the release branch
+        run: git push origin --delete "$GITHUB_REF_NAME"
