@@ -9,7 +9,7 @@ members = ["macros"]
 # version is thus declared only **once** in the whole repository: the `version`
 # job checks it at release time (.github/workflows/release.yml).
 [workspace.package]
-version = "0.18.0"
+version = "0.19.0"
 edition = "2024"
 # Plancher de compilateur, à déclarer parce que rien ne le devine. Deux
 # exigences le fixent, et c'est la plus haute qui gagne :
