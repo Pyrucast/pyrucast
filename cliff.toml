@@ -54,9 +54,10 @@ commit_preprocessors = [
 commit_parsers = [
   # Le commit de bascule de version n'est pas une entrée de journal.
   { message = "^chore: version", skip = true },
-  # A subject that only names a review round tells a reader nothing. A breaking
-  # commit is kept all the same (`protect_breaking_commits`).
-  { message = "^[^\\n]*(review round|maintainer's review|the review found)", skip = true },
+  # A subject that says nothing but "the points of a review" tells a reader
+  # nothing. The whole subject must match, without a `!`: one that also says what
+  # changes is kept, and a break reaches its own rule below.
+  { message = '''^[a-z]+(\([^)]*\))?: (corrections from|the \w+ points of) the (\w+ review round|maintainer's review)(\n|$)''', skip = true },
   # The project's own tooling, whatever the type: a break there is not a break of
   # the API, so this rule comes before the next one.
   { message = '^[a-z]+\((script|ci|process|claude)\)!?:', group = "<!-- 7 -->Compilation et outillage" },
