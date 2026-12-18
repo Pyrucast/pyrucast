@@ -243,8 +243,7 @@ impl Envelope {
                     self.node_ids[f[2] as usize].0
                 )));
             }
-            let mut key = *f;
-            key.sort_unstable();
+            let key = triple_key(*f);
             if let Some(prev) = seen.insert(key, fi) {
                 return Err(PyrucastError::Message(format!(
                     "triangulate_volume: facets {prev} and {fi} of the envelope share the same three \
