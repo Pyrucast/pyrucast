@@ -1,9 +1,13 @@
-//! The undirected edge key shared by the boundary extractors.
+//! The undirected edge key: the two node ids of an edge, sorted so an edge
+//! and its reverse share one key.
 //!
-//! [`skin`](fn@super::skin) and [`border`](fn@super::border) both key their
-//! edge tables by a pair of node ids: the pair must be the same for an edge
-//! and its reverse, or interior edges would not cancel and the boundary
-//! would not close.
+//! Three users need that canonical pair, each for its own reason.
+//! [`skin`](fn@super::skin) links the facets sharing an edge, to group them
+//! into flat faces. [`border`](fn@super::border) counts the cells behind
+//! each edge: an interior edge sits behind two cells and cancels, a border
+//! edge behind one. The quadratic promotion of
+//! [`to_quadratic`](fn@super::quadratic) keys its midpoint table, so every
+//! cell using an edge finds the one midpoint node it created for it.
 
 use crate::atoms::NodeId;
 
