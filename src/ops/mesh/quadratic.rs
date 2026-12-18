@@ -8,6 +8,7 @@
 //! (across all submeshes) that uses that edge — so the result stays
 //! conforming.
 
+use super::edge_key::edge_key;
 use crate::aggregate::Aggregate;
 use crate::atoms::ElementType;
 use crate::atoms::NodeId;
@@ -88,7 +89,7 @@ pub fn to_quadratic(mesh: &Mesh) -> Result<Mesh> {
             out.extend_from_slice(cell);
             for &[a, b] in edges {
                 let (na, nb) = (cell[a], cell[b]);
-                let key = if na.0 <= nb.0 { (na, nb) } else { (nb, na) };
+                let key = edge_key(na, nb);
                 let rank = match mid.get(&key) {
                     Some(&rank) => rank,
                     None => {
