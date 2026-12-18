@@ -30,6 +30,7 @@
 //! [`crate::parallel`], grain policy included.
 
 use super::contour::{self, Domain, Frame};
+use super::rank::{resolve_ranked, RANK};
 use crate::aggregate::Aggregate;
 use crate::atoms::{ElementType, NodeId, Point2, Vector2};
 use crate::containers::mesh::{Mesh, SubMesh};
@@ -1778,9 +1779,6 @@ fn materialize(
     let mut n_interior = 0u32;
     let mut tri_conn: Vec<NodeId> = Vec::new();
     let mut quad_conn: Vec<NodeId> = Vec::new();
-    // An interior point is parked as its **rank**, tagged by the high bit, and
-    // resolved once the cloud exists.
-    const RANK: u32 = 1 << 31;
 
     for r in results {
         let mut flat: Vec<NodeId> = r.boundary_node_ids.clone();
@@ -1808,15 +1806,8 @@ fn materialize(
     }
 
     let first = coords_handle.write().add_nodes(&interior)?.start;
-    let resolve = |conn: &mut Vec<NodeId>| {
-        for slot in conn.iter_mut() {
-            if slot.0 & RANK != 0 {
-                *slot = NodeId(first + (slot.0 & !RANK));
-            }
-        }
-    };
-    resolve(&mut tri_conn);
-    resolve(&mut quad_conn);
+    resolve_ranked(&mut tri_conn, first);
+    resolve_ranked(&mut quad_conn, first);
 
     let mut mesh = Mesh::empty();
     if !quad_conn.is_empty() {
