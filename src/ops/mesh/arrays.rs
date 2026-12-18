@@ -49,14 +49,10 @@ use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::coords::Coords;
-use crate::error::{PyrucastError, Result};
+use crate::error::{err, Result};
 use crate::handle::Handle;
 use crate::ops::mesh::gauss_map::match_gauss;
 use std::collections::HashMap;
-
-fn err(msg: impl Into<String>) -> PyrucastError {
-    PyrucastError::Message(msg.into())
-}
 
 // ─── Node order ──────────────────────────────────────────────────────────────
 
@@ -881,6 +877,7 @@ fn cell_field<T: Tag>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::PyrucastError;
 
     fn coords(dim: u8) -> Handle<Coords> {
         Handle::new(Coords::new(dim).unwrap())

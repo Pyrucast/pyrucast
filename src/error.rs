@@ -25,6 +25,13 @@ use std::fmt;
 /// ```
 pub type Result<T> = std::result::Result<T, PyrucastError>;
 
+/// Builds the generic [`PyrucastError::Message`] variant.
+///
+/// The message names the operation and what was missing, never a bare code.
+pub(crate) fn err(msg: impl Into<String>) -> PyrucastError {
+    PyrucastError::Message(msg.into())
+}
+
 /// Single error type for pyrucast.
 ///
 /// # Example
