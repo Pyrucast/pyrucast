@@ -28,7 +28,7 @@ use crate::error::Result;
 
 use super::delaunay::{Boundary, TetMesh};
 use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET, EXHAUSTIVE_LIMIT};
-use super::grow::grow;
+use super::grow::{grow, grow_across};
 use super::keys::triple_key;
 use super::predicates::{orient2d, orient3d};
 use super::recovery::Protected;
@@ -129,24 +129,6 @@ pub fn recut_flat_strip(
         }
         region = wider;
     }
-}
-
-/// Take in the cells lying beyond `faces`, and say whether anything moved.
-fn grow_across(mesh: &TetMesh, region: &mut Vec<u32>, faces: &[[u32; 3]]) -> bool {
-    let mut held: std::collections::HashSet<u32> = region.iter().copied().collect();
-    let mut grew = false;
-    for f in faces {
-        let Some(owners) = mesh.face_owners(f) else {
-            continue;
-        };
-        for (t, _) in owners {
-            if held.insert(t) {
-                region.push(t);
-                grew = true;
-            }
-        }
-    }
-    grew
 }
 
 // ─── Walking the strip ──────────────────────────────────────────────────

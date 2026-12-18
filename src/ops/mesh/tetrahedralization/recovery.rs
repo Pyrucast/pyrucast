@@ -33,7 +33,7 @@ use super::delaunay::TetMesh;
 use super::envelope::Envelope;
 use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET};
 use super::flips::{flip23, relevant, remove_edge};
-use super::grow::grow;
+use super::grow::{grow, grow_across};
 use super::intersect::{segment_hits_triangle, triangles_intersect};
 use super::keys::triple_key;
 use super::predicates::{orient2d, orient3d};
@@ -587,27 +587,6 @@ fn rebuild_around(
         }
         region = wider;
     }
-}
-
-/// Take in the cells lying beyond `faces`, and say whether anything moved.
-///
-/// A face with nothing beyond it is on the outer surface of the mesh, so
-/// there is nothing to swallow and the pocket cannot be widened there.
-fn grow_across(mesh: &TetMesh, region: &mut Vec<u32>, faces: &[[u32; 3]]) -> bool {
-    let mut held: HashSet<u32> = region.iter().copied().collect();
-    let mut grew = false;
-    for f in faces {
-        let Some(owners) = mesh.face_owners(f) else {
-            continue;
-        };
-        for (t, _) in owners {
-            if held.insert(t) {
-                region.push(t);
-                grew = true;
-            }
-        }
-    }
-    grew
 }
 
 /// Cells whose closed shape meets the triangle `f`.
