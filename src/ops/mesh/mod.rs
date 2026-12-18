@@ -23,6 +23,7 @@ pub mod consolidate;
 pub(crate) mod contour;
 pub mod convert;
 pub mod copy;
+pub(crate) mod edge_key;
 pub mod elements_on;
 pub mod extrude;
 pub mod from_live_nodes;
