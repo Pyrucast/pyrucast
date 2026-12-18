@@ -14,6 +14,8 @@
 //! [`node_field::mask`](fn@crate::ops::node_field::mask) and
 //! [`element_field::mask`](fn@crate::ops::element_field::mask). Only genuinely
 //! generic code (`pub fn f<T: MapValues>(x: &T) -> Result<T>`) belongs here.
+//! The zone rewrite the two masks share is generic code as well: it lives in
+//! the internal [`mask`](mod@mask) module, and exposes no operator.
 //!
 //! What is left is the element-wise scalar maths ([`abs`](fn@abs),
 //! [`sqrt`](fn@sqrt), …) and [`psca`](fn@psca), one generic function each.
@@ -22,8 +24,10 @@
 //! function only, like `merge`.
 
 pub mod elementwise;
+pub(crate) mod mask;
 pub mod methods;
 pub mod psca;
 
 pub use elementwise::{abs, cos, cosh, exp, log, log10, sin, sinh, sqrt, tan, tanh};
+pub(crate) use mask::mask_zone;
 pub use psca::psca;
