@@ -27,10 +27,10 @@ use crate::atoms::Point2;
 use crate::error::Result;
 
 use super::delaunay::{Boundary, TetMesh};
-use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET, EXHAUSTIVE_LIMIT};
+use super::fill::{delaunay_fill, fill, side_of, Constraints, DEFAULT_BUDGET, EXHAUSTIVE_LIMIT};
 use super::grow::{grow, grow_across};
 use super::keys::triple_key;
-use super::predicates::{orient2d, orient3d};
+use super::predicates::orient2d;
 use super::recovery::Protected;
 use crate::ops::mesh::triangulation::{ear_clip_2d, signed_area};
 
@@ -212,12 +212,7 @@ fn hull_faces_at(mesh: &TetMesh, v: u32) -> Vec<(u32, usize)> {
 
 fn coplanar_with(mesh: &TetMesh, f: &[u32; 3], x: u32) -> bool {
     let p = mesh.points();
-    orient3d(
-        &p[f[0] as usize],
-        &p[f[1] as usize],
-        &p[f[2] as usize],
-        &p[x as usize],
-    ) == 0.0
+    side_of(p, f, x) == 0.0
 }
 
 /// Whether the direction from `u` to `v` points into the triangle `f`, which
@@ -336,15 +331,8 @@ fn recut(
 }
 
 /// The triangle wound so that `inside` lies below it.
-fn facing_out(mesh: &TetMesh, f: [u32; 3], inside: u32) -> [u32; 3] {
-    let p = mesh.points();
-    if orient3d(
-        &p[f[0] as usize],
-        &p[f[1] as usize],
-        &p[f[2] as usize],
-        &p[inside as usize],
-    ) < 0.0
-    {
+pub(super) fn facing_out(mesh: &TetMesh, f: [u32; 3], inside: u32) -> [u32; 3] {
+    if side_of(&mesh.points(), &f, inside) < 0.0 {
         f
     } else {
         [f[0], f[2], f[1]]

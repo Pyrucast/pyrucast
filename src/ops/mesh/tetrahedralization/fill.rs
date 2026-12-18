@@ -142,14 +142,7 @@ pub fn delaunay_fill(
                 return Err(Vec::new());
             };
             let p = mesh.points();
-            if orient3d(
-                &p[f[0] as usize],
-                &p[f[1] as usize],
-                &p[f[2] as usize],
-                &p[apex as usize],
-            ) < 0.0
-                && !inside[t as usize]
-            {
+            if side_of(p, f, apex) < 0.0 && !inside[t as usize] {
                 inside[t as usize] = true;
                 stack.push(t as usize);
             }
