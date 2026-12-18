@@ -33,6 +33,7 @@ use super::delaunay::TetMesh;
 use super::envelope::Envelope;
 use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET};
 use super::flips::{flip23, relevant, remove_edge};
+use super::grow::grow;
 use super::intersect::{segment_hits_triangle, triangles_intersect};
 use super::predicates::{orient2d, orient3d};
 use super::surface::recut_flat_strip;
@@ -319,7 +320,7 @@ fn rebuild_along(
         {
             return Ok(true);
         }
-        let wider = grow_region(mesh, &region);
+        let wider = grow(mesh, &region);
         if wider.len() == region.len() || wider.len() > effort.max_region {
             return Ok(false);
         }
@@ -584,7 +585,7 @@ fn rebuild_around(
         // a whole extra layer when it did not.
         let mut wider = region.clone();
         if !grow_across(mesh, &mut wider, &missing) {
-            wider = grow_region(mesh, &region);
+            wider = grow(mesh, &region);
         }
         if wider.len() == region.len() || wider.len() > effort.max_region {
             return Ok(()); // caller reports the failure
@@ -657,22 +658,6 @@ fn cells_meeting(mesh: &TetMesh, f: &[u32; 3]) -> Vec<u32> {
                 && seen.insert(n as u32)
             {
                 stack.push(n as u32);
-            }
-        }
-    }
-    out.sort_unstable();
-    out
-}
-
-/// The region plus every cell touching it through a face.
-fn grow_region(mesh: &TetMesh, region: &[u32]) -> Vec<u32> {
-    let mut out: Vec<u32> = region.to_vec();
-    for &t in region {
-        for i in 0..4 {
-            if let Some(n) = mesh.neighbour(t as usize, i)
-                && !out.contains(&(n as u32))
-            {
-                out.push(n as u32);
             }
         }
     }

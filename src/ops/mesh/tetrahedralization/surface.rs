@@ -28,6 +28,7 @@ use crate::error::Result;
 
 use super::delaunay::{Boundary, TetMesh};
 use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET, EXHAUSTIVE_LIMIT};
+use super::grow::grow;
 use super::predicates::{orient2d, orient3d};
 use super::recovery::Protected;
 use crate::ops::mesh::triangulation::{ear_clip_2d, signed_area};
@@ -120,7 +121,7 @@ pub fn recut_flat_strip(
         // a whole extra layer taken instead.
         let mut wider = region.clone();
         if !grow_across(mesh, &mut wider, &missing) {
-            wider = widen(mesh, &region);
+            wider = grow(mesh, &region);
         }
         if wider.len() == region.len() || wider.len() > max_region {
             return Ok(false);
@@ -145,22 +146,6 @@ fn grow_across(mesh: &TetMesh, region: &mut Vec<u32>, faces: &[[u32; 3]]) -> boo
         }
     }
     grew
-}
-
-/// The region plus every cell touching it through a face.
-fn widen(mesh: &TetMesh, region: &[u32]) -> Vec<u32> {
-    let mut out: Vec<u32> = region.to_vec();
-    for &t in region {
-        for i in 0..4 {
-            if let Some(n) = mesh.neighbour(t as usize, i)
-                && !out.contains(&(n as u32))
-            {
-                out.push(n as u32);
-            }
-        }
-    }
-    out.sort_unstable();
-    out
 }
 
 // ─── Walking the strip ──────────────────────────────────────────────────
