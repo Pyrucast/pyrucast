@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 use crate::interrupt::NoCancel;
 
 use super::delaunay::TetMesh;
+use super::keys::triple_key;
 use super::predicates::orient3d;
 
 /// Boundary faces up to which the exhaustive filler is worth trying.
@@ -126,7 +127,7 @@ pub fn delaunay_fill(
     if !missing.is_empty() {
         return Err(missing);
     }
-    let barrier: HashSet<[u32; 3]> = walls.iter().map(key).collect();
+    let barrier: HashSet<[u32; 3]> = walls.iter().map(|f| triple_key(*f)).collect();
 
     // Inside is the side the surface faces away from, so each wall names the
     // cell beyond it that belongs to the region.
@@ -159,7 +160,7 @@ pub fn delaunay_fill(
     }
     while let Some(t) = stack.pop() {
         for i in 0..4 {
-            if barrier.contains(&key(&mesh.face(t, i))) {
+            if barrier.contains(&triple_key(mesh.face(t, i))) {
                 continue;
             }
             if let Some(n) = mesh.neighbour(t, i)
@@ -201,7 +202,7 @@ pub fn delaunay_fill(
     let ok = want.with_faces.iter().all(|f| {
         cells
             .iter()
-            .any(|c| faces_of(c).iter().any(|g| key(g) == key(f)))
+            .any(|c| faces_of(c).iter().any(|g| triple_key(*g) == triple_key(*f)))
     }) && want
         .with_edges
         .iter()
@@ -284,7 +285,7 @@ pub fn fill(
     // must present as its own outward face.
     let mut open: HashMap<[u32; 3], [u32; 3]> = HashMap::with_capacity(boundary.len() * 2);
     for f in boundary {
-        if open.insert(key(f), *f).is_some() {
+        if open.insert(triple_key(*f), *f).is_some() {
             return None; // a face used twice: not a simple surface
         }
     }
@@ -325,7 +326,7 @@ fn grow(
         return want.with_faces.iter().all(|f| {
             placed
                 .iter()
-                .any(|c| faces_of(c).iter().any(|g| key(g) == key(f)))
+                .any(|c| faces_of(c).iter().any(|g| triple_key(*g) == triple_key(*f)))
         });
     }
     if *budget == 0 {
@@ -389,7 +390,7 @@ fn grow(
         let mut opened: Vec<[u32; 3]> = Vec::with_capacity(4);
         let mut ok = true;
         for f in &faces {
-            let k = key(f);
+            let k = triple_key(*f);
             match open.remove(&k) {
                 Some(expected) => {
                     if same_winding(&expected, f) {
@@ -564,12 +565,6 @@ fn blocks_edge(points: &[[f64; 3]], cell: &[u32; 4], u: u32, v: u32) -> bool {
     false
 }
 
-fn key(f: &[u32; 3]) -> [u32; 3] {
-    let mut k = *f;
-    k.sort_unstable();
-    k
-}
-
 /// Whether two triples name the same triangle traversed the same way.
 fn same_winding(a: &[u32; 3], b: &[u32; 3]) -> bool {
     (0..3).any(|r| a[0] == b[r] && a[1] == b[(r + 1) % 3] && a[2] == b[(r + 2) % 3])
@@ -651,11 +646,11 @@ mod tests {
                 [c[0], c[1], c[3]],
                 [c[0], c[2], c[1]],
             ] {
-                *seen.entry(key(&f)).or_default() += 1;
+                *seen.entry(triple_key(f)).or_default() += 1;
             }
         }
         for f in boundary {
-            assert_eq!(seen.remove(&key(f)), Some(1), "boundary face {f:?}");
+            assert_eq!(seen.remove(&triple_key(*f)), Some(1), "boundary face {f:?}");
         }
         for (f, n) in seen {
             assert_eq!(n, 2, "interior face {f:?} used {n} time(s)");

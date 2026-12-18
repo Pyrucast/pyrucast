@@ -28,6 +28,7 @@ use crate::error::Result;
 use super::delaunay::{Boundary, EdgeFan, TetMesh};
 use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET};
 use super::grow::grow;
+use super::keys::triple_key;
 use super::predicates::orient3d;
 use super::recovery::Protected;
 
@@ -283,8 +284,8 @@ fn rebuild_without(
         }
         let recut = recut_end_faces(mesh, fan, p, q)?;
         boundary.retain(|f| {
-            let k = sorted(f);
-            k != sorted(&[p, q, x0]) && k != sorted(&[p, q, xn])
+            let k = triple_key(*f);
+            k != triple_key([p, q, x0]) && k != triple_key([p, q, xn])
         });
         boundary.extend_from_slice(&recut);
         Boundary::MayRecutHull
@@ -376,12 +377,6 @@ fn recut_end_faces(mesh: &TetMesh, fan: &EdgeFan, p: u32, q: u32) -> Option<[[u3
         }
     };
     Some([facing_out([x0, xn, p]), facing_out([x0, xn, q])])
-}
-
-fn sorted(f: &[u32; 3]) -> [u32; 3] {
-    let mut k = *f;
-    k.sort_unstable();
-    k
 }
 
 #[cfg(test)]
