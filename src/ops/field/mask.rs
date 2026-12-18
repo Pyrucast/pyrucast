@@ -4,8 +4,8 @@
 //!
 //! The masks are two monomorphic operators, filed by their produced
 //! container; the zone rewrite they both perform is generic code, and lives
-//! here — one copy, not two. It is an internal primitive, not an operator:
-//! nothing is exposed from it.
+//! here. It is an internal primitive, not an operator: nothing is exposed
+//! from it.
 
 use crate::atoms::Band;
 use crate::containers::field::SubField;
