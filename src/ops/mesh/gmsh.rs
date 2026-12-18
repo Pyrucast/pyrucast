@@ -71,7 +71,7 @@
 use crate::atoms::ElementType;
 use crate::containers::mesh::Mesh;
 use crate::coords::Coords;
-use crate::error::{PyrucastError, Result};
+use crate::error::{err, Result};
 use crate::handle::Handle;
 use crate::ops::mesh::arrays::{from_arrays, CellBlock, NodeOrder};
 use std::collections::HashMap;
@@ -79,10 +79,6 @@ use std::path::Path;
 
 /// Synthetic group name for elements without a physical group.
 const UNGROUPED: &str = "<ungrouped>";
-
-fn err(msg: impl Into<String>) -> PyrucastError {
-    PyrucastError::Message(msg.into())
-}
 
 /// Map a gmsh element-type code to a pyrucast [`ElementType`].
 ///
@@ -935,6 +931,7 @@ pub fn read_gmsh_bytes(coords: Handle<Coords>, bytes: &[u8]) -> Result<Vec<(Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::PyrucastError;
 
     /// Fresh `Coords` of the given dimension, to read into.
     fn coords(dim: u8) -> Handle<Coords> {
