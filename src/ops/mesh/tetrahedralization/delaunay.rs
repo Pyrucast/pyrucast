@@ -34,6 +34,7 @@ use std::collections::{HashMap, HashSet};
 use crate::error::{PyrucastError, Result};
 use crate::interrupt::Cancel;
 
+use super::keys::triple_key;
 use super::predicates::{insphere, orient3d};
 
 /// Sentinel for "no neighbour through this face".
@@ -261,7 +262,7 @@ impl TetMesh {
                 if n != NO_TET && in_old.contains(&n) {
                     continue; // interior to the region
                 }
-                outside.insert(sorted3(self.face(t as usize, i)), n);
+                outside.insert(triple_key(self.face(t as usize, i)), n);
             }
         }
 
@@ -275,7 +276,7 @@ impl TetMesh {
         for v in new {
             for f in FACE_OF {
                 *counts
-                    .entry(sorted3([v[f[0]], v[f[1]], v[f[2]]]))
+                    .entry(triple_key([v[f[0]], v[f[1]], v[f[2]]]))
                     .or_insert(0) += 1;
             }
         }
@@ -325,7 +326,7 @@ impl TetMesh {
         let mut pending: HashMap<[u32; 3], (u32, usize)> = HashMap::with_capacity(new.len());
         for &t in &created {
             for i in 0..4 {
-                let key = sorted3(self.face(t as usize, i));
+                let key = triple_key(self.face(t as usize, i));
                 if let Some(&n) = outside.get(&key) {
                     self.tets[t as usize].nb[i] = n;
                     if n != NO_TET {
@@ -472,9 +473,9 @@ impl TetMesh {
 
     /// Point `outside`'s face matching `f` back at the new tetrahedron `t`.
     fn relink(&mut self, outside: u32, f: &[u32; 3], t: u32) {
-        let key = sorted3(*f);
+        let key = triple_key(*f);
         for i in 0..4 {
-            if sorted3(self.face(outside as usize, i)) == key {
+            if triple_key(self.face(outside as usize, i)) == key {
                 self.tets[outside as usize].nb[i] = t;
                 return;
             }
@@ -582,7 +583,7 @@ impl TetMesh {
                     continue;
                 }
                 let face = self.face(t as usize, i);
-                if walls.contains(&sorted3(face)) {
+                if walls.contains(&triple_key(face)) {
                     let corners = [
                         self.points[face[0] as usize],
                         self.points[face[1] as usize],
@@ -622,9 +623,9 @@ impl TetMesh {
             let Some(&f) = blind else { break };
             // Drop the cell that owns the offending face; the seed never is,
             // since `p` lies inside it.
-            let key = sorted3(f);
+            let key = triple_key(f);
             let owner = cavity.iter().position(|&t| {
-                t != seed as u32 && (0..4).any(|i| sorted3(self.face(t as usize, i)) == key)
+                t != seed as u32 && (0..4).any(|i| triple_key(self.face(t as usize, i)) == key)
             });
             match owner {
                 Some(k) => {
@@ -677,7 +678,7 @@ impl TetMesh {
                     continue;
                 }
                 // `p` is beyond this face; a wall there means it is outside.
-                if walls.contains(&sorted3(f)) {
+                if walls.contains(&triple_key(f)) {
                     return None;
                 }
                 let n = self.tets[t].nb[i];
@@ -957,9 +958,9 @@ impl TetMesh {
     /// Whether face `f` of cell `t` meets nothing — it is on the outer
     /// surface of the whole mesh.
     pub(super) fn face_is_free(&self, t: u32, f: &[u32; 3]) -> bool {
-        let key = sorted3(*f);
+        let key = triple_key(*f);
         (0..4).any(|i| {
-            sorted3(self.face(t as usize, i)) == key && self.tets[t as usize].nb[i] == NO_TET
+            triple_key(self.face(t as usize, i)) == key && self.tets[t as usize].nb[i] == NO_TET
         })
     }
 
@@ -971,13 +972,13 @@ impl TetMesh {
     /// The tetrahedra owning face `f`, at most two, with which of their
     /// faces it is.
     pub(super) fn face_owners(&self, f: &[u32; 3]) -> Option<Vec<(u32, usize)>> {
-        let key = sorted3(*f);
+        let key = triple_key(*f);
         let owners: Vec<(u32, usize)> = self
             .tets_around_vertex(f[0])
             .into_iter()
             .filter_map(|t| {
                 (0..4)
-                    .find(|&i| sorted3(self.face(t as usize, i)) == key)
+                    .find(|&i| triple_key(self.face(t as usize, i)) == key)
                     .map(|i| (t, i))
             })
             .collect();
@@ -1070,7 +1071,7 @@ impl TetMesh {
                 match back {
                     None => return Some(format!("tetrahedron {n} does not point back at {t}")),
                     Some(j) => {
-                        if sorted3(self.face(t, i)) != sorted3(self.face(n, j)) {
+                        if triple_key(self.face(t, i)) != triple_key(self.face(n, j)) {
                             return Some(format!(
                                 "tetrahedra {t} and {n} disagree on their shared face"
                             ));
@@ -1081,11 +1082,6 @@ impl TetMesh {
         }
         None
     }
-}
-
-fn sorted3(mut f: [u32; 3]) -> [u32; 3] {
-    f.sort_unstable();
-    f
 }
 
 // ─── Insertion order ────────────────────────────────────────────────────

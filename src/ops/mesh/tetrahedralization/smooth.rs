@@ -44,7 +44,7 @@ use crate::interrupt::Cancel;
 
 use super::delaunay::TetMesh;
 use super::flips::{flip23, remove_edge_if};
-use super::keys::quad_key;
+use super::keys::{quad_key, triple_key};
 use super::recovery::Protected;
 
 /// Below this angle (degrees) a cell is worth working on.
@@ -189,8 +189,7 @@ fn reconnect(mesh: &mut TetMesh, inside: &[bool], walls: &HashSet<[u32; 3]>) -> 
         }
         for i in 0..4 {
             let f = mesh.face(t, i);
-            let mut key = f;
-            key.sort_unstable();
+            let key = triple_key(f);
             if walls.contains(&key) {
                 continue; // the envelope is not ours to re-cut
             }

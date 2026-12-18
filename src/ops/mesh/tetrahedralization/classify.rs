@@ -24,6 +24,7 @@ use crate::interrupt::Cancel;
 
 use super::delaunay::TetMesh;
 use super::envelope::Envelope;
+use super::keys::triple_key;
 
 /// Which tetrahedra of `mesh` lie in the material bounded by `envelope`.
 ///
@@ -36,15 +37,7 @@ pub fn interior(mesh: &TetMesh, envelope: &Envelope, cancel: &dyn Cancel) -> Res
 
 /// The envelope's facets as the keys a face lookup uses.
 pub fn walls_of(envelope: &Envelope) -> HashSet<[u32; 3]> {
-    envelope
-        .facets()
-        .iter()
-        .map(|f| {
-            let mut k = *f;
-            k.sort_unstable();
-            k
-        })
-        .collect()
+    envelope.facets().iter().map(|f| triple_key(*f)).collect()
 }
 
 /// [`interior`], with the wall set already built.
@@ -131,8 +124,7 @@ fn flood(
     while let Some(t) = stack.pop() {
         cancel.check()?;
         for i in 0..4 {
-            let mut key = mesh.face(t as usize, i);
-            key.sort_unstable();
+            let key = triple_key(mesh.face(t as usize, i));
             if walls.contains(&key) {
                 continue;
             }
