@@ -23,10 +23,10 @@
 //!   separate material from void.
 //! - [`flips`] — the 2-3 / 3-2 reconnections used to walk the envelope back
 //!   into the triangulation.
-//! - [`grow`] — the region plus every cell touching it through a face, the
-//!   first step the walk-back passes take.
-//! - [`keys`] — the canonical order of a triangle's or a cell's vertices, the
-//!   key every traversal of the same one shares.
+//! - [`grow`] — widening a pocket by one layer of neighbours, or across its
+//!   faces, when the rebuild of the current one fails.
+//! - [`keys`] — the canonical order of a triangle's or a cell's vertices,
+//!   the key shared by every ordering of the same triangle or cell.
 //! - [`envelope`] — reading and validating the closed input surface.
 //! - [`delaunay`] — the incremental Delaunay kernel and its tetrahedron
 //!   adjacency structure.
