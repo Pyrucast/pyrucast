@@ -1,6 +1,6 @@
 //! The 0/1 rewrite shared by the two band masks:
-//! [`node_field::mask`](crate::ops::node_field::mask) and
-//! [`element_field::mask`](crate::ops::element_field::mask).
+//! [`mask`](fn@crate::ops::node_field::mask) for a node field,
+//! [`mask`](fn@crate::ops::element_field::mask) for an element field.
 //!
 //! The masks are two monomorphic operators, filed by their produced
 //! container; the zone rewrite they both perform is generic code, and lives
