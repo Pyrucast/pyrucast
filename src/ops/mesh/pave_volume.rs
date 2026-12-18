@@ -44,6 +44,7 @@ use crate::interrupt::{Cancel, NoCancel};
 use crate::ops::mesh::plaster::front::Front;
 use crate::ops::mesh::plaster::shell::{Facet, Shell};
 use crate::ops::mesh::plaster::smooth;
+use crate::ops::mesh::rank::{resolve_ranked, RANK};
 use std::collections::HashMap;
 
 /// How deep a capping pyramid's apex sits below its base, as a fraction of the
@@ -226,9 +227,8 @@ pub fn pave_volume_cancellable(
     // position is not, so apexes are looked up by position before being made.
     let id = |v: u32| front.fab.ids[v as usize];
     let tol = front.mean_edge().max(f64::MIN_POSITIVE) * APEX_WELD;
-    // An apex is parked as its **rank**, tagged by the high bit; the whole
-    // set is created in one locked pass once the front has been walked.
-    const RANK: u32 = 1 << 31;
+    // An apex is parked as its **rank**; the whole set is created in one
+    // locked pass once the front has been walked.
     let mut apexes: HashMap<[i64; 3], NodeId> = HashMap::new();
     let mut apex_coords: Vec<f64> = Vec::new();
     let mut pyramids: Vec<[NodeId; 5]> = Vec::new();
@@ -296,16 +296,11 @@ pub fn pave_volume_cancellable(
     // Every apex at once, and the ranks parked above become ids.
     let first = coords.write().add_nodes(&apex_coords)?.start;
     let n_apex = (apex_coords.len() / 3) as u32;
-    let resolve = |n: &mut NodeId| {
-        if n.0 & RANK != 0 {
-            *n = NodeId(first + (n.0 & !RANK));
-        }
-    };
     for p in &mut pyramids {
-        p.iter_mut().for_each(&resolve);
+        resolve_ranked(p, first);
     }
     for t in &mut void {
-        t.iter_mut().for_each(&resolve);
+        resolve_ranked(t, first);
     }
 
     // ── The core ──────────────────────────────────────────────────────────
