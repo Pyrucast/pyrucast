@@ -721,19 +721,22 @@ fn piercing_edge(mesh: &TetMesh, f: &[u32; 3]) -> Option<(u32, u32)> {
 
 // ─── Exact geometric questions ──────────────────────────────────────────
 
+/// The side of the plane of triangle `f` that `x` falls on: the sign of
+/// `orient3d` over `f`'s vertices, then `x`.
+fn side_of(pts: &[[f64; 3]], f: &[u32; 3], x: u32) -> f64 {
+    orient3d(
+        &pts[f[0] as usize],
+        &pts[f[1] as usize],
+        &pts[f[2] as usize],
+        &pts[x as usize],
+    )
+}
+
 /// Whether the open segment `(p, q)` crosses the interior of triangle `f`,
 /// with its two ends strictly on opposite sides.
 fn pierces_triangle_between(mesh: &TetMesh, p: u32, q: u32, f: &[u32; 3]) -> bool {
     let pts = mesh.points();
-    let side = |x: u32| {
-        orient3d(
-            &pts[f[0] as usize],
-            &pts[f[1] as usize],
-            &pts[f[2] as usize],
-            &pts[x as usize],
-        )
-    };
-    let (sp, sq) = (side(p), side(q));
+    let (sp, sq) = (side_of(pts, f, p), side_of(pts, f, q));
     if !((sp > 0.0 && sq < 0.0) || (sp < 0.0 && sq > 0.0)) {
         return false;
     }
@@ -747,15 +750,7 @@ fn pierces_triangle_between(mesh: &TetMesh, p: u32, q: u32, f: &[u32; 3]) -> boo
 /// its own plane, cutting across it, keeps it out of the mesh just the same.
 fn crosses_in_plane(mesh: &TetMesh, p: u32, q: u32, f: &[u32; 3]) -> bool {
     let pts = mesh.points();
-    let side = |x: u32| {
-        orient3d(
-            &pts[f[0] as usize],
-            &pts[f[1] as usize],
-            &pts[f[2] as usize],
-            &pts[x as usize],
-        )
-    };
-    if side(p) != 0.0 || side(q) != 0.0 {
+    if side_of(pts, f, p) != 0.0 || side_of(pts, f, q) != 0.0 {
         return false;
     }
 
