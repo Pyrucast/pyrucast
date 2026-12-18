@@ -29,6 +29,7 @@ use crate::error::Result;
 use super::delaunay::{Boundary, TetMesh};
 use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET, EXHAUSTIVE_LIMIT};
 use super::grow::grow;
+use super::keys::triple_key;
 use super::predicates::{orient2d, orient3d};
 use super::recovery::Protected;
 use crate::ops::mesh::triangulation::{ear_clip_2d, signed_area};
@@ -76,11 +77,11 @@ pub fn recut_flat_strip(
     let mut region: Vec<u32> = strip.iter().map(|&(t, _)| t).collect();
     region.sort_unstable();
     region.dedup();
-    let old: Vec<[u32; 3]> = faces.iter().map(sorted).collect();
+    let old: Vec<[u32; 3]> = faces.iter().map(|f| triple_key(*f)).collect();
 
     loop {
         let mut boundary = mesh.region_boundary(&region);
-        boundary.retain(|f| !old.contains(&sorted(f)));
+        boundary.retain(|f| !old.contains(&triple_key(*f)));
         boundary.extend_from_slice(&new_faces);
 
         let keep = super::flips::relevant(mesh, &region, protect);
@@ -366,12 +367,6 @@ fn facing_out(mesh: &TetMesh, f: [u32; 3], inside: u32) -> [u32; 3] {
     } else {
         [f[0], f[2], f[1]]
     }
-}
-
-fn sorted(f: &[u32; 3]) -> [u32; 3] {
-    let mut k = *f;
-    k.sort_unstable();
-    k
 }
 
 /// The strip's plane, reduced to the two coordinates that describe it

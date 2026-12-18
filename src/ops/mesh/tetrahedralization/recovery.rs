@@ -35,6 +35,7 @@ use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET};
 use super::flips::{flip23, relevant, remove_edge};
 use super::grow::grow;
 use super::intersect::{segment_hits_triangle, triangles_intersect};
+use super::keys::triple_key;
 use super::predicates::{orient2d, orient3d};
 use super::surface::recut_flat_strip;
 
@@ -94,7 +95,7 @@ impl<'a> Protected<'a> {
         let mut by_edge: HashMap<(u32, u32), Vec<[u32; 3]>> = HashMap::new();
         let mut by_vertex: HashMap<u32, Vec<[u32; 3]>> = HashMap::new();
         for f in facets {
-            by_key.insert(sorted(f));
+            by_key.insert(triple_key(*f));
             for k in 0..3 {
                 let (a, b) = (f[k], f[(k + 1) % 3]);
                 by_edge
@@ -120,7 +121,7 @@ impl<'a> Protected<'a> {
 
     /// Whether `f` is one of the envelope's facets.
     pub fn holds(&self, f: &[u32; 3]) -> bool {
-        self.by_key.contains(&sorted(f))
+        self.by_key.contains(&triple_key(*f))
     }
 
     /// The facets having `(p, q)` as a side — at most two.
@@ -134,12 +135,6 @@ impl<'a> Protected<'a> {
     pub fn at(&self, v: u32) -> &[[u32; 3]] {
         self.by_vertex.get(&v).map_or(&[][..], |v| v.as_slice())
     }
-}
-
-fn sorted(f: &[u32; 3]) -> [u32; 3] {
-    let mut k = *f;
-    k.sort_unstable();
-    k
 }
 
 /// A piece of the envelope recovery could not fit into the mesh.

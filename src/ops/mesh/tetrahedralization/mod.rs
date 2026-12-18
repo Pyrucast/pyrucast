@@ -25,6 +25,8 @@
 //!   into the triangulation.
 //! - [`grow`] — the region plus every cell touching it through a face, the
 //!   first step the walk-back passes take.
+//! - [`keys`] — the canonical order of a triangle's or a cell's vertices, the
+//!   key every traversal of the same one shares.
 //! - [`envelope`] — reading and validating the closed input surface.
 //! - [`delaunay`] — the incremental Delaunay kernel and its tetrahedron
 //!   adjacency structure.
@@ -38,6 +40,7 @@ pub mod fill;
 pub mod flips;
 pub mod grow;
 pub mod intersect;
+pub mod keys;
 pub(crate) use super::predicates;
 
 pub mod recovery;

@@ -45,6 +45,7 @@ use crate::error::Result;
 use crate::interrupt::Cancel;
 
 use super::delaunay::TetMesh;
+use super::keys::quad_key;
 
 /// Radius-edge ratio above which a cell is split.
 ///
@@ -100,7 +101,7 @@ pub fn refine(
         // The slot may have been recycled since it was queued, so everything
         // is checked again here rather than trusted.
         let Some(v) = mesh.tet(t) else { continue };
-        if !inside.get(t).copied().unwrap_or(false) || refused.contains(&key(&v)) {
+        if !inside.get(t).copied().unwrap_or(false) || refused.contains(&quad_key(v)) {
             continue;
         }
         if !is_bad(mesh, &v, ceiling) {
@@ -108,13 +109,13 @@ pub fn refine(
         }
 
         let Some(centre) = circumcentre(mesh, &v) else {
-            refused.insert(key(&v));
+            refused.insert(quad_key(v));
             continue;
         };
         // A node landing on top of an existing one buys nothing and costs
         // conditioning, so it is refused rather than placed.
         if too_close(mesh, &v, &centre, target) {
-            refused.insert(key(&v));
+            refused.insert(quad_key(v));
             continue;
         }
 
@@ -136,7 +137,7 @@ pub fn refine(
             // Outside the solid, or the cavity would not close: nothing to
             // be done about this cell here.
             None => {
-                refused.insert(key(&v));
+                refused.insert(quad_key(v));
             }
         }
 
@@ -160,12 +161,6 @@ fn is_bad(mesh: &TetMesh, v: &[u32; 4], ceiling: f64) -> bool {
         return false;
     }
     r / shortest > RADIUS_EDGE_MAX || (ceiling > 0.0 && r > ceiling)
-}
-
-fn key(v: &[u32; 4]) -> [u32; 4] {
-    let mut k = *v;
-    k.sort_unstable();
-    k
 }
 
 fn shortest_edge(mesh: &TetMesh, v: &[u32; 4]) -> f64 {
