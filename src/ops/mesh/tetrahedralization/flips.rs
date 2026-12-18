@@ -27,6 +27,7 @@ use crate::error::Result;
 
 use super::delaunay::{Boundary, EdgeFan, TetMesh};
 use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET};
+use super::grow::grow;
 use super::predicates::orient3d;
 use super::recovery::Protected;
 
@@ -350,22 +351,6 @@ pub fn relevant(mesh: &TetMesh, region: &[u32], protect: &Protected<'_>) -> Vec<
         .collect();
     out.sort_unstable();
     out.dedup();
-    out
-}
-
-/// The region plus every cell touching it through a face.
-fn grow(mesh: &TetMesh, region: &[u32]) -> Vec<u32> {
-    let mut out: Vec<u32> = region.to_vec();
-    for &t in region {
-        for i in 0..4 {
-            if let Some(n) = mesh.neighbour(t as usize, i)
-                && !out.contains(&(n as u32))
-            {
-                out.push(n as u32);
-            }
-        }
-    }
-    out.sort_unstable();
     out
 }
 

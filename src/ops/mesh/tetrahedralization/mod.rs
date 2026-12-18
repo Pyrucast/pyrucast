@@ -23,6 +23,8 @@
 //!   separate material from void.
 //! - [`flips`] — the 2-3 / 3-2 reconnections used to walk the envelope back
 //!   into the triangulation.
+//! - [`grow`] — the region plus every cell touching it through a face, the
+//!   first step the walk-back passes take.
 //! - [`envelope`] — reading and validating the closed input surface.
 //! - [`delaunay`] — the incremental Delaunay kernel and its tetrahedron
 //!   adjacency structure.
@@ -34,6 +36,7 @@ pub mod delaunay;
 pub mod envelope;
 pub mod fill;
 pub mod flips;
+pub mod grow;
 pub mod intersect;
 pub(crate) use super::predicates;
 
