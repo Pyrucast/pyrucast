@@ -25,15 +25,7 @@ use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use std::collections::HashMap;
 
-/// Undirected edge key: the two node ids sorted, so an edge and its reverse
-/// share the same key (and interior edges collide).
-fn edge_key(u: NodeId, v: NodeId) -> (NodeId, NodeId) {
-    if u.0 <= v.0 {
-        (u, v)
-    } else {
-        (v, u)
-    }
-}
+use super::edge_key::edge_key;
 
 /// Extract the boundary of a **surface** mesh (TRI3 / QUA4 cells) as one or
 /// more closed SEG2 loops — or, for a quadratic surface (TRI6 / QUA8 /
