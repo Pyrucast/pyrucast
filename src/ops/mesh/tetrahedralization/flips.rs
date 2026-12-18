@@ -31,6 +31,7 @@ use super::grow::grow;
 use super::keys::triple_key;
 use super::predicates::orient3d;
 use super::recovery::Protected;
+use super::surface::facing_out;
 
 /// Search steps an edge removal gets when it is improving the mesh rather
 /// than recovering the boundary.
@@ -362,21 +363,10 @@ fn recut_end_faces(mesh: &TetMesh, fan: &EdgeFan, p: u32, q: u32) -> Option<[[u3
     // The apex of the first cell lies strictly inside the solid, below the
     // end face; a replacement facing the same way keeps it below too.
     let inside = mesh.apex_beyond(*fan.cells.first()? as usize, &[p, q, x0])?;
-    let facing_out = |f: [u32; 3]| -> [u32; 3] {
-        let pts = mesh.points();
-        if orient3d(
-            &pts[f[0] as usize],
-            &pts[f[1] as usize],
-            &pts[f[2] as usize],
-            &pts[inside as usize],
-        ) < 0.0
-        {
-            f
-        } else {
-            [f[0], f[2], f[1]]
-        }
-    };
-    Some([facing_out([x0, xn, p]), facing_out([x0, xn, q])])
+    Some([
+        facing_out(mesh, [x0, xn, p], inside),
+        facing_out(mesh, [x0, xn, q], inside),
+    ])
 }
 
 #[cfg(test)]
