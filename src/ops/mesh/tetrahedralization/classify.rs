@@ -24,6 +24,7 @@ use crate::interrupt::Cancel;
 
 use super::delaunay::TetMesh;
 use super::envelope::Envelope;
+use super::fill::side_of;
 use super::keys::triple_key;
 
 /// Which tetrahedra of `mesh` lie in the material bounded by `envelope`.
@@ -66,12 +67,7 @@ pub fn interior_within(
             // normal points out of the material, so an apex below it is in.
             let apex = mesh.tet(t as usize).expect("live owner")[i];
             let p = mesh.points();
-            let side = super::predicates::orient3d(
-                &p[f[0] as usize],
-                &p[f[1] as usize],
-                &p[f[2] as usize],
-                &p[apex as usize],
-            );
+            let side = side_of(p, f, apex);
             if side < 0.0 {
                 seeds_in.push(t);
             } else if side > 0.0 {
