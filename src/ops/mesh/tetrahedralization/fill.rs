@@ -446,26 +446,29 @@ fn faces_of(c: &[u32; 4]) -> [[u32; 3]; 4] {
     ]
 }
 
+/// The side of the plane of triangle `f` that `x` falls on: the sign of
+/// `orient3d` over `f`'s vertices, then `x`.
+pub(super) fn side_of(pts: &[[f64; 3]], f: &[u32; 3], x: u32) -> f64 {
+    orient3d(
+        &pts[f[0] as usize],
+        &pts[f[1] as usize],
+        &pts[f[2] as usize],
+        &pts[x as usize],
+    )
+}
+
 /// Whether an edge of `cell` runs through the inside of triangle `f`.
 ///
 /// A cell that cuts a required facet would bury it, so the search never
 /// places one.
 fn cut_by(points: &[[f64; 3]], cell: &[u32; 4], f: &[u32; 3]) -> bool {
-    let side = |x: u32| {
-        orient3d(
-            &points[f[0] as usize],
-            &points[f[1] as usize],
-            &points[f[2] as usize],
-            &points[x as usize],
-        )
-    };
     for a in 0..4 {
         for b in a + 1..4 {
             let (p, q) = (cell[a], cell[b]);
             if f.contains(&p) || f.contains(&q) {
                 continue;
             }
-            let (sp, sq) = (side(p), side(q));
+            let (sp, sq) = (side_of(points, f, p), side_of(points, f, q));
             if !((sp > 0.0 && sq < 0.0) || (sp < 0.0 && sq > 0.0)) {
                 continue;
             }
