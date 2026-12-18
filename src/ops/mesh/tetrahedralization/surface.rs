@@ -27,8 +27,10 @@ use crate::atoms::Point2;
 use crate::error::Result;
 
 use super::delaunay::{Boundary, TetMesh};
-use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET, EXHAUSTIVE_LIMIT};
-use super::predicates::{orient2d, orient3d};
+use super::fill::{delaunay_fill, fill, side_of, Constraints, DEFAULT_BUDGET, EXHAUSTIVE_LIMIT};
+use super::grow::{grow, grow_across};
+use super::keys::triple_key;
+use super::predicates::orient2d;
 use super::recovery::Protected;
 use crate::ops::mesh::triangulation::{ear_clip_2d, signed_area};
 
@@ -75,11 +77,11 @@ pub fn recut_flat_strip(
     let mut region: Vec<u32> = strip.iter().map(|&(t, _)| t).collect();
     region.sort_unstable();
     region.dedup();
-    let old: Vec<[u32; 3]> = faces.iter().map(sorted).collect();
+    let old: Vec<[u32; 3]> = faces.iter().map(|f| triple_key(*f)).collect();
 
     loop {
         let mut boundary = mesh.region_boundary(&region);
-        boundary.retain(|f| !old.contains(&sorted(f)));
+        boundary.retain(|f| !old.contains(&triple_key(*f)));
         boundary.extend_from_slice(&new_faces);
 
         let keep = super::flips::relevant(mesh, &region, protect);
@@ -120,47 +122,13 @@ pub fn recut_flat_strip(
         // a whole extra layer taken instead.
         let mut wider = region.clone();
         if !grow_across(mesh, &mut wider, &missing) {
-            wider = widen(mesh, &region);
+            wider = grow(mesh, &region);
         }
         if wider.len() == region.len() || wider.len() > max_region {
             return Ok(false);
         }
         region = wider;
     }
-}
-
-/// Take in the cells lying beyond `faces`, and say whether anything moved.
-fn grow_across(mesh: &TetMesh, region: &mut Vec<u32>, faces: &[[u32; 3]]) -> bool {
-    let mut held: std::collections::HashSet<u32> = region.iter().copied().collect();
-    let mut grew = false;
-    for f in faces {
-        let Some(owners) = mesh.face_owners(f) else {
-            continue;
-        };
-        for (t, _) in owners {
-            if held.insert(t) {
-                region.push(t);
-                grew = true;
-            }
-        }
-    }
-    grew
-}
-
-/// The region plus every cell touching it through a face.
-fn widen(mesh: &TetMesh, region: &[u32]) -> Vec<u32> {
-    let mut out: Vec<u32> = region.to_vec();
-    for &t in region {
-        for i in 0..4 {
-            if let Some(n) = mesh.neighbour(t as usize, i)
-                && !out.contains(&(n as u32))
-            {
-                out.push(n as u32);
-            }
-        }
-    }
-    out.sort_unstable();
-    out
 }
 
 // ─── Walking the strip ──────────────────────────────────────────────────
@@ -244,12 +212,7 @@ fn hull_faces_at(mesh: &TetMesh, v: u32) -> Vec<(u32, usize)> {
 
 fn coplanar_with(mesh: &TetMesh, f: &[u32; 3], x: u32) -> bool {
     let p = mesh.points();
-    orient3d(
-        &p[f[0] as usize],
-        &p[f[1] as usize],
-        &p[f[2] as usize],
-        &p[x as usize],
-    ) == 0.0
+    side_of(p, f, x) == 0.0
 }
 
 /// Whether the direction from `u` to `v` points into the triangle `f`, which
@@ -368,25 +331,12 @@ fn recut(
 }
 
 /// The triangle wound so that `inside` lies below it.
-fn facing_out(mesh: &TetMesh, f: [u32; 3], inside: u32) -> [u32; 3] {
-    let p = mesh.points();
-    if orient3d(
-        &p[f[0] as usize],
-        &p[f[1] as usize],
-        &p[f[2] as usize],
-        &p[inside as usize],
-    ) < 0.0
-    {
+pub(super) fn facing_out(mesh: &TetMesh, f: [u32; 3], inside: u32) -> [u32; 3] {
+    if side_of(mesh.points(), &f, inside) < 0.0 {
         f
     } else {
         [f[0], f[2], f[1]]
     }
-}
-
-fn sorted(f: &[u32; 3]) -> [u32; 3] {
-    let mut k = *f;
-    k.sort_unstable();
-    k
 }
 
 /// The strip's plane, reduced to the two coordinates that describe it

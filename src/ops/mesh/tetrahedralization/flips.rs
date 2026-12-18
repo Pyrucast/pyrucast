@@ -27,8 +27,11 @@ use crate::error::Result;
 
 use super::delaunay::{Boundary, EdgeFan, TetMesh};
 use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET};
+use super::grow::grow;
+use super::keys::triple_key;
 use super::predicates::orient3d;
 use super::recovery::Protected;
+use super::surface::facing_out;
 
 /// Search steps an edge removal gets when it is improving the mesh rather
 /// than recovering the boundary.
@@ -282,8 +285,8 @@ fn rebuild_without(
         }
         let recut = recut_end_faces(mesh, fan, p, q)?;
         boundary.retain(|f| {
-            let k = sorted(f);
-            k != sorted(&[p, q, x0]) && k != sorted(&[p, q, xn])
+            let k = triple_key(*f);
+            k != triple_key([p, q, x0]) && k != triple_key([p, q, xn])
         });
         boundary.extend_from_slice(&recut);
         Boundary::MayRecutHull
@@ -353,22 +356,6 @@ pub fn relevant(mesh: &TetMesh, region: &[u32], protect: &Protected<'_>) -> Vec<
     out
 }
 
-/// The region plus every cell touching it through a face.
-fn grow(mesh: &TetMesh, region: &[u32]) -> Vec<u32> {
-    let mut out: Vec<u32> = region.to_vec();
-    for &t in region {
-        for i in 0..4 {
-            if let Some(n) = mesh.neighbour(t as usize, i)
-                && !out.contains(&(n as u32))
-            {
-                out.push(n as u32);
-            }
-        }
-    }
-    out.sort_unstable();
-    out
-}
-
 /// The two triangles replacing an open fan's end faces, cut along the other
 /// diagonal of their flat quadrilateral and facing the same way.
 fn recut_end_faces(mesh: &TetMesh, fan: &EdgeFan, p: u32, q: u32) -> Option<[[u32; 3]; 2]> {
@@ -376,27 +363,10 @@ fn recut_end_faces(mesh: &TetMesh, fan: &EdgeFan, p: u32, q: u32) -> Option<[[u3
     // The apex of the first cell lies strictly inside the solid, below the
     // end face; a replacement facing the same way keeps it below too.
     let inside = mesh.apex_beyond(*fan.cells.first()? as usize, &[p, q, x0])?;
-    let facing_out = |f: [u32; 3]| -> [u32; 3] {
-        let pts = mesh.points();
-        if orient3d(
-            &pts[f[0] as usize],
-            &pts[f[1] as usize],
-            &pts[f[2] as usize],
-            &pts[inside as usize],
-        ) < 0.0
-        {
-            f
-        } else {
-            [f[0], f[2], f[1]]
-        }
-    };
-    Some([facing_out([x0, xn, p]), facing_out([x0, xn, q])])
-}
-
-fn sorted(f: &[u32; 3]) -> [u32; 3] {
-    let mut k = *f;
-    k.sort_unstable();
-    k
+    Some([
+        facing_out(mesh, [x0, xn, p], inside),
+        facing_out(mesh, [x0, xn, q], inside),
+    ])
 }
 
 #[cfg(test)]

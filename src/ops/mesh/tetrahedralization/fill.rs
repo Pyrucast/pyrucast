@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 use crate::interrupt::NoCancel;
 
 use super::delaunay::TetMesh;
+use super::keys::triple_key;
 use super::predicates::orient3d;
 
 /// Boundary faces up to which the exhaustive filler is worth trying.
@@ -126,7 +127,7 @@ pub fn delaunay_fill(
     if !missing.is_empty() {
         return Err(missing);
     }
-    let barrier: HashSet<[u32; 3]> = walls.iter().map(key).collect();
+    let barrier: HashSet<[u32; 3]> = walls.iter().map(|f| triple_key(*f)).collect();
 
     // Inside is the side the surface faces away from, so each wall names the
     // cell beyond it that belongs to the region.
@@ -141,14 +142,7 @@ pub fn delaunay_fill(
                 return Err(Vec::new());
             };
             let p = mesh.points();
-            if orient3d(
-                &p[f[0] as usize],
-                &p[f[1] as usize],
-                &p[f[2] as usize],
-                &p[apex as usize],
-            ) < 0.0
-                && !inside[t as usize]
-            {
+            if side_of(p, f, apex) < 0.0 && !inside[t as usize] {
                 inside[t as usize] = true;
                 stack.push(t as usize);
             }
@@ -159,7 +153,7 @@ pub fn delaunay_fill(
     }
     while let Some(t) = stack.pop() {
         for i in 0..4 {
-            if barrier.contains(&key(&mesh.face(t, i))) {
+            if barrier.contains(&triple_key(mesh.face(t, i))) {
                 continue;
             }
             if let Some(n) = mesh.neighbour(t, i)
@@ -201,7 +195,7 @@ pub fn delaunay_fill(
     let ok = want.with_faces.iter().all(|f| {
         cells
             .iter()
-            .any(|c| faces_of(c).iter().any(|g| key(g) == key(f)))
+            .any(|c| faces_of(c).iter().any(|g| triple_key(*g) == triple_key(*f)))
     }) && want
         .with_edges
         .iter()
@@ -284,7 +278,7 @@ pub fn fill(
     // must present as its own outward face.
     let mut open: HashMap<[u32; 3], [u32; 3]> = HashMap::with_capacity(boundary.len() * 2);
     for f in boundary {
-        if open.insert(key(f), *f).is_some() {
+        if open.insert(triple_key(*f), *f).is_some() {
             return None; // a face used twice: not a simple surface
         }
     }
@@ -325,7 +319,7 @@ fn grow(
         return want.with_faces.iter().all(|f| {
             placed
                 .iter()
-                .any(|c| faces_of(c).iter().any(|g| key(g) == key(f)))
+                .any(|c| faces_of(c).iter().any(|g| triple_key(*g) == triple_key(*f)))
         });
     }
     if *budget == 0 {
@@ -389,7 +383,7 @@ fn grow(
         let mut opened: Vec<[u32; 3]> = Vec::with_capacity(4);
         let mut ok = true;
         for f in &faces {
-            let k = key(f);
+            let k = triple_key(*f);
             match open.remove(&k) {
                 Some(expected) => {
                     if same_winding(&expected, f) {
@@ -445,26 +439,29 @@ fn faces_of(c: &[u32; 4]) -> [[u32; 3]; 4] {
     ]
 }
 
+/// The side of the plane of triangle `f` that `x` falls on: the sign of
+/// `orient3d` over `f`'s vertices, then `x`.
+pub(super) fn side_of(pts: &[[f64; 3]], f: &[u32; 3], x: u32) -> f64 {
+    orient3d(
+        &pts[f[0] as usize],
+        &pts[f[1] as usize],
+        &pts[f[2] as usize],
+        &pts[x as usize],
+    )
+}
+
 /// Whether an edge of `cell` runs through the inside of triangle `f`.
 ///
 /// A cell that cuts a required facet would bury it, so the search never
 /// places one.
 fn cut_by(points: &[[f64; 3]], cell: &[u32; 4], f: &[u32; 3]) -> bool {
-    let side = |x: u32| {
-        orient3d(
-            &points[f[0] as usize],
-            &points[f[1] as usize],
-            &points[f[2] as usize],
-            &points[x as usize],
-        )
-    };
     for a in 0..4 {
         for b in a + 1..4 {
             let (p, q) = (cell[a], cell[b]);
             if f.contains(&p) || f.contains(&q) {
                 continue;
             }
-            let (sp, sq) = (side(p), side(q));
+            let (sp, sq) = (side_of(points, f, p), side_of(points, f, q));
             if !((sp > 0.0 && sq < 0.0) || (sp < 0.0 && sq > 0.0)) {
                 continue;
             }
@@ -512,8 +509,7 @@ fn blocks_edge(points: &[[f64; 3]], cell: &[u32; 4], u: u32, v: u32) -> bool {
         if f.contains(&u) || f.contains(&v) {
             continue;
         }
-        let side = |x: u32| orient3d(at(f[0]), at(f[1]), at(f[2]), at(x));
-        let (su, sv) = (side(u), side(v));
+        let (su, sv) = (side_of(points, &f, u), side_of(points, &f, v));
         if (su > 0.0 && sv < 0.0) || (su < 0.0 && sv > 0.0) {
             let s = [
                 orient3d(at(u), at(v), at(f[0]), at(f[1])),
@@ -562,12 +558,6 @@ fn blocks_edge(points: &[[f64; 3]], cell: &[u32; 4], u: u32, v: u32) -> bool {
         }
     }
     false
-}
-
-fn key(f: &[u32; 3]) -> [u32; 3] {
-    let mut k = *f;
-    k.sort_unstable();
-    k
 }
 
 /// Whether two triples name the same triangle traversed the same way.
@@ -651,11 +641,11 @@ mod tests {
                 [c[0], c[1], c[3]],
                 [c[0], c[2], c[1]],
             ] {
-                *seen.entry(key(&f)).or_default() += 1;
+                *seen.entry(triple_key(f)).or_default() += 1;
             }
         }
         for f in boundary {
-            assert_eq!(seen.remove(&key(f)), Some(1), "boundary face {f:?}");
+            assert_eq!(seen.remove(&triple_key(*f)), Some(1), "boundary face {f:?}");
         }
         for (f, n) in seen {
             assert_eq!(n, 2, "interior face {f:?} used {n} time(s)");

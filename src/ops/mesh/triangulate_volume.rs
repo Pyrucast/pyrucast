@@ -151,6 +151,7 @@ use crate::interrupt::{Cancel, NoCancel};
 use super::tetrahedralization::classify;
 use super::tetrahedralization::delaunay::TetMesh;
 use super::tetrahedralization::envelope::Envelope;
+use super::tetrahedralization::keys::triple_key;
 use super::tetrahedralization::recovery;
 use super::tetrahedralization::refine;
 use super::tetrahedralization::simplify;
@@ -372,18 +373,13 @@ fn facets_of(
     for (v, _) in stubborn {
         for f in super::tetrahedralization::delaunay::FACE_OF {
             let face = [v[f[0]], v[f[1]], v[f[2]]];
-            let mut k = face;
-            k.sort_unstable();
+            let k = triple_key(face);
             if !walls.contains(&k) {
                 continue;
             }
             // Report it the way the envelope stores it, so subdividing finds
             // the facet it is meant to cut.
-            if let Some(&g) = env.facets().iter().find(|g| {
-                let mut s = **g;
-                s.sort_unstable();
-                s == k
-            }) {
+            if let Some(&g) = env.facets().iter().find(|g| triple_key(**g) == k) {
                 cuts.push(recovery::Stuck::Facet(g));
             }
         }
@@ -532,16 +528,14 @@ fn validate(mesh: &TetMesh, env: &Envelope, inside: &[bool]) -> Result<Vec<[u32;
     let mut boundary: std::collections::HashSet<[u32; 3]> = std::collections::HashSet::new();
     for v in &cells {
         for f in super::tetrahedralization::delaunay::FACE_OF {
-            let mut key = [v[f[0]], v[f[1]], v[f[2]]];
-            key.sort_unstable();
+            let key = triple_key([v[f[0]], v[f[1]], v[f[2]]]);
             if !boundary.remove(&key) {
                 boundary.insert(key);
             }
         }
     }
     for f in env.facets() {
-        let mut key = *f;
-        key.sort_unstable();
+        let key = triple_key(*f);
         if !boundary.remove(&key) {
             return Err(PyrucastError::Message(format!(
                 "triangulate_volume: an envelope facet at {:?} is not on the boundary of the mesh \

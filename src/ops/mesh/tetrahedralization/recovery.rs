@@ -31,9 +31,11 @@ use crate::interrupt::Cancel;
 
 use super::delaunay::TetMesh;
 use super::envelope::Envelope;
-use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET};
+use super::fill::{delaunay_fill, fill, side_of, Constraints, DEFAULT_BUDGET};
 use super::flips::{flip23, relevant, remove_edge};
+use super::grow::{grow, grow_across};
 use super::intersect::{segment_hits_triangle, triangles_intersect};
+use super::keys::triple_key;
 use super::predicates::{orient2d, orient3d};
 use super::surface::recut_flat_strip;
 
@@ -93,7 +95,7 @@ impl<'a> Protected<'a> {
         let mut by_edge: HashMap<(u32, u32), Vec<[u32; 3]>> = HashMap::new();
         let mut by_vertex: HashMap<u32, Vec<[u32; 3]>> = HashMap::new();
         for f in facets {
-            by_key.insert(sorted(f));
+            by_key.insert(triple_key(*f));
             for k in 0..3 {
                 let (a, b) = (f[k], f[(k + 1) % 3]);
                 by_edge
@@ -119,7 +121,7 @@ impl<'a> Protected<'a> {
 
     /// Whether `f` is one of the envelope's facets.
     pub fn holds(&self, f: &[u32; 3]) -> bool {
-        self.by_key.contains(&sorted(f))
+        self.by_key.contains(&triple_key(*f))
     }
 
     /// The facets having `(p, q)` as a side — at most two.
@@ -133,12 +135,6 @@ impl<'a> Protected<'a> {
     pub fn at(&self, v: u32) -> &[[u32; 3]] {
         self.by_vertex.get(&v).map_or(&[][..], |v| v.as_slice())
     }
-}
-
-fn sorted(f: &[u32; 3]) -> [u32; 3] {
-    let mut k = *f;
-    k.sort_unstable();
-    k
 }
 
 /// A piece of the envelope recovery could not fit into the mesh.
@@ -319,7 +315,7 @@ fn rebuild_along(
         {
             return Ok(true);
         }
-        let wider = grow_region(mesh, &region);
+        let wider = grow(mesh, &region);
         if wider.len() == region.len() || wider.len() > effort.max_region {
             return Ok(false);
         }
@@ -584,34 +580,13 @@ fn rebuild_around(
         // a whole extra layer when it did not.
         let mut wider = region.clone();
         if !grow_across(mesh, &mut wider, &missing) {
-            wider = grow_region(mesh, &region);
+            wider = grow(mesh, &region);
         }
         if wider.len() == region.len() || wider.len() > effort.max_region {
             return Ok(()); // caller reports the failure
         }
         region = wider;
     }
-}
-
-/// Take in the cells lying beyond `faces`, and say whether anything moved.
-///
-/// A face with nothing beyond it is on the outer surface of the mesh, so
-/// there is nothing to swallow and the pocket cannot be widened there.
-fn grow_across(mesh: &TetMesh, region: &mut Vec<u32>, faces: &[[u32; 3]]) -> bool {
-    let mut held: HashSet<u32> = region.iter().copied().collect();
-    let mut grew = false;
-    for f in faces {
-        let Some(owners) = mesh.face_owners(f) else {
-            continue;
-        };
-        for (t, _) in owners {
-            if held.insert(t) {
-                region.push(t);
-                grew = true;
-            }
-        }
-    }
-    grew
 }
 
 /// Cells whose closed shape meets the triangle `f`.
@@ -657,22 +632,6 @@ fn cells_meeting(mesh: &TetMesh, f: &[u32; 3]) -> Vec<u32> {
                 && seen.insert(n as u32)
             {
                 stack.push(n as u32);
-            }
-        }
-    }
-    out.sort_unstable();
-    out
-}
-
-/// The region plus every cell touching it through a face.
-fn grow_region(mesh: &TetMesh, region: &[u32]) -> Vec<u32> {
-    let mut out: Vec<u32> = region.to_vec();
-    for &t in region {
-        for i in 0..4 {
-            if let Some(n) = mesh.neighbour(t as usize, i)
-                && !out.contains(&(n as u32))
-            {
-                out.push(n as u32);
             }
         }
     }
@@ -745,15 +704,7 @@ fn piercing_edge(mesh: &TetMesh, f: &[u32; 3]) -> Option<(u32, u32)> {
 /// with its two ends strictly on opposite sides.
 fn pierces_triangle_between(mesh: &TetMesh, p: u32, q: u32, f: &[u32; 3]) -> bool {
     let pts = mesh.points();
-    let side = |x: u32| {
-        orient3d(
-            &pts[f[0] as usize],
-            &pts[f[1] as usize],
-            &pts[f[2] as usize],
-            &pts[x as usize],
-        )
-    };
-    let (sp, sq) = (side(p), side(q));
+    let (sp, sq) = (side_of(pts, f, p), side_of(pts, f, q));
     if !((sp > 0.0 && sq < 0.0) || (sp < 0.0 && sq > 0.0)) {
         return false;
     }
@@ -767,15 +718,7 @@ fn pierces_triangle_between(mesh: &TetMesh, p: u32, q: u32, f: &[u32; 3]) -> boo
 /// its own plane, cutting across it, keeps it out of the mesh just the same.
 fn crosses_in_plane(mesh: &TetMesh, p: u32, q: u32, f: &[u32; 3]) -> bool {
     let pts = mesh.points();
-    let side = |x: u32| {
-        orient3d(
-            &pts[f[0] as usize],
-            &pts[f[1] as usize],
-            &pts[f[2] as usize],
-            &pts[x as usize],
-        )
-    };
-    if side(p) != 0.0 || side(q) != 0.0 {
+    if side_of(pts, f, p) != 0.0 || side_of(pts, f, q) != 0.0 {
         return false;
     }
 

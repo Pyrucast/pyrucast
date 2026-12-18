@@ -24,6 +24,8 @@ use crate::interrupt::Cancel;
 
 use super::delaunay::TetMesh;
 use super::envelope::Envelope;
+use super::fill::side_of;
+use super::keys::triple_key;
 
 /// Which tetrahedra of `mesh` lie in the material bounded by `envelope`.
 ///
@@ -36,15 +38,7 @@ pub fn interior(mesh: &TetMesh, envelope: &Envelope, cancel: &dyn Cancel) -> Res
 
 /// The envelope's facets as the keys a face lookup uses.
 pub fn walls_of(envelope: &Envelope) -> HashSet<[u32; 3]> {
-    envelope
-        .facets()
-        .iter()
-        .map(|f| {
-            let mut k = *f;
-            k.sort_unstable();
-            k
-        })
-        .collect()
+    envelope.facets().iter().map(|f| triple_key(*f)).collect()
 }
 
 /// [`interior`], with the wall set already built.
@@ -73,12 +67,7 @@ pub fn interior_within(
             // normal points out of the material, so an apex below it is in.
             let apex = mesh.tet(t as usize).expect("live owner")[i];
             let p = mesh.points();
-            let side = super::predicates::orient3d(
-                &p[f[0] as usize],
-                &p[f[1] as usize],
-                &p[f[2] as usize],
-                &p[apex as usize],
-            );
+            let side = side_of(p, f, apex);
             if side < 0.0 {
                 seeds_in.push(t);
             } else if side > 0.0 {
@@ -131,8 +120,7 @@ fn flood(
     while let Some(t) = stack.pop() {
         cancel.check()?;
         for i in 0..4 {
-            let mut key = mesh.face(t as usize, i);
-            key.sort_unstable();
+            let key = triple_key(mesh.face(t as usize, i));
             if walls.contains(&key) {
                 continue;
             }

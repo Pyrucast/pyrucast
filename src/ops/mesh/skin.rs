@@ -20,6 +20,8 @@ use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use std::collections::HashMap;
 
+use super::edge_key::edge_key;
+
 /// Default coplanarity threshold: two boundary facets whose outward normals
 /// differ by at most this angle are treated as part of the same flat face.
 ///
@@ -34,16 +36,6 @@ use std::collections::HashMap;
 /// assert_eq!(mesh::skin::DEFAULT_ANGLE_DEG, 1.0);
 /// ```
 pub const DEFAULT_ANGLE_DEG: f64 = 1.0;
-
-/// Undirected edge key: the two node ids sorted, so an edge and its reverse
-/// share the same key (adjacency is orientation-agnostic).
-fn edge_key(u: NodeId, v: NodeId) -> (NodeId, NodeId) {
-    if u.0 <= v.0 {
-        (u, v)
-    } else {
-        (v, u)
-    }
-}
 
 /// Local facets of a **volume** element type, read from the element itself.
 /// `None` for point, line and surface types, which have no skin.

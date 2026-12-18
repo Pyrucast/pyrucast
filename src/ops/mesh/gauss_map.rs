@@ -17,17 +17,13 @@
 //! Both run **once per element type**, never per cell.
 
 use crate::atoms::ElementType;
-use crate::error::{PyrucastError, Result};
+use crate::error::{err, Result};
 use crate::ops::mesh::arrays::NodeOrder;
 use nalgebra::DMatrix;
 
 /// Relative tolerance on a coordinate or a weight, scaled by the size of the
 /// external reference element.
 const TOL: f64 = 1e-8;
-
-fn err(msg: impl Into<String>) -> PyrucastError {
-    PyrucastError::Message(msg.into())
-}
 
 /// The affine map `x_ext = A ξ + b` from pyrucast's reference element to the
 /// external one, fitted on the corners and checked on **every** node — a

@@ -32,6 +32,7 @@ use crate::error::{PyrucastError, Result};
 use crate::interrupt::Cancel;
 
 use super::intersect::first_self_intersection;
+use super::keys::triple_key;
 use super::predicates::collinear3d;
 use super::recovery::Stuck;
 
@@ -242,8 +243,7 @@ impl Envelope {
                     self.node_ids[f[2] as usize].0
                 )));
             }
-            let mut key = *f;
-            key.sort_unstable();
+            let key = triple_key(*f);
             if let Some(prev) = seen.insert(key, fi) {
                 return Err(PyrucastError::Message(format!(
                     "triangulate_volume: facets {prev} and {fi} of the envelope share the same three \
@@ -471,7 +471,7 @@ impl Envelope {
     /// mesh and must not shift — it simply stops being used.
     pub fn unsplit(&mut self, dropped: &[[u32; 3]], merged: &[[u32; 3]]) {
         self.facets
-            .retain(|f| !dropped.iter().any(|d| sorted(d) == sorted(f)));
+            .retain(|f| !dropped.iter().any(|d| triple_key(*d) == triple_key(*f)));
         self.facets.extend_from_slice(merged);
         self.volume = self.signed_volume();
     }
@@ -593,12 +593,6 @@ impl Envelope {
 
         self.volume = self.signed_volume();
     }
-}
-
-fn sorted(f: &[u32; 3]) -> [u32; 3] {
-    let mut k = *f;
-    k.sort_unstable();
-    k
 }
 
 #[cfg(test)]

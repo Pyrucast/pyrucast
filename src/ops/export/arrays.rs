@@ -46,14 +46,10 @@ use crate::containers::element_field::ElementField;
 use crate::containers::field::{Field, SubField};
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::NodeField;
-use crate::error::{PyrucastError, Result};
+use crate::error::{err, Result};
 use crate::handle::Handle;
 use crate::ops::mesh::arrays::NodeOrder;
 use std::collections::HashMap;
-
-fn err(msg: impl Into<String>) -> PyrucastError {
-    PyrucastError::Message(msg.into())
-}
 
 /// How an element field is laid out on export.
 ///

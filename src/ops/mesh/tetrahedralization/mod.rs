@@ -23,6 +23,10 @@
 //!   separate material from void.
 //! - [`flips`] — the 2-3 / 3-2 reconnections used to walk the envelope back
 //!   into the triangulation.
+//! - [`grow`] — widening a pocket by one layer of neighbours, or across its
+//!   faces, when the rebuild of the current one fails.
+//! - [`keys`] — the canonical order of a triangle's or a cell's vertices,
+//!   the key shared by every ordering of the same triangle or cell.
 //! - [`envelope`] — reading and validating the closed input surface.
 //! - [`delaunay`] — the incremental Delaunay kernel and its tetrahedron
 //!   adjacency structure.
@@ -34,7 +38,9 @@ pub mod delaunay;
 pub mod envelope;
 pub mod fill;
 pub mod flips;
+pub mod grow;
 pub mod intersect;
+pub mod keys;
 pub(crate) use super::predicates;
 
 pub mod recovery;

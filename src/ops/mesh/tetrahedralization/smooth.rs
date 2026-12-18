@@ -44,6 +44,7 @@ use crate::interrupt::Cancel;
 
 use super::delaunay::TetMesh;
 use super::flips::{flip23, remove_edge_if};
+use super::keys::{quad_key, triple_key};
 use super::recovery::Protected;
 
 /// Below this angle (degrees) a cell is worth working on.
@@ -129,7 +130,7 @@ fn carve(
             continue;
         }
         let before = min_dihedral(mesh, &v);
-        if before >= DIRE || hopeless.contains(&key(&v)) {
+        if before >= DIRE || hopeless.contains(&quad_key(v)) {
             continue;
         }
         let mut freed = false;
@@ -167,17 +168,10 @@ fn carve(
         // neighbourhood would have to change on its own account before the
         // answer could differ, and if it does the cell is a different cell.
         if !freed {
-            hopeless.insert(key(&v));
+            hopeless.insert(quad_key(v));
         }
     }
     Ok(changed)
-}
-
-/// A cell named by its vertices, whichever order they came in.
-fn key(v: &[u32; 4]) -> [u32; 4] {
-    let mut k = *v;
-    k.sort_unstable();
-    k
 }
 
 /// Flip the faces of poor cells, keeping what improves them.
@@ -195,8 +189,7 @@ fn reconnect(mesh: &mut TetMesh, inside: &[bool], walls: &HashSet<[u32; 3]>) -> 
         }
         for i in 0..4 {
             let f = mesh.face(t, i);
-            let mut key = f;
-            key.sort_unstable();
+            let key = triple_key(f);
             if walls.contains(&key) {
                 continue; // the envelope is not ours to re-cut
             }
