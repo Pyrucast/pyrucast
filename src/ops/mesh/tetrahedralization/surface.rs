@@ -332,7 +332,7 @@ fn recut(
 
 /// The triangle wound so that `inside` lies below it.
 pub(super) fn facing_out(mesh: &TetMesh, f: [u32; 3], inside: u32) -> [u32; 3] {
-    if side_of(&mesh.points(), &f, inside) < 0.0 {
+    if side_of(mesh.points(), &f, inside) < 0.0 {
         f
     } else {
         [f[0], f[2], f[1]]
