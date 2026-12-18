@@ -31,7 +31,7 @@ use crate::interrupt::Cancel;
 
 use super::delaunay::TetMesh;
 use super::envelope::Envelope;
-use super::fill::{delaunay_fill, fill, Constraints, DEFAULT_BUDGET};
+use super::fill::{delaunay_fill, fill, side_of, Constraints, DEFAULT_BUDGET};
 use super::flips::{flip23, relevant, remove_edge};
 use super::grow::{grow, grow_across};
 use super::intersect::{segment_hits_triangle, triangles_intersect};
@@ -699,17 +699,6 @@ fn piercing_edge(mesh: &TetMesh, f: &[u32; 3]) -> Option<(u32, u32)> {
 }
 
 // ─── Exact geometric questions ──────────────────────────────────────────
-
-/// The side of the plane of triangle `f` that `x` falls on: the sign of
-/// `orient3d` over `f`'s vertices, then `x`.
-fn side_of(pts: &[[f64; 3]], f: &[u32; 3], x: u32) -> f64 {
-    orient3d(
-        &pts[f[0] as usize],
-        &pts[f[1] as usize],
-        &pts[f[2] as usize],
-        &pts[x as usize],
-    )
-}
 
 /// Whether the open segment `(p, q)` crosses the interior of triangle `f`,
 /// with its two ends strictly on opposite sides.
