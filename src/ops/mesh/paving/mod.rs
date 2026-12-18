@@ -46,6 +46,7 @@ use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::interrupt::Cancel;
 use crate::ops::mesh::contour::{Contour, Domain};
+use crate::ops::mesh::rank::{resolve_ranked, RANK};
 use front::Front;
 use geom::segments_cross;
 use proximity::EdgeGrid;
@@ -584,9 +585,8 @@ fn all_cells_are_the_right_way_round(fab: &Fabric, op: &str) -> Result<()> {
 /// `op` names the calling operator and only ever appears in the error.
 pub fn materialize(parsed: &Contour, fabrics: Vec<Fabric>, op: &str) -> Result<Mesh> {
     let coords = &parsed.coords;
-    // Interior points are parked as **ranks**, tagged by the high bit, and the
-    // whole cloud is created in one locked pass once every fabric is laid out.
-    const RANK: u32 = 1 << 31;
+    // Interior points are parked as **ranks**; the whole cloud is created in
+    // one locked pass once every fabric is laid out.
     let mut interior: Vec<f64> = Vec::new();
     let mut n_interior = 0u32;
     let mut quad_conn: Vec<NodeId> = Vec::new();
@@ -608,15 +608,8 @@ pub fn materialize(parsed: &Contour, fabrics: Vec<Fabric>, op: &str) -> Result<M
     }
 
     let first = coords.write().add_nodes(&interior)?.start;
-    let resolve = |conn: &mut Vec<NodeId>| {
-        for slot in conn.iter_mut() {
-            if slot.0 & RANK != 0 {
-                *slot = NodeId(first + (slot.0 & !RANK));
-            }
-        }
-    };
-    resolve(&mut quad_conn);
-    resolve(&mut tri_conn);
+    resolve_ranked(&mut quad_conn, first);
+    resolve_ranked(&mut tri_conn, first);
 
     let mut mesh = Mesh::empty();
     if !quad_conn.is_empty() {

@@ -46,6 +46,7 @@ pub mod points;
 pub mod predicates;
 pub mod project;
 pub mod quadratic;
+pub(crate) mod rank;
 pub mod revolve;
 pub mod select;
 pub mod skin;
