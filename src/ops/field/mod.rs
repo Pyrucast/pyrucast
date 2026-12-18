@@ -15,7 +15,7 @@
 //! [`element_field::mask`](fn@crate::ops::element_field::mask). Only genuinely
 //! generic code (`pub fn f<T: MapValues>(x: &T) -> Result<T>`) belongs here.
 //! The zone rewrite the two masks share is generic code as well: it lives in
-//! the internal [`mask`](mod@mask) module, and exposes no operator.
+//! the internal `mask` module, and exposes no operator.
 //!
 //! What is left is the element-wise scalar maths ([`abs`](fn@abs),
 //! [`sqrt`](fn@sqrt), …) and [`psca`](fn@psca), one generic function each.
