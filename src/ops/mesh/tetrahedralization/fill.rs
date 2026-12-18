@@ -516,8 +516,7 @@ fn blocks_edge(points: &[[f64; 3]], cell: &[u32; 4], u: u32, v: u32) -> bool {
         if f.contains(&u) || f.contains(&v) {
             continue;
         }
-        let side = |x: u32| orient3d(at(f[0]), at(f[1]), at(f[2]), at(x));
-        let (su, sv) = (side(u), side(v));
+        let (su, sv) = (side_of(points, &f, u), side_of(points, &f, v));
         if (su > 0.0 && sv < 0.0) || (su < 0.0 && sv > 0.0) {
             let s = [
                 orient3d(at(u), at(v), at(f[0]), at(f[1])),
