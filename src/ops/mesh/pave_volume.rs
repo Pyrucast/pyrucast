@@ -34,6 +34,7 @@
 //! in **strict** mode, so it reuses those triangles verbatim and the two parts
 //! of the mesh meet node for node.
 
+use super::tetrahedralization::keys::triple_key;
 use crate::aggregate::Aggregate;
 use crate::atoms::{ElementType, NodeId, Point3};
 use crate::containers::mesh::{Mesh, SubMesh};
@@ -283,15 +284,10 @@ pub fn pave_volume_cancellable(
     // on the void, so the pair cancels out.
     let mut times: HashMap<[u32; 3], usize> = HashMap::new();
     for t in &void {
-        let mut k = [t[0].0, t[1].0, t[2].0];
-        k.sort_unstable();
+        let k = triple_key([t[0].0, t[1].0, t[2].0]);
         *times.entry(k).or_insert(0) += 1;
     }
-    void.retain(|t| {
-        let mut k = [t[0].0, t[1].0, t[2].0];
-        k.sort_unstable();
-        times[&k] == 1
-    });
+    void.retain(|t| times[&triple_key([t[0].0, t[1].0, t[2].0])] == 1);
 
     // Every apex at once, and the ranks parked above become ids.
     let first = coords.write().add_nodes(&apex_coords)?.start;
