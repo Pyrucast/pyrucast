@@ -18,6 +18,11 @@ de pyrucast : raideur, tangente, masse, forces internes, pas à pas, archive.
 Il faut TFEL 5.2.0 ou plus récent pour compiler une loi et pour l'exécuter. Ni
 l'installation de pyrucast ni ses autres lois n'en ont besoin.
 
+Une loi compilée par une version plus ancienne de TFEL s'ouvre encore, mais
+pyrucast affiche alors un avertissement : ses résultats peuvent être faux, et
+le calcul peut s'arrêter. Il faut la compiler de nouveau avec MFront 5.2 ou
+plus récent.
+
 ```text
 mfront --obuild --interface=generic LinearHardening.mfront
 ```
