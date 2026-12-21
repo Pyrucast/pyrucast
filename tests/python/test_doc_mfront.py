@@ -1,7 +1,7 @@
 """Book examples: a law compiled by MFront.
 
 Put at module level so the excerpt the book includes shows up at column 0.
-Requires ``mfront`` (TFEL >= 5.1.0), hence marked and skipped at import when
+Requires ``mfront`` (TFEL >= 5.2.0), hence marked and skipped at import when
 it is missing.
 """
 

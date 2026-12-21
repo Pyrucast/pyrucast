@@ -306,7 +306,7 @@ publié que pour Linux x86_64 et Windows : sur macOS, ce bloc ne peut pas
 tourner.
 
 `check_mfront` suit la même règle pour les [lois MFront](mecanique/mfront.md).
-Il compile les lois de `tests/python/mfront/`, et demande donc TFEL 5.1.0 ou
+Il compile les lois de `tests/python/mfront/`, et demande donc TFEL 5.2.0 ou
 plus récent : `mfront` dans le `PATH`, et ses bibliothèques dans
 `LD_LIBRARY_PATH` si TFEL n'est pas installé dans un répertoire du système.
 

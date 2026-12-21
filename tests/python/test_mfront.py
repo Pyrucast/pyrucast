@@ -2,7 +2,7 @@
 
 The laws of ``tests/python/mfront`` are compiled once per session; each test
 confronts one with a law of pyrucast or with a closed form. Requires
-``mfront`` (TFEL >= 5.1.0), hence marked and skipped when it is missing.
+``mfront`` (TFEL >= 5.2.0), hence marked and skipped when it is missing.
 """
 
 import itertools
