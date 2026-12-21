@@ -26,8 +26,8 @@ permissions:
 env:
   # TFEL version used by `check_mfront`, and the checksum of its archive: the
   # two change together.
-  TFEL_VERSION: '5.1.0'
-  TFEL_SHA256: '1afd98200de332e97e86d109ce0e1aaa8f18cc6c6c81daec3218809509cdfad7'
+  TFEL_VERSION: '5.2.0'
+  TFEL_SHA256: '73295289a7218df22fcbb59d75791862060e1723f3dcc8c5662395dd6b40fea0'
 
 jobs:
   # One step per block, not `check_all.sh` at once: the Actions page shows which

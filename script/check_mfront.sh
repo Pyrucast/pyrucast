@@ -17,7 +17,7 @@ require_module
 # Sans cette garde, `pytest -m mfront` ne trouverait que des tests *skippés* et
 # rendrait 0 : la vérification passerait au vert sans rien avoir vérifié.
 mfront --version >/dev/null 2>&1 || {
-    echo "ERREUR : 'mfront' manque ou ne démarre pas — installer TFEL 5.1.0 ou plus" >&2
+    echo "ERREUR : 'mfront' manque ou ne démarre pas — installer TFEL 5.2.0 ou plus" >&2
     echo "         récent, l'ajouter au PATH et ses bibliothèques à LD_LIBRARY_PATH." >&2
     exit 2
 }

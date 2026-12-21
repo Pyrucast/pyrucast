@@ -8918,7 +8918,7 @@ def mfront(fespace: FiniteElementSpace, kinematics: builtins.str, library: built
     A law compiled by MFront, spanning every subspace of `fespace`.
     
     The law is read in a shared library, which
-    `mfront --obuild --interface=generic Norton.mfront` writes (TFEL 5.1.0 or
+    `mfront --obuild --interface=generic Norton.mfront` writes (TFEL 5.2.0 or
     later). Same unknowns as `pyrucast.model.elasticity`.
     
     The material takes the names of the MFront file: its properties

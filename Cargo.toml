@@ -108,7 +108,7 @@ rayon = "1"
 # Laws compiled by MFront: opens their shared library and integrates them. Pure
 # Rust, a description of their C interface; TFEL is needed to compile and run
 # such a law, never to build or install pyrucast. Confined to `models::mfront`.
-rustfront = "1"
+rustfront = "5.2"
 # Visualization stack (gated by features below).
 plotters = { version = "0.3", default-features = false, features = ["bitmap_backend", "bitmap_encoder", "svg_backend", "ttf", "line_series", "all_series"], optional = true }
 winit = { version = "0.30", optional = true }

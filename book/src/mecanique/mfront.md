@@ -15,7 +15,7 @@ de pyrucast : raideur, tangente, masse, forces internes, pas à pas, archive.
 | éléments | 2-D, en plan ou en axisymétrie : `TRI3`, `QUA4`, `TRI6`, `QUA8`, `QUA9` ; 3-D : `TET4`, `PYRA5`, `PENTA6`, `HEX8`, `TET10`, `PENTA15`, `HEX20`, `HEX27` |
 | cinématiques | `plane_stress`, `plane_strain`, `axisymmetric`, `full_3d`, si la loi a été compilée pour l'hypothèse correspondante |
 
-Il faut TFEL 5.1.0 ou plus récent pour compiler une loi et pour l'exécuter. Ni
+Il faut TFEL 5.2.0 ou plus récent pour compiler une loi et pour l'exécuter. Ni
 l'installation de pyrucast ni ses autres lois n'en ont besoin.
 
 ```text
