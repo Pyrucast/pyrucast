@@ -17,7 +17,7 @@ Require-Module-Pyrucast
 # Sans cette garde, `pytest -m mfront` ne trouverait que des tests *skippes* et
 # rendrait 0 : la verification passerait au vert sans rien avoir verifie.
 if (-not (Get-Command mfront -ErrorAction SilentlyContinue)) {
-    Write-Error "mfront manque - installer TFEL 5.1.0 ou plus recent et l'ajouter au PATH."
+    Write-Error "mfront manque - installer TFEL 5.2.0 ou plus recent et l'ajouter au PATH."
     exit 2
 }
 
