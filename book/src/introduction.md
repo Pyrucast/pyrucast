@@ -41,6 +41,11 @@ viennent par **paire** zone / agrégat (`SubMesh`/`Mesh`…) — c'est le motif
 <b>Matrix</b> + <b>NodeField</b> (second membre) ──► solve ──► <b>NodeField</b> (solution)
 </pre>
 
+Le `Model` organise le calcul : chacun de ses `SubModel` apporte une matrice, des
+forces internes et des forces externes, que l'assemblage additionne, et la
+solution est celle qui les équilibre. Voir
+[L'équilibre](model.md#léquilibre--ce-que-calcule-un-modèle).
+
 Deux **traits transverses** factorisent le comportement commun :
 [`Aggregate`](aggregate.md) (accès `len`/`[i]`, union — `|` en Python, `union`
 en Rust) et
