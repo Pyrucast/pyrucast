@@ -749,3 +749,66 @@ print(T.value(multiplicateur, "lambda"))  # 2.0 : la réaction de l'appui
 assert K.n_rows == 6
 assert abs(T.value(l, "T") - 3.5) < 1e-12
 assert abs(T.value(multiplicateur, "lambda") - 2.0) < 1e-12
+
+# ── model équilibre ────────────────────────────────────────
+
+# ANCHOR: model_equilibre
+# Un carré [0, 1]² chauffé : une source répartie, T = 2 imposée à gauche, un
+# échange avec un milieu à 1 à droite.
+c = pyrucast.Coords(dim=2)
+gauche = pyrucast.mesh.line(c.add_node([0.0, 0.0]), c.add_node([0.0, 1.0]), 1)
+droite = pyrucast.mesh.line(c.add_node([1.0, 0.0]), c.add_node([1.0, 1.0]), 1)
+fes = pyrucast.FiniteElementSpace(pyrucast.mesh.sweep(gauche, droite, 4))
+bord = pyrucast.FiniteElementSpace(droite)
+
+conduction = pyrucast.model.heat_conduction(fes)
+source = pyrucast.model.flux(fes, conduction, "q")
+film = pyrucast.model.boundary_transfer(bord, conduction, ["T"])
+appui = pyrucast.model.dirichlet(gauche, conduction, "T")
+modele = conduction | source | film | appui
+materiaux = pyrucast.element_field.material_field(
+    modele, [("k", 1.0), ("phi_q", 1.0), ("h_T", 1.0), ("a_ext_T", 1.0)]
+)
+
+# Les forces externes : la source et le milieu, que porte le modèle, et les
+# valeurs imposées.
+imposees = appui.constraint_rhs([(gauche.node(0, 0, i), 2.0) for i in range(2)])
+f_ext = pyrucast.node_field.external_forces(modele, materiaux) | imposees
+
+# La linéarisation. Le problème est linéaire : une résolution suffit.
+K = pyrucast.matrix.stiffness(modele, materiaux)
+x = pyrucast.solver.solve(K, f_ext)
+
+# Les forces internes : la loi intégrée à la solution, ramenée aux nœuds.
+repos = pyrucast.element_field.initial_state(modele, materiaux)
+gradient = pyrucast.element_field.strain(modele, x, materiaux)
+flux = pyrucast.element_field.integrate_behavior(modele, repos, gradient, materiaux)
+f_int = pyrucast.node_field.internal_forces(modele, flux, x, materiaux)
+
+# Les deux sommes s'équilibrent, sur toutes les lignes.
+residu = pyrucast.node_field.restrict_like(f_ext, f_int) - f_int
+print(max(abs(residu.min()), abs(residu.max())) < 1e-12)  # True
+
+# Au coin (1, 0), la part de chaque sous-modèle sur la ligne `q`.
+coin = droite.node(0, 0, 0)
+for part in (conduction, film):
+    f = pyrucast.node_field.internal_forces(part, flux, x, materiaux)
+    print(part[0].label(), round(f.value(coin, "q"), 9))
+# HeatConduction -0.3125, BoundaryTransfer 0.875 : somme 0.5625
+for part in (source, film):
+    f = pyrucast.node_field.external_forces(part, materiaux)
+    print(part[0].label(), round(f.value(coin, "q"), 9))
+# Flux 0.0625, BoundaryTransfer 0.5 : somme 0.5625
+# ANCHOR_END: model_equilibre
+assert max(abs(residu.min()), abs(residu.max())) < 1e-12
+# −T″ = 1, T(0) = 2, −T′(1) = T(1) − 1, whose solution gives T(1) = 1.75.
+assert abs(x.value(coin, "T") - 1.75) < 1e-12
+for part, value in ((conduction, -0.3125), (film, 0.875)):
+    f = pyrucast.node_field.internal_forces(part, flux, x, materiaux)
+    assert abs(f.value(coin, "q") - value) < 1e-12
+for part, value in ((source, 0.0625), (film, 0.5)):
+    f = pyrucast.node_field.external_forces(part, materiaux)
+    assert abs(f.value(coin, "q") - value) < 1e-12
+# A part a sub-model lacks is an empty field, not an error.
+assert len(pyrucast.node_field.internal_forces(source, flux, x, materiaux)) == 0
+assert len(pyrucast.node_field.external_forces(conduction, materiaux)) == 0

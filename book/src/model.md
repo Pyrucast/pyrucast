@@ -22,6 +22,68 @@ Le modèle est la troisième couche, posée sur les deux autres :
 | Interpolation | [`FiniteElementSpace` / `SubFiniteElementSpace`](fe-space.md) | les fonctions de forme et les points de Gauss |
 | Physique | `Model` / `SubModel` | les équations, leurs inconnues, leurs contraintes |
 
+## L'équilibre : ce que calcule un modèle
+
+Un calcul pyrucast cherche la solution \\(x\\) (températures, déplacements,
+multiplicateurs) pour laquelle les **forces internes** du modèle équilibrent
+ses **forces externes** :
+
+\\[
+\sum_i f_{int}^{\\,i}(x) - \sum_i f_{ext}^{\\,i} = 0 .
+\\]
+
+Chaque \\(i\\) est un sous-modèle. Il apporte sa part au système sous trois
+formes, et l'assemblage ne fait que les **additionner**, ligne par ligne :
+
+| Part | Ce qu'elle est | Opérateurs |
+|---|---|---|
+| **linéarisation** | une matrice : comment les forces internes varient avec la solution | `matrix.stiffness`, ou `matrix.tangent` pour une loi non linéaire |
+| **forces internes** | la réponse du modèle à la solution \\(x\\) : la loi de comportement intégrée, puis ramenée aux nœuds | `element_field.integrate_behavior`, puis `node_field.internal_forces` |
+| **forces externes** | ce qui est donné, et ne dépend pas de la solution : les chargements | `node_field.external_forces` |
+
+« Force » est à prendre au sens large : sur la ligne `q` d'une conduction,
+c'est un flux de chaleur ; sur la ligne `imposed` d'une contrainte, c'est la
+valeur de la relation.
+
+Un sous-modèle n'a pas toujours les trois parts. Une part absente n'ajoute
+rien, sans erreur :
+
+| Sous-modèle | Linéarisation | Forces internes | Forces externes |
+|---|---|---|---|
+| physique avec une loi (conduction, élasticité, plasticité, poutre…) | raideur ou tangente | \\(\int B^\mathsf{T}\sigma\\) | — |
+| échange de bord (`boundary_transfer`) | \\(\int h\\,N_i N_j\\) | \\(\int h\\,a\\,N_i\\) | \\(\int h\\,a_\text{ext}\\,N_i\\) |
+| chargement réparti (`flux`) | — | — | \\(\int \varphi\\,N_i\\) |
+| contrainte (`dirichlet`, `mpc`…) | \\(C\\) et \\(C^\mathsf{T}\\) | \\(C^\mathsf{T}\lambda\\) et \\(C\\,u\\) | la valeur imposée \\(g\\), donnée par `constraint_rhs` ; le jeu d'un contact, par `external_forces` |
+
+C'est pourquoi un appui, un chargement ou un échange se déclarent comme une
+physique et se composent par `|` : ce sont des termes de la même somme. Une
+force écrite à la main dans un champ aux nœuds s'ajoute aux forces externes.
+
+**Problème linéaire.** Les forces internes valent \\(K\\,x\\) : l'équilibre est
+le système \\(K\\,x = \sum f_{ext}\\), et une seule résolution suffit. Le calcul
+n'a pas besoin des forces internes ; elles servent à le vérifier.
+
+**Problème non linéaire.** Les forces internes ne sont plus proportionnelles à
+\\(x\\). On calcule l'écart \\(r = \sum f_{ext} - \sum f_{int}(x)\\), le
+**résidu**, on résout \\(K\\,\delta x = r\\), on corrige \\(x\\), et on
+recommence jusqu'à ce que \\(r\\) soit négligeable. La matrice ne fait que
+guider la correction : c'est le résidu qui dit si la solution est juste. Le
+[calcul pas à pas](pas-a-pas.md) mène cette boucle.
+
+En dynamique, les forces d'inertie \\(M\\,\ddot{x}\\) s'ajoutent aux forces
+internes ; la masse est une matrice de plus, `matrix.mass`.
+
+L'exemple suit les trois parts sur un carré chauffé :
+
+```python
+{{#include ../../tests/python/test_doc_conteneurs.py:model_equilibre}}
+```
+
+Les tableaux de [Détails des physiques](physiques.md#ce-que-chaque-physique-produit)
+et la page de chaque physique donnent ses parts ;
+[Intégration du comportement](algorithmes/comportement.md) détaille le calcul
+des forces internes et externes.
+
 ## Déclarer un modèle
 
 Chaque physique se déclare par une fonction de `pyrucast.model`, qui reçoit

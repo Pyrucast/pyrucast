@@ -28,6 +28,11 @@ fonctions :
 | résolution | résoudre le système | `pyrucast.solver.solve` | [Régime stationnaire](thermique.md), [Élasticité](mecanique-elastique.md) |
 | exploitation | tracer, extraire, exporter, sauvegarder | `plot`, `pyrucast.evolution.along`, `pyrucast.export.export_vtm`, `pyrucast.export.export_vtk`, `pyrucast.save` | [Maillage](maillage.md), [Régime stationnaire](thermique.md), [Thermique non linéaire](thermique-non-lineaire.md), [Élasticité](mecanique-elastique.md) |
 
+Le modèle est au centre : chaque physique, blocage ou chargement déclaré apporte
+sa part de la matrice, des forces internes et des forces externes. L'assemblage
+les additionne, et la résolution cherche la solution qui les équilibre : voir
+[L'équilibre](../model.md#léquilibre--ce-que-calcule-un-modèle).
+
 Quand le problème n'est pas linéaire ou évolue dans le temps, le
 [calcul pas à pas](../pas-a-pas.md) (`pyrucast.stepping.step_by_step`) répète
 les étapes de l'assemblage à la résolution à chaque instant, jusqu'à

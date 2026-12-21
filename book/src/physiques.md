@@ -88,6 +88,8 @@ duale, `imposed` (la ligne de la relation, où s'écrit la valeur imposée).
 
 ## Ce que chaque physique produit
 
+Un sous-modèle apporte à l'équilibre une matrice, des forces internes et des
+forces externes (voir [Modèle](model.md#léquilibre--ce-que-calcule-un-modèle)).
 Les tableaux disent, pour chaque physique, les matrices qu'elle apporte et
 comment s'obtient sa tangente. Un tiret dit qu'elle n'y contribue rien : une
 masse assemblée sur un modèle qui contient un échange ignore simplement
