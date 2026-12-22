@@ -186,8 +186,9 @@ pub struct SolveOptions {
     /// Reuse / populate what is cached on the matrix: the factorization, the
     /// condensation or the active-set state (with its last converged status as
     /// a warm start). A factorization, alone or inside a condensation, is
-    /// reused for the `method` it was made with only. When `false`,
-    /// everything is computed afresh and the cache is not touched.
+    /// reused for the `method` it was made with only, and under
+    /// `check_singular` only if it was checked. When `false`, everything is
+    /// computed afresh and the cache is not touched.
     pub cache: bool,
     /// Maximum number of status iterations of the active-set loop.
     pub max_iter: usize,
