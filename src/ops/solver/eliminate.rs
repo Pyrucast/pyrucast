@@ -121,11 +121,7 @@ pub(super) struct Condensation {
 /// The system an elimination leaves.
 enum Reduced {
     /// Equalities only: `K̂ = Tᵀ K T` (`n_free × n_free`), factorized.
-    Plain {
-        factored: Factored,
-        /// Whether `K̂` was found regular ([`SolveOptions::check_singular`]).
-        checked: bool,
-    },
+    Plain(Factored),
     /// Inequalities kept on the free unknowns, for the active-set loop.
     Unilateral(ReducedInequalities),
 }
@@ -151,14 +147,12 @@ struct ReducedInequalities {
 
 impl Condensation {
     /// Whether this condensation is what `options` ask for: its reduced system
-    /// factorized by that method, and checked if they want it to be. Kept
+    /// factorized as they ask. Kept
     /// inequalities make it a saddle-point, which the active-set loop
     /// factorizes by LU whatever is asked, and checks itself.
     fn answers(&self, options: &SolveOptions) -> bool {
         match &self.reduced {
-            Reduced::Plain { factored, checked } => {
-                factored.answers(options.method) && (*checked || !options.check_singular)
-            }
+            Reduced::Plain(factored) => factored.answers(options),
             Reduced::Unilateral(_) => true,
         }
     }
@@ -170,7 +164,7 @@ impl Condensation {
     #[cfg(test)]
     pub(crate) fn method(&self) -> &'static str {
         match &self.reduced {
-            Reduced::Plain { factored, .. } => factored.method(),
+            Reduced::Plain(factored) => factored.method(),
             Reduced::Unilateral(_) => "lu",
         }
     }
@@ -225,7 +219,7 @@ pub(super) fn solve(
     // ── Step 4 — solve the reduced system and prolong ──────────────────
     let n_free = cond.t.ncols();
     let (u_hat, lambdas) = match &cond.reduced {
-        Reduced::Plain { factored, .. } => (factored.solve_vec(rhs_hat.as_slice()), Vec::new()),
+        Reduced::Plain(factored) => (factored.solve_vec(rhs_hat.as_slice()), Vec::new()),
         Reduced::Unilateral(kept) => {
             // The right-hand side of each kept inequality, `g_I − C_I·u₀`.
             let g_dofs: Vec<(NodeId, String)> = kept
@@ -519,21 +513,18 @@ fn build_condensation(
     // DOFs left — so this is the path where a Cholesky actually stands a
     // chance.
     let reduced = if inequalities.is_empty() {
-        Reduced::Plain {
-            factored: factorize_csr(
-                khat.nrows(),
-                khat.row_offsets(),
-                khat.col_indices(),
-                khat.values(),
-                matrix.symmetric(),
-                &Unknowns {
-                    vars: &vars,
-                    keys: &free_keys,
-                },
-                options,
-            )?,
-            checked: options.check_singular,
-        }
+        Reduced::Plain(factorize_csr(
+            khat.nrows(),
+            khat.row_offsets(),
+            khat.col_indices(),
+            khat.values(),
+            matrix.symmetric(),
+            &Unknowns {
+                vars: &vars,
+                keys: &free_keys,
+            },
+            options,
+        )?)
     } else {
         // Each inequality stays a relation of the reduced system: its row is
         // `B = C_I·T` on the free unknowns, and its multiplier a column of its

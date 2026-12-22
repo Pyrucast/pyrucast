@@ -1859,11 +1859,12 @@ class Matrix:
         - `verbosity`: how much the solve reports on stdout: `"silent"`, `"brief"` or
           `"detailed"`.
         - `check_singular`: refuse a matrix that is singular to rounding, the
-          stiffness of a part nothing holds, with an error naming an unknown left
-          free. The check takes a few solves after each factorization, and none when a
+          stiffness of a part nothing holds. The error names an unknown left free,
+          except when a pivot is exactly zero: nothing then tells it from its
+          neighbours. The check takes a few solves after each factorization, and none when a
           factorization already checked is reused. With an inequality, it applies to
-          the status the active-set loop ends on, which `"schur"` then factorizes,
-          once per new status.
+          the status the active-set loop ends on, which `"schur"` then factorizes
+          when it is new.
         
         # Returns
         
@@ -1878,8 +1879,8 @@ class Matrix:
         `RuntimeError` if `matrix` has no assembled values, if the LU meets an
         exactly zero pivot (an unknown nothing holds at all), if `check_singular`
         finds the matrix singular to rounding, if `"cholesky"` meets a matrix that is
-        not positive definite, if a relation is out of the scope of `"eliminate"`, or if the active-set loop has not converged after `max_iter`
-        status changes. `ValueError` for an unknown `method`, `relations`,
+        not positive definite, if a relation is out of the scope of `"eliminate"`, or
+        if the active-set loop has not converged after `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
         `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
         
         # Notes
@@ -10451,11 +10452,12 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     - `verbosity`: how much the solve reports on stdout: `"silent"`, `"brief"` or
       `"detailed"`.
     - `check_singular`: refuse a matrix that is singular to rounding, the
-      stiffness of a part nothing holds, with an error naming an unknown left
-      free. The check takes a few solves after each factorization, and none when a
+      stiffness of a part nothing holds. The error names an unknown left free,
+      except when a pivot is exactly zero: nothing then tells it from its
+      neighbours. The check takes a few solves after each factorization, and none when a
       factorization already checked is reused. With an inequality, it applies to
-      the status the active-set loop ends on, which `"schur"` then factorizes,
-      once per new status.
+      the status the active-set loop ends on, which `"schur"` then factorizes
+      when it is new.
     
     # Returns
     
@@ -10470,8 +10472,8 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     `RuntimeError` if `matrix` has no assembled values, if the LU meets an
     exactly zero pivot (an unknown nothing holds at all), if `check_singular`
     finds the matrix singular to rounding, if `"cholesky"` meets a matrix that is
-    not positive definite, if a relation is out of the scope of `"eliminate"`, or if the active-set loop has not converged after `max_iter`
-    status changes. `ValueError` for an unknown `method`, `relations`,
+    not positive definite, if a relation is out of the scope of `"eliminate"`, or
+    if the active-set loop has not converged after `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
     `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
     
     # Notes

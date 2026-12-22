@@ -126,11 +126,18 @@ pub(crate) type SparseLlt = faer::sparse::linalg::solvers::Llt<usize, f64>;
 // nor stored in numbers — 312 bytes beside factors of megabytes. A box would
 // buy nothing back, and cost the reader an indirection to see through.
 #[allow(clippy::large_enum_variant)]
-pub(crate) enum Factored {
+enum Factors {
     /// `L·Lᵀ` — the matrix was symmetric positive definite.
     Cholesky(SparseLlt),
     /// `L·U` with partial pivoting — everything else.
     Lu(SparseLu),
+}
+
+/// A factorized matrix, and what it was asked for.
+pub(crate) struct Factored {
+    factors: Factors,
+    /// Whether the matrix was found regular ([`SolveOptions::check_singular`]).
+    checked: bool,
 }
 
 impl Factored {
@@ -138,9 +145,9 @@ impl Factored {
     pub(crate) fn solve_in_place(&self, b: &mut [f64]) {
         let n = b.len();
         let x = faer::MatMut::from_column_major_slice_mut(b, n, 1);
-        match self {
-            Factored::Cholesky(llt) => llt.solve_in_place(x),
-            Factored::Lu(lu) => lu.solve_in_place(x),
+        match &self.factors {
+            Factors::Cholesky(llt) => llt.solve_in_place(x),
+            Factors::Lu(lu) => lu.solve_in_place(x),
         }
     }
 
@@ -151,32 +158,25 @@ impl Factored {
         x
     }
 
-    /// The factors, whichever they are.
-    fn factors(&self) -> &dyn SolveCore<f64> {
-        match self {
-            Factored::Cholesky(llt) => llt,
-            Factored::Lu(lu) => lu,
-        }
-    }
-
     /// Which factorization ran — `"cholesky"` or `"lu"`.
     ///
     /// The one way to observe the attempt's outcome without reading printed
     /// text: what the tests assert on, and what the verbose modes report.
     pub(crate) fn method(&self) -> &'static str {
-        match self {
-            Factored::Cholesky(_) => "cholesky",
-            Factored::Lu(_) => "lu",
+        match self.factors {
+            Factors::Cholesky(_) => "cholesky",
+            Factors::Lu(_) => "lu",
         }
     }
 
-    /// Whether this is the factorization `method` asks for: a cached one is
-    /// reused only then, so asking for a Cholesky after an LU attempts it.
-    pub(crate) fn answers(&self, method: SolveMethod) -> bool {
+    /// Whether this is the factorization `options` ask for: a cached one is
+    /// reused only then, so asking for a Cholesky after an LU attempts it, and
+    /// asking for the check after an unchecked one makes it.
+    pub(crate) fn answers(&self, options: &SolveOptions) -> bool {
         matches!(
-            (self, method),
-            (Factored::Lu(_), SolveMethod::Lu) | (Factored::Cholesky(_), SolveMethod::Cholesky)
-        )
+            (&self.factors, options.method),
+            (Factors::Lu(_), SolveMethod::Lu) | (Factors::Cholesky(_), SolveMethod::Cholesky)
+        ) && (self.checked || !options.check_singular)
     }
 }
 
@@ -276,8 +276,8 @@ pub(crate) fn factorize_csr(
         Some((ptr, idx, v)) => (&ptr[..], &idx[..], &v[..]),
         None => (offsets, cols, vals),
     };
-    let out = match options.method {
-        SolveMethod::Lu => Factored::Lu(lu_of(n, col_ptr, row_idx, values)?),
+    let factors = match options.method {
+        SolveMethod::Lu => Factors::Lu(lu_of(n, col_ptr, row_idx, values)?),
         SolveMethod::Cholesky => {
             // faer cannot catch this one: a Cholesky reads a single triangle, so
             // on a non-symmetric matrix it does not fail — it quietly uses the
@@ -291,7 +291,7 @@ pub(crate) fn factorize_csr(
                         .into(),
                 ));
             }
-            Factored::Cholesky(cholesky_of(n, col_ptr, row_idx, values).map_err(|e| {
+            Factors::Cholesky(cholesky_of(n, col_ptr, row_idx, values).map_err(|e| {
                 PyrucastError::Message(match e {
                     LltError::Numeric(
                         faer::linalg::cholesky::llt::factor::LltError::NonPositivePivot { index },
@@ -306,8 +306,16 @@ pub(crate) fn factorize_csr(
         }
     };
     if options.check_singular {
-        unknowns.check(col_ptr, row_idx, values, out.factors())?;
+        let core: &dyn SolveCore<f64> = match &factors {
+            Factors::Cholesky(llt) => llt,
+            Factors::Lu(lu) => lu,
+        };
+        unknowns.check(col_ptr, row_idx, values, core)?;
     }
+    let out = Factored {
+        factors,
+        checked: options.check_singular,
+    };
     report(options, n, cols.len(), &out, start);
     Ok(out)
 }
@@ -521,8 +529,6 @@ impl crate::named::Named for SolveMethod {
 /// state — never persisted.
 pub(super) struct Factorization {
     factored: Factored,
-    /// Whether the matrix was found regular ([`SolveOptions::check_singular`]).
-    checked: bool,
     /// The row numbering the factorization is valid for, in packed form: a
     /// materialised `(NodeId, String)` list would hold one heap allocation per
     /// degree of freedom for the whole life of the cached factorization.
@@ -585,7 +591,6 @@ impl Factorization {
         };
         Ok(Self {
             factored,
-            checked: options.check_singular,
             vars,
             row_keys,
             scaling,
@@ -642,11 +647,7 @@ pub(super) fn solve(
     // ── Step 1 — obtain the factorization (cached or fresh) ────────────
     let fact: Arc<Factorization> = if options.cache {
         match matrix.cached_factorization::<Factorization>() {
-            Some(f)
-                if f.factored.answers(options.method) && (f.checked || !options.check_singular) =>
-            {
-                f
-            }
+            Some(f) if f.factored.answers(options) => f,
             _ => {
                 let f = Arc::new(Factorization::new(matrix, options)?);
                 matrix.store_factorization(f.clone());
