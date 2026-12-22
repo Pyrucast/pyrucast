@@ -177,7 +177,8 @@ impl crate::named::Named for RelationMethod {
 pub struct SolveOptions {
     /// Direct factorization: LU, `L·D·Lᵀ` for a symmetric system (with
     /// multipliers or not), or Cholesky for a symmetric positive definite one
-    /// (a saddle-point never is; a system reduced by elimination usually is). The active-set loop factorizes by LU whatever is asked.
+    /// (a saddle-point never is; a system reduced by elimination usually is).
+    /// The active-set loop factorizes by LU whatever is asked.
     pub method: SolveMethod,
     /// How the constraint relations are enforced.
     pub relations: RelationMethod,
