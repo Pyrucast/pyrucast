@@ -165,7 +165,7 @@ numériques.
 
 ## Solveur
 
-Le solveur utilise un **LU creux multithreadé** (faer) et met en cache la
+Le solveur utilise une **factorisation creuse multithreadée** (faer) et met en cache la
 **factorisation réutilisable** dans la `Matrix` : on factorise une fois, et
 chaque résolution suivante sur la même matrice la réutilise. Détails
 dans [Résolution d'un système linéaire](../algorithmes/solveur.md). Rôles des bibliothèques :

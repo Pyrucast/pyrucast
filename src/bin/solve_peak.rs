@@ -18,6 +18,7 @@
 //!   thermal-lu        n×n×n HEX8 heat conduction, bottom face held by
 //!                     Lagrange multipliers, through the public
 //!                     `solver::solve` — the path a user's script takes
+//!   thermal-ldlt      the same system as `thermal-lu`, by `L·D·Lᵀ`
 //!   thermal-cholesky  the same cube, constraints eliminated, then Cholesky
 //!                     (`relations: Eliminate`) — the SPD path
 //!   n          grid size → n×n×n HEX8 cells, 3-D elasticity (default 20)
@@ -251,20 +252,20 @@ fn transpose_to_csc(
 
 /// Heat conduction on an `n × n × n` HEX8 cube, the bottom face held at
 /// `T = 1` by one multiplier per node, solved through the public entry points —
-/// Lagrange + LU, or elimination + Cholesky. Prints the stage costs and an
+/// Lagrange + LU or LDLt, or elimination + Cholesky. Prints the stage costs and an
 /// FNV-1a fingerprint of the solution, so a spilled run can be checked against
 /// an unspilled one bit for bit.
-fn thermal(n: usize, eliminate: bool) {
+fn thermal(n: usize, method: pyrucast::ops::solver::SolveMethod) {
     use pyrucast::aggregate::Aggregate;
     use pyrucast::containers::node_field::NodeField;
     use pyrucast::models::RelationSense;
     use pyrucast::ops::solver::{RelationMethod, SolveMethod, SolveOptions};
     use pyrucast::ops::{mesh, solver};
 
-    let path = if eliminate {
-        "elimination + Cholesky"
-    } else {
-        "Lagrange + LU"
+    let (path, relations) = match method {
+        SolveMethod::Lu => ("Lagrange + LU", RelationMethod::Lagrange),
+        SolveMethod::Ldlt => ("Lagrange + LDLt", RelationMethod::Lagrange),
+        SolveMethod::Cholesky => ("elimination + Cholesky", RelationMethod::Eliminate),
     };
     println!("\n=== thermal — {n}×{n}×{n} HEX8 cube, {path} ===");
     let (m, materials, bottom, mult) = stage("mesh + model", || {
@@ -328,16 +329,8 @@ fn thermal(n: usize, eliminate: bool) {
         }
     }
     let options = SolveOptions {
-        method: if eliminate {
-            SolveMethod::Cholesky
-        } else {
-            SolveMethod::Lu
-        },
-        relations: if eliminate {
-            RelationMethod::Eliminate
-        } else {
-            RelationMethod::Lagrange
-        },
+        method,
+        relations,
         cache: false,
         ..Default::default()
     };
@@ -446,15 +439,14 @@ fn main() {
     }
 
     if let Some(method) = mode.strip_prefix("thermal-") {
-        let eliminate = match method {
-            "lu" => false,
-            "cholesky" => true,
-            other => {
-                eprintln!("unknown thermal method '{other}' (lu | cholesky)");
+        use pyrucast::named::Named;
+        match pyrucast::ops::solver::SolveMethod::parse(method) {
+            Ok(method) => thermal(n, method),
+            Err(e) => {
+                eprintln!("{e}");
                 std::process::exit(2);
             }
-        };
-        thermal(n, eliminate);
+        }
         println!("\n  -- process peak: {} --\n", bytes(vm("VmHWM:")));
         return;
     }
@@ -537,7 +529,7 @@ fn main() {
             eprintln!(
                 "unknown mode '{other}' \
                  (assemble | solve | borrowed | direct | cholesky | triplets \
-                 | thermal-lu | thermal-cholesky)"
+                 | thermal-lu | thermal-ldlt | thermal-cholesky)"
             );
             std::process::exit(2);
         }
