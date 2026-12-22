@@ -141,9 +141,7 @@ schéma à trois niveaux
 \\]
 
 linéarisé à la température extrapolée au milieu du pas. Chaque système est
-résolu comme au pas mécanique : températures imposées éliminées et
-Cholesky, ou, si la résolution le refuse, la LU avec multiplicateurs jusqu'à la
-fin du calcul.
+résolu comme au pas mécanique, ci-dessous.
 
 ### Le pas mécanique (`mechanical_step`)
 
@@ -159,18 +157,13 @@ réaction est `−Cᵀλ` :
 \qquad r = F_{ext} - F_{int}(u) - C^\mathsf{T}\lambda .
 \\]
 
-Chaque résolution élimine les relations et factorise le système qui reste par
-Cholesky, plus vite et avec moins de mémoire que la LU du système ci-dessus
-(voir [Résolution](algorithmes/solveur.md#calculs-plus-gros-que-la-ram)). Si la
-résolution le refuse, le système ci-dessus est résolu tel quel, par la LU, et
-l'est jusqu'à la fin du calcul. Elle le refuse dans deux cas :
-
-- une relation enchaînée à une autre, que l'élimination ne sait pas écrire ;
-- une raideur qui n'est plus définie positive, au-delà d'un flambement.
-
-Avec du contact, la mécanique est résolue ainsi dès le départ : la structure peut
-ne tenir que par ses contacts, ce que Cholesky refuse. La solution est la même
-dans tous les cas, multiplicateurs compris.
+Le système est résolu tel quel, avec ses multiplicateurs : par `ldlt` si la
+matrice est symétrique, avec bien moins de mémoire que la LU, et par la
+LU sinon (voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution)).
+Le contact, les relations enchaînées et une raideur qui n'est plus définie
+positive, au-delà d'un flambement, passent par le même chemin. Si `ldlt` refuse
+une matrice, la LU la résout, et résout toutes les suivantes jusqu'à la fin du
+calcul.
 
 ```text
 pour chaque sous-pas (max_substeps au plus)
