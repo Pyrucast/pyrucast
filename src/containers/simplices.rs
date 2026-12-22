@@ -295,8 +295,9 @@ impl Simplices {
     /// when rounding confuses them, samples being too close to each other or too
     /// nearly aligned.
     pub(super) fn new(cloud: Cloud) -> Result<Self> {
-        // Also where the samples were told not to be: on the edge of being flat,
-        // the order that the names give the variables settles it.
+        // Checked again here, although the constructor found the samples not flat:
+        // when they are nearly so, the order that the names give the variables can
+        // change the answer.
         if cloud.is_flat() {
             return Err(confused_err());
         }
