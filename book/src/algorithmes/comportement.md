@@ -147,7 +147,8 @@ configuration de référence par la contrainte **nominale** `P = F S`, lue enti�
 [`stress_measure`](champs.md) — cf.
 [Grandes transformations](../mecanique/grandes-transformations.md).
 
-C'est le côté **intérieur** du bilan `Σ f_int = Σ f_ext`, dont l'écart est le
+C'est le côté **intérieur** du
+[bilan](../model.md#léquilibre--ce-que-calcule-un-modèle) `Σ f_int = Σ f_ext`, dont l'écart est le
 résidu d'équilibre. Le miroir nodal de [`stiffness`](../reference/matrix.md#matrix-stiffness) : là où
 l'assemblage demande à chaque sous-modèle ses blocs de `∂r/∂u`, celui-ci lui
 demande son terme de `r`. Un sous-modèle qui n'a pas de terme de ce côté n'en
