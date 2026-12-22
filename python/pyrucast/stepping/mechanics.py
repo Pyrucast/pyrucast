@@ -24,6 +24,7 @@ by integrating the laws, Anderson acceleration every other iteration, and
 substeps of forced convergence when an iteration stalls.
 """
 
+import math
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass, field
@@ -564,7 +565,8 @@ def equilibrium_iterations(
     reference), otherwise the operator is rebuilt there and the iterations go
     on. In large displacements, an iterate that turns a cell inside out
     (``J = det F ≤ 0``) ends the iterations with the status ``"inverted"``,
-    on the last iterate still the right way out. Each iteration:
+    on the last iterate still the right way out. A residual that is no longer
+    finite ends them with the status ``"diverged"``. Each iteration:
     the consistent tangent if asked, Anderson's correction every other
     iteration from the fourth, a solve, the laws integrated at the new
     iterate, the forces, and the tests of ``convergence_status``. When a stall
@@ -732,6 +734,20 @@ def equilibrium_iterations(
                     inertia(solution) if inertia else None,
                 )
 
+        # The squares are what overflows first, and Anderson's correction sums them.
+        if not math.isfinite(current.system.norm(2)):
+            return Equilibrium(
+                "diverged",
+                solution,
+                behaviour,
+                strain,
+                current,
+                i,
+                accelerations,
+                step,
+                controller,
+            )
+
         # How much the constraint forces moved: from none, all of them. Each evaluation
         # builds its own support, so align before subtracting.
         change = current.constraint_forces
@@ -848,6 +864,8 @@ class MechanicalOutcome:
     # An iterate turned a cell inside out (large displacements): the step
     # failed for that, not for want of convergence.
     inverted: bool = False
+    # The iterates grew past what a number holds.
+    diverged: bool = False
 
 
 @dataclass
@@ -1053,7 +1071,7 @@ def mechanical_step(data, problem, state, t_end, temperature, options):
             else nonlinear + node_field.restrict_like(found, nonlinear)
         )
         accelerations += result.accelerations
-        if result.status == "inverted":
+        if result.status in ("inverted", "diverged"):
             break
         if result.status == "converged":
             iterations += result.iterations
@@ -1105,6 +1123,7 @@ def mechanical_step(data, problem, state, t_end, temperature, options):
         accelerations,
         options.max_substeps,
         inverted=result.status == "inverted",
+        diverged=result.status == "diverged",
     )
 
 

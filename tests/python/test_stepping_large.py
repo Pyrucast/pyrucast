@@ -778,6 +778,33 @@ def test_a_cell_turned_inside_out_stops_the_step():
     assert jacobian.max("J") == pytest.approx(0.5, rel=1e-9)
 
 
+def test_a_pull_that_diverges_says_so_or_is_taken_in_shorter_steps():
+    """A Green–Lagrange bar (EA = 1, L = 1) pulled by 100 in one step: the
+    stiffness of the rest sends it so far that the iterations diverge. In
+    shorter steps it reaches its balance, λ (λ² − 1)/2 = 100."""
+    c = pc.Coords(2)
+    held, pulled = c.add_node([0.0, 0.0]), c.add_node([1.0, 0.0])
+    mesh = pc.Mesh(c, "SEG2")
+    mesh.unit().add_cell([held, pulled])
+    bar = pc.model.truss(pc.FiniteElementSpace(mesh), strain_measure="green_lagrange")
+    model = bar | _fix(bar, [held], "u_x")[0] | _fix(bar, [held, pulled], "u_y")[0]
+    force = pc.NodeField(pc.mesh.poi1_from_nodes([pulled]), [("f_x", 100.0)])
+    data = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": pc.element_field.material_field(model, [("E", 1.0), ("A", 1.0)]),
+        "loads": pc.Evolution([(0.0, force * 0.0), (1.0, force)], abscissa_type="t"),
+    }
+    with pytest.raises(RuntimeError, match="diverge.*adaptive_step"):
+        pc.stepping.step_by_step(data)
+
+    data |= {"adaptive_step": True, "precision": 1e-9}
+    pc.stepping.step_by_step(data)
+    stretch = _root(lambda s: 0.5 * s * (s * s - 1.0) - 100.0, 1.0, 100.0)
+    moved = data["results"][-1]["displacement"].value(pulled, "u_x")
+    assert moved == pytest.approx(stretch - 1.0, rel=1e-8)
+
+
 def test_what_large_displacements_do_not_offer_is_refused():
     _, _, fes, node, _ = _grid(2, 1, 2.0, 1.0)
     solid = pc.model.elasticity(fes, "plane_strain")

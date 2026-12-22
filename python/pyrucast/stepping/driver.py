@@ -33,6 +33,9 @@ def _one_step(data, problem, state, instant, options):
             heat = _HEAT[options.heat_scheme](data, problem, state, instant, options)
             temperature = heat.temperature
             hook("after_heat")(data, state, heat)
+            # No mechanics at a temperature that is not the solution.
+            if not heat.converged:
+                return heat, None, temperature
         if problem.mechanics is not None:
             mechanics = mechanical_step(
                 data, problem, state, instant, temperature, options
@@ -151,6 +154,11 @@ def step_by_step(data):
                 f"step_by_step: a cell turns inside out (J = det F <= 0) on the way "
                 f"to t = {instant} — take shorter steps (adaptive_step=True), or "
                 "refine where the mesh is crushed"
+            )
+        if failed and any(p is not None and p.diverged for p in (heat, mechanics)):
+            raise RuntimeError(
+                f"step_by_step: the iterations diverge on the way to t = {instant} — "
+                "take shorter steps (adaptive_step=True)"
             )
         if failed:
             raise RuntimeError(
