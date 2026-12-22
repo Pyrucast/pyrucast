@@ -172,8 +172,8 @@ Seul le rangement par thème du sommaire est écrit à la main. Le garde-fou
 `reference` vérifie qu'aucune fonction n'y manque, et la règle d'écriture des
 docstrings est dans `CONVENTIONS.md`, partie « Docstrings of the Python API ».
 
-**Le préprocesseur exige Python 3.** `book.toml` l'appelle par `python`. Là où
-`python` désigne un Python 2 — c'est le cas hors environnement virtuel sur
+**Le préprocesseur exige Python 3.11 ou plus récent.** `book.toml` l'appelle par
+`python`. Là où `python` désigne une version plus ancienne — c'est le cas hors environnement virtuel sur
 certaines machines —, mdBook saute le préprocesseur **sans échouer** et la
 référence sort avec ses directives brutes. On construit donc avec le Python du
 venv en tête du `PATH` (`PATH="$PWD/.venv/bin:$PATH" mdbook build book`), et

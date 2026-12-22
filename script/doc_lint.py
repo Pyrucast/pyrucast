@@ -35,7 +35,8 @@ Called by `script/check_doc.{sh,ps1}`, after `cargo doc` and `mdbook build`
                   function is rendered once and listed once in the thematic
                   summary, and every name a directive or an example anchor
                   writes designates a function that exists
-                  (`script/book_pyapi.py`).
+                  (`script/book_pyapi.py`). The built table of contents
+                  carries the version declared in `Cargo.toml`.
 8. `stub`       — the committed `.pyi` says what the installed module says:
                   names, parameters, docstrings. The reference is read from
                   the stub, so a stale stub is a stale book.
@@ -1016,7 +1017,7 @@ def check_reference():
     an example anchor named after a function that is gone.
 
     And what nothing else reports: mdBook *skips* a preprocessor whose
-    `supports` call fails — a `python` that is a Python 2, say — and builds
+    `supports` call fails — a `python` older than 3.11, say — and builds
     the book with its directives left as text, exit code 0. So the built
     pages are read back: each one holds the entries of its module, and the
     table of contents the version of pyrucast."""
@@ -1036,8 +1037,8 @@ def check_reference():
                 erreurs.append(
                     f"{page}: the built page lacks {len(absentes)} of its "
                     f"{len(ancres)} entries (`{absentes[0]}`…) — `mdbook build "
-                    "book` skipped the `pyapi` preprocessor (is `python` a "
-                    "Python 3?) or the book is stale"
+                    "book` skipped the `pyapi` preprocessor (is `python` at "
+                    "least 3.11?) or the book is stale"
                 )
     sommaire = BOOK_HTML / "toc.html"
     version = book_pyapi.version_title()
