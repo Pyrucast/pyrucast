@@ -43,8 +43,8 @@ impl SparseLdlt {
     /// triangles present. `multipliers` are the indices of its Lagrange
     /// multipliers, each the row of its relation as well.
     ///
-    /// The error is a lack of memory. A zero pivot is none: it shows in the
-    /// solution, as infinite values.
+    /// The error is a lack of memory. A zero pivot is not reported here: it shows
+    /// in the solution, as non-finite values.
     pub(super) fn new(
         n: usize,
         col_ptr: &[usize],
@@ -142,7 +142,8 @@ impl SolveCore<f64> for SparseLdlt {
     }
 }
 
-/// A relation `C·u = g`: the row of a multiplier, whose diagonal is zero.
+/// A relation `C·u = g`: the row of a multiplier, whose diagonal is zero unless
+/// the support has a compliance.
 struct Relation {
     multiplier: usize,
     /// `(unknown, coefficient)`, by unknown, those without stiffness included.
@@ -408,8 +409,9 @@ mod tests {
 
     /// Two grids of springs, one clamped. One relation is all that holds the
     /// other, by a node in its middle: it stiffens that node, or the grid would be
-    /// free to move when it is eliminated, blocks of columns before the relation.
-    /// One of its terms is on an unknown without stiffness, held by a relation too.
+    /// free to move when it is eliminated, several blocks of columns before the
+    /// relation. One of its terms is on an unknown without stiffness, held by a
+    /// relation too.
     #[test]
     fn a_part_held_by_one_relation_finds_its_pivots() {
         let (side, part) = (10, 100);
@@ -436,7 +438,7 @@ mod tests {
 
     /// A grid whose diagonal is negative on the edges and positive inside, by the
     /// same amount. Relations tie an edge to the inside: the two diagonals count by
-    /// their size, their sum would be zero.
+    /// their magnitude, since their sum would be zero.
     #[test]
     fn a_relation_may_bind_diagonals_of_opposite_signs() {
         let side = 12;
