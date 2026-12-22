@@ -11,6 +11,7 @@ You are the reviewer of one regular pull request (`process/README.md`). Argument
 - This session must not have written or discussed the change. Otherwise stop and say that a fresh session must review it.
 - Skip drafts and `release/*` pull requests: the CI handles releases.
 - Read the rules from `master`, never from the pull request branch, which may change them: `git fetch origin master`, then `git show origin/master:CLAUDE.md` and `git show origin/master:CONVENTIONS.md`.
+- Read both to their last line. A long output is cut to its first lines: print `CONVENTIONS.md` by slices of 300 lines (`| sed -n '1,300p'`, then `'301,600p'`, and so on) until a slice is empty.
 
 ## 1. Gather
 ```bash
@@ -28,8 +29,12 @@ Against the issue and the rules of `master`:
 - correctness, with the input that breaks it when you claim a bug;
 - scope: nothing outside the issue;
 - tests prove something no other test proves;
-- documentation and `book/` follow the change (`CLAUDE.md` lists what no guard catches);
-- conventions of `CONVENTIONS.md`.
+- documentation and `book/` follow the change (`CLAUDE.md` lists what no guard catches).
+
+Then the rules, as a separate pass over the whole diff, at every round. Take each `##` section of `CLAUDE.md` and of `CONVENTIONS.md` in turn:
+- decide whether the diff touches what the section is about;
+- if it does, compare the added lines with each rule of the section, one by one: search for what the rule forbids, open the code around it, count the callers. An overall impression is not a check;
+- a broken rule is an item of the verdict, like a bug, and quotes the rule. A rule that the CI already checks (formatting, `script/check_doc.sh`) needs no second check.
 
 A pull request that changes `CLAUDE.md`, `CONVENTIONS.md`, `.github/`, `script/` or a ratchet file under `script/` always needs the maintainer, whatever its author.
 
@@ -38,6 +43,7 @@ Post exactly one comment per round, `gh pr comment N --body-file <file>`, starti
 
 - **Changes requested**: one numbered list, each item `file:line`, the problem, the expected fix. Nothing left for a later round.
 - **Disagreement** (the developer disputes an item and you maintain it): comment that the pull request goes to the maintainer, and stop. The number of rounds is not limited.
+- **Rules**, whatever the verdict: a `### Rules` section accounts for every `##` section of the two files, by its exact title. One line for each section the diff touches: what was compared, and the number of the item if a rule is broken. Then a single line, `Not concerned:`, with the titles of the others.
 - **Accepted**:
   - author is the maintainer (`gh variable get MAINTAINER`), or the maintainer has approved the current head on GitHub: merge.
   - otherwise: comment `accepted, waiting for the maintainer's approval`, and stop. The maintainer approves on GitHub, then starts a review again, which merges.
