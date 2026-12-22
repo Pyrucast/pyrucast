@@ -34,6 +34,7 @@ const ADVICE: &str = "check that the boundary conditions hold every part, and th
 
 /// The unknowns of a system, one per column: what an error names them by, and
 /// what tells the multipliers apart.
+#[derive(Clone, Copy)]
 pub(super) struct Unknowns<'a> {
     /// The variable names the keys index.
     pub(super) vars: &'a [String],
@@ -53,16 +54,16 @@ impl Unknowns<'_> {
         factors: &dyn SolveCore<f64>,
     ) -> Result<()> {
         let n = col_ptr.len() - 1;
-        let (rows, cols) = balance(col_ptr, row_idx, values);
+        let scale = balance(col_ptr, row_idx, values);
         let norm = (0..n)
             .map(|j| {
                 (col_ptr[j]..col_ptr[j + 1])
-                    .map(|k| values[k].abs() * rows[row_idx[k]] * cols[j])
+                    .map(|k| values[k].abs() * scale[row_idx[k]] * scale[j])
                     .sum::<f64>()
             })
             .fold(0.0, f64::max);
-        // The inverse of `R A C` is `C⁻¹ A⁻¹ R⁻¹`.
-        let unscale = |v: &mut [f64], by: &[f64]| v.iter_mut().zip(by).for_each(|(v, d)| *v /= d);
+        // The inverse of `D A D` is `D⁻¹ A⁻¹ D⁻¹`.
+        let unscale = |v: &mut [f64]| v.iter_mut().zip(&scale).for_each(|(v, d)| *v /= d);
 
         // Uniform, then alternating and growing as LAPACK's `dlacn2`: a motion
         // orthogonal to the first, such as a rotation about the centre of a part,
@@ -80,12 +81,12 @@ impl Unknowns<'_> {
             let mut reached = 0.0;
             let mut column = None;
             for _ in 0..MAX_COLUMNS {
-                unscale(&mut x, &rows);
+                unscale(&mut x);
                 factors.solve_in_place_with_conj(
                     Conj::No,
                     MatMut::from_column_major_slice_mut(&mut x, n, 1),
                 );
-                unscale(&mut x, &cols);
+                unscale(&mut x);
                 // An exactly zero pivot: the division by it spreads to unknowns that
                 // do not move, so none can be named.
                 if x.iter().any(|v| !v.is_finite()) {
@@ -102,12 +103,12 @@ impl Unknowns<'_> {
                 }
 
                 x.iter_mut().for_each(|v| *v = 1.0_f64.copysign(*v));
-                unscale(&mut x, &cols);
+                unscale(&mut x);
                 factors.solve_transpose_in_place_with_conj(
                     Conj::No,
                     MatMut::from_column_major_slice_mut(&mut x, n, 1),
                 );
-                unscale(&mut x, &rows);
+                unscale(&mut x);
                 let next = largest(&x);
                 if column == Some(next) {
                     break;
@@ -129,51 +130,29 @@ impl Unknowns<'_> {
     }
 }
 
-/// The factors `(R, C)` of the rows and of the columns that take the units out
-/// of a square CSC matrix `A`: `R A C` has a unit diagonal, and each relation a
-/// largest coefficient of one.
-///
-/// A relation is an index without a diagonal entry. Released by the active set,
-/// it has one, alone on its row, while its column keeps its coefficients: the
-/// column is scaled by them, and the row brings the diagonal to one.
-fn balance(col_ptr: &[usize], row_idx: &[usize], values: &[f64]) -> (Vec<f64>, Vec<f64>) {
-    let n = col_ptr.len() - 1;
-    let mut row_sizes = vec![0usize; n];
-    for &row in row_idx {
-        row_sizes[row] += 1;
-    }
-    let mut rows = vec![1.0; n];
-    // Each relation, or index that may be a released one, with its diagonal.
+/// The factors that take the units out of a square CSC matrix `A`, one per
+/// index: with `D` their diagonal matrix, `D A D` has a unit diagonal, and each
+/// relation, an index without a diagonal entry, a largest coefficient of one.
+fn balance(col_ptr: &[usize], row_idx: &[usize], values: &[f64]) -> Vec<f64> {
+    let entries = |j: usize| (col_ptr[j]..col_ptr[j + 1]).map(|k| (row_idx[k], values[k].abs()));
+    let mut scale = vec![1.0; col_ptr.len() - 1];
     let mut relations = Vec::new();
-    for j in 0..n {
-        let diagonal = (col_ptr[j]..col_ptr[j + 1])
-            .find(|&k| row_idx[k] == j)
-            .map_or(0.0, |k| values[k].abs());
-        if diagonal > 0.0 {
-            rows[j] = 1.0 / diagonal.sqrt();
-        }
-        if diagonal == 0.0 || row_sizes[j] == 1 {
-            relations.push((j, diagonal));
+    for (j, scale) in scale.iter_mut().enumerate() {
+        match entries(j).find(|&(i, _)| i == j) {
+            Some((_, diagonal)) if diagonal > 0.0 => *scale = 1.0 / diagonal.sqrt(),
+            _ => relations.push(j),
         }
     }
-    let mut cols = rows.clone();
-    for &(j, _) in &relations {
-        let coefficient = (col_ptr[j]..col_ptr[j + 1])
-            .filter(|&k| row_idx[k] != j)
-            .map(|k| values[k].abs() * rows[row_idx[k]])
-            .fold(0.0, f64::max);
+    let coefficients: Vec<f64> = relations
+        .iter()
+        .map(|&j| entries(j).map(|(i, a)| a * scale[i]).fold(0.0, f64::max))
+        .collect();
+    for (j, coefficient) in std::iter::zip(relations, coefficients) {
         if coefficient > 0.0 {
-            cols[j] = 1.0 / coefficient;
+            scale[j] = 1.0 / coefficient;
         }
     }
-    for (j, diagonal) in relations {
-        rows[j] = if diagonal > 0.0 {
-            1.0 / (cols[j] * diagonal)
-        } else {
-            cols[j]
-        };
-    }
-    (rows, cols)
+    scale
 }
 
 /// The index of the entry of largest magnitude.
@@ -194,12 +173,12 @@ mod tests {
     use super::*;
     use crate::atoms::NodeId;
     use crate::containers::matrix::dof_key;
-    use crate::ops::solver::lu::factorize_csc_arrays;
+    use crate::ops::solver::lu::lu_of;
 
     /// The check of a square CSC matrix, column `j` being `u` of node `j`.
     fn check(col_ptr: &[usize], row_idx: &[usize], values: &[f64]) -> Result<()> {
         let n = col_ptr.len() - 1;
-        let factors = factorize_csc_arrays(n, col_ptr, row_idx, values)?;
+        let factors = lu_of(n, col_ptr, row_idx, values)?;
         let keys: Vec<DofKey> = (0..).take(n).map(|j| dof_key(NodeId(j), 0)).collect();
         let unknowns = Unknowns {
             vars: &["u".to_string()],

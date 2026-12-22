@@ -168,9 +168,9 @@ l'est jusqu'à la fin du calcul. Elle le refuse dans deux cas :
 - une relation enchaînée à une autre, que l'élimination ne sait pas écrire ;
 - une raideur qui n'est plus définie positive, au-delà d'un flambement.
 
-Avec du contact, la mécanique est résolue ainsi dès le départ : la boucle de
-l'ensemble actif factorise en LU de toute façon. La solution est la même dans
-tous les cas, multiplicateurs compris.
+Avec du contact, la mécanique est résolue ainsi dès le départ : la structure peut
+ne tenir que par ses contacts, ce que Cholesky refuse. La solution est la même
+dans tous les cas, multiplicateurs compris.
 
 ```text
 pour chaque sous-pas (max_substeps au plus)

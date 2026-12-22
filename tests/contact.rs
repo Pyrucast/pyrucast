@@ -22,7 +22,7 @@ use pyrucast::models::tensor::Kinematics;
 use pyrucast::models::SubModelKind;
 use pyrucast::ops::element_field::StrainMeasure;
 use pyrucast::ops::model;
-use pyrucast::ops::solver;
+use pyrucast::ops::solver::{self, SolveMethod, SolveOptions};
 use pyrucast::Result;
 
 const E: f64 = 100.0;
@@ -154,51 +154,57 @@ fn patch_test_uniform_pressure_through_contact() -> Result<()> {
     let rhs = pyrucast::ops::node_field::external_forces(&model, &materials)?;
 
     let k = pyrucast::ops::matrix::stiffness(&model, &materials)?;
-    let solution = solver::solve(&k, &rhs)?;
+    for method in [SolveMethod::Lu, SolveMethod::Ldlt] {
+        let options = SolveOptions {
+            method,
+            ..Default::default()
+        };
+        let solution = solver::solve_with_options(&k, &rhs, &options)?;
 
-    // Bottom block: u_y = −(S/E)·y; top block: −(S/E)·y shifted by the closed
-    // gap (its own coordinates start at 1 + g₀ but its base lands at the
-    // compressed interface).
-    for j in 0..=N {
-        for i in 0..=N {
-            let y = j as f64 * h;
-            let got = solution.value(tb.bottom[idx(i, j)].id(), "u_y")?;
-            let expected = -S / E * y;
-            assert!(
-                (got - expected).abs() < TOL,
-                "bottom u_y({y}) = {got}, expected {expected}"
-            );
-            let got = solution.value(tb.top[idx(i, j)].id(), "u_y")?;
-            let expected = -S / E * (1.0 + y) - G0;
-            assert!(
-                (got - expected).abs() < TOL,
-                "top u_y = {got}, expected {expected}"
-            );
+        // Bottom block: u_y = −(S/E)·y; top block: −(S/E)·y shifted by the closed
+        // gap (its own coordinates start at 1 + g₀ but its base lands at the
+        // compressed interface).
+        for j in 0..=N {
+            for i in 0..=N {
+                let y = j as f64 * h;
+                let got = solution.value(tb.bottom[idx(i, j)].id(), "u_y")?;
+                let expected = -S / E * y;
+                assert!(
+                    (got - expected).abs() < TOL,
+                    "bottom u_y({y}) = {got}, expected {expected}"
+                );
+                let got = solution.value(tb.top[idx(i, j)].id(), "u_y")?;
+                let expected = -S / E * (1.0 + y) - G0;
+                assert!(
+                    (got - expected).abs() < TOL,
+                    "top u_y = {got}, expected {expected}"
+                );
+            }
         }
-    }
 
-    // Contact reactions: −λᵢ are the consistent nodal forces of the pressure
-    // (S·h/2 at the corners, S·h inside), so Σ(−λᵢ) = S.
-    let mults: Vec<NodeId> = {
-        let mut v = Vec::new();
-        for h in &tb.contact {
-            v.extend(h.read().multiplier_nodes());
+        // Contact reactions: −λᵢ are the consistent nodal forces of the pressure
+        // (S·h/2 at the corners, S·h inside), so Σ(−λᵢ) = S.
+        let mults: Vec<NodeId> = {
+            let mut v = Vec::new();
+            for h in &tb.contact {
+                v.extend(h.read().multiplier_nodes());
+            }
+            v
+        };
+        let mut total = 0.0;
+        for (r, m) in mults.iter().enumerate() {
+            let lambda = solution.value(*m, "lambda")?;
+            assert!(
+                lambda <= TOL,
+                "active ≥ relation {r} must carry λ ≤ 0, got {lambda}"
+            );
+            total += -lambda;
         }
-        v
-    };
-    let mut total = 0.0;
-    for (r, m) in mults.iter().enumerate() {
-        let lambda = solution.value(*m, "lambda")?;
         assert!(
-            lambda <= TOL,
-            "active ≥ relation {r} must carry λ ≤ 0, got {lambda}"
+            (total - S).abs() < TOL,
+            "Σ reactions = {total}, expected {S}"
         );
-        total += -lambda;
     }
-    assert!(
-        (total - S).abs() < TOL,
-        "Σ reactions = {total}, expected {S}"
-    );
     Ok(())
 }
 

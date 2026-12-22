@@ -235,11 +235,11 @@ solveur (voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution))
   qui le résout ;
 - **l'état de l'ensemble actif**, quand la matrice porte des inégalités : les
   inégalités, le dernier statut convergé (d'où repart la résolution suivante)
-  et ses factorisations LU — celle de la base de Schur et ses colonnes, ou
+  et ses factorisations — celle de la base de Schur et ses colonnes, ou
   celle du dernier statut.
 
-Le contenu n'est repris que s'il répond à la demande : la même voie, et, pour
-une factorisation, la même `method`. Sinon il est recalculé et prend la place.
+Le contenu n'est repris que s'il répond à la demande : la même voie et la même
+`method`. Sinon il est recalculé et prend la place.
 
 Ce qui est gardé est oublié quand la matrice change (`add_sub`, `add_subs`).
 Une matrice neuve part sans : `2.0 * K`, `M / dt + K` ou un nouvel assemblage

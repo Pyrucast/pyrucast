@@ -98,10 +98,11 @@ use super::relations::dofs_named;
 use super::scaling::SystemScaling;
 use super::singular::Unknowns;
 use super::SolveOptions;
-use faer::linalg::solvers::{Solve, SolveCore};
+use faer::linalg::solvers::SolveCore;
 use faer::sparse::linalg::LltError;
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
 use faer::Conj;
+use nalgebra_sparse::CsrMatrix;
 use std::sync::Arc;
 
 /// A faer sparse LU factorization over `usize` indices and `f64` values — the
@@ -172,6 +173,23 @@ impl Factored {
         let mut x = b.to_vec();
         self.solve_in_place(&mut x);
         x
+    }
+
+    /// Refuse `a`, the matrix factorized, if it is singular to rounding: what
+    /// [`SolveOptions::check_singular`] asks of [`factorize_csr`], done later.
+    pub(super) fn check(
+        &self,
+        a: &CsrMatrix<f64>,
+        symmetric: bool,
+        unknowns: &Unknowns,
+    ) -> Result<()> {
+        let (offsets, cols, vals) = a.csr_data();
+        let transposed = (!symmetric).then(|| transpose_to_csc(a.nrows(), offsets, cols, vals));
+        let (col_ptr, row_idx, values) = match &transposed {
+            Some((ptr, idx, v)) => (&ptr[..], &idx[..], &v[..]),
+            None => (offsets, cols, vals),
+        };
+        unknowns.check(col_ptr, row_idx, values, self.factors.core())
     }
 
     /// Which factorization ran — `"cholesky"`, `"ldlt"` or `"lu"`.
@@ -424,7 +442,12 @@ fn cholesky_of(
 }
 
 /// `L·U` of a matrix given as borrowed CSC arrays.
-fn lu_of(n: usize, col_ptr: &[usize], row_idx: &[usize], values: &[f64]) -> Result<SparseLu> {
+pub(super) fn lu_of(
+    n: usize,
+    col_ptr: &[usize],
+    row_idx: &[usize],
+    values: &[f64],
+) -> Result<SparseLu> {
     // `new_checked` walks the arrays once, allocating nothing, and panics on a
     // malformed one. Kept rather than its unchecked twin: one O(nnz) pass buys
     // an invariant the factorization would otherwise trust blindly, for a
@@ -433,41 +456,6 @@ fn lu_of(n: usize, col_ptr: &[usize], row_idx: &[usize], values: &[f64]) -> Resu
     SparseColMatRef::<usize, f64>::new(symbolic, values)
         .sp_lu()
         .map_err(|e| PyrucastError::Message(format!("solve: LU failed (singular?): {e:?}")))
-}
-
-/// Factorize a square matrix already held as **CSC** arrays, borrowed.
-///
-/// The seam [`factorize_csr`] lands on, and the entry point for a caller that
-/// builds its column-major form itself (the active-set solver, which rebuilds a
-/// modified system per status — see [`crate::ops::solver::unilateral`]).
-pub(crate) fn factorize_csc_arrays(
-    n: usize,
-    col_ptr: &[usize],
-    row_idx: &[usize],
-    values: &[f64],
-) -> Result<SparseLu> {
-    lu_of(n, col_ptr, row_idx, values)
-}
-
-/// Solve `A·x = b` for one right-hand side against a computed [`SparseLu`]
-/// (descent / back-substitution only), **in place**. Shared by both direct
-/// solvers.
-///
-/// faer solves in place, so `b` is both the right-hand side and the result.
-/// Wrapping the caller's buffer as a one-column matrix rather than copying it
-/// into a fresh `faer::Mat` spares two vectors of length `n` and the two
-/// element-by-element passes that would fill and drain them.
-pub(crate) fn lu_solve_in_place(lu: &SparseLu, b: &mut [f64]) {
-    let n = b.len();
-    let x = faer::MatMut::from_column_major_slice_mut(b, n, 1);
-    lu.solve_in_place(x);
-}
-
-/// [`lu_solve_in_place`] for a caller that owns no buffer yet.
-pub(crate) fn lu_solve_vec(lu: &SparseLu, b: &[f64]) -> Vec<f64> {
-    let mut x = b.to_vec();
-    lu_solve_in_place(lu, &mut x);
-    x
 }
 
 /// Which factorization a solve should run. The caller chooses; nothing is

@@ -11,9 +11,9 @@
 //!
 //! 1. start from a trial active set (every inequality active, or the previous
 //!    converged status when cached — a *warm start*);
-//! 2. solve the saddle-point system with the **inactive** constraint rows
-//!    replaced by `d_r·λ_r = 0` (the matrix keeps its size; only values
-//!    change), `d_r` the size of the relation's own coefficients;
+//! 2. solve the saddle-point system with each **inactive** relation taken out:
+//!    its row and its multiplier's column emptied, `λ_r = 0` in their place
+//!    (the matrix keeps its size, and its symmetry);
 //! 3. check the signs: an active relation whose `λ` pulls (sign infeasible for
 //!    its sense) is released; an inactive relation whose gap penetrates is
 //!    activated;
@@ -30,11 +30,8 @@
 //! - `GreaterEqual` — an active relation has `λ ≤ 0`; released when `λ > tol`;
 //! - `LessEqual` — an active relation has `λ ≥ 0`; released when `λ < −tol`.
 //!
-//! An inactive relation reports `λ = 0` exactly. Its row is `d_r·λ_r = 0`,
-//! with a pivot `d_r` of the size of the relation's coefficients: a `1` among
-//! coefficients of `10¹²` would leave `λ_r` at the round-off of the solve, and
-//! that round-off, times `Cᵀ`, would push the structure. The `λ_r` the solve
-//! returns is then set to `0`.
+//! An inactive relation reports `λ = 0` exactly: nothing couples `λ_r` to the
+//! rest of the system, so no round-off reaches it, nor the structure from it.
 //!
 //! # Input
 //!
@@ -51,11 +48,12 @@ use crate::error::{PyrucastError, Result};
 use crate::interrupt::Cancel;
 use crate::models::RelationSense;
 use nalgebra::{DMatrix, DVector};
+use nalgebra_sparse::CsrMatrix;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::lu::{self, factorize_csc_arrays, lu_solve_vec, SparseLu};
+use super::lu::{self, factorize_csr, Factored, SolveMethod};
 use super::relations::relation_rows;
 use super::scaling::SystemScaling;
 use super::singular::Unknowns;
@@ -112,7 +110,7 @@ type NamedDof = (NodeId, String);
 pub enum ActiveSetMethod {
     /// Factorize the **inequality-free base** `A` (every unilateral relation
     /// released) **once**, cache it on the matrix, and obtain each status by a
-    /// dense Schur/Woodbury update (the *Delassus* operator) — no sparse
+    /// small dense system (the *Delassus* operator) — no sparse
     /// refactorization per status change. Falls back automatically to
     /// [`Refactorize`](Self::Refactorize) when `A` is singular (a structure that
     /// does not hold without contact, e.g. a body merely resting on a support).
@@ -149,6 +147,9 @@ pub(super) struct Inequality {
     pub(super) lambda_col: usize,
     /// `(column, coefficient)` of every term — evaluates the gap `C·u − g`.
     pub(super) term_cols: Vec<(usize, f64)>,
+    /// `(row, coefficient)` of every entry of the multiplier's column: what `λ`
+    /// pushes on.
+    pub(super) term_rows: Vec<(usize, f64)>,
     /// `GreaterEqual` or `LessEqual` (equalities are not collected).
     pub(super) sense: RelationSense,
     /// The factors the system scaled this relation by (see
@@ -157,43 +158,30 @@ pub(super) struct Inequality {
     /// the original units — a reaction in newtons, a gap in metres.
     pub(super) lambda_scale: f64,
     pub(super) row_scale: f64,
-    /// The pivot that stands for the relation's row while it is released,
-    /// `d·λ = 0`: the size of the relation's own (scaled) coefficients, so that
-    /// `λ = 0` is solved as accurately as the rest. A `1` next to coefficients
-    /// of `10¹²` leaves `λ` at the round-off of the solve, and that round-off,
-    /// times `Cᵀ`, pushes the structure.
-    pub(super) release_pivot: f64,
 }
 
-/// The release pivot of a relation of coefficients `term_cols`: their largest
-/// magnitude, `1` for a relation with none.
-pub(super) fn release_pivot(term_cols: &[(usize, f64)]) -> f64 {
-    let largest = term_cols.iter().fold(0.0_f64, |m, &(_, a)| m.max(a.abs()));
-    if largest > 0.0 {
-        largest
-    } else {
-        1.0
-    }
+/// The square system the loop runs on, every relation in place: CSR arrays,
+/// borrowed.
+#[derive(Clone, Copy)]
+pub(super) struct System<'a> {
+    pub(super) offsets: &'a [usize],
+    pub(super) cols: &'a [usize],
+    pub(super) vals: &'a [f64],
+    /// Whether the array is symmetric (see [`factorize_csr`]). Every status's
+    /// system then is too.
+    pub(super) symmetric: bool,
+    /// The names of its columns.
+    pub(super) unknowns: Unknowns<'a>,
 }
 
-/// Report `λ = 0` exactly for every released relation of `status`: its row
-/// solved `d·λ = 0` to round-off only.
-fn zero_released(inequalities: &[Inequality], status: &[bool], x: &mut [f64]) {
-    for (ineq, &active) in inequalities.iter().zip(status) {
-        if !active {
-            x[ineq.lambda_col] = 0.0;
-        }
-    }
-}
-
-/// The Schur/Delassus artifacts cached across solves (matrix-invariant): the LU
-/// of the inequality-free base `A` and, built lazily, the columns
-/// `xᵣ = A⁻¹·e_row(r)` needed to update `A` for each active relation.
+/// The Schur/Delassus artifacts cached across solves (matrix-invariant): the
+/// factors of the inequality-free base `A` and, built lazily, the column each
+/// active relation corrects the solution by.
 struct SchurCache {
-    /// LU of the base `A` (all unilateral relations released).
-    base: Arc<SparseLu>,
-    /// `xᵣ = A⁻¹·e_row(r)`, keyed by the inequality's constraint-row index;
-    /// filled on first use of relation `r` and reused by later solves.
+    /// The factors of the base `A` (all unilateral relations released).
+    base: Arc<Factored>,
+    /// `zᵣ` (see [`schur_column`]), keyed by the inequality's constraint-row
+    /// index; filled on first use of relation `r` and reused by later solves.
     columns: HashMap<usize, Arc<Vec<f64>>>,
     /// Last converged status, reused as the Schur path's warm start.
     warm: Option<Vec<bool>>,
@@ -215,7 +203,7 @@ enum SchurSlot {
 struct Converged {
     /// `true` = active, one per inequality.
     status: Vec<bool>,
-    lu: Arc<SparseLu>,
+    factored: Arc<Factored>,
     /// Whether the system was found regular ([`SolveOptions::check_singular`]).
     checked: bool,
 }
@@ -227,43 +215,45 @@ struct Converged {
 pub(super) struct ActiveSet {
     /// The resolved inequality relations, in row order (deterministic).
     inequalities: Vec<Inequality>,
+    /// How its systems are factorized: the cached factors answer no other.
+    pub(super) method: SolveMethod,
     /// [`Refactorize`](ActiveSetMethod::Refactorize) warm start: last converged
-    /// status and the LU of its system.
+    /// status and the factors of its system.
     last: Mutex<Option<Converged>>,
     /// [`SchurComplement`](ActiveSetMethod::SchurComplement) base + columns cache.
     schur: Mutex<SchurSlot>,
 }
 
 impl ActiveSet {
-    /// The loop over `inequalities`, nothing cached yet.
-    pub(super) fn new(inequalities: Vec<Inequality>) -> Self {
+    /// The loop over the `inequalities`, factorizing by `method`, nothing cached
+    /// yet.
+    pub(super) fn new(inequalities: Vec<Inequality>, method: SolveMethod) -> Self {
         Self {
             inequalities,
+            method,
             last: Mutex::new(None),
             schur: Mutex::new(SchurSlot::Untried),
         }
     }
 
-    /// Run the loop on the system `csc` with the right-hand side `b_full` (the
+    /// Run the loop on `system` with the right-hand side `b_full` (the
     /// imposed values at the relation rows): the solution, in the system's
     /// column numbering, inactive relations reporting a zero multiplier.
-    /// `unknowns` names the columns.
     pub(super) fn run(
         &self,
-        csc: &nalgebra_sparse::CscMatrix<f64>,
+        system: System,
         b_full: &[f64],
-        unknowns: &Unknowns,
         options: &SolveOptions,
         cancel: &dyn Cancel,
     ) -> Result<Vec<f64>> {
         // The Schur path reuses one base factorization; it falls back to the
         // refactorizing path (Ok(None)) when the base is singular.
         if options.active_set == ActiveSetMethod::SchurComplement
-            && let Some(x) = solve_schur(self, csc, b_full, unknowns, options, cancel)?
+            && let Some(x) = solve_schur(self, system, b_full, options, cancel)?
         {
             return Ok(x);
         }
-        solve_refactorize(self, csc, b_full, unknowns, options, cancel)
+        solve_refactorize(self, system, b_full, options, cancel)
     }
 }
 
@@ -291,22 +281,20 @@ pub(super) fn solve(
     options: &SolveOptions,
     cancel: &dyn Cancel,
 ) -> Result<NodeField> {
-    // `options.method` does not apply here: the system of a status is never
-    // symmetric — see `factorize_status`.
     cancel.check()?;
 
     // ── Step 1 — obtain the active-set state (cached or fresh) ─────────
     let state: Arc<ActiveSetState> = if options.cache {
         match matrix.cached_factorization::<ActiveSetState>() {
-            Some(s) => s,
-            None => {
-                let s = Arc::new(build_state(matrix)?);
+            Some(s) if s.set.method == options.method => s,
+            _ => {
+                let s = Arc::new(build_state(matrix, options.method)?);
                 matrix.store_factorization(s.clone());
                 s
             }
         }
     } else {
-        Arc::new(build_state(matrix)?)
+        Arc::new(build_state(matrix, options.method)?)
     };
 
     // A block declared a sense on rows it does not hold: nothing to decide.
@@ -315,23 +303,32 @@ pub(super) fn solve(
     }
     cancel.check()?;
 
-    // ── Step 2 — full rhs (g at the constraint rows) + base CSC, both
-    //    balanced when the system is scaled ──────────────────────────────
+    // ── Step 2 — full rhs (g at the constraint rows) + the assembled CSR,
+    //    borrowed; both balanced when the system is scaled ──────────────
     let mut b_full = rhs.gather(&state.row_dofs);
-    let mut csc = matrix.to_csc()?;
-    if let Some(scale) = &state.scaling {
-        let (col_offsets, row_indices, values) = csc.csc_data_mut();
-        scale.scale_csc(col_offsets, row_indices, values);
+    let (offsets, cols, vals) = matrix.csr_arrays()?;
+    let scaled = state.scaling.as_ref().map(|scale| {
         scale.scale_rhs(&mut b_full);
-    }
+        scale.scale_csr(offsets, cols, vals)
+    });
+    let system = System {
+        offsets,
+        cols,
+        vals: scaled.as_deref().unwrap_or(vals),
+        symmetric: matrix.symmetric()
+            && state
+                .scaling
+                .as_ref()
+                .is_none_or(SystemScaling::is_symmetric),
+        unknowns: Unknowns {
+            vars: &matrix.dof_vars(),
+            keys: &matrix.col_dof_keys()?,
+        },
+    };
 
     // ── Step 3 — the loop; the solution wrapped on the blocks' own column
     //    supports (`x` is in the assembled column order) ────────────────
-    let unknowns = Unknowns {
-        vars: &matrix.dof_vars(),
-        keys: &matrix.col_dof_keys()?,
-    };
-    let mut x = state.set.run(&csc, &b_full, &unknowns, options, cancel)?;
+    let mut x = state.set.run(system, &b_full, options, cancel)?;
     if let Some(scale) = &state.scaling {
         scale.unscale_solution(&mut x);
     }
@@ -386,32 +383,30 @@ fn update_status(
 }
 
 /// The original method: refactorize the full sparse saddle-point at each status
-/// change, warm-started from the cached converged status + its LU.
+/// change, warm-started from the cached converged status + its factors.
 fn solve_refactorize(
     state: &ActiveSet,
-    csc: &nalgebra_sparse::CscMatrix<f64>,
+    system: System,
     b_full: &[f64],
-    unknowns: &Unknowns,
     options: &SolveOptions,
     cancel: &dyn Cancel,
 ) -> Result<Vec<f64>> {
     // Initial status: warm start (status + its factorization) or all-active.
     let (mut status, mut current) = match state.last.lock().clone() {
-        Some(last) => (last.status, Some((last.lu, last.checked))),
+        Some(last) => (last.status, Some((last.factored, last.checked))),
         None => (vec![true; state.inequalities.len()], None),
     };
 
-    let n = csc.nrows();
     for _iter in 0..options.max_iter {
         cancel.check()?;
 
         // Factorize the current status's system (reused when warm-started).
-        let (lu, mut checked) = match current.take() {
+        let (factored, checked) = match current.take() {
             Some(reused) => reused,
-            None => (
-                Arc::new(factorize_status(csc, &state.inequalities, &status)?),
-                false,
-            ),
+            None => {
+                let a = status_system(system, &state.inequalities, &status);
+                (Arc::new(factorize_status(&a, system, options)?), false)
+            }
         };
 
         // Solve with g zeroed at the inactive constraint rows (λ_r = 0).
@@ -421,32 +416,29 @@ fn solve_refactorize(
                 b[ineq.row] = 0.0;
             }
         }
-        let mut x = lu_solve_vec(&lu, &b);
+        let x = factored.solve_vec(&b);
         if x.iter().any(|v| !v.is_finite()) {
-            return Err(PyrucastError::Message(
-                "solve: LU failed (matrix is singular — check that the \
-                 structure is supported when every unilateral relation releases)"
-                    .into(),
-            ));
+            return Err(PyrucastError::Message(format!(
+                "solve: {} failed (matrix is singular — check that the \
+                 structure is supported when every unilateral relation releases)",
+                factored.method()
+            )));
         }
         cancel.check()?;
 
         if !update_status(&state.inequalities, &mut status, &x, b_full, options.tol) {
-            zero_released(&state.inequalities, &status, &mut x);
             if options.check_singular && !checked {
-                let (col_ptr, row_idx, vals) = status_system(csc, &state.inequalities, &status);
-                unknowns.check(&col_ptr, &row_idx, &vals, &*lu)?;
-                checked = true;
+                let a = status_system(system, &state.inequalities, &status);
+                factored.check(&a, system.symmetric, &system.unknowns)?;
             }
             // Converged: remember the status + factors for the next warm start.
             if options.cache {
                 *state.last.lock() = Some(Converged {
                     status,
-                    lu,
-                    checked,
+                    factored,
+                    checked: checked || options.check_singular,
                 });
             }
-            debug_assert_eq!(x.len(), n);
             return Ok(x);
         }
     }
@@ -459,8 +451,8 @@ fn solve_refactorize(
 }
 
 /// The Schur/Delassus method: factorize the inequality-free base `A` once, then
-/// obtain each status by a dense Woodbury update, reusing `A`'s factors and the
-/// cached columns `A⁻¹·e_row(r)`.
+/// obtain each status by a small dense system, reusing `A`'s factors and the
+/// cached column of each relation.
 ///
 /// Returns `Ok(None)` (asking the caller to fall back to
 /// [`solve_refactorize`]) when the base is singular or any base solve goes
@@ -471,14 +463,11 @@ fn solve_refactorize(
 /// one of which may repeat another.
 fn solve_schur(
     state: &ActiveSet,
-    csc: &nalgebra_sparse::CscMatrix<f64>,
+    system: System,
     b_full: &[f64],
-    unknowns: &Unknowns,
     options: &SolveOptions,
     cancel: &dyn Cancel,
 ) -> Result<Option<Vec<f64>>> {
-    let n = csc.nrows();
-
     // ── Base `A` (all relations released), factorized once and cached ──
     let mut slot = state.schur.lock();
     match &*slot {
@@ -487,11 +476,12 @@ fn solve_schur(
         SchurSlot::Untried => {
             let all_inactive = vec![false; state.inequalities.len()];
             // A singular base is a legitimate outcome (the structure needs
-            // contact to hold): mark it and let the caller refactorize. faer's
-            // pivoted LU may factor a singular matrix into *finite* garbage
-            // without erroring, so a round-trip solve confirms non-singularity.
-            match factorize_status(csc, &state.inequalities, &all_inactive) {
-                Ok(base) if base_is_nonsingular(&base, csc, &state.inequalities, n) => {
+            // contact to hold): mark it and let the caller refactorize. faer
+            // may factor a singular matrix into *finite* garbage without
+            // erroring, so a round-trip solve confirms non-singularity.
+            let a = status_system(system, &state.inequalities, &all_inactive);
+            match factorize_status(&a, system, options) {
+                Ok(base) if is_nonsingular(&base, &a) => {
                     *slot = SchurSlot::Ready(SchurCache {
                         base: Arc::new(base),
                         columns: HashMap::new(),
@@ -521,31 +511,28 @@ fn solve_schur(
     for _iter in 0..options.max_iter {
         cancel.check()?;
 
-        let Some(mut x) = schur_status_solve(
+        let Some(x) = schur_status_solve(
             &base,
             &mut cache.columns,
             &state.inequalities,
             &status,
             b_full,
-            n,
         ) else {
-            // A non-finite base/Woodbury solve ⇒ fall back to refactorization.
+            // A non-finite solve ⇒ fall back to refactorization.
             return Ok(None);
         };
         cancel.check()?;
 
         if !update_status(&state.inequalities, &mut status, &x, b_full, options.tol) {
-            zero_released(&state.inequalities, &status, &mut x);
-            let mut checked = cache.checked && cache.warm.as_ref() == Some(&status);
+            let checked = cache.checked && cache.warm.as_ref() == Some(&status);
             if options.check_singular && !checked {
-                let (col_ptr, row_idx, vals) = status_system(csc, &state.inequalities, &status);
-                let lu = factorize_csc_arrays(n, &col_ptr, &row_idx, &vals)?;
-                unknowns.check(&col_ptr, &row_idx, &vals, &lu)?;
-                checked = true;
+                let a = status_system(system, &state.inequalities, &status);
+                let factored = factorize_status(&a, system, options)?;
+                factored.check(&a, system.symmetric, &system.unknowns)?;
             }
             if options.cache {
                 cache.warm = Some(status);
-                cache.checked = checked;
+                cache.checked = checked || options.check_singular;
             }
             return Ok(Some(x));
         }
@@ -558,147 +545,98 @@ fn solve_schur(
     )))
 }
 
-/// `A·x`, where `A` is the released base: the assembled matrix `csc` with every
-/// inequality row replaced by its release pivot on its multiplier column
-/// (`dᵣ·λᵣ = 0`).
-fn base_matvec(
-    csc: &nalgebra_sparse::CscMatrix<f64>,
-    inequalities: &[Inequality],
-    x: &[f64],
-) -> Vec<f64> {
-    let mut y = vec![0.0; csc.nrows()];
-    let col_offsets = csc.col_offsets();
-    let row_indices = csc.row_indices();
-    let values = csc.values();
-    for col in 0..csc.ncols() {
-        let xc = x[col];
-        if xc != 0.0 {
-            for k in col_offsets[col]..col_offsets[col + 1] {
-                y[row_indices[k]] += values[k] * xc;
-            }
-        }
-    }
-    // The base row of every inequality is its release pivot at its λ column.
-    for ineq in inequalities {
-        y[ineq.row] = ineq.release_pivot * x[ineq.lambda_col];
-    }
-    y
+/// Whether `a` is non-singular, by a round-trip solve: `A⁻¹·(A·1)` must recover
+/// `1`. A rigid mode (the structure floats without contact) makes it singular;
+/// faer then returns a solution off by a large multiple of the null vector,
+/// which this catches (finite garbage included).
+fn is_nonsingular(factored: &Factored, a: &CsrMatrix<f64>) -> bool {
+    let b: Vec<f64> = a.row_iter().map(|row| row.values().iter().sum()).collect();
+    // A NaN compares false: it is caught too.
+    factored
+        .solve_vec(&b)
+        .iter()
+        .all(|&v| (v - 1.0).abs() < 1e-6)
 }
 
-/// Whether the released base `A` is non-singular, by a round-trip solve:
-/// `A⁻¹·(A·1)` must recover `1`. A rigid mode (the structure floats without
-/// contact) makes `A` singular; faer then returns a solution off by a large
-/// multiple of the null vector, which this catches (finite garbage included).
-fn base_is_nonsingular(
-    base: &SparseLu,
-    csc: &nalgebra_sparse::CscMatrix<f64>,
-    inequalities: &[Inequality],
-    n: usize,
-) -> bool {
-    let ones = vec![1.0; n];
-    let b = base_matvec(csc, inequalities, &ones);
-    let y = lu_solve_vec(base, &b);
-    y.iter().all(|v| v.is_finite()) && y.iter().all(|&v| (v - 1.0).abs() < 1e-6)
-}
-
-/// The cached Schur column `xᵣ = A⁻¹·e_row(r)`, computed on first use.
+/// The column `zᵣ = A⁻¹·Cᵀᵣ − e_λ(r)` that a unit multiplier `λᵣ` takes off the
+/// solution of the base `A`, computed on first use. `Cᵀᵣ` is the multiplier's
+/// column, and `−1` at its own place gives `λᵣ` its value in the solution.
 fn schur_column(
-    base: &SparseLu,
+    base: &Factored,
     columns: &mut HashMap<usize, Arc<Vec<f64>>>,
-    row: usize,
+    ineq: &Inequality,
     n: usize,
 ) -> Arc<Vec<f64>> {
-    if let Some(x) = columns.get(&row) {
-        return x.clone();
+    if let Some(z) = columns.get(&ineq.row) {
+        return z.clone();
     }
-    let mut e = vec![0.0; n];
-    e[row] = 1.0;
-    let x = Arc::new(lu_solve_vec(base, &e));
-    columns.insert(row, x.clone());
-    x
+    let mut z = vec![0.0; n];
+    for &(row, a) in &ineq.term_rows {
+        z[row] = a;
+    }
+    base.solve_in_place(&mut z);
+    z[ineq.lambda_col] = -1.0;
+    let z = Arc::new(z);
+    columns.insert(ineq.row, z.clone());
+    z
 }
 
-/// Solve one status's saddle-point system by the Woodbury identity around the
-/// released base `A`. In `A` a released relation carries the row
-/// `dᵣ·λᵣ = 0` (its release pivot at its multiplier column `λcol`); activating
-/// it restores the
-/// real constraint row `Cᵣ`. That is a rank-`k` row update
-/// `A + Σ e_row(r)·(Cᵣ − e_λcol(r))ᵀ`, so
+/// Solve one status's saddle-point system from the released base `A`, where
+/// every inequality is taken out. The multipliers `λ` of the active ones push
+/// the solution of `A` until each of their relations holds:
 ///
 /// ```text
-/// x = A⁻¹·b − X·(I + Vᵀ X)⁻¹·(Vᵀ A⁻¹ b)
+/// y₀ = A⁻¹·b        x = y₀ − Z·λ        C·x = g   ⇒   (C·Z)·λ = C·y₀ − g
 /// ```
 ///
-/// with `X = [A⁻¹·e_row(r)]` (cached columns) and `Vᵣ = Cᵣ − dᵣ·e_λcol(r)` (so
-/// `Vᵣᵀ v = Cᵣ·v − dᵣ·v[λcol]`). The `k×k` system (`I + Vᵀ X` — the active
-/// Delassus operator) is dense.
+/// with `b` zero at the relation rows and `Z = [zᵣ]` the cached columns
+/// ([`schur_column`]). The `k×k` system (`C·Z` — the active Delassus operator)
+/// is dense.
 ///
 /// Returns `None` when a solve is non-finite (⇒ the caller falls back).
 fn schur_status_solve(
-    base: &SparseLu,
+    base: &Factored,
     columns: &mut HashMap<usize, Arc<Vec<f64>>>,
     inequalities: &[Inequality],
     status: &[bool],
     b_full: &[f64],
-    n: usize,
 ) -> Option<Vec<f64>> {
-    // b with g zeroed at the inactive constraint rows (λ_r = 0).
-    let mut b = b_full.to_vec();
-    for (ineq, &active) in inequalities.iter().zip(status) {
-        if !active {
-            b[ineq.row] = 0.0;
-        }
+    let mut x = b_full.to_vec();
+    for ineq in inequalities {
+        x[ineq.row] = 0.0;
     }
-    let y0 = lu_solve_vec(base, &b);
-    if y0.iter().any(|v| !v.is_finite()) {
+    base.solve_in_place(&mut x);
+    if x.iter().any(|v| !v.is_finite()) {
         return None;
     }
 
-    let active: Vec<usize> = (0..inequalities.len()).filter(|&i| status[i]).collect();
-    let k = active.len();
-    if k == 0 {
-        return Some(y0);
-    }
-
-    // Cache the columns of the active relations.
-    let xs: Vec<Arc<Vec<f64>>> = active
-        .iter()
-        .map(|&i| schur_column(base, columns, inequalities[i].row, n))
+    let active: Vec<&Inequality> = std::iter::zip(inequalities, status)
+        .filter_map(|(ineq, &active)| active.then_some(ineq))
         .collect();
-    if xs.iter().any(|x| x.iter().any(|v| !v.is_finite())) {
+    if active.is_empty() {
+        return Some(x);
+    }
+    let zs: Vec<Arc<Vec<f64>>> = active
+        .iter()
+        .map(|ineq| schur_column(base, columns, ineq, x.len()))
+        .collect();
+    if zs.iter().any(|z| z.iter().any(|v| !v.is_finite())) {
         return None;
     }
 
-    // Dense G = I + Vᵀ X and small rhs = Vᵀ y0, with Vᵢ = Cᵢ − dᵢ·e_λcol(i).
-    let mut g = DMatrix::<f64>::zeros(k, k);
-    let mut rhs_small = DVector::<f64>::zeros(k);
-    for (i, &ai) in active.iter().enumerate() {
-        let ineq_i = &inequalities[ai];
-        let d_i = ineq_i.release_pivot;
-        // Vᵢᵀ v = Cᵢ·v − dᵢ·v[λcolᵢ] (the pivot the base carries at λcolᵢ).
-        let ci_y0: f64 = ineq_i.term_cols.iter().map(|&(c, a)| a * y0[c]).sum();
-        rhs_small[i] = ci_y0 - d_i * y0[ineq_i.lambda_col];
-        for (j, xj) in xs.iter().enumerate() {
-            let ci_xj: f64 = ineq_i.term_cols.iter().map(|&(c, a)| a * xj[c]).sum();
-            let mut v = ci_xj - d_i * xj[ineq_i.lambda_col];
-            if i == j {
-                v += 1.0;
-            }
-            g[(i, j)] = v;
-        }
-    }
-
-    let d = g.lu().solve(&rhs_small)?;
-    if d.iter().any(|v| !v.is_finite()) {
+    let k = active.len();
+    let row_dot = |ineq: &Inequality, v: &[f64]| -> f64 {
+        ineq.term_cols.iter().map(|&(c, a)| a * v[c]).sum()
+    };
+    let delassus = DMatrix::from_fn(k, k, |i, j| row_dot(active[i], &zs[j]));
+    let excess = DVector::from_fn(k, |i, _| row_dot(active[i], &x) - b_full[active[i].row]);
+    let lambda = delassus.lu().solve(&excess)?;
+    if lambda.iter().any(|v| !v.is_finite()) {
         return None;
     }
-
-    // x = y0 − Σⱼ dⱼ·xⱼ.
-    let mut x = y0;
-    for (j, xj) in xs.iter().enumerate() {
-        let dj = d[j];
-        for (xi, &xij) in x.iter_mut().zip(xj.iter()) {
-            *xi -= dj * xij;
+    for (z, &l) in std::iter::zip(&zs, &lambda) {
+        for (xi, &zi) in std::iter::zip(&mut x, z.iter()) {
+            *xi -= l * zi;
         }
     }
     Some(x)
@@ -706,7 +644,7 @@ fn schur_status_solve(
 
 /// The inequality relations of the matrix, resolved against its DOF layout.
 /// Equality relations are skipped (their rows are always enforced as-is).
-fn build_state(matrix: &Matrix) -> Result<ActiveSetState> {
+fn build_state(matrix: &Matrix, method: SolveMethod) -> Result<ActiveSetState> {
     let row_dofs = matrix.row_dofs()?;
     let n_cols = matrix.col_dof_keys()?.len();
     if row_dofs.len() != n_cols {
@@ -724,7 +662,7 @@ fn build_state(matrix: &Matrix) -> Result<ActiveSetState> {
     // scaled with it, each test keeping its two factors.
     let row_of = |r: usize| scaling.as_ref().map_or(1.0, |s| s.row(r));
     let col_of = |c: usize| scaling.as_ref().map_or(1.0, |s| s.col(c));
-    let inequalities = relation_rows(matrix)?
+    let mut inequalities: Vec<Inequality> = relation_rows(matrix)?
         .into_iter()
         .filter(|r| r.sense != RelationSense::Equality)
         .map(|r| {
@@ -737,17 +675,33 @@ fn build_state(matrix: &Matrix) -> Result<ActiveSetState> {
             Inequality {
                 row: r.row,
                 lambda_col: r.lambda_col,
-                release_pivot: release_pivot(&term_cols),
                 term_cols,
+                term_rows: Vec::new(),
                 sense: r.sense,
                 lambda_scale: col_of(r.lambda_col),
                 row_scale,
             }
         })
         .collect();
+    // The multipliers' columns, off the inequality rows, in one pass over the
+    // rows.
+    let mut of_col = vec![None; n_cols];
+    let mut is_inequality = vec![false; row_dofs.len()];
+    for (i, ineq) in inequalities.iter().enumerate() {
+        of_col[ineq.lambda_col] = Some(i);
+        is_inequality[ineq.row] = true;
+    }
+    for row in (0..row_dofs.len()).filter(|&row| !is_inequality[row]) {
+        for k in offsets[row]..offsets[row + 1] {
+            if let Some(i) = of_col[cols[k]] {
+                let a = row_of(row) * vals[k] * col_of(cols[k]);
+                inequalities[i].term_rows.push((row, a));
+            }
+        }
+    }
     Ok(ActiveSetState {
         row_dofs,
-        set: ActiveSet::new(inequalities),
+        set: ActiveSet::new(inequalities, method),
         scaling,
     })
 }
@@ -759,101 +713,66 @@ fn build_state(matrix: &Matrix) -> Result<ActiveSetState> {
 pub(crate) static FACTORIZE_CALLS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-/// Factorize the system of one status (see [`status_system`]).
-fn factorize_status(
-    csc: &nalgebra_sparse::CscMatrix<f64>,
-    inequalities: &[Inequality],
-    status: &[bool],
-) -> Result<SparseLu> {
-    #[cfg(test)]
-    FACTORIZE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let (col_ptr, row_idx, vals) = status_system(csc, inequalities, status);
-    factorize_csc_arrays(csc.nrows(), &col_ptr, &row_idx, &vals)
+/// The system of one status: `system` with every **inactive** inequality taken
+/// out, its row and its multiplier's column emptied and `λ_r = 0` put in their
+/// place. An inactive `λ_r` is zero, so its column carried nothing: the solution
+/// is the same, and a symmetric system stays symmetric.
+fn status_system(system: System, inequalities: &[Inequality], status: &[bool]) -> CsrMatrix<f64> {
+    let n = system.offsets.len() - 1;
+    // Of each row taken out, the column that takes its `1`.
+    let mut unit_at = vec![None; n];
+    let mut emptied_col = vec![false; n];
+    for (ineq, _) in std::iter::zip(inequalities, status).filter(|&(_, &active)| !active) {
+        unit_at[ineq.row] = Some(ineq.lambda_col);
+        emptied_col[ineq.lambda_col] = true;
+    }
+    let mut offsets = Vec::with_capacity(n + 1);
+    let mut cols = Vec::with_capacity(system.cols.len());
+    let mut vals = Vec::with_capacity(system.vals.len());
+    offsets.push(0);
+    for (row, unit) in unit_at.iter().enumerate() {
+        match *unit {
+            Some(col) => {
+                cols.push(col);
+                vals.push(1.0);
+            }
+            None => {
+                for k in system.offsets[row]..system.offsets[row + 1] {
+                    if !emptied_col[system.cols[k]] {
+                        cols.push(system.cols[k]);
+                        vals.push(system.vals[k]);
+                    }
+                }
+            }
+        }
+        offsets.push(cols.len());
+    }
+    CsrMatrix::try_from_csr_data(n, n, offsets, cols, vals)
+        .expect("rows of a CSR, some entries left out")
 }
 
-/// The system of one status, as CSC arrays: the base saddle-point with, for every
-/// **inactive** inequality, its constraint row replaced by its release pivot on
-/// the multiplier DOF (`d_r·λ_r = 0`). The `Cᵀ` column needs no clearing —
-/// `λ_r = 0` zeroes its contribution, and the pivot `d_r`, of the size of the
-/// column, keeps the solve from leaving round-off there.
-fn status_system(
-    csc: &nalgebra_sparse::CscMatrix<f64>,
-    inequalities: &[Inequality],
-    status: &[bool],
-) -> (Vec<usize>, Vec<usize>, Vec<f64>) {
-    let n = csc.nrows();
-    // Rows to blank: the constraint rows of the inactive inequalities — and,
-    // for each, the release pivot that replaces that row.
-    let mut blanked = vec![false; n];
-    let mut inserted: Vec<(usize, usize, f64)> = Vec::new();
-    for (ineq, &active) in inequalities.iter().zip(status) {
-        if !active {
-            blanked[ineq.row] = true;
-            inserted.push((ineq.lambda_col, ineq.row, ineq.release_pivot));
-        }
-    }
-    // By column then row: each column then meets its own in the order a CSC
-    // column wants them.
-    inserted.sort_unstable_by_key(|&(col, row, _)| (col, row));
-
-    let col_offsets = csc.col_offsets();
-    let row_indices = csc.row_indices();
-    let values = csc.values();
-
-    // The modified system is written **straight into CSC arrays**, rather than
-    // unfolded into triplets for faer to sort back into columns. The survivors
-    // of a column come out of the base CSC already sorted, and the entries put
-    // back are sorted above, so the two merge in one pass — there is nothing
-    // left for a sort to do. This runs once per active-set status, so what it
-    // saves, it saves as many times.
-    let mut col_ptr = vec![0usize; n + 1];
-    for col in 0..n {
-        col_ptr[col + 1] = (col_offsets[col]..col_offsets[col + 1])
-            .filter(|&k| !blanked[row_indices[k]])
-            .count();
-    }
-    for &(col, _, _) in &inserted {
-        col_ptr[col + 1] += 1;
-    }
-    for col in 0..n {
-        col_ptr[col + 1] += col_ptr[col];
-    }
-
-    let mut row_idx = vec![0usize; col_ptr[n]];
-    let mut vals = vec![0.0f64; col_ptr[n]];
-    let (mut w, mut seen) = (0usize, 0usize);
-    for col in 0..n {
-        // This column's inserted rows: a contiguous run of `inserted`.
-        let start = seen;
-        while seen < inserted.len() && inserted[seen].0 == col {
-            seen += 1;
-        }
-        let mut ins = start;
-        for k in col_offsets[col]..col_offsets[col + 1] {
-            let row = row_indices[k];
-            if blanked[row] {
-                continue;
-            }
-            // A blanked row is gone from *every* column, so an inserted entry
-            // can never collide with a survivor — only precede it.
-            while ins < seen && inserted[ins].1 < row {
-                row_idx[w] = inserted[ins].1;
-                vals[w] = inserted[ins].2;
-                w += 1;
-                ins += 1;
-            }
-            row_idx[w] = row;
-            vals[w] = values[k];
-            w += 1;
-        }
-        while ins < seen {
-            row_idx[w] = inserted[ins].1;
-            vals[w] = inserted[ins].2;
-            w += 1;
-            ins += 1;
-        }
-    }
-    (col_ptr, row_idx, vals)
+/// Factorize `a`, the system of one status of `system`, by the method `options`
+/// names. [`SolveOptions::check_singular`] waits for the final status.
+fn factorize_status(
+    a: &CsrMatrix<f64>,
+    system: System,
+    options: &SolveOptions,
+) -> Result<Factored> {
+    #[cfg(test)]
+    FACTORIZE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (offsets, cols, vals) = a.csr_data();
+    factorize_csr(
+        a.nrows(),
+        offsets,
+        cols,
+        vals,
+        system.symmetric,
+        &system.unknowns,
+        &SolveOptions {
+            check_singular: false,
+            ..*options
+        },
+    )
 }
 
 // ─── Unit tests ────────────────────────────────────────────────────────────
@@ -866,14 +785,17 @@ mod tests {
     use crate::containers::element_field::{ElementField, SubElementField};
     use crate::containers::field::SubField;
     use crate::containers::finite_element_space::FiniteElementSpace;
-    use crate::containers::matrix::Matrix;
+    use crate::containers::matrix::{dof_key, Matrix};
     use crate::containers::mesh::{Mesh, SubMesh};
     use crate::containers::model::{Model, SubModel};
     use crate::containers::node_field::SubNodeField;
     use crate::coords::Coords;
     use crate::handle::Handle;
+    use crate::interrupt::NoCancel;
     use crate::models::symmetry::MaterialSymmetry;
+    use crate::models::MULTIPLIER;
     use crate::ops::matrix::stiffness;
+    use crate::ops::solver::RelationMethod;
 
     use std::sync::atomic::Ordering;
 
@@ -1030,5 +952,71 @@ mod tests {
                 again.value(node.id(), "T").unwrap()
             );
         }
+    }
+
+    /// The cached factors answer only the method they were made by: asked for
+    /// another, the loop factorizes again. So does the elimination, whose cache
+    /// holds the loop.
+    #[test]
+    fn the_cached_base_answers_only_its_own_method() {
+        let _guard = COUNT_LOCK.lock().unwrap();
+        for relations in [RelationMethod::Lagrange, RelationMethod::Eliminate] {
+            let (k, rhs, _) = two_loose_bounds(5.0);
+            FACTORIZE_CALLS.store(0, Ordering::Relaxed);
+            let calls = [SolveMethod::Lu, SolveMethod::Ldlt, SolveMethod::Ldlt].map(|method| {
+                let options = SolveOptions {
+                    method,
+                    relations,
+                    ..Default::default()
+                };
+                crate::ops::solver::solve_with_options(&k, &rhs, &options).unwrap();
+                FACTORIZE_CALLS.load(Ordering::Relaxed)
+            });
+            assert_eq!(calls, [1, 2, 2], "{relations:?}");
+        }
+    }
+
+    /// Two unknowns of unit stiffness and two bounds that are one to rounding,
+    /// `u₀ ≤ 0` and `u₀ + 2⁻²⁶·u₁ ≤ 0`. Every number is exact: the loop converges
+    /// with both held, on a base that is regular, and says nothing of it unasked.
+    #[test]
+    fn check_singular_refuses_two_active_bounds_that_are_one() {
+        let small = 2.0_f64.powi(-26);
+        let system = System {
+            offsets: &[0, 3, 5, 6, 8],
+            cols: &[0, 2, 3, 1, 3, 0, 0, 1],
+            vals: &[1.0, 1.0, 1.0, 1.0, small, 1.0, 1.0, small],
+            symmetric: true,
+            unknowns: Unknowns {
+                vars: &["u".into(), MULTIPLIER.into()],
+                keys: &[(0, 0), (1, 0), (2, 1), (3, 1)]
+                    .map(|(node, var)| dof_key(NodeId(node), var)),
+            },
+        };
+        let run = |check_singular| {
+            let bounds = [(2, vec![(0, 1.0)]), (3, vec![(0, 1.0), (1, small)])];
+            let inequalities = bounds.map(|(row, terms)| Inequality {
+                row,
+                lambda_col: row,
+                term_rows: terms.clone(),
+                term_cols: terms,
+                sense: RelationSense::LessEqual,
+                lambda_scale: 1.0,
+                row_scale: 1.0,
+            });
+            let options = SolveOptions {
+                check_singular,
+                ..opts(ActiveSetMethod::SchurComplement)
+            };
+            ActiveSet::new(inequalities.into(), options.method).run(
+                system,
+                &[2.0, 0.0, 0.0, 0.0],
+                &options,
+                &NoCancel,
+            )
+        };
+        assert_eq!(run(false).unwrap(), [0.0, 0.0, 2.0, 0.0]);
+        let refusal = run(true).unwrap_err().to_string();
+        assert!(refusal.contains("singular to rounding"), "{refusal}");
     }
 }

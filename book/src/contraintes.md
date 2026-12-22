@@ -125,9 +125,9 @@ lance dès que la matrice porte une inégalité :
 
 1. statut initial : toutes les inégalités actives (ou le statut convergé
    précédent quand le cache est chaud — *warm start*) ;
-2. résolution du système point-selle avec, pour chaque relation **inactive**,
-   sa ligne de contrainte remplacée par `λ = 0` (la matrice garde sa taille,
-   seules les valeurs changent) ;
+2. résolution du système point-selle, chaque relation **inactive** en étant
+   retirée : sa ligne devient `λ = 0` et la colonne de son multiplicateur est
+   vidée (la matrice garde sa taille, et reste symétrique si elle l'était) ;
 3. mise à jour du statut : une relation active dont le `λ` tire (signe
    inadmissible) est **relâchée**, une inactive dont le jeu pénètre est
    **activée** ;

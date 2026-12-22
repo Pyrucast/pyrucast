@@ -164,17 +164,6 @@ impl SystemScaling {
         out
     }
 
-    /// `R A C` on CSC values: column `j` scaled by its factor, each entry by
-    /// its row's.
-    pub(super) fn scale_csc(&self, col_offsets: &[usize], row_indices: &[usize], vals: &mut [f64]) {
-        for col in 0..col_offsets.len() - 1 {
-            let c = self.cols[col];
-            for k in col_offsets[col]..col_offsets[col + 1] {
-                vals[k] *= self.rows[row_indices[k]] * c;
-            }
-        }
-    }
-
     /// The right-hand side of the scaled system: `R b`, in place.
     pub(super) fn scale_rhs(&self, b: &mut [f64]) {
         for (v, r) in b.iter_mut().zip(&self.rows) {
