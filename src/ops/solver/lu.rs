@@ -545,9 +545,10 @@ pub enum SolveMethod {
     Ldlt,
     /// Sparse `L·D·Mᵀ`, for a matrix whose **non-zeros sit symmetrically** while
     /// its values do not: the tangent of a non-associated flow, with Lagrange
-    /// multipliers or not. Two triangles of factors as in the LU, but under the
-    /// ordering of the `L·D·Lᵀ`, which keeps them much smaller; pivots are
-    /// searched, and the factorization tried, as for the `L·D·Lᵀ`.
+    /// multipliers or not. Two triangles of factors as in the LU, of a similar
+    /// size, smaller or larger with the mesh: what it saves is the memory the
+    /// factorization takes at its peak. The ordering, the search of the pivots
+    /// and the trial are those of the `L·D·Lᵀ`.
     ///
     /// Every matrix assembled from models has such non-zeros. One that does not
     /// is refused.
