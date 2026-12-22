@@ -330,6 +330,12 @@ d'intégration est `|det J|`, et `C = FᵀF` reste défini positif quand `F`
 change de signe. En petits déplacements, une cinématique linéaire ne retourne
 pas une maille : rien n'est vérifié.
 
+**Des itérations qui divergent** arrêtent aussi le pas, en mécanique comme en
+thermique : le résidu grandit à chaque itération, jusqu'à dépasser ce qu'un
+nombre peut contenir. Avec `adaptive_step`, le pas est repris plus court, sinon
+le calcul s'arrête en le disant. Si c'est la thermique qui diverge, la mécanique
+du pas n'est pas résolue.
+
 Sont refusés en grands déplacements : une loi de petites déformations à côté
 d'une loi en grandes transformations (poutres et coques n'ont pas encore de
 formulation en grandes transformations ; une barre lit `green_lagrange`, cf.
