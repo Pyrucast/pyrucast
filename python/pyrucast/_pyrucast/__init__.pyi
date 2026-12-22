@@ -1883,10 +1883,10 @@ class Matrix:
         meets an exactly zero pivot (an unknown nothing holds at all), if
         `check_singular` finds the matrix singular to rounding, if `"ldlt"` misses the
         known solution it is checked on, if `"ldlt"` or `"cholesky"` meets a matrix not
-        declared symmetric, if `"cholesky"` meets a matrix that is not positive definite,
-        if a relation is out of the scope of `"eliminate"`, or if the active-set loop has
-        not converged after `max_iter` status changes. `ValueError` for an unknown
-        `method`, `relations`,
+        declared symmetric, if `"cholesky"` meets a matrix that is not positive
+        definite, if the memory is too short for the factors, if a relation is out of
+        the scope of `"eliminate"`, or if the active-set loop has not converged after
+        `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
         `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
         
         # Notes
@@ -10482,10 +10482,10 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     meets an exactly zero pivot (an unknown nothing holds at all), if
     `check_singular` finds the matrix singular to rounding, if `"ldlt"` misses the
     known solution it is checked on, if `"ldlt"` or `"cholesky"` meets a matrix not
-    declared symmetric, if `"cholesky"` meets a matrix that is not positive definite,
-    if a relation is out of the scope of `"eliminate"`, or if the active-set loop has
-    not converged after `max_iter` status changes. `ValueError` for an unknown
-    `method`, `relations`,
+    declared symmetric, if `"cholesky"` meets a matrix that is not positive
+    definite, if the memory is too short for the factors, if a relation is out of
+    the scope of `"eliminate"`, or if the active-set loop has not converged after
+    `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
     `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
     
     # Notes

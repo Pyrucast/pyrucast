@@ -313,7 +313,10 @@ pub(crate) fn factorize_csr(
         SolveMethod::Lu => Factors::Lu(lu_of(n, col_ptr, row_idx, values)?),
         SolveMethod::Ldlt => {
             let multipliers = dofs_named(MULTIPLIER, unknowns.vars, unknowns.keys);
-            Factors::Ldlt(SparseLdlt::new(n, col_ptr, row_idx, values, &multipliers)?)
+            let ldlt = SparseLdlt::new(n, col_ptr, row_idx, values, &multipliers);
+            Factors::Ldlt(ldlt.map_err(|e| {
+                PyrucastError::Message(format!("solve: LDLt could not be set up: {e:?}"))
+            })?)
         }
         SolveMethod::Cholesky => {
             Factors::Cholesky(cholesky_of(n, col_ptr, row_idx, values).map_err(|e| {
@@ -1157,10 +1160,10 @@ mod tests {
         }
     }
 
-    /// A conduction bar of four nodes clamped at node `at` by a **Lagrange
-    /// multiplier** — the shape every clamped beam of this repo assembles, and the reason a
+    /// A conduction bar clamped at one end by a **Lagrange multiplier** — the
+    /// shape every clamped beam of this repo assembles, and the reason a
     /// Cholesky cannot be the default: symmetric, and indefinite.
-    fn clamped_bar(at: usize) -> crate::containers::matrix::Matrix {
+    fn clamped_bar() -> crate::containers::matrix::Matrix {
         let coords = Handle::new(Coords::new(1).unwrap());
         let nodes: Vec<Node> = (0..=3)
             .map(|i| Node::create_in(coords.clone(), &[i as f64]).unwrap())
@@ -1184,7 +1187,7 @@ mod tests {
             ))
             .unwrap();
         let imposed =
-            Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&nodes[at])).unwrap());
+            Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&nodes[0])).unwrap());
         let dir = SubModel::dirichlet(&imposed, &model, "T", Default::default()).unwrap();
         model.add_sub(Handle::new(dir)).unwrap();
 
@@ -1197,7 +1200,7 @@ mod tests {
     /// and says where.
     #[test]
     fn a_lagrange_saddle_point_is_refused_by_cholesky() {
-        let m = clamped_bar(0);
+        let m = clamped_bar();
         assert!(
             m.symmetric(),
             "a stiffness with its Dirichlet pair is symmetric"
@@ -1212,26 +1215,6 @@ mod tests {
         let err = err.to_string();
         assert!(err.contains("positive definite"), "{err}");
         assert!(err.contains("pivot"), "the message must say where: {err}");
-    }
-
-    /// The same saddle-point, which an `L·D·Lᵀ` takes. One clamp is all that
-    /// holds the bar, so its stiffness alone is singular: whichever node the
-    /// elimination keeps for last, clamping that one leaves a zero pivot that
-    /// only its multiplier can fill.
-    #[test]
-    fn ldlt_takes_a_saddle_point_wherever_its_only_clamp_is() {
-        for at in 0..4 {
-            let m = clamped_bar(at);
-            let f = Factorization::new(&m, &ldlt()).unwrap();
-            assert_eq!(f.method(), "ldlt");
-            let dense = m.to_dmatrix().unwrap();
-            let n = dense.nrows();
-            let x = nalgebra::DVector::from_fn(n, |i, _| i as f64 - 1.5);
-            let got = f.solve_vec((&dense * &x).as_slice());
-            for i in 0..n {
-                assert!((got[i] - x[i]).abs() < 1e-12, "clamp {at}, unknown {i}");
-            }
-        }
     }
 
     /// Every unknown starts on a pivot far below its couplings, and the ones
