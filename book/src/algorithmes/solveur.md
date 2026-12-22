@@ -3,7 +3,7 @@
 {{#pyalgo solver.solve}}
 
 `solve` résout le système linéaire `A · x = b` issu de l'assemblage. Le calcul
-est un **LU creux parallèle** (faer), confiné à `ops::solver` : il lit la
+est une **factorisation creuse parallèle** (faer), LU par défaut, confinée à `ops::solver` : il lit la
 matrice assemblée par `nalgebra-sparse`. Chaque bibliothèque garde son rôle —
 `nalgebra` (primitives), `nalgebra-sparse` (assemblage, stockage, sauvegarde),
 `faer` (factorise et résout). Voir
@@ -65,7 +65,7 @@ sa case de cache (section suivante).
 solve(matrice, second_membre, relations=…, method=…, active_set=…)
 ├── relations="lagrange" (défaut)
 │   ├── la matrice ne porte aucune inégalité
-│   │     calcul : factorisation de la matrice, LU ou Cholesky selon method
+│   │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
 │   │     case   : la factorisation
 │   └── la matrice porte des inégalités
 │         calcul : boucle de l'ensemble actif sur la matrice, toujours en LU
@@ -83,11 +83,11 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
 │                        dernier statut convergé et sa LU
 └── relations="eliminate"
     ├── la matrice ne porte aucune relation
-    │     calcul : factorisation de la matrice, LU ou Cholesky selon method
+    │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
     │     case   : la factorisation
     ├── la matrice ne porte que des égalités
     │     calcul : élimination des égalités, puis factorisation du système
-    │              réduit K̂ = TᵀKT, LU ou Cholesky selon method
+    │              réduit K̂ = TᵀKT, LU, LDLᵀ ou Cholesky selon method
     │     case   : la condensation : T, Tᵀ, K sans ses contraintes, K̂ factorisé
     └── la matrice porte des inégalités
           calcul : élimination des égalités, puis boucle de l'ensemble actif
@@ -108,6 +108,22 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
                          système réduit, et l'état de l'ensemble actif : les
                          inégalités, le dernier statut convergé et sa LU
 ```
+
+Trois factorisations sont offertes par `method` :
+
+| `method` | matrice acceptée | ce qui est gardé |
+|---|---|---|
+| `"lu"` (défaut) | carrée quelconque | deux triangles |
+| `"ldlt"` | symétrique, avec ou sans multiplicateurs | un triangle et une diagonale |
+| `"cholesky"` | symétrique définie positive, donc sans multiplicateur | un triangle |
+
+`"ldlt"` prend le système des multiplicateurs tel quel. Un multiplicateur a un
+zéro sur la diagonale : on ne peut pas l'éliminer en premier. Il est donc placé
+juste après la dernière des inconnues qu'il lie, dont l'élimination lui a donné
+une diagonale non nulle. Les pivots sont ensuite cherchés à l'intérieur de
+chaque bloc de colonnes factorisées ensemble, et non dans toute la matrice comme
+le fait la LU. Les relations doivent être indépendantes : deux relations qui
+disent la même chose rendent la matrice singulière, quelle que soit la méthode.
 
 `method` ne s'applique qu'aux factorisations directes : la boucle de
 l'ensemble actif factorise en LU quoi qu'on demande, parce que le système d'un
@@ -379,6 +395,11 @@ imposée :
 Premier levier, donc : quand le système éliminé est symétrique défini positif
 (thermique, élasticité), `solve(…, relations="eliminate", method="cholesky")` divise le pic
 par cinq et le temps par huit.
+
+Quand on garde les multiplicateurs, `method="ldlt"` fait presque aussi bien sans
+rien éliminer : sur le cube de 31 k inconnues, le pic passe de 1019 Mo en LU à
+278 Mo, et le temps de 7,2 s à 1,5 s (Cholesky après élimination, mesuré de la
+même façon : 283 Mo et 1,3 s).
 
 Un cube est le pire cas du remplissage. Une pièce mince ou élancée s'en tient
 bien en dessous, à nombre de DDL égal.

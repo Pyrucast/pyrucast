@@ -17,7 +17,7 @@
 //! [`SolveOptions::relations`] chooses how the relations are enforced:
 //!
 //! - [`RelationMethod::Lagrange`] (default) — the saddle-point as assembled,
-//!   factorized by a sparse LU (or Cholesky); as soon as the matrix carries an
+//!   factorized by a sparse LU (or `L·D·Lᵀ`); as soon as the matrix carries an
 //!   inequality, the **active-set** method decides which relations are
 //!   saturated ([`ActiveSetMethod`]);
 //! - [`RelationMethod::Eliminate`] — every equality relation eliminates one
@@ -73,6 +73,7 @@ use crate::interrupt::{Cancel, NoCancel};
 
 mod eigen;
 mod eliminate;
+mod ldlt;
 mod lu;
 pub mod methods;
 mod relations;
@@ -174,9 +175,9 @@ impl crate::named::Named for RelationMethod {
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct SolveOptions {
-    /// Direct factorization: LU, or Cholesky for a symmetric positive definite
-    /// system (a saddle-point never is; a system reduced by elimination
-    /// usually is). The active-set loop factorizes by LU whatever is asked.
+    /// Direct factorization: LU, `L·D·Lᵀ` for a symmetric system (with
+    /// multipliers or not), or Cholesky for a symmetric positive definite one
+    /// (a saddle-point never is; a system reduced by elimination usually is). The active-set loop factorizes by LU whatever is asked.
     pub method: SolveMethod,
     /// How the constraint relations are enforced.
     pub relations: RelationMethod,

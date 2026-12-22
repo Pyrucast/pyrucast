@@ -144,6 +144,8 @@ def test_the_cache_answers_only_the_method_it_was_made_with():
     assert k.solve(rhs).value(b, "T") == pytest.approx(1.0)
     with pytest.raises(RuntimeError, match="positive definite"):
         k.solve(rhs, method="cholesky")
+    # An LDLt takes it: symmetric is all it asks.
+    assert k.solve(rhs, method="ldlt").value(b, "T") == pytest.approx(1.0)
 
     # Elimination: the reduced system admits one, after an LU as well.
     assert k.solve(rhs, relations="eliminate").value(b, "T") == pytest.approx(1.0)

@@ -150,7 +150,7 @@ loi. Dans un modèle mixte, il dilate les autres zones comme d'habitude.
 | `symmetrize_tangent` | tangente de `matrix.tangent` | factorisation |
 |---|---|---|
 | `False` (défaut) | celle de la loi | LU |
-| `True` | sa partie symétrique | Cholesky |
+| `True` | sa partie symétrique | LDLᵀ ou Cholesky |
 
 Pour une loi dont la tangente n'est pas symétrique (un écoulement non associé),
 `True` factorise plus vite, mais la matrice n'est plus la tangente exacte : le
