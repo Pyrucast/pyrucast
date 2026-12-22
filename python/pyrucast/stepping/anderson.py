@@ -14,8 +14,11 @@ from .. import measure, node_field
 
 __all__ = ["Accelerator", "anderson_correction"]
 
-# Below this, a pivot or a squared norm is taken as zero.
-_ROUNDING = 1e-15
+# Below this, a pivot or a product of two directions is taken as zero. The
+# equations are scaled to a unit diagonal, and each elimination divides the
+# round-off by the pivot before: a direction the others already contain leaves
+# a pivot well above the machine precision, not zero.
+_ROUNDING = 1e-10
 _TINY = 1e-300
 
 
