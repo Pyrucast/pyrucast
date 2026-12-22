@@ -34,7 +34,7 @@ src/
 ├── named.rs            # trait Named + macro named_enum! (une valeur ↔ son nom)
 ├── parallel.rs         # prelude rayon + politique de grain (MIN_PARALLEL_LEN)
 ├── interrupt.rs        # trait Cancel + jetons (NoCancel, AtomicBool, Deadline)
-├── splitmix.rs         # nombre sans motif tiré d'un indice, le même à chaque exécution
+├── splitmix.rs         # nombre pseudo-aléatoire tiré d'un indice, le même à chaque exécution
 ├── spill.rs            # allocations placées dans des fichiers (feature `spill`)
 │
 ├── coords.rs           # LE MAGASIN : Coords (jeux de coordonnées, compteur par nœud)

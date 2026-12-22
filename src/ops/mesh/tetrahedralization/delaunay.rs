@@ -1150,6 +1150,7 @@ fn morton(q: [u32; 3]) -> u64 {
 mod tests {
     use super::*;
     use crate::interrupt::NoCancel;
+    use crate::splitmix::splitmix_unit;
 
     fn build(points: &[[f64; 3]]) -> TetMesh {
         let mesh = TetMesh::delaunay(points, &NoCancel).unwrap();
@@ -1174,7 +1175,7 @@ mod tests {
     fn scatter(n: usize) -> Vec<[f64; 3]> {
         (0..n)
             .map(|i| {
-                let f = |s: u64| (splitmix(i as u64 ^ s) >> 11) as f64 / (1u64 << 53) as f64;
+                let f = |s: u64| splitmix_unit(i as u64 ^ s);
                 [f(1), f(2), f(3)]
             })
             .collect()

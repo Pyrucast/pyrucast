@@ -136,8 +136,8 @@ devient une **table**. Chaque échantillon est alors `((T, φ), valeur)`, et
 ```
 
 Les points peuvent être donnés **sans arrangement** : ici, deux valeurs de φ à
-20 °C et trois à 500 °C. Ni l'ordre des points ni celui des variables ne change
-le résultat.
+20 °C et trois à 500 °C. Ni l'ordre des points ni celui des variables, une fois
+nommées, ne change le résultat.
 
 Les points sont reliés en **triangles**, et la valeur en un point est
 interpolée linéairement entre les trois sommets du triangle qui le contient. En
@@ -192,6 +192,11 @@ leur équivalent à cinq sommets. Ce que cela donne :
 - des points tous **alignés**, ou tous dans un même plan pour trois variables,
   ne forment aucun triangle : la table est refusée. Il faut ajouter des points,
   ou enlever une variable ;
+- des points **trop proches**, ou presque alignés, ne peuvent pas toujours être
+  reliés : les arrondis du calcul les confondent. La table est donc vérifiée à
+  chaque appel, et refusée si l'un de ses points ne redonne pas sa valeur. Le
+  cas courant est une vitesse donnée par décades, de `1e-4` à `1e3` : on tabule
+  alors son logarithme ;
 - les triangles sont refaits à chaque appel. Interroger la table une fois avec
   un champ entier coûte donc moins que point par point.
 

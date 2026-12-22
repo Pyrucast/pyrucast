@@ -533,14 +533,15 @@ fn field_at_field_err() -> PyrucastError {
 /// A tabulated map `f : ℝᵐ → ℝⁿ`: a **curve** when each abscissa is a number
 /// (`m = 1`, sorted, strictly increasing), a **table** when it is a tuple of
 /// `m` numbers. The samples of a table are read in one of two ways, neither of
-/// which depends on their order nor on that of the variables:
+/// which depends on their order nor on that of the variables, once named:
 ///
 /// - on a **full grid** — every combination of the values tabulated for each
 ///   variable —, the interpolation is multilinear;
 /// - **any other** samples are joined into triangles (tetrahedra for three
 ///   variables, and so on), which fill the convex hull of the samples, and the
 ///   interpolation is linear in each. Samples need no arrangement, but must not
-///   be aligned.
+///   be aligned. Those too close or too nearly aligned for rounding to tell
+///   apart are refused when the table is read.
 ///
 /// Every variable has a name, and a table of numbers names what it gives: see
 /// [`abscissa_types`](Self::abscissa_types) and
@@ -1108,8 +1109,8 @@ impl SubEvolution {
 
     /// Interpolate a **law** at uniform values, read by name. `policy`
     /// overrides the stored [`OutOfRange`] for this query when `Some`. Errors on
-    /// a table of fields, on a variable the input lacks, or on a name given
-    /// twice.
+    /// a table of fields, on a variable the input lacks, on a name given twice,
+    /// or on a table that is not a full grid when rounding confuses its samples.
     ///
     /// On a full grid the interpolation is multilinear. Any other table is read
     /// in the triangle of samples that holds the point (a tetrahedron for three
@@ -1350,11 +1351,21 @@ impl SubEvolution {
         if !self.grid && policy == OutOfRange::Extrapolate {
             return Err(extrapolate_err());
         }
+        let simplices = if self.grid {
+            None
+        } else {
+            let cloud = Cloud::new(&self.abscissas, &self.abscissa_type);
+            Some(Simplices::new(cloud)?)
+        };
         Ok(Reading {
             curve: self,
             policy,
-            simplices: (!self.grid)
-                .then(|| Simplices::new(Cloud::new(&self.abscissas, &self.abscissa_type))),
+            simplices,
+            reach: if policy == OutOfRange::Error {
+                0.0
+            } else {
+                f64::MAX
+            },
         })
     }
 
@@ -1467,6 +1478,9 @@ struct Reading<'a> {
     policy: OutOfRange,
     /// `None` on a grid, which is read without them.
     simplices: Option<Simplices>,
+    /// How far from the domain of the simplices a point is read. Finite: a point
+    /// that is not a number is at an infinite distance.
+    reach: f64,
 }
 
 impl Reading<'_> {
@@ -1479,7 +1493,7 @@ impl Reading<'_> {
             return Ok(out);
         };
         let (weights, distance) = simplices.nearest(x);
-        if distance > 0.0 && self.policy == OutOfRange::Error {
+        if distance > self.reach {
             let point: Vec<String> = curve
                 .abscissa_type
                 .iter()
@@ -3197,6 +3211,48 @@ mod tests {
         }
     }
 
+    /// The unit of a variable changes no value, even where only the order of the
+    /// variables settles which samples are joined: around the missing centre.
+    #[test]
+    fn the_unit_of_a_variable_does_not_matter() {
+        let centre = |unit: f64| {
+            let samples = (0..9).filter(|i| *i != 4).map(|i| {
+                let (x, y) = (f64::from(i / 3), f64::from(i % 3));
+                ([x, unit * y], if x == 1.0 { 1.0 } else { 0.0 })
+            });
+            SubEvolution::from_scalars(samples.collect(), OutOfRange::Error)
+                .unwrap()
+                .interpolate_scalar(&[("absc1", 1.0), ("absc2", unit)], None)
+                .unwrap()
+        };
+        for unit in [1e-3, 0.3, 7.0, 1e6] {
+            assert_eq!(centre(unit), centre(1.0), "{unit}");
+        }
+    }
+
+    /// A variable given by decades has samples too close to be joined: refused,
+    /// and read back exactly once tabulated by its logarithm.
+    #[test]
+    fn decades_are_tabulated_by_their_logarithm() {
+        let table = |rate: fn(f64) -> f64| {
+            let samples = (0..31).map(|i| {
+                let (t, decade) = (f64::from(i / 8) * 200.0, f64::from(i % 8) - 4.0);
+                ([t, rate(decade)], t + decade.powi(3))
+            });
+            SubEvolution::from_scalars(samples.collect(), OutOfRange::Error).unwrap()
+        };
+        let at = [("absc1", 300.0), ("absc2", 0.5)];
+        let rates = table(|d| 10f64.powf(d));
+        let message = rates.interpolate_scalar(&at, None).unwrap_err().to_string();
+        assert!(message.contains("too close"), "{message}");
+        let t = table(|d| d);
+        for x in t.abscissas().chunks(2) {
+            let at = [("absc1", x[0]), ("absc2", x[1])];
+            let v = t.interpolate_scalar(&at, None).unwrap();
+            assert!((v - (x[0] + x[1].powi(3))).abs() < 1e-9, "{x:?}: {v}");
+        }
+    }
+
     /// Off a grid the domain is the triangle (0, 0), (2, 0), (0, 1): the policy
     /// applies beyond its slanted side, where each variable is in its range.
     #[test]
@@ -3212,8 +3268,12 @@ mod tests {
         // Over their ranges, (0.75, 0.75) is nearest to the middle of the side…
         let clamp = Some(OutOfRange::Clamp);
         assert!((v(1.5, 0.75, clamp).unwrap() - 5.0).abs() < 1e-12);
-        // … and a point past a corner to that corner.
-        assert!((v(9.0, -1.0, clamp).unwrap() - 3.0).abs() < 1e-12);
+        // … and a point past a corner to that corner, however far.
+        for x in [9.0, 1e20, f64::INFINITY] {
+            assert!((v(x, -1.0, clamp).unwrap() - 3.0).abs() < 1e-9, "{x}");
+        }
+        let message = v(f64::NAN, 0.5, clamp).unwrap_err().to_string();
+        assert!(message.contains("absc1 = NaN"), "{message}");
         // Not extrapolated, whether the call or the table asks for it.
         let extrapolate = OutOfRange::Extrapolate;
         assert!(v(0.5, 0.25, Some(extrapolate)).is_err());
@@ -3222,7 +3282,7 @@ mod tests {
         assert!(t.interpolate_scalar(&at(0.5), None).is_err());
     }
 
-    /// A variable tabulated at a single value has it for only range, whether it
+    /// A variable tabulated at a single value has it as its only range, whether it
     /// comes first or last.
     #[test]
     fn a_single_value_is_a_range_of_one_point() {
@@ -3269,7 +3329,7 @@ mod tests {
             OutOfRange::Error,
         )
         .is_err());
-        // Two samples off a grid are aligned: they tell nothing of a plane.
+        // Two samples off a grid are aligned: they do not define a plane.
         let message = SubEvolution::from_scalars(
             vec![([0.0, 0.0], 1.0), ([1.0, 1.0], 2.0)],
             OutOfRange::Error,

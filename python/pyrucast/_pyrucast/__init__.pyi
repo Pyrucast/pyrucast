@@ -5281,8 +5281,10 @@ class SubEvolution:
           of each variable — the interpolation is multilinear. Any other samples,
           in no arrangement, are joined into triangles (tetrahedra for three
           variables) and the interpolation is linear in each; they must not be
-          aligned. The order of the samples and of the variables does not
-          matter. The values are all floats, all `SubNodeField`s or all
+          aligned, and those too close or too nearly aligned for rounding to
+          tell apart are refused when the table is read. The order of the
+          samples does not matter, nor that of the variables once they are
+          named. The values are all floats, all `SubNodeField`s or all
           `SubElementField`s on one support; fields are **shared**, not copied:
           a field changed afterwards changes the table (`field * 1.0` freezes a
           value).
@@ -5336,7 +5338,8 @@ class SubEvolution:
         `x` gives each variable its value, read by name: a list of
         `(name, value)` pairs (`[("T", 170.0)]`), a float (the variable
         `absc1`) or a tuple of floats (`absc1`, `absc2`, …). Names the curve
-        does not read are ignored; a variable it reads and `x` lacks raises.
+        does not read are ignored; a variable it reads and `x` lacks raises, as
+        does a table that is not a full grid when rounding confuses its samples.
         `out_of_range` (`"error"` / `"clamp"` / `"extrapolate"`) overrides the
         stored policy for this query.
         """
