@@ -197,9 +197,9 @@ struct SchurCache {
     columns: HashMap<usize, Arc<Vec<f64>>>,
     /// Last converged status, reused as the Schur path's warm start.
     warm: Option<Vec<bool>>,
-    /// Last status whose system was found regular
+    /// Whether the system of `warm` was found regular
     /// ([`SolveOptions::check_singular`]).
-    checked: Option<Vec<bool>>,
+    checked: bool,
 }
 
 /// The Schur base's lifecycle on a given matrix: not yet attempted, established
@@ -465,8 +465,8 @@ fn solve_refactorize(
 /// [`solve_refactorize`]) when the base is singular or any base solve goes
 /// non-finite; `Ok(Some(x))` on a converged solution.
 ///
-/// [`SolveOptions::check_singular`] factorizes the converged status, once per
-/// status: a regular base says nothing of the relations that became active,
+/// [`SolveOptions::check_singular`] factorizes the converged status when it is
+/// new: a regular base says nothing of the relations that became active,
 /// one of which may repeat another.
 fn solve_schur(
     state: &ActiveSet,
@@ -495,7 +495,7 @@ fn solve_schur(
                         base: Arc::new(base),
                         columns: HashMap::new(),
                         warm: None,
-                        checked: None,
+                        checked: false,
                     });
                 }
                 _ => {
@@ -535,13 +535,15 @@ fn solve_schur(
 
         if !update_status(&state.inequalities, &mut status, &x, b_full, options.tol) {
             zero_released(&state.inequalities, &status, &mut x);
-            if options.check_singular && cache.checked.as_ref() != Some(&status) {
+            let mut checked = cache.checked && cache.warm.as_ref() == Some(&status);
+            if options.check_singular && !checked {
                 let lu = factorize_status(csc, &state.inequalities, &status)?;
                 check_status(csc, &state.inequalities, &status, &lu, unknowns)?;
-                cache.checked = Some(status.clone());
+                checked = true;
             }
             if options.cache {
                 cache.warm = Some(status);
+                cache.checked = checked;
             }
             return Ok(Some(x));
         }

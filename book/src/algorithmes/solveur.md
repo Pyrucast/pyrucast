@@ -187,7 +187,8 @@ Une pièce que rien ne retient (un blocage oublié, un second corps non attaché
 a une matrice singulière : elle peut bouger sans effort. À cause des arrondis,
 le calcul ne s'arrête pas toujours : `solve` peut rendre un déplacement énorme
 et faux, sans erreur. Avec `check_singular=True`, il lève une erreur qui nomme
-une inconnue restée libre et son nœud :
+une inconnue restée libre et son nœud, sauf si une division par un zéro exact
+empêche de la reconnaître :
 
 ```python
 {{#include ../../../tests/python/test_doc_ops_physiques.py:check_singular}}

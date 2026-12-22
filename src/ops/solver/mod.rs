@@ -196,11 +196,12 @@ pub struct SolveOptions {
     /// relation.
     pub tol: f64,
     /// Refuse a matrix that is singular to rounding — a part nothing holds —
-    /// with an error naming an unknown left free, instead of returning the
-    /// finite and absurdly large solution such a matrix can give. Costs a few
+    /// instead of returning the finite and absurdly large solution such a matrix
+    /// can give. The error names an unknown left free, except when a pivot is
+    /// exactly zero: nothing then tells it from its neighbours. Costs a few
     /// solves per factorization, nothing when a checked one is reused. With
     /// inequalities, the check applies to the converged status, which
-    /// [`ActiveSetMethod::SchurComplement`] then factorizes, once per status.
+    /// [`ActiveSetMethod::SchurComplement`] then factorizes when it is new.
     pub check_singular: bool,
     /// How much the solve says about what it did.
     pub verbosity: Verbosity,
