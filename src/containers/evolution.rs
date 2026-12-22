@@ -597,7 +597,8 @@ impl SubEvolution {
     /// Errors: no sample, a `NaN` abscissa, the same abscissa twice, abscissas
     /// of different lengths, or more than [`MAX_ABSCISSAS`] variables; and, for
     /// a table that is not a full grid, samples that are aligned (or in one
-    /// plane, for three variables), or the policy [`OutOfRange::Extrapolate`].
+    /// plane, for three variables), a variable whose range is infinite, or the
+    /// policy [`OutOfRange::Extrapolate`].
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
