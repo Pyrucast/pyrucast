@@ -67,15 +67,10 @@ impl Unknowns<'_> {
         // orthogonal to the first, such as a rotation about the centre of a part,
         // is not in general orthogonal to that one.
         let last = (n - 1).max(1) as f64;
-        let alternating = |i: usize| {
-            let size = 1.0 + i as f64 / last;
-            if i.is_multiple_of(2) {
-                size
-            } else {
-                -size
-            }
-        };
-        let starts = [vec![1.0; n], (0..n).map(alternating).collect()];
+        let alternating = (0..n)
+            .map(|i| if i.is_multiple_of(2) { 1.0 } else { -1.0 } * (1.0 + i as f64 / last))
+            .collect();
+        let starts = [vec![1.0; n], alternating];
         let mut inverse_norm = 0.0;
         let mut free = 0;
         for mut x in starts {
