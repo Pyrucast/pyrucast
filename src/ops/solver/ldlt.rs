@@ -42,16 +42,18 @@ pub(crate) struct SparseLdlt {
 
 impl SparseLdlt {
     /// Factorize a symmetric matrix given as borrowed CSC arrays, both
-    /// triangles present.
+    /// triangles present. `multipliers` are the indices of its Lagrange
+    /// multipliers, each the row of its relation as well.
     pub(super) fn new(
         n: usize,
         col_ptr: &[usize],
         row_idx: &[usize],
         values: &[f64],
+        multipliers: &[usize],
     ) -> Result<Self> {
         let pattern = SymbolicSparseColMatRef::<usize>::new_checked(n, n, col_ptr, None, row_idx);
         let a = SparseColMatRef::<usize, f64>::new(pattern, values);
-        let relations = relations(a);
+        let relations = relations(a, multipliers);
         let a = stiffened(a, &relations);
         let failed = |e| PyrucastError::Message(format!("solve: LDLt could not be set up: {e:?}"));
         let (order, rank) = elimination_order(a.symbolic(), &relations).map_err(failed)?;
@@ -139,37 +141,56 @@ impl SolveCore<f64> for SparseLdlt {
 /// A relation `C·u = g`: the row of a multiplier, whose diagonal is zero.
 struct Relation {
     multiplier: usize,
-    /// `(unknown, coefficient)`, by unknown.
+    /// `(unknown, coefficient)`, by unknown, those without stiffness included.
     terms: Vec<(usize, f64)>,
     /// `γ`, the stiffness the relation gives the unknowns it binds: see
-    /// [`stiffened`].
+    /// [`relation_stiffness`] and [`stiffened`].
     stiffness: f64,
 }
 
-/// The relations of `a`.
-fn relations(a: SparseColMatRef<'_, usize, f64>) -> Vec<Relation> {
+/// The relations of `a`, whose multipliers are named by the caller: an unknown
+/// without stiffness has a zero diagonal too, so the values cannot tell. One
+/// that binds nothing is left out, and leaves the matrix singular.
+fn relations(a: SparseColMatRef<'_, usize, f64>, multipliers: &[usize]) -> Vec<Relation> {
     let column = |j: usize| std::iter::zip(a.row_idx_of_col(j), a.val_of_col(j));
-    let diagonal: Vec<f64> = (0..a.ncols())
+    let mut diagonal: Vec<f64> = (0..a.ncols())
         .map(|j| column(j).filter(|&(i, _)| i == j).map(|(_, v)| v).sum())
         .collect();
-    (0..a.ncols())
-        .filter(|&j| diagonal[j] == 0.0)
-        .filter_map(|j| {
-            let terms: Vec<(usize, f64)> = column(j)
-                .filter(|&(i, &c)| c != 0.0 && diagonal[i] != 0.0)
+    // An unknown without stiffness is measured against the stiffest one.
+    let stiffest = diagonal.iter().fold(0.0_f64, |m, d| m.max(d.abs()));
+    let stand_in = if stiffest > 0.0 { stiffest } else { 1.0 };
+    for d in diagonal.iter_mut().filter(|d| **d == 0.0) {
+        *d = stand_in;
+    }
+    multipliers
+        .iter()
+        .filter_map(|&multiplier| {
+            let terms: Vec<(usize, f64)> = column(multiplier)
+                .filter(|&(_, &c)| c != 0.0)
                 .map(|(i, &c)| (i, c))
                 .collect();
-            // `γ` at most doubles a diagonal: more would drown the stiffness.
-            let largest = terms
-                .iter()
-                .fold(0.0_f64, |m, &(i, c)| m.max(c * c / diagonal[i].abs()));
-            (largest > 0.0).then(|| Relation {
-                multiplier: j,
+            (!terms.is_empty()).then(|| Relation {
+                multiplier,
+                stiffness: relation_stiffness(&terms, &diagonal),
                 terms,
-                stiffness: 1.0 / largest,
             })
         })
         .collect()
+}
+
+/// The stiffness `γ` a relation gives the unknowns it binds, `d` being their
+/// diagonals:
+///
+/// ```text
+/// γ = ½ / Σ cₖ²/|dₖ|
+/// ```
+///
+/// Over any part of the terms, `1 + γ·Σ cₖ²/dₖ` then stays between ½ and 3/2: of
+/// the unknowns eliminated one after the other, none loses more than half of its
+/// pivot to the relation, were it negative.
+fn relation_stiffness(terms: &[(usize, f64)], diagonal: &[f64]) -> f64 {
+    let size: f64 = terms.iter().map(|&(i, c)| c * c / diagonal[i].abs()).sum();
+    0.5 / size
 }
 
 /// The lower triangle of `a`, each relation having stiffened the unknowns it
@@ -270,8 +291,24 @@ mod tests {
     use faer::linalg::solvers::Solve;
     use nalgebra::{DMatrix, DVector};
 
-    /// Factorize `a`, solve for a known `x`, and return the largest error.
-    fn error(a: &DMatrix<f64>) -> f64 {
+    /// The symmetric matrix of `stiffness`, bordered by one multiplier per
+    /// relation, given by its `(unknown, coefficient)` terms.
+    fn bordered(stiffness: &DMatrix<f64>, relations: &[Vec<(usize, f64)>]) -> DMatrix<f64> {
+        let unknowns = stiffness.ncols();
+        let n = unknowns + relations.len();
+        let mut a = stiffness.clone().resize(n, n, 0.0);
+        for (r, terms) in relations.iter().enumerate() {
+            for &(k, c) in terms {
+                a[(unknowns + r, k)] = c;
+                a[(k, unknowns + r)] = c;
+            }
+        }
+        a
+    }
+
+    /// Factorize `a`, its unknowns from `first_multiplier` on being the
+    /// multipliers, solve for a known `x`, and return the largest error.
+    fn error(a: &DMatrix<f64>, first_multiplier: usize) -> f64 {
         let n = a.ncols();
         let (mut col_ptr, mut row_idx, mut values) = (vec![0], vec![], vec![]);
         for j in 0..n {
@@ -281,7 +318,8 @@ mod tests {
             }
             col_ptr.push(row_idx.len());
         }
-        let ldlt = SparseLdlt::new(n, &col_ptr, &row_idx, &values).unwrap();
+        let multipliers: Vec<usize> = (first_multiplier..n).collect();
+        let ldlt = SparseLdlt::new(n, &col_ptr, &row_idx, &values, &multipliers).unwrap();
         let x = DVector::from_fn(n, |i, _| (i as f64).sin() + 2.0);
         let mut got = a * &x;
         ldlt.solve_in_place(MatMut::from_column_major_slice_mut(
@@ -292,34 +330,30 @@ mod tests {
         (got - x).amax()
     }
 
+    /// Couple `i` and `j` by a spring of stiffness 1.
+    fn add_spring(k: &mut DMatrix<f64>, i: usize, j: usize) {
+        k[(i, i)] += 1.0;
+        k[(j, j)] += 1.0;
+        k[(i, j)] -= 1.0;
+        k[(j, i)] -= 1.0;
+    }
+
     /// A chain of springs nothing holds, then relations binding several
     /// unknowns each and sharing some: each multiplier needs one to itself.
     #[test]
     fn relations_sharing_their_unknowns_find_their_pivots() {
-        let (springs, relations): (usize, [&[(usize, f64)]; 4]) = (
-            40,
-            [
-                &[(0, 1.0), (39, -1.0)],
-                &[(0, 1.0), (20, 1.0), (39, 1.0)],
-                &[(19, 2.0), (20, -1.0)],
-                &[(7, 1.0)],
-            ],
-        );
-        let n = springs + relations.len();
-        let mut a = DMatrix::zeros(n, n);
+        let springs = 40;
+        let mut k = DMatrix::zeros(springs, springs);
         for i in 0..springs - 1 {
-            a[(i, i)] += 1.0;
-            a[(i + 1, i + 1)] += 1.0;
-            a[(i, i + 1)] -= 1.0;
-            a[(i + 1, i)] -= 1.0;
+            add_spring(&mut k, i, i + 1);
         }
-        for (r, terms) in relations.iter().enumerate() {
-            for &(k, c) in terms.iter() {
-                a[(springs + r, k)] = c;
-                a[(k, springs + r)] = c;
-            }
-        }
-        let e = error(&a);
+        let relations = [
+            vec![(0, 1.0), (39, -1.0)],
+            vec![(0, 1.0), (20, 1.0), (39, 1.0)],
+            vec![(19, 2.0), (20, -1.0)],
+            vec![(7, 1.0)],
+        ];
+        let e = error(&bordered(&k, &relations), springs);
         assert!(e < 1e-10, "{e:e}");
     }
 
@@ -330,27 +364,67 @@ mod tests {
     #[test]
     fn a_part_held_by_one_relation_finds_its_pivots() {
         let half = 30;
-        let n = 2 * half + 2;
+        let mut k = DMatrix::zeros(2 * half, 2 * half);
+        for i in (0..half - 1).chain(half..2 * half - 1) {
+            add_spring(&mut k, i, i + 1);
+        }
         for held in 0..half {
-            let mut a = DMatrix::zeros(n, n);
-            for i in (0..half - 1).chain(half..2 * half - 1) {
-                a[(i, i)] += 1.0;
-                a[(i + 1, i + 1)] += 1.0;
-                a[(i, i + 1)] -= 1.0;
-                a[(i + 1, i)] -= 1.0;
-            }
-            for (relation, k, c) in [
-                (0, 0, 1.0),
-                (1, half + held, 1.0),
-                (1, half + (held + 7) % half, 1e-6),
-                (1, 10, -0.4),
-                (1, 11, -0.6),
-            ] {
-                a[(2 * half + relation, k)] = c;
-                a[(k, 2 * half + relation)] = c;
-            }
-            let e = error(&a);
+            let relations = [
+                vec![(0, 1.0)],
+                vec![
+                    (half + held, 1.0),
+                    (half + (held + 7) % half, 1e-6),
+                    (10, -0.4),
+                    (11, -0.6),
+                ],
+            ];
+            let e = error(&bordered(&k, &relations), 2 * half);
             assert!(e < 1e-9, "held at {held}: {e:e}");
+        }
+    }
+
+    /// Unknowns without stiffness, held by relations only: their diagonal is
+    /// zero like that of a multiplier, and their terms count all the same, in
+    /// the matrix and in the right-hand side.
+    #[test]
+    fn unknowns_without_stiffness_keep_their_place_in_the_relations() {
+        let one_reference = [vec![(0, 1.0), (1, -1.0)], vec![(1, 1.0)]];
+        let two_references = [
+            vec![(0, 1.0), (1, -1.0), (2, 1.0)],
+            vec![(1, 1.0)],
+            vec![(2, 1.0)],
+        ];
+        for relations in [&one_reference[..], &two_references[..]] {
+            // The first unknown alone is stiff.
+            let mut k = DMatrix::zeros(relations.len(), relations.len());
+            k[(0, 0)] = 1.0;
+            let e = error(&bordered(&k, relations), relations.len());
+            assert!(e < 1e-14, "{} references: {e:e}", relations.len() - 1);
+        }
+    }
+
+    /// A grid whose diagonal is negative, as a stiffness minus `ω²` times a mass
+    /// makes it, its nodes tied two by two: a relation takes no unknown its
+    /// pivot away.
+    #[test]
+    fn relations_on_a_negative_diagonal_leave_the_pivots() {
+        let side = 12;
+        for shift in [4.7, 6.1, 9.0] {
+            let mut k = DMatrix::from_diagonal_element(side * side, side * side, -shift);
+            for (x, y) in (0..side).flat_map(|y| (0..side).map(move |x| (x, y))) {
+                let i = x + side * y;
+                if x + 1 < side {
+                    add_spring(&mut k, i, i + 1);
+                }
+                if y + 1 < side {
+                    add_spring(&mut k, i, i + side);
+                }
+            }
+            let relations: Vec<_> = (0..side)
+                .map(|y| vec![(side * y, 1.0), (side * y + side - 1, -1.0)])
+                .collect();
+            let e = error(&bordered(&k, &relations), side * side);
+            assert!(e < 1e-11, "shift {shift}: {e:e}");
         }
     }
 
@@ -358,7 +432,7 @@ mod tests {
     /// pivot of its own, a 2×2 block does.
     #[test]
     fn two_coupled_zero_diagonals_make_one_pivot() {
-        let e = error(&DMatrix::from_row_slice(2, 2, &[0.0, 3.0, 3.0, 0.0]));
+        let e = error(&DMatrix::from_row_slice(2, 2, &[0.0, 3.0, 3.0, 0.0]), 2);
         assert!(e < 1e-14, "{e:e}");
     }
 }

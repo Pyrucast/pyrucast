@@ -157,11 +157,10 @@ impl Condensation {
         }
     }
 
-    /// Which factorization the **reduced** system admitted — `"cholesky"` or
-    /// `"lu"`. Unlike the saddle-point it came from, `K̂` carries no multiplier
-    /// DOFs, so it stands a real chance of being positive definite; kept
-    /// inequalities make it a saddle-point again, factorized by LU.
-    #[cfg(test)]
+    /// Which factorization the **reduced** system admitted — `"cholesky"`,
+    /// `"ldlt"` or `"lu"`. Unlike the saddle-point it came from, `K̂` carries no
+    /// multiplier DOFs, so it stands a real chance of being positive definite;
+    /// kept inequalities make it a saddle-point again, factorized by LU.
     pub(crate) fn method(&self) -> &'static str {
         match &self.reduced {
             Reduced::Plain(factored) => factored.method(),
@@ -244,9 +243,10 @@ pub(super) fn solve(
         }
     };
     if u_hat.iter().any(|v| !v.is_finite()) {
-        return Err(PyrucastError::Message(
-            "solve: reduced LU failed (matrix is singular)".into(),
-        ));
+        return Err(PyrucastError::Message(format!(
+            "solve: {} failed on the reduced system (matrix is singular)",
+            cond.method()
+        )));
     }
     let u_phys = &cond.t * &DVector::from_vec(u_hat) + &u0;
     cancel.check()?;

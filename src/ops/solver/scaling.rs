@@ -40,6 +40,8 @@
 use crate::containers::matrix::{dof_node, dof_var, DofKey};
 use crate::models::{IMPOSED, MULTIPLIER};
 
+use super::relations::dofs_named;
+
 /// The diagonal scalings of the rows and of the columns of a square system.
 pub(super) struct SystemScaling {
     /// One factor per row: `d_i`, times `s_r` on a relation row.
@@ -74,18 +76,17 @@ impl SystemScaling {
         let scaled = |row: usize, k: usize| vals[k].abs() * jacobi[row] * jacobi[cols[k]];
 
         // 2. The relations, if any, on the scaled matrix.
-        let imposed = vars.iter().position(|v| v == IMPOSED).map(|i| i as u32);
         let lambda = vars.iter().position(|v| v == MULTIPLIER).map(|i| i as u32);
-        let is_relation_row: Vec<bool> = row_keys
-            .iter()
-            .map(|&k| Some(dof_var(k)) == imposed)
-            .collect();
+        let relations = dofs_named(IMPOSED, vars, row_keys);
+        let mut is_relation_row = vec![false; row_keys.len()];
+        for &row in &relations {
+            is_relation_row[row] = true;
+        }
         let is_multiplier_col: Vec<bool> = col_keys
             .iter()
             .map(|&k| Some(dof_var(k)) == lambda)
             .collect();
-        let has_relation = is_relation_row.iter().any(|&r| r);
-        if !has_relation && jacobi.iter().all(|&d| d == 1.0) {
+        if relations.is_empty() && jacobi.iter().all(|&d| d == 1.0) {
             return None;
         }
 
@@ -119,10 +120,7 @@ impl SystemScaling {
 
         let mut rows = jacobi[..row_keys.len()].to_vec();
         let mut col_factors = jacobi.clone();
-        for (row, &relation) in is_relation_row.iter().enumerate() {
-            if !relation {
-                continue;
-            }
+        for &row in &relations {
             // A relation row holds its coefficients on primal columns only.
             let (mut stiffness, mut coefficient) = (0.0_f64, 0.0_f64);
             for k in offsets[row]..offsets[row + 1] {

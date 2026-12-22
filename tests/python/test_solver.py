@@ -318,3 +318,38 @@ def test_check_singular_accepts_a_contact_whatever_the_units(conductivity, heat_
         assert solution.min("lambda") == pytest.approx(-1.0)
     else:
         assert solution.value(right, "T") == pytest.approx(1.0 / conductivity)
+
+
+def test_ldlt_solves_relations_on_unknowns_without_stiffness():
+    """A horizontal bar of two trusses has no transverse stiffness: its `u_y`
+    are held by relations only, and one more relation ties the end to them."""
+    c = pyrucast.Coords(2)
+    a, b, d = (c.add_node([x, 0.0]) for x in (0.0, 1.0, 2.0))
+    bar = pyrucast.mesh.line(a, b, 1) | pyrucast.mesh.line(b, d, 1)
+    truss = pyrucast.model.truss(pyrucast.FiniteElementSpace(bar))
+
+    def point(node):
+        return pyrucast.mesh.poi1_from_nodes([node])
+
+    lift = pyrucast.model.dirichlet(point(b), truss, "u_y")
+    ground = pyrucast.model.dirichlet(point(d), truss, "u_y")
+    # u_x(d) = u_y(b) - u_y(d)
+    tie = pyrucast.model.mpc(
+        [(point(d), "u_x", 1.0), (point(b), "u_y", -1.0), (point(d), "u_y", 1.0)],
+        truss,
+    )
+    model = truss | lift | ground | tie
+    for component in ("u_x", "u_y"):
+        model = model | pyrucast.model.dirichlet(point(a), truss, component)
+    materials = pyrucast.element_field.material_field(model, [("E", 1.0), ("A", 1.0)])
+    k = pyrucast.matrix.stiffness(model, materials)
+
+    x = k.solve(lift.constraint_rhs([(b, 1.0)]), method="ldlt")
+
+    # The end follows the lift: the bar stretches by 1 over a length of 2, and
+    # the tie carries its tension of 1/2 to the two transverse supports.
+    assert x.value(b, "u_x") == pytest.approx(0.5)
+    assert x.value(d, "u_x") == pytest.approx(1.0)
+    for relation, expected in ((tie, -0.5), (lift, -0.5), (ground, 0.5)):
+        multiplier = relation.multiplier_mesh().node(0, 0, 0)
+        assert x.value(multiplier, "lambda") == pytest.approx(expected)

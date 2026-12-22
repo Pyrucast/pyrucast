@@ -90,9 +90,11 @@ use crate::containers::matrix::{DofKey, Matrix};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::interrupt::Cancel;
+use crate::models::MULTIPLIER;
 use crate::named::Named;
 
 use super::ldlt::SparseLdlt;
+use super::relations::dofs_named;
 use super::scaling::SystemScaling;
 use super::singular::Unknowns;
 use super::SolveOptions;
@@ -254,8 +256,8 @@ fn transpose_to_csc(
 /// the moment the factorization allocates its own factors. Only the
 /// counting-sort transpose below remains, and only for an unsymmetric matrix.
 ///
-/// `unknowns` names the columns, for the error of
-/// [`SolveOptions::check_singular`].
+/// `unknowns` names the columns: the `L·D·Lᵀ` tells the multipliers by it, and
+/// the error of [`SolveOptions::check_singular`] an unknown left free.
 ///
 /// The caller's arrays must satisfy what faer checks: offsets non-decreasing,
 /// and each row's column indices strictly increasing (sorted, no duplicate).
@@ -308,7 +310,10 @@ pub(crate) fn factorize_csr(
     }
     let factors = match options.method {
         SolveMethod::Lu => Factors::Lu(lu_of(n, col_ptr, row_idx, values)?),
-        SolveMethod::Ldlt => Factors::Ldlt(SparseLdlt::new(n, col_ptr, row_idx, values)?),
+        SolveMethod::Ldlt => {
+            let multipliers = dofs_named(MULTIPLIER, unknowns.vars, unknowns.keys);
+            Factors::Ldlt(SparseLdlt::new(n, col_ptr, row_idx, values, &multipliers)?)
+        }
         SolveMethod::Cholesky => {
             Factors::Cholesky(cholesky_of(n, col_ptr, row_idx, values).map_err(|e| {
                 PyrucastError::Message(match e {
@@ -353,16 +358,23 @@ pub(crate) fn factorize_csr(
 /// orders of magnitude of rounding, `1e-16`.
 const MAX_BACKWARD_ERROR: f64 = 1e-10;
 
-/// How far `factored` is from solving `A·x = b`, on the right-hand side whose
-/// solution is `x = 1` everywhere: the largest residual, relative to
-/// `‖A‖·‖x‖ + ‖b‖`. It costs one substitution.
+/// How far `factored` is from solving `A·x = b`, on a right-hand side whose
+/// solution is known: the largest residual, relative to `‖A‖·‖x‖ + ‖b‖`. It
+/// costs one substitution.
+///
+/// That solution differs from one unknown to the next. On a uniform one, most
+/// of `b` would be zero, a stiffness being blind to a uniform field, and an
+/// error on the difference of two unknowns would not show.
 fn backward_error(offsets: &[usize], cols: &[usize], vals: &[f64], factored: &Factored) -> f64 {
     let row = |i: usize| {
         let span = offsets[i]..offsets[i + 1];
         std::iter::zip(&cols[span.clone()], &vals[span])
     };
     let n = offsets.len() - 1;
-    let b: Vec<f64> = (0..n).map(|i| row(i).map(|(_, v)| v).sum()).collect();
+    let known: Vec<f64> = (0..n).map(|i| (i as f64).sin() + 2.0).collect();
+    let b: Vec<f64> = (0..n)
+        .map(|i| row(i).map(|(&j, v)| v * known[j]).sum())
+        .collect();
     let x = factored.solve_vec(&b);
     if x.iter().any(|v| !v.is_finite()) {
         return f64::NAN;
@@ -1253,7 +1265,7 @@ mod tests {
             offsets.push(cols.len());
         }
         let factorize = |options: &SolveOptions| {
-            // Only `check_singular` names an unknown.
+            // No multiplier among them, and nothing to name.
             let unknowns = Unknowns {
                 vars: &[],
                 keys: &[],
