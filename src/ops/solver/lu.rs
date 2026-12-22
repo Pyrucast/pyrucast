@@ -92,8 +92,9 @@ use crate::error::{PyrucastError, Result};
 use crate::interrupt::Cancel;
 
 use super::scaling::SystemScaling;
+use super::singular::Unknowns;
 use super::SolveOptions;
-use faer::linalg::solvers::Solve;
+use faer::linalg::solvers::{Solve, SolveCore};
 use faer::sparse::linalg::LltError;
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
 use std::sync::Arc;
@@ -148,6 +149,14 @@ impl Factored {
         let mut x = b.to_vec();
         self.solve_in_place(&mut x);
         x
+    }
+
+    /// The factors, whichever they are.
+    fn factors(&self) -> &dyn SolveCore<f64> {
+        match self {
+            Factored::Cholesky(llt) => llt,
+            Factored::Lu(lu) => lu,
+        }
     }
 
     /// Which factorization ran — `"cholesky"` or `"lu"`.
@@ -227,6 +236,9 @@ fn transpose_to_csc(
 /// the moment the factorization allocates its own factors. Only the
 /// counting-sort transpose below remains, and only for an unsymmetric matrix.
 ///
+/// `unknowns` names the columns, for the error of
+/// [`SolveOptions::check_singular`].
+///
 /// The caller's arrays must satisfy what faer checks: offsets non-decreasing,
 /// and each row's column indices strictly increasing (sorted, no duplicate).
 /// Both the assembled pattern ([`crate::ops::scatter::build_pattern`]) and
@@ -237,6 +249,7 @@ pub(crate) fn factorize_csr(
     cols: &[usize],
     vals: &[f64],
     symmetric: bool,
+    unknowns: &Unknowns,
     options: &SolveOptions,
 ) -> Result<Factored> {
     let start = std::time::Instant::now();
@@ -292,6 +305,9 @@ pub(crate) fn factorize_csr(
             })?)
         }
     };
+    if options.check_singular {
+        unknowns.check(col_ptr, row_idx, values, out.factors())?;
+    }
     report(options, n, cols.len(), &out, start);
     Ok(out)
 }
@@ -505,6 +521,8 @@ impl crate::named::Named for SolveMethod {
 /// state — never persisted.
 pub(super) struct Factorization {
     factored: Factored,
+    /// Whether the matrix was found regular ([`SolveOptions::check_singular`]).
+    checked: bool,
     /// The row numbering the factorization is valid for, in packed form: a
     /// materialised `(NodeId, String)` list would hold one heap allocation per
     /// degree of freedom for the whole life of the cached factorization.
@@ -541,6 +559,10 @@ impl Factorization {
         // relations to their scale (see `scaling`): the values are then copied
         // once, scaled.
         let scaling = SystemScaling::of(&vars, &row_keys, &col_keys, offsets, cols, vals);
+        let unknowns = Unknowns {
+            vars: &vars,
+            keys: &col_keys,
+        };
         let factored = match &scaling {
             Some(scale) => factorize_csr(
                 row_keys.len(),
@@ -548,6 +570,7 @@ impl Factorization {
                 cols,
                 &scale.scale_csr(offsets, cols, vals),
                 matrix.symmetric() && scale.is_symmetric(),
+                &unknowns,
                 options,
             )?,
             None => factorize_csr(
@@ -556,11 +579,13 @@ impl Factorization {
                 cols,
                 vals,
                 matrix.symmetric(),
+                &unknowns,
                 options,
             )?,
         };
         Ok(Self {
             factored,
+            checked: options.check_singular,
             vars,
             row_keys,
             scaling,
@@ -617,7 +642,11 @@ pub(super) fn solve(
     // ── Step 1 — obtain the factorization (cached or fresh) ────────────
     let fact: Arc<Factorization> = if options.cache {
         match matrix.cached_factorization::<Factorization>() {
-            Some(f) if f.factored.answers(options.method) => f,
+            Some(f)
+                if f.factored.answers(options.method) && (f.checked || !options.check_singular) =>
+            {
+                f
+            }
             _ => {
                 let f = Arc::new(Factorization::new(matrix, options)?);
                 matrix.store_factorization(f.clone());

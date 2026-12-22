@@ -383,7 +383,7 @@ assemblée.
 
 | Rust (`ops::solver::…`) | Python (`pyrucast.solver.…`) |
 |---|---|
-| `solve(matrix: &Matrix, rhs: &NodeField) -> NodeField` | `solve(matrix, rhs, method="lu", relations="lagrange", active_set="schur", cache=True, max_iter=100, tol=1e-10, verbosity="silent") -> NodeField` |
+| `solve(matrix: &Matrix, rhs: &NodeField) -> NodeField` | `solve(matrix, rhs, method="lu", relations="lagrange", active_set="schur", cache=True, max_iter=100, tol=1e-10, verbosity="silent", check_singular=False) -> NodeField` |
 | `solve_with_options(matrix: &Matrix, rhs: &NodeField, options: &SolveOptions) -> NodeField` | les options sont les arguments nommés de `solve` |
 | `solve_cancellable` / `solve_cancellable_with_options` (jeton d'interruption en plus) | l'interruption (Ctrl+C) est câblée dans `solve` |
 | `eigen(a: &Matrix, b: &Matrix, count: usize, shift: f64, normalization: Normalization) -> Vec<Mode>` | `eigen(a, b, count, shift=0.0, normalization="mass") -> list[dict]` |

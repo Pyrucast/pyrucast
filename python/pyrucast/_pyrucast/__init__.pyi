@@ -1814,7 +1814,7 @@ class Matrix:
         `RuntimeError` if `matrix` has no assembled values (an output of `|` or
         `filter`, before `assemble()`).
         """
-    def solve(self, rhs: NodeField, method: builtins.str = 'lu', relations: builtins.str = 'lagrange', active_set: builtins.str = 'schur', cache: builtins.bool = True, max_iter: builtins.int = 100, tol: builtins.float = 1e-10, verbosity: builtins.str = 'silent') -> NodeField:
+    def solve(self, rhs: NodeField, method: builtins.str = 'lu', relations: builtins.str = 'lagrange', active_set: builtins.str = 'schur', cache: builtins.bool = True, max_iter: builtins.int = 100, tol: builtins.float = 1e-10, verbosity: builtins.str = 'silent', check_singular: builtins.bool = False) -> NodeField:
         r"""
         Solve the linear system `A·x = b` for `x` (sparse direct, faer).
         
@@ -1858,6 +1858,11 @@ class Matrix:
           the gap.
         - `verbosity`: how much the solve reports on stdout: `"silent"`, `"brief"` or
           `"detailed"`.
+        - `check_singular`: refuse a matrix that is singular to rounding, the
+          stiffness of a part nothing holds, with an error naming an unknown left
+          free. The check takes a few solves after each factorization, and none when a
+          factorization already checked is reused. With an inequality, it bears on
+          the status the active-set loop ends on.
         
         # Returns
         
@@ -1870,9 +1875,9 @@ class Matrix:
         # Raises
         
         `RuntimeError` if `matrix` has no assembled values, if the LU meets an
-        exactly zero pivot (an unknown nothing holds at all), if `"cholesky"` meets a
-        matrix that is not positive definite, if a relation is out of the scope of
-        `"eliminate"`, or if the active-set loop has not converged after `max_iter`
+        exactly zero pivot (an unknown nothing holds at all), if `check_singular`
+        finds the matrix singular to rounding, if `"cholesky"` meets a matrix that is
+        not positive definite, if a relation is out of the scope of `"eliminate"`, or if the active-set loop has not converged after `max_iter`
         status changes. `ValueError` for an unknown `method`, `relations`,
         `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
         
@@ -1882,10 +1887,15 @@ class Matrix:
         change; a factorization is a single library call and is not interrupted
         mid-way.
         
-        A matrix that is singular only up to rounding is not always reported: a
-        structure left free to move as a rigid body, its boundary conditions
-        forgotten, can come back as a finite but absurdly large solution. Check the
-        boundary conditions when the magnitudes are implausible.
+        Without `check_singular`, a matrix that is singular only up to rounding is
+        not always reported: a structure left free to move as a rigid body, its
+        boundary conditions forgotten, can come back as a finite but absurdly large
+        solution. Ask for the check when the magnitudes are implausible.
+        
+        `check_singular` estimates the reciprocal condition number of the matrix
+        brought to a unit diagonal, and refuses it under the machine precision,
+        2.2e-16. It therefore also refuses a structure that is held but so slender,
+        or of so contrasted stiffnesses, that rounding swamps the solution.
         """
 
 @typing.final
@@ -10394,7 +10404,7 @@ def skin(mesh: Mesh, angle_deg: typing.Optional[builtins.float] = None) -> Mesh:
     `RuntimeError` if `mesh` is not a 3-D volume mesh.
     """
 
-def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations: builtins.str = 'lagrange', active_set: builtins.str = 'schur', cache: builtins.bool = True, max_iter: builtins.int = 100, tol: builtins.float = 1e-10, verbosity: builtins.str = 'silent') -> NodeField:
+def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations: builtins.str = 'lagrange', active_set: builtins.str = 'schur', cache: builtins.bool = True, max_iter: builtins.int = 100, tol: builtins.float = 1e-10, verbosity: builtins.str = 'silent', check_singular: builtins.bool = False) -> NodeField:
     r"""
     Solve the linear system `A·x = b` for `x` (sparse direct, faer).
     
@@ -10438,6 +10448,11 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
       the gap.
     - `verbosity`: how much the solve reports on stdout: `"silent"`, `"brief"` or
       `"detailed"`.
+    - `check_singular`: refuse a matrix that is singular to rounding, the
+      stiffness of a part nothing holds, with an error naming an unknown left
+      free. The check takes a few solves after each factorization, and none when a
+      factorization already checked is reused. With an inequality, it bears on
+      the status the active-set loop ends on.
     
     # Returns
     
@@ -10450,9 +10465,9 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     # Raises
     
     `RuntimeError` if `matrix` has no assembled values, if the LU meets an
-    exactly zero pivot (an unknown nothing holds at all), if `"cholesky"` meets a
-    matrix that is not positive definite, if a relation is out of the scope of
-    `"eliminate"`, or if the active-set loop has not converged after `max_iter`
+    exactly zero pivot (an unknown nothing holds at all), if `check_singular`
+    finds the matrix singular to rounding, if `"cholesky"` meets a matrix that is
+    not positive definite, if a relation is out of the scope of `"eliminate"`, or if the active-set loop has not converged after `max_iter`
     status changes. `ValueError` for an unknown `method`, `relations`,
     `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
     
@@ -10462,10 +10477,15 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     change; a factorization is a single library call and is not interrupted
     mid-way.
     
-    A matrix that is singular only up to rounding is not always reported: a
-    structure left free to move as a rigid body, its boundary conditions
-    forgotten, can come back as a finite but absurdly large solution. Check the
-    boundary conditions when the magnitudes are implausible.
+    Without `check_singular`, a matrix that is singular only up to rounding is
+    not always reported: a structure left free to move as a rigid body, its
+    boundary conditions forgotten, can come back as a finite but absurdly large
+    solution. Ask for the check when the magnitudes are implausible.
+    
+    `check_singular` estimates the reciprocal condition number of the matrix
+    brought to a unit diagonal, and refuses it under the machine precision,
+    2.2e-16. It therefore also refuses a structure that is held but so slender,
+    or of so contrasted stiffnesses, that rounding swamps the solution.
     """
 
 def spill_stats() -> dict:

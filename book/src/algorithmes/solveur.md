@@ -180,6 +180,38 @@ en plus du dernier statut convergé.
 - On ne stocke **jamais l'inverse explicite** (dense, coûteux, instable) —
   seulement la factorisation.
 
+## Refuser une matrice singulière : `check_singular`
+
+Une pièce que rien ne retient (un blocage oublié, un second corps non attaché)
+a une matrice singulière : elle peut bouger sans effort. À cause des arrondis,
+le calcul ne s'arrête pas toujours : `solve` peut rendre un déplacement énorme
+et faux, sans erreur. Avec `check_singular=True`, il lève une erreur qui nomme
+une inconnue restée libre et son nœud :
+
+```python
+{{#include ../../../tests/python/test_doc_ops_physiques.py:check_singular}}
+```
+
+La petitesse d'un pivot (un des nombres par lesquels la factorisation divise) ne
+suffit pas à reconnaître ces matrices : une poutre encastrée très élancée en a
+de plus petits qu'une poutre qui tourne librement sur une rotule. Le contrôle
+estime donc le **conditionnement** `‖A‖·‖A⁻¹‖`, qui dit combien les erreurs
+d'arrondi sont amplifiées, sur la matrice ramenée à une diagonale unité pour que
+les unités des inconnues n'y changent rien. Au-delà de `1/2,2·10⁻¹⁶`, l'inverse
+de la précision machine, plus aucun chiffre de la solution n'est garanti : la
+matrice est refusée.
+
+- **Le coût** : 4 à 6 résolutions après chaque factorisation. Mesuré sur des
+  pièces encastrées de 7 000 à 81 000 inconnues, c'est environ 10 % du temps
+  d'une LU et 25 % de celui d'une Cholesky. Une factorisation déjà contrôlée et
+  reprise du cache ne coûte rien de plus. C'est pourquoi l'option est
+  désactivée par défaut.
+- **Avec des inégalités**, le contrôle porte sur l'état final des contacts :
+  une pièce que seul le contact retient est acceptée.
+- **Un refus ne prouve pas qu'un blocage manque.** Une structure bien tenue, mais
+  si élancée ou aux raideurs si différentes que les arrondis faussent le
+  résultat, est refusée aussi.
+
 ## L'élimination : `relations="eliminate"`
 
 Voie **alternative** pour un modèle contraint : au lieu de border le système par

@@ -1,5 +1,7 @@
 """Python tests for `pyrucast.solver.solve` — dense LU end-to-end."""
 
+import re
+
 import pyrucast
 import pytest
 
@@ -147,3 +149,104 @@ def test_the_cache_answers_only_the_method_it_was_made_with():
     assert k.solve(rhs, relations="eliminate").value(b, "T") == pytest.approx(1.0)
     eliminated = k.solve(rhs, relations="eliminate", method="cholesky")
     assert eliminated.value(b, "T") == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("relations", ["lagrange", "eliminate"])
+def test_check_singular_names_an_unknown_of_the_part_nothing_holds(relations):
+    """Two plates, only the first one clamped. Unchecked, the solve answers;
+    checked, on the same matrix whose cache holds that first factorization, it
+    refuses and names a node of the second plate."""
+    c = pyrucast.Coords(2)
+    plates = []
+    for x in (0.0, 3.0):
+        side = pyrucast.mesh.line(c.add_node([x, 0.0]), c.add_node([x + 1.0, 0.0]), 6)
+        plates.append(pyrucast.mesh.extrude(side, [0.0, 1.0], 6))
+    held, forgotten = plates
+    elastic = pyrucast.model.elasticity(
+        pyrucast.FiniteElementSpace(held | forgotten), "plane_strain"
+    )
+    edge = pyrucast.mesh.points_on_plane(held, [0.0, 0.0], [1.0, 0.0])
+    model = elastic
+    for component in ("u_x", "u_y"):
+        model = model | pyrucast.model.dirichlet(edge, elastic, component)
+    materials = pyrucast.element_field.material_field(model, [("E", 2e11), ("nu", 0.3)])
+    k = pyrucast.matrix.stiffness(model, materials)
+    corner = held.nearest_node([1.0, 1.0])
+    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([corner]), ["f_y"])
+    load[0].set_value(corner, "f_y", 1.0)
+
+    k.solve(load, relations=relations)
+    with pytest.raises(RuntimeError, match="singular to rounding") as refusal:
+        k.solve(load, relations=relations, check_singular=True)
+    named = int(re.search(r"of node (\d+)", str(refusal.value)).group(1))
+    # The second plate's nodes were created in one run, corner to corner.
+    first, last = (forgotten.nearest_node(p).id for p in ([3.0, 0.0], [4.0, 1.0]))
+    assert first <= named <= last
+
+
+def test_check_singular_tells_a_hinged_beam_from_a_clamped_one():
+    """A Cholesky takes both 200-cell cantilevers, hinged or clamped: the
+    pivots of the hinged one, which turns freely, are not especially small. The
+    check refuses it, and lets the clamped one through with its deflection
+    P L³ / 3 E I."""
+    length, young, inertia = 10.0, 2e11, 1e-6
+    c = pyrucast.Coords(2)
+    left, right = c.add_node([0.0, 0.0]), c.add_node([length, 0.0])
+    line = pyrucast.mesh.line(left, right, 200)
+    beam = pyrucast.model.bernoulli(
+        pyrucast.FiniteElementSpace(line, interpolation="HERMITE3")
+    )
+    end = pyrucast.mesh.poi1_from_nodes([left])
+    hinged = beam
+    for component in ("u_x", "u_y"):
+        hinged = hinged | pyrucast.model.dirichlet(end, beam, component)
+    clamped = hinged | pyrucast.model.dirichlet(end, beam, "r_z")
+    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([right]), ["f_y"])
+    load[0].set_value(right, "f_y", 1.0)
+
+    def solve(model, check):
+        materials = pyrucast.element_field.material_field(
+            model, [("E", young), ("A", 1e-2), ("I", inertia)]
+        )
+        return pyrucast.matrix.stiffness(model, materials).solve(
+            load, method="cholesky", relations="eliminate", check_singular=check
+        )
+
+    solve(hinged, False)
+    with pytest.raises(RuntimeError, match="singular to rounding"):
+        solve(hinged, True)
+    deflection = solve(clamped, True).value(right, "u_y")
+    assert deflection == pytest.approx(length**3 / (3 * young * inertia), rel=1e-6)
+
+
+@pytest.mark.parametrize("active_set", ["schur", "refactorize"])
+@pytest.mark.parametrize("relations", ["lagrange", "eliminate"])
+def test_check_singular_bears_on_the_final_contact_status(relations, active_set):
+    """A plate pushed onto a floor `u_y ≥ 0`. Held sideways, it is singular
+    only once the floor lets go, and the check accepts it; free to slide, it is
+    singular on the floor too, and the check refuses it."""
+    c = pyrucast.Coords(2)
+    side = pyrucast.mesh.line(c.add_node([0.0, 0.0]), c.add_node([1.0, 0.0]), 6)
+    plate = pyrucast.mesh.extrude(side, [0.0, 1.0], 6)
+    elastic = pyrucast.model.elasticity(
+        pyrucast.FiniteElementSpace(plate), "plane_strain"
+    )
+    bottom = pyrucast.mesh.points_on_plane(plate, [0.0, 0.0], [0.0, 1.0])
+    edge = pyrucast.mesh.points_on_plane(plate, [0.0, 0.0], [1.0, 0.0])
+    sliding = elastic | pyrucast.model.dirichlet(bottom, elastic, "u_y", sense=">=")
+    guided = sliding | pyrucast.model.dirichlet(edge, elastic, "u_x")
+    top = plate.nearest_node([0.5, 1.0])
+    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([top]), ["f_y"])
+    load[0].set_value(top, "f_y", -1e3)
+
+    def solve(model):
+        materials = pyrucast.element_field.material_field(
+            model, [("E", 2e11), ("nu", 0.3)]
+        )
+        return pyrucast.matrix.stiffness(model, materials).solve(
+            load, relations=relations, active_set=active_set, check_singular=True
+        )
+
+    assert solve(guided).value(top, "u_y") < 0.0
+    with pytest.raises(RuntimeError, match="singular to rounding.*`u_x`"):
+        solve(sliding)

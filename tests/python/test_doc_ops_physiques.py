@@ -105,6 +105,18 @@ condense = pyrucast.solver.solve(K, rhs, relations="eliminate")  # reduced syste
 # ANCHOR_END: eliminate
 assert abs(lagrange.value(noeuds[0], "T") - condense.value(noeuds[0], "T")) < 1e-9
 
+# ── solve check_singular ───────────────────────────────────
+
+libre = pyrucast.model.heat_conduction(fes)  # no imposed temperature at all
+# ANCHOR: check_singular
+K = pyrucast.matrix.stiffness(libre, materials)
+try:
+    solution = pyrucast.solver.solve(K, rhs, check_singular=True)
+except RuntimeError as erreur:
+    message = str(erreur)  # names an unknown left free, and its node
+# ANCHOR_END: check_singular
+assert "singular" in message
+
 # ── solve unilateral ───────────────────────────────────────
 
 _, _, fes, noeuds = _barre_thermique()
