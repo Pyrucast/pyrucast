@@ -19,7 +19,7 @@ Status as of **5 August 2026** (v0.2.1).
 | Memory | Objects live behind a `Handle<T>` — a one-field wrapper over `Arc<RwLock<T>>`: reference counting by the `Arc`, one lock per object, owned guards. No global registry, no `Session` object to pass around; the handle *is* the object's address. |
 | Layer separation | `containers/` (structures) ⊥ `ops/` (operators) ⊥ `py/` (binding). A module of `ops/` bears the name of the **container it produces**. The full rules are in `CONVENTIONS.md`. |
 | Geometric primitives | `nalgebra` (small vectors and matrices — geometry, meshing, visualisation), `nalgebra-sparse` for sparse storage. |
-| Linear algebra (solver) | **Direct sparse factorisation from `faer`** (LU, LDLᵀ, Cholesky), multithreaded, with a factorisation cache on the `Matrix` (*factorise once, solve often*). `SolveMethod` is the extension point for another back-end. |
+| Linear algebra (solver) | **Direct sparse factorisation from `faer`** (LU, LDLᵀ, LDMᵀ, Cholesky), multithreaded, with a factorisation cache on the `Matrix` (*factorise once, solve often*). `SolveMethod` is the extension point for another back-end. |
 | Serialisation | `serde` + `bincode` through a **single** `Portable` trait, the byte contract of file save/reload. |
 | Parallelism | `rayon`, **always on**, carried *above* the physics kernels: a kernel sees neither rayon, nor a handle, nor a lock. |
 | Python binding | `pyo3` + `maturin`, *mixed layout*: private flat `_pyrucast` extension + pure Python layer that files it into sub-modules. |
@@ -162,11 +162,12 @@ scatter driver.
 
 ## Solver
 
-Direct sparse factorisation (`faer`: LU, LDLᵀ, Cholesky), cached on the
-`Matrix`. One entry, `solve`, reading everything in the matrix (relation rows,
-coefficients, sense): **Lagrange** (augmented system), **elimination /
-condensation** (`relations="eliminate"`), **unilateral active-set** as soon as a
-relation is an inequality. Output on block supports (reused POI1 handles, subtractable fields).
+Direct sparse factorisation (`faer`: LU, LDLᵀ, Cholesky; LDMᵀ on its dense
+kernels), cached on the `Matrix`. One entry, `solve`, reading everything in the
+matrix (relation rows, coefficients, sense): **Lagrange** (augmented system),
+**elimination / condensation** (`relations="eliminate"`), **unilateral
+active-set** as soon as a relation is an inequality. Output on block supports
+(reused POI1 handles, subtractable fields).
 
 ## Meshing
 
@@ -254,8 +255,8 @@ side.
   reduction (Cuthill–McKee style) remains to be written, with the invariance of
   the results as a test.
 - **Iterative methods** — `SolveMethod` is the extension point, already carrying
-  `Lu`, `Ldlt` and `Cholesky`. A conjugate gradient would be the first one to need a
-  preconditioner, hence a matrix-matrix product.
+  `Lu`, `Ldlt`, `Ldmt` and `Cholesky`. A conjugate gradient would be the first
+  one to need a preconditioner, hence a matrix-matrix product.
 - **A performance pass** on a large mesh, with the benches (`benches/parallel.rs`,
   `benches/geom.rs`, `script/scaling.sh`) as the instrument.
 - **A global allocator** — see below.

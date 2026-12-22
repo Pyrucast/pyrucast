@@ -85,7 +85,7 @@ u_s = \frac{1}{a_s}\Big(g - \sum_{k \neq s} a_k\\, u_k\Big),
 
 d'où une transformation globale `u = T·û + u₀` (`û` = DOFs retenus). Le système
 se réduit à `K̂ û = f̂` avec `K̂ = Tᵀ K T`, `f̂ = Tᵀ(f − K·u₀)`, résolu par la
-**même** factorisation, LU, LDLᵀ ou Cholesky, mais sur une matrice **plus petite et
+**même** factorisation, LU, LDLᵀ, LDMᵀ ou Cholesky, mais sur une matrice **plus petite et
 définie**, sans inconnue multiplicateur. La solution est prolongée
 `u = T·û + u₀`, et le **multiplicateur** de chaque relation est récupéré en
 post-traitement, `aₛ·λ = f − K·u` à la ligne de son esclave, puis rendu à son

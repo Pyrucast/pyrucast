@@ -225,7 +225,7 @@ matrice.
 La matrice n'a qu'**une case** pour cela. Son contenu dépend de la voie du
 solveur (voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution)) :
 
-- **une factorisation** de la matrice, LU, LDLᵀ ou Cholesky, quand on résout avec
+- **une factorisation** de la matrice, LU, LDLᵀ, LDMᵀ ou Cholesky, quand on résout avec
   les multiplicateurs sans inégalité, ou par élimination une matrice sans
   relation ;
 - **une condensation**, pour l'élimination (`relations="eliminate"`) : la
