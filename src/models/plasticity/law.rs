@@ -43,13 +43,11 @@
 //!
 //! ## Two honest limitations
 //!
-//! **The stored tangent is symmetric.** `D_alg` travels through the state field
-//! as its upper triangle (`ktan_i_j`, i ≤ j) and is read back mirrored, so the
-//! format cannot carry the genuinely non-symmetric tangent of a *non-associated*
-//! law. Drucker-Prager's is therefore symmetrised — the usual engineering
-//! compromise, costing Newton its quadratic rate on that law but nothing else,
-//! and keeping every downstream consumer (state layout, solver, pattern cache)
-//! symmetric.
+//! **Only Drucker-Prager keeps a non-symmetric tangent.** Every other law hands
+//! over the symmetric part of its own, which a factorization of symmetric
+//! matrices accepts. That changes nothing for von Mises and next to nothing for
+//! creep; the tangents of Ottosen and Gurson are far from symmetric, and Newton
+//! pays for the approximation in iterations, not in accuracy.
 //!
 //! **A doubly numerical tangent is only so accurate.** Ottosen differentiates
 //! `f` to get its normal, and the tangent then differentiates that whole
@@ -258,6 +256,15 @@ pub(crate) trait ReturnMapLawKind: Sync {
         TangentSource::Numerical
     }
 
+    /// Whether the tangent is symmetric: [`consistent_tangent`] then hands over
+    /// its symmetric part. Default: `true`; a law that keeps its tangent as it
+    /// comes says otherwise.
+    ///
+    /// [`consistent_tangent`]: Self::consistent_tangent
+    fn symmetric_tangent(&self) -> bool {
+        true
+    }
+
     fn analytic_tangent(
         &self,
         _trial: &[f64; 6],
@@ -351,17 +358,11 @@ pub(crate) trait ReturnMapLawKind: Sync {
         dt: f64,
     ) -> Result<[[f64; 6]; 6]> {
         let d = self.raw_consistent_tangent(eps_b, start, mat, dt)?;
-        // `D_alg` travels through the state field as its **upper triangle**
-        // (`ktan_i_j`, i ≤ j) and is read back mirrored, so the format can only
-        // carry a symmetric tangent. Non-associated flow produces a genuinely
-        // non-symmetric one, which is therefore **symmetrised** here — the usual
-        // engineering compromise, and stated rather than hidden.
-        //
-        // The cost is Newton's *quadratic* rate on a non-associated law; it still
-        // converges, one order slower. The gain is that every consumer of a tangent
-        // — the state layout, the solver, the pattern cache — stays symmetric. For
-        // an associated law (von Mises, Ottosen) this is a no-op, bit for bit.
-        Ok(symmetrise(d))
+        if self.symmetric_tangent() {
+            Ok(symmetrise(d))
+        } else {
+            Ok(d)
+        }
     }
 
     /// The tangent before symmetrisation — analytic where validated, numerical

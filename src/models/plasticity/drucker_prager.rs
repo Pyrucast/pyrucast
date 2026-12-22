@@ -425,6 +425,11 @@ impl ReturnMapLawKind for DruckerPrager {
         &["E", "nu", "friction", "k", "psi"]
     }
 
+    /// The flow follows `psi`, the cone `friction`: not associated.
+    fn symmetric_tangent(&self) -> bool {
+        false
+    }
+
     fn return_map(
         &self,
         trial: &[f64; 6],

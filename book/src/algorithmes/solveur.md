@@ -449,6 +449,11 @@ rien éliminer : sur le cube de 31 k inconnues, le pic passe de 1035 Mo en LU à
 295 Mo, et le temps de 8,3 s à 1,9 s (Cholesky après élimination, mesuré de la
 même façon : 299 Mo et 1,5 s).
 
+Quand la tangente n'est pas symétrique, `method="ldmt"` reste loin devant la LU :
+474 Mo et 2,9 s sur le même cube. L'écart dépend du maillage. Sur des tangentes
+de Drucker-Prager, le pic passe de 1155 à 697 Mo pour un cube de 29 k inconnues,
+et de 643 à 355 Mo pour une plaque de 34 k ; le temps baisse de 12 % et de 30 %.
+
 Un cube est le pire cas du remplissage. Une pièce mince ou élancée s'en tient
 bien en dessous, à nombre de DDL égal.
 

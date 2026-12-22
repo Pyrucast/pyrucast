@@ -228,14 +228,12 @@ materiaux = pyrucast.element_field.material_field(
 eps = pyrucast.element_field.strain(modele, u, materiaux)
 repos = pyrucast.element_field.initial_state(modele, materiaux)
 etat = pyrucast.element_field.integrate_behavior(modele, repos, eps, materiaux)
-Kt = pyrucast.matrix.tangent(
-    modele, repos, eps, materiaux
-)  # by perturbation, symmetrized
-print(Kt.symmetric)  # True
+Kt = pyrucast.matrix.tangent(modele, repos, eps, materiaux)  # by perturbation
+print(Kt.symmetric)  # False: the flow is not associated
 # ANCHOR_END: model-drucker_prager
 
 assert etat[0].value(0, 0, "p") > 0.0
-assert Kt.symmetric
+assert not Kt.symmetric
 
 # ── Fluage de Norton ────────────────────────────────────────────────────────
 
