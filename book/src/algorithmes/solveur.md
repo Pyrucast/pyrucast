@@ -122,7 +122,9 @@ zéro sur la diagonale : on ne peut pas l'éliminer en premier. Il est donc plac
 juste après la dernière des inconnues qu'il lie, dont l'élimination lui a donné
 une diagonale non nulle. Les pivots sont ensuite cherchés à l'intérieur de
 chaque bloc de colonnes factorisées ensemble, et non dans toute la matrice comme
-le fait la LU. Les relations doivent être indépendantes : deux relations qui
+le fait la LU. Chaque factorisation est donc essayée sur un système dont on
+connaît la solution : si elle la manque, `solve` lève une erreur au lieu de
+rendre un résultat faux. Les relations doivent être indépendantes : deux relations qui
 disent la même chose rendent la matrice singulière, quelle que soit la méthode.
 
 `method` ne s'applique qu'aux factorisations directes : la boucle de

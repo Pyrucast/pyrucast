@@ -324,15 +324,54 @@ pub(crate) fn factorize_csr(
             })?)
         }
     };
-    if options.check_singular {
-        unknowns.check(col_ptr, row_idx, values, factors.core())?;
-    }
     let out = Factored {
         factors,
         checked: options.check_singular,
     };
+    if let Factors::Ldlt(_) = out.factors {
+        let error = backward_error(offsets, cols, vals, &out);
+        // Written so that a NaN, the trace of a zero pivot, is refused too.
+        if !(error <= MAX_BACKWARD_ERROR) {
+            return Err(PyrucastError::Message(format!(
+                "solve: {} failed (matrix is singular, or needs pivots this method does \
+                 not look for): it misses a known solution by {error:.0e}. The LU looks \
+                 for its pivots in the whole matrix.",
+                out.method()
+            )));
+        }
+    }
+    // After the trial, so as to judge the matrix on factors that solve it.
+    if options.check_singular {
+        unknowns.check(col_ptr, row_idx, values, out.factors.core())?;
+    }
     report(options, n, cols.len(), &out, start);
     Ok(out)
+}
+
+/// The largest [`backward_error`] accepted from a factorization that searches
+/// its pivots inside a block of columns only. A sound one is within a few
+/// orders of magnitude of rounding, `1e-16`.
+const MAX_BACKWARD_ERROR: f64 = 1e-10;
+
+/// How far `factored` is from solving `A·x = b`, on the right-hand side whose
+/// solution is `x = 1` everywhere: the largest residual, relative to
+/// `‖A‖·‖x‖ + ‖b‖`. It costs one substitution.
+fn backward_error(offsets: &[usize], cols: &[usize], vals: &[f64], factored: &Factored) -> f64 {
+    let row = |i: usize| {
+        let span = offsets[i]..offsets[i + 1];
+        std::iter::zip(&cols[span.clone()], &vals[span])
+    };
+    let n = offsets.len() - 1;
+    let b: Vec<f64> = (0..n).map(|i| row(i).map(|(_, v)| v).sum()).collect();
+    let x = factored.solve_vec(&b);
+    if x.iter().any(|v| !v.is_finite()) {
+        return f64::NAN;
+    }
+    let largest = |it: &mut dyn Iterator<Item = f64>| it.fold(0.0, |m: f64, v| m.max(v.abs()));
+    let norm_a = largest(&mut (0..n).map(|i| row(i).map(|(_, v)| v.abs()).sum()));
+    let residual = largest(&mut (0..n).map(|i| b[i] - row(i).map(|(&j, v)| v * x[j]).sum::<f64>()));
+    let scale = norm_a * largest(&mut x.iter().copied()) + largest(&mut b.iter().copied());
+    residual / scale
 }
 
 /// Account for one factorization, at the level the caller asked for.
@@ -483,7 +522,8 @@ pub enum SolveMethod {
     ///
     /// Each multiplier is eliminated right after the unknowns it binds, and
     /// pivots are searched inside a block of columns factorized together, not
-    /// across the whole matrix as the LU does.
+    /// across the whole matrix as the LU does. Each factorization is therefore
+    /// tried on a system of known solution, and refused if it misses it.
     Ldlt,
     /// Sparse Cholesky (`L·Lᵀ`). Half the factors of an LU, no pivot search,
     /// AMD ordering instead of COLAMD — but only a **symmetric positive
@@ -1178,6 +1218,55 @@ mod tests {
                 assert!((got[i] - x[i]).abs() < 1e-12, "clamp {at}, unknown {i}");
             }
         }
+    }
+
+    /// Every unknown starts on a pivot far below its couplings, and the ones
+    /// eliminated first meet it in a block of columns where nothing better
+    /// stands. The LU goes and fetches a pivot elsewhere; the `L·D·Lᵀ` cannot,
+    /// and must say so rather than hand back a wrong solution.
+    #[test]
+    fn a_factorization_that_lost_its_accuracy_is_refused() {
+        let side: usize = 20;
+        let n = side * side;
+        let (mut offsets, mut cols, mut vals) = (vec![0], vec![], vec![]);
+        for i in 0..n {
+            let (x, y) = (i % side, i / side);
+            let mut row = vec![(i, 1e-18)];
+            // A different coupling per edge, the same seen from both ends.
+            let edge = |a: usize, b: usize| 1.0 + ((a.min(b) * 7 + a.max(b) * 13) % 10) as f64;
+            for (near, j) in [
+                (x > 0, i.wrapping_sub(1)),
+                (x + 1 < side, i + 1),
+                (y > 0, i.wrapping_sub(side)),
+                (y + 1 < side, i + side),
+            ] {
+                if near {
+                    row.push((j, edge(i, j)));
+                }
+            }
+            row.sort_by_key(|&(j, _)| j);
+            for (j, v) in row {
+                cols.push(j);
+                vals.push(v);
+            }
+            offsets.push(cols.len());
+        }
+        let factorize = |options: &SolveOptions| {
+            // Only `check_singular` names an unknown.
+            let unknowns = Unknowns {
+                vars: &[],
+                keys: &[],
+            };
+            factorize_csr(n, &offsets, &cols, &vals, true, &unknowns, options)
+        };
+        let lu = factorize(&SolveOptions::default()).unwrap();
+        let error = backward_error(&offsets, &cols, &vals, &lu);
+        assert!(error < 1e-14, "{error:e}");
+
+        let Err(err) = factorize(&ldlt()) else {
+            panic!("an inaccurate factorization must be refused");
+        };
+        assert!(err.to_string().contains("known solution"), "{err}");
     }
 
     /// The methods answer the same question. On a matrix that admits both,
