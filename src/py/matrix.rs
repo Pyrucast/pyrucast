@@ -365,7 +365,7 @@ impl PyMatrix {
     /// # Returns
     ///
     /// The norm, a `float`; `0.0` for a matrix without blocks, or keeping no
-    /// coefficient.
+    /// coefficient; `nan` as soon as one coefficient kept is.
     ///
     /// # Raises
     ///

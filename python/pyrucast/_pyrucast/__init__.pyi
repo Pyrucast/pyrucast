@@ -574,7 +574,7 @@ class ElementField:
         # Returns
         
         The norm, a `float`; `0.0` for a field without values, or carrying none
-        of `components`.
+        of `components`; `nan` as soon as one value is, whatever the order.
         """
     def components(self) -> builtins.list[builtins.str]:
         r"""
@@ -1646,7 +1646,7 @@ class Matrix:
         # Returns
         
         The norm, a `float`; `0.0` for a matrix without blocks, or keeping no
-        coefficient.
+        coefficient; `nan` as soon as one coefficient kept is.
         
         # Raises
         
@@ -4114,8 +4114,8 @@ class NodeField:
         # Returns
         
         The norm, a `float`; `0.0` for a field without values, or carrying none
-        of `components`. A node that
-        several zones carry counts once.
+        of `components`; `nan` as soon as one value is, whatever the order. A
+        node that several zones carry counts once.
         """
     def components(self) -> builtins.list[builtins.str]:
         r"""
@@ -4844,7 +4844,7 @@ class SubElementField:
         # Returns
         
         The norm, a `float`; `0.0` for a field without values, or carrying none
-        of `components`.
+        of `components`; `nan` as soon as one value is, whatever the order.
         """
     def components(self) -> builtins.list[builtins.str]:
         r"""
@@ -6024,7 +6024,7 @@ class SubNodeField:
         # Returns
         
         The norm, a `float`; `0.0` for a field without values, or carrying none
-        of `components`.
+        of `components`; `nan` as soon as one value is, whatever the order.
         """
     def components(self) -> builtins.list[builtins.str]:
         r"""

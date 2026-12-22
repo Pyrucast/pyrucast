@@ -80,6 +80,7 @@
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::element_field::SubElementField;
+use crate::containers::field::max_or_nan;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::mesh::Mesh;
 use crate::containers::mesh::SubMesh;
@@ -3969,7 +3970,8 @@ impl Matrix {
     /// ignored, and an empty list keeps nothing.
     /// `None` on one side pools that side entirely. The values read are the
     /// assembled ones: what several cells contribute to the same coefficient
-    /// is already summed there.
+    /// is already summed there. One undefined value (NaN) makes the norm
+    /// undefined.
     ///
     /// Only the norm `0` is implemented; any other `order` raises. Requires an
     /// assembled matrix, as every read of the values does.
@@ -4040,7 +4042,7 @@ impl Matrix {
                 .par_iter()
                 .with_min_len(MIN_PARALLEL_LEN)
                 .map(|v| v.abs())
-                .reduce(|| 0.0, f64::max));
+                .reduce(|| 0.0, max_or_nan));
         }
         // The filters become row and column masks, resolved once: each row's
         // walk below carries no name comparison. A name absent from the table
@@ -4068,9 +4070,9 @@ impl Matrix {
                 (offsets[r]..offsets[r + 1])
                     .filter(|&j| col_keep[cols[j]])
                     .map(|j| values[j].abs())
-                    .fold(0.0, f64::max)
+                    .fold(0.0, max_or_nan)
             })
-            .reduce(|| 0.0, f64::max))
+            .reduce(|| 0.0, max_or_nan))
     }
 
     /// Whether a block declares inequality relation rows

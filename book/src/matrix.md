@@ -37,7 +37,8 @@ toutes les valeurs, ligne par ligne, chacune en tuple (nœud, duale, nœud,
 inconnue, valeur). `dump()` affiche la matrice en tableau, une lecture à
 réserver aux petites matrices.
 
-`norm()` rend la plus grande valeur absolue des coefficients assemblés.
+`norm()` rend la plus grande valeur absolue des coefficients assemblés, ou
+`nan` dès que l'un d'eux est indéfini.
 `dual_vars` et `primal_vars` y filtrent les lignes et les colonnes, avec les
 noms qu'un bloc porte ; un nom que la matrice ne porte pas est ignoré. Seule
 la norme 0 existe : tout autre ordre lève une erreur.
