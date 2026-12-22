@@ -6,7 +6,8 @@
 //! neighbouring columns factorized as one dense matrix. The order in which the
 //! unknowns are eliminated must therefore bring no zero pivot of its own, and a
 //! Lagrange multiplier has one: its diagonal is zero until an unknown it binds
-//! has been eliminated. [`elimination_order`] sees to that.
+//! has been eliminated. [`stiffened`] and
+//! [`elimination_order`] see to that.
 
 use crate::error::{PyrucastError, Result};
 
@@ -19,7 +20,9 @@ use faer::sparse::linalg::cholesky::{
     SymmetricOrdering,
 };
 use faer::sparse::linalg::SupernodalThreshold;
-use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
+use faer::sparse::{
+    FaerError, SparseColMat, SparseColMatRef, SymbolicSparseColMat, SymbolicSparseColMatRef,
+};
 use faer::{Conj, MatMut, Side};
 
 /// A computed `L·D·Lᵀ`, `D` made of 1×1 and 2×2 blocks.
@@ -32,6 +35,9 @@ pub(crate) struct SparseLdlt {
     /// The pivots chosen inside the supernodes, and the inverse permutation.
     pivots: Vec<usize>,
     pivots_inv: Vec<usize>,
+    /// The relations that [`stiffened`] the matrix: a right-hand side takes the
+    /// same change.
+    relations: Vec<Relation>,
 }
 
 impl SparseLdlt {
@@ -45,10 +51,12 @@ impl SparseLdlt {
     ) -> Result<Self> {
         let pattern = SymbolicSparseColMatRef::<usize>::new_checked(n, n, col_ptr, None, row_idx);
         let a = SparseColMatRef::<usize, f64>::new(pattern, values);
+        let relations = relations(a);
+        let a = stiffened(a, &relations);
         let failed = |e| PyrucastError::Message(format!("solve: LDLt could not be set up: {e:?}"));
-        let (order, rank) = elimination_order(a).map_err(failed)?;
+        let (order, rank) = elimination_order(a.symbolic(), &relations).map_err(failed)?;
         let symbolic = factorize_symbolic_cholesky(
-            pattern,
+            a.symbolic(),
             Side::Lower,
             SymmetricOrdering::Custom(PermRef::new_checked(&order, &rank, n)),
             CholeskySymbolicParams {
@@ -66,6 +74,7 @@ impl SparseLdlt {
             pivots: vec![0; n],
             pivots_inv: vec![0; n],
             symbolic,
+            relations,
         };
         let scratch = out
             .symbolic
@@ -75,7 +84,7 @@ impl SparseLdlt {
             &mut out.subdiag,
             &mut out.pivots,
             &mut out.pivots_inv,
-            a,
+            a.as_ref(),
             Side::Lower,
             par,
             MemStack::new(&mut MemBuffer::new(scratch)),
@@ -96,7 +105,15 @@ impl ShapeCore for SparseLdlt {
 }
 
 impl SolveCore<f64> for SparseLdlt {
-    fn solve_in_place_with_conj(&self, conj: Conj, x: MatMut<'_, f64>) {
+    fn solve_in_place_with_conj(&self, conj: Conj, mut x: MatMut<'_, f64>) {
+        for relation in &self.relations {
+            for mut b in x.as_mut().col_iter_mut() {
+                let g = b[relation.multiplier];
+                for &(i, c) in &relation.terms {
+                    b[i] += relation.stiffness * c * g;
+                }
+            }
+        }
         let par = faer::get_global_parallelism();
         let scratch = self.symbolic.solve_in_place_scratch::<f64>(x.ncols(), par);
         IntranodeLbltRef::new(
@@ -119,47 +136,128 @@ impl SolveCore<f64> for SparseLdlt {
     }
 }
 
-/// The order in which the unknowns of `a` are eliminated, and the rank of each.
+/// A relation `C·u = g`: the row of a multiplier, whose diagonal is zero.
+struct Relation {
+    multiplier: usize,
+    /// `(unknown, coefficient)`, by unknown.
+    terms: Vec<(usize, f64)>,
+    /// `γ`, the stiffness the relation gives the unknowns it binds: see
+    /// [`stiffened`].
+    stiffness: f64,
+}
+
+/// The relations of `a`.
+fn relations(a: SparseColMatRef<'_, usize, f64>) -> Vec<Relation> {
+    let column = |j: usize| std::iter::zip(a.row_idx_of_col(j), a.val_of_col(j));
+    let diagonal: Vec<f64> = (0..a.ncols())
+        .map(|j| column(j).filter(|&(i, _)| i == j).map(|(_, v)| v).sum())
+        .collect();
+    (0..a.ncols())
+        .filter(|&j| diagonal[j] == 0.0)
+        .filter_map(|j| {
+            let terms: Vec<(usize, f64)> = column(j)
+                .filter(|&(i, &c)| c != 0.0 && diagonal[i] != 0.0)
+                .map(|(i, &c)| (i, c))
+                .collect();
+            // `γ` at most doubles a diagonal: more would drown the stiffness.
+            let largest = terms
+                .iter()
+                .fold(0.0_f64, |m, &(i, c)| m.max(c * c / diagonal[i].abs()));
+            (largest > 0.0).then(|| Relation {
+                multiplier: j,
+                terms,
+                stiffness: 1.0 / largest,
+            })
+        })
+        .collect()
+}
+
+/// The lower triangle of `a`, each relation having stiffened the unknowns it
+/// binds:
+///
+/// ```text
+/// [ K  Cᵀ ] [ u ]   [ f ]         [ K + γCᵀC  Cᵀ ] [ u ]   [ f + γCᵀg ]
+/// [ C  0  ] [ λ ] = [ g ]    →    [ C         0  ] [ λ ] = [ g        ]
+/// ```
+///
+/// The solution is the same, since `C·u = g`, and the structure is now regular
+/// by itself, even the parts that nothing but relations holds. This is what
+/// splitting each multiplier into two halves comes to, once the first halves
+/// are eliminated.
+fn stiffened(
+    a: SparseColMatRef<'_, usize, f64>,
+    relations: &[Relation],
+) -> SparseColMat<usize, f64> {
+    let n = a.ncols();
+    // Of each unknown, the relations that bind it, and its place in their terms.
+    let mut bound_by = vec![Vec::new(); n];
+    for relation in relations {
+        for (k, &(i, _)) in relation.terms.iter().enumerate() {
+            bound_by[i].push((relation, k));
+        }
+    }
+    let mut col_ptr = Vec::with_capacity(n + 1);
+    let mut row_idx = Vec::with_capacity(a.row_idx().len() / 2 + n);
+    let mut values = Vec::with_capacity(a.row_idx().len() / 2 + n);
+    col_ptr.push(0);
+    let mut column: Vec<(usize, f64)> = Vec::new();
+    for (j, bound_by) in bound_by.iter().enumerate() {
+        column.clear();
+        column.extend(
+            std::iter::zip(a.row_idx_of_col(j), a.val_of_col(j))
+                .filter(|&(i, _)| i >= j)
+                .map(|(i, &v)| (i, v)),
+        );
+        for &(relation, k) in bound_by {
+            let along = relation.stiffness * relation.terms[k].1;
+            column.extend(relation.terms[k..].iter().map(|&(i, c)| (i, along * c)));
+        }
+        column.sort_by_key(|&(i, _)| i);
+        for same_row in column.chunk_by(|a, b| a.0 == b.0) {
+            row_idx.push(same_row[0].0);
+            values.push(same_row.iter().map(|&(_, v)| v).sum());
+        }
+        col_ptr.push(row_idx.len());
+    }
+    let pattern = SymbolicSparseColMat::new_checked(n, n, col_ptr, None, row_idx);
+    SparseColMat::new(pattern, values)
+}
+
+/// The order in which the unknowns of a [`stiffened`] matrix are eliminated, and
+/// the rank of each.
 ///
 /// It is the approximate minimum degree order, which keeps the factor small,
-/// with one change: an unknown whose diagonal is zero — a multiplier — comes
-/// right after the last unknown it is coupled to. By then those unknowns have
-/// put `−C·K⁻¹·Cᵀ` on its diagonal. Left alone, a multiplier has so few
-/// neighbours that the minimum degree order takes it first, on its zero.
+/// with one change: a multiplier comes right after the last unknown it binds,
+/// whose elimination leaves it a diagonal. Left alone, it has so few neighbours
+/// that it would come first, on its zero.
 fn elimination_order(
-    a: SparseColMatRef<'_, usize, f64>,
-) -> std::result::Result<(Vec<usize>, Vec<usize>), faer::sparse::FaerError> {
-    let n = a.ncols();
+    pattern: SymbolicSparseColMatRef<'_, usize>,
+    relations: &[Relation],
+) -> std::result::Result<(Vec<usize>, Vec<usize>), FaerError> {
+    let n = pattern.ncols();
     let (mut order, mut rank) = (vec![0; n], vec![0; n]);
-    let scratch = amd::order_scratch::<usize>(n, a.row_idx().len());
+    let scratch = amd::order_scratch::<usize>(n, pattern.row_idx().len());
     amd::order(
         &mut order,
         &mut rank,
-        a.symbolic(),
+        pattern,
         Default::default(),
         MemStack::new(&mut MemBuffer::new(scratch)),
     )?;
-
-    let has_pivot: Vec<bool> = (0..n)
-        .map(|j| {
-            std::iter::zip(a.row_idx_of_col(j), a.val_of_col(j)).any(|(i, &v)| i == j && v != 0.0)
-        })
-        .collect();
-    // Twice the rank, plus one for what follows the unknown of that rank; the
-    // sort is stable, so the multipliers of one unknown keep their order.
-    let key: Vec<usize> = (0..n)
-        .map(|j| {
-            let bound = std::iter::zip(a.row_idx_of_col(j), a.val_of_col(j))
-                .filter(|&(i, &v)| v != 0.0 && has_pivot[i])
-                .map(|(i, _)| rank[i])
-                .max();
-            match bound {
-                Some(last) if !has_pivot[j] => 2 * last + 1,
-                _ => 2 * rank[j],
-            }
-        })
-        .collect();
-    order.sort_by_key(|&j| key[j]);
+    let mut followers = vec![Vec::new(); n];
+    let mut is_multiplier = vec![false; n];
+    for relation in relations {
+        let last = relation.terms.iter().map(|&(i, _)| rank[i]).max();
+        followers[last.expect("a relation has terms")].push(relation.multiplier);
+        is_multiplier[relation.multiplier] = true;
+    }
+    let minimum_degree = std::mem::take(&mut order);
+    for (&j, followers) in std::iter::zip(&minimum_degree, &followers) {
+        if !is_multiplier[j] {
+            order.push(j);
+            order.extend(followers);
+        }
+    }
     for (r, &j) in order.iter().enumerate() {
         rank[j] = r;
     }
@@ -195,8 +293,7 @@ mod tests {
     }
 
     /// A chain of springs nothing holds, then relations binding several
-    /// unknowns each and sharing some: every multiplier has to wait for the
-    /// last of its own.
+    /// unknowns each and sharing some: each multiplier needs one to itself.
     #[test]
     fn relations_sharing_their_unknowns_find_their_pivots() {
         let (springs, relations): (usize, [&[(usize, f64)]; 4]) = (
@@ -224,6 +321,37 @@ mod tests {
         }
         let e = error(&a);
         assert!(e < 1e-10, "{e:e}");
+    }
+
+    /// Two chains of springs. A relation of four terms, two of them on the first
+    /// chain, which is clamped, is all that holds the second one: wherever it
+    /// does, the chain is not free to move when it is eliminated. One of the
+    /// coefficients is small: nothing is divided by it.
+    #[test]
+    fn a_part_held_by_one_relation_finds_its_pivots() {
+        let half = 30;
+        let n = 2 * half + 2;
+        for held in 0..half {
+            let mut a = DMatrix::zeros(n, n);
+            for i in (0..half - 1).chain(half..2 * half - 1) {
+                a[(i, i)] += 1.0;
+                a[(i + 1, i + 1)] += 1.0;
+                a[(i, i + 1)] -= 1.0;
+                a[(i + 1, i)] -= 1.0;
+            }
+            for (relation, k, c) in [
+                (0, 0, 1.0),
+                (1, half + held, 1.0),
+                (1, half + (held + 7) % half, 1e-6),
+                (1, 10, -0.4),
+                (1, 11, -0.6),
+            ] {
+                a[(2 * half + relation, k)] = c;
+                a[(k, 2 * half + relation)] = c;
+            }
+            let e = error(&a);
+            assert!(e < 1e-9, "held at {held}: {e:e}");
+        }
     }
 
     /// Two zero diagonals coupled to each other only: no order gives either a
