@@ -72,8 +72,9 @@ use nalgebra_sparse::{CooMatrix, CscMatrix, CsrMatrix};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use super::lu::{self, factorize_csr, Factored, SolveMethod};
+use super::lu::{self, factorize_csr, Factored};
 use super::relations::{relation_rows, RelationRow};
+use super::singular::Unknowns;
 use super::unilateral::{release_pivot, ActiveSet, Inequality};
 use super::SolveOptions;
 
@@ -120,7 +121,11 @@ pub(super) struct Condensation {
 /// The system an elimination leaves.
 enum Reduced {
     /// Equalities only: `K̂ = Tᵀ K T` (`n_free × n_free`), factorized.
-    Plain(Factored),
+    Plain {
+        factored: Factored,
+        /// Whether `K̂` was found regular ([`SolveOptions::check_singular`]).
+        checked: bool,
+    },
     /// Inequalities kept on the free unknowns, for the active-set loop.
     Unilateral(ReducedInequalities),
 }
@@ -138,17 +143,22 @@ struct ReducedInequalities {
     /// The matrix column of each inequality's `lambda`: where its `λ` is
     /// returned.
     lambda_cols: Vec<usize>,
+    /// The unknown of each column of `saddle`.
+    keys: Vec<DofKey>,
     /// The loop over `saddle`, with its warm start.
     set: ActiveSet,
 }
 
 impl Condensation {
-    /// Whether this condensation is what `method` asks for: its reduced system
-    /// factorized that way. Kept inequalities make it a saddle-point, which
-    /// the active-set loop factorizes by LU whatever is asked.
-    fn answers(&self, method: SolveMethod) -> bool {
+    /// Whether this condensation is what `options` ask for: its reduced system
+    /// factorized by that method, and checked if they want it to be. Kept
+    /// inequalities make it a saddle-point, which the active-set loop
+    /// factorizes by LU whatever is asked, and checks itself.
+    fn answers(&self, options: &SolveOptions) -> bool {
         match &self.reduced {
-            Reduced::Plain(factored) => factored.answers(method),
+            Reduced::Plain { factored, checked } => {
+                factored.answers(options.method) && (*checked || !options.check_singular)
+            }
             Reduced::Unilateral(_) => true,
         }
     }
@@ -160,7 +170,7 @@ impl Condensation {
     #[cfg(test)]
     pub(crate) fn method(&self) -> &'static str {
         match &self.reduced {
-            Reduced::Plain(factored) => factored.method(),
+            Reduced::Plain { factored, .. } => factored.method(),
             Reduced::Unilateral(_) => "lu",
         }
     }
@@ -177,7 +187,7 @@ pub(super) fn solve(
 
     // ── Step 1 — obtain the condensation (cached or fresh) ─────────────
     let cond: Arc<Condensation> = match matrix.cached_factorization::<Condensation>() {
-        Some(c) if options.cache && c.answers(options.method) => c,
+        Some(c) if options.cache && c.answers(options) => c,
         _ => {
             let relations = relation_rows(matrix)?;
             // No relation ⇒ elimination is a no-op; solve the matrix as-is.
@@ -215,7 +225,7 @@ pub(super) fn solve(
     // ── Step 4 — solve the reduced system and prolong ──────────────────
     let n_free = cond.t.ncols();
     let (u_hat, lambdas) = match &cond.reduced {
-        Reduced::Plain(factored) => (factored.solve_vec(rhs_hat.as_slice()), Vec::new()),
+        Reduced::Plain { factored, .. } => (factored.solve_vec(rhs_hat.as_slice()), Vec::new()),
         Reduced::Unilateral(kept) => {
             // The right-hand side of each kept inequality, `g_I − C_I·u₀`.
             let g_dofs: Vec<(NodeId, String)> = kept
@@ -228,7 +238,13 @@ pub(super) fn solve(
             for (row, g_i) in kept.rows.iter().zip(&g) {
                 b_full.push(g_i - row.iter().map(|&(p, a)| a * u0[p]).sum::<f64>());
             }
-            let mut x = kept.set.run(&kept.saddle, &b_full, options, cancel)?;
+            let unknowns = Unknowns {
+                vars: &cond.vars,
+                keys: &kept.keys,
+            };
+            let mut x = kept
+                .set
+                .run(&kept.saddle, &b_full, &unknowns, options, cancel)?;
             let lambdas = x.split_off(n_free);
             (x, lambdas)
         }
@@ -467,6 +483,11 @@ fn build_condensation(
         }
     }
 
+    let mut free_keys: Vec<DofKey> = (0..n_phys)
+        .filter(|&p| phys_to_free[p].is_some())
+        .map(|p| phys_col_keys[p])
+        .collect();
+
     // ── Build T (n_phys × n_free): identity on free rows, master combo on
     //    slave rows (u_s = −Σ (a_k/a_s) u_master) ────────────────────────
     let mut t_coo = CooMatrix::<f64>::new(n_phys, n_free);
@@ -498,14 +519,21 @@ fn build_condensation(
     // DOFs left — so this is the path where a Cholesky actually stands a
     // chance.
     let reduced = if inequalities.is_empty() {
-        Reduced::Plain(factorize_csr(
-            khat.nrows(),
-            khat.row_offsets(),
-            khat.col_indices(),
-            khat.values(),
-            matrix.symmetric(),
-            options,
-        )?)
+        Reduced::Plain {
+            factored: factorize_csr(
+                khat.nrows(),
+                khat.row_offsets(),
+                khat.col_indices(),
+                khat.values(),
+                matrix.symmetric(),
+                &Unknowns {
+                    vars: &vars,
+                    keys: &free_keys,
+                },
+                options,
+            )?,
+            checked: options.check_singular,
+        }
     } else {
         // Each inequality stays a relation of the reduced system: its row is
         // `B = C_I·T` on the free unknowns, and its multiplier a column of its
@@ -550,14 +578,17 @@ fn build_condensation(
                 row_scale: 1.0,
             });
         }
+        let lambda_cols: Vec<usize> = inequalities
+            .iter()
+            .map(|r| lambda_col(r.multiplier))
+            .collect::<Result<_>>()?;
+        free_keys.extend(lambda_cols.iter().map(|&c| full_col[c]));
         Reduced::Unilateral(ReducedInequalities {
             saddle: CscMatrix::from(&saddle),
             rows,
             multipliers: inequalities.iter().map(|r| r.multiplier).collect(),
-            lambda_cols: inequalities
-                .iter()
-                .map(|r| lambda_col(r.multiplier))
-                .collect::<Result<_>>()?,
+            lambda_cols,
+            keys: free_keys,
             set: ActiveSet::new(kept),
         })
     };

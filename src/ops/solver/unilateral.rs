@@ -58,6 +58,7 @@ use std::sync::Arc;
 use super::lu::{self, factorize_csc_arrays, lu_solve_vec, SparseLu};
 use super::relations::relation_rows;
 use super::scaling::SystemScaling;
+use super::singular::Unknowns;
 use super::SolveOptions;
 
 type NamedDof = (NodeId, String);
@@ -206,6 +207,16 @@ enum SchurSlot {
     Ready(SchurCache),
 }
 
+/// A converged status and its factorized system.
+#[derive(Clone)]
+struct Converged {
+    /// `true` = active, one per inequality.
+    status: Vec<bool>,
+    lu: Arc<SparseLu>,
+    /// Whether the system was found regular ([`SolveOptions::check_singular`]).
+    checked: bool,
+}
+
 /// The active-set loop over one system: its inequalities and, per method, the
 /// warm start and the cached factors. Kept with whatever is cached on the
 /// matrix — the Lagrange state below, or the elimination's condensation — so
@@ -214,8 +225,8 @@ pub(super) struct ActiveSet {
     /// The resolved inequality relations, in row order (deterministic).
     inequalities: Vec<Inequality>,
     /// [`Refactorize`](ActiveSetMethod::Refactorize) warm start: last converged
-    /// status (`true` = active, one per inequality) and the LU of its system.
-    last: Mutex<Option<(Vec<bool>, Arc<SparseLu>)>>,
+    /// status and the LU of its system.
+    last: Mutex<Option<Converged>>,
     /// [`SchurComplement`](ActiveSetMethod::SchurComplement) base + columns cache.
     schur: Mutex<SchurSlot>,
 }
@@ -233,21 +244,25 @@ impl ActiveSet {
     /// Run the loop on the system `csc` with the right-hand side `b_full` (the
     /// imposed values at the relation rows): the solution, in the system's
     /// column numbering, inactive relations reporting a zero multiplier.
+    /// `unknowns` names the columns.
     pub(super) fn run(
         &self,
         csc: &nalgebra_sparse::CscMatrix<f64>,
         b_full: &[f64],
+        unknowns: &Unknowns,
         options: &SolveOptions,
         cancel: &dyn Cancel,
     ) -> Result<Vec<f64>> {
         // The Schur path reuses one base factorization; it falls back to the
-        // refactorizing path (Ok(None)) when the base is singular.
+        // refactorizing path (Ok(None)) when the base is singular. A base found
+        // regular holds every part without contact: `check_singular` has
+        // nothing to add there.
         if options.active_set == ActiveSetMethod::SchurComplement
             && let Some(x) = solve_schur(self, csc, b_full, options, cancel)?
         {
             return Ok(x);
         }
-        solve_refactorize(self, csc, b_full, options, cancel)
+        solve_refactorize(self, csc, b_full, unknowns, options, cancel)
     }
 }
 
@@ -311,7 +326,11 @@ pub(super) fn solve(
 
     // ── Step 3 — the loop; the solution wrapped on the blocks' own column
     //    supports (`x` is in the assembled column order) ────────────────
-    let mut x = state.set.run(&csc, &b_full, options, cancel)?;
+    let unknowns = Unknowns {
+        vars: &matrix.dof_vars(),
+        keys: &matrix.col_dof_keys()?,
+    };
+    let mut x = state.set.run(&csc, &b_full, &unknowns, options, cancel)?;
     if let Some(scale) = &state.scaling {
         scale.unscale_solution(&mut x);
     }
@@ -371,24 +390,27 @@ fn solve_refactorize(
     state: &ActiveSet,
     csc: &nalgebra_sparse::CscMatrix<f64>,
     b_full: &[f64],
+    unknowns: &Unknowns,
     options: &SolveOptions,
     cancel: &dyn Cancel,
 ) -> Result<Vec<f64>> {
     // Initial status: warm start (status + its factorization) or all-active.
-    let (mut status, mut lu_current): (Vec<bool>, Option<Arc<SparseLu>>) =
-        match state.last.lock().as_ref() {
-            Some((s, f)) => (s.clone(), Some(f.clone())),
-            None => (vec![true; state.inequalities.len()], None),
-        };
+    let (mut status, mut current) = match state.last.lock().clone() {
+        Some(last) => (last.status, Some((last.lu, last.checked))),
+        None => (vec![true; state.inequalities.len()], None),
+    };
 
     let n = csc.nrows();
     for _iter in 0..options.max_iter {
         cancel.check()?;
 
         // Factorize the current status's system (reused when warm-started).
-        let lu = match lu_current.take() {
-            Some(f) => f,
-            None => Arc::new(factorize_status(csc, &state.inequalities, &status)?),
+        let (lu, mut checked) = match current.take() {
+            Some(reused) => reused,
+            None => (
+                Arc::new(factorize_status(csc, &state.inequalities, &status)?),
+                false,
+            ),
         };
 
         // Solve with g zeroed at the inactive constraint rows (λ_r = 0).
@@ -410,9 +432,18 @@ fn solve_refactorize(
 
         if !update_status(&state.inequalities, &mut status, &x, b_full, options.tol) {
             zero_released(&state.inequalities, &status, &mut x);
+            if options.check_singular && !checked {
+                let (col_ptr, row_idx, vals) = status_system(csc, &state.inequalities, &status);
+                unknowns.check(&col_ptr, &row_idx, &vals, &*lu)?;
+                checked = true;
+            }
             // Converged: remember the status + factors for the next warm start.
             if options.cache {
-                *state.last.lock() = Some((status, lu));
+                *state.last.lock() = Some(Converged {
+                    status,
+                    lu,
+                    checked,
+                });
             }
             debug_assert_eq!(x.len(), n);
             return Ok(x);
@@ -713,11 +744,7 @@ fn build_state(matrix: &Matrix) -> Result<ActiveSetState> {
 pub(crate) static FACTORIZE_CALLS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
-/// Factorize the system of one status: the base saddle-point with, for every
-/// **inactive** inequality, its constraint row replaced by its release pivot on
-/// the multiplier DOF (`d_r·λ_r = 0`). The `Cᵀ` column needs no clearing —
-/// `λ_r = 0` zeroes its contribution, and the pivot `d_r`, of the size of the
-/// column, keeps the solve from leaving round-off there.
+/// Factorize the system of one status (see [`status_system`]).
 fn factorize_status(
     csc: &nalgebra_sparse::CscMatrix<f64>,
     inequalities: &[Inequality],
@@ -725,6 +752,20 @@ fn factorize_status(
 ) -> Result<SparseLu> {
     #[cfg(test)]
     FACTORIZE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (col_ptr, row_idx, vals) = status_system(csc, inequalities, status);
+    factorize_csc_arrays(csc.nrows(), &col_ptr, &row_idx, &vals)
+}
+
+/// The system of one status, as CSC arrays: the base saddle-point with, for every
+/// **inactive** inequality, its constraint row replaced by its release pivot on
+/// the multiplier DOF (`d_r·λ_r = 0`). The `Cᵀ` column needs no clearing —
+/// `λ_r = 0` zeroes its contribution, and the pivot `d_r`, of the size of the
+/// column, keeps the solve from leaving round-off there.
+fn status_system(
+    csc: &nalgebra_sparse::CscMatrix<f64>,
+    inequalities: &[Inequality],
+    status: &[bool],
+) -> (Vec<usize>, Vec<usize>, Vec<f64>) {
     let n = csc.nrows();
     // Rows to blank: the constraint rows of the inactive inequalities — and,
     // for each, the release pivot that replaces that row.
@@ -797,7 +838,7 @@ fn factorize_status(
             ins += 1;
         }
     }
-    factorize_csc_arrays(n, &col_ptr, &row_idx, &vals)
+    (col_ptr, row_idx, vals)
 }
 
 // ─── Unit tests ────────────────────────────────────────────────────────────

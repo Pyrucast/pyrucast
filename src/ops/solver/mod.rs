@@ -77,6 +77,7 @@ mod lu;
 pub mod methods;
 mod relations;
 mod scaling;
+mod singular;
 mod unilateral;
 
 pub(crate) use eigen::real_support_zone;
@@ -160,7 +161,8 @@ impl crate::named::Named for RelationMethod {
 
 /// Options for [`solve_with_options`]. The defaults are those of the Python
 /// face: `method="lu"`, `relations="lagrange"`, `active_set="schur"`,
-/// `cache=True`, `max_iter=100`, `tol=1e-10`, `verbosity="silent"`.
+/// `cache=True`, `max_iter=100`, `tol=1e-10`, `check_singular=False`,
+/// `verbosity="silent"`.
 ///
 /// ```
 /// # use pyrucast::ops::solver::{ActiveSetMethod, RelationMethod, SolveMethod, SolveOptions};
@@ -168,7 +170,7 @@ impl crate::named::Named for RelationMethod {
 /// assert_eq!(d.method, SolveMethod::Lu);
 /// assert_eq!(d.relations, RelationMethod::Lagrange);
 /// assert_eq!(d.active_set, ActiveSetMethod::SchurComplement);
-/// assert!(d.cache && d.max_iter == 100 && d.tol == 1e-10);
+/// assert!(d.cache && d.max_iter == 100 && d.tol == 1e-10 && !d.check_singular);
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct SolveOptions {
@@ -193,6 +195,12 @@ pub struct SolveOptions {
     /// on the gap (activation), in the units of the reaction and of the
     /// relation.
     pub tol: f64,
+    /// Refuse a matrix that is singular to rounding — a part nothing holds —
+    /// with an error naming an unknown left free, instead of returning the
+    /// finite and absurdly large solution such a matrix can give. Costs a few
+    /// solves per factorization, nothing when a checked one is reused. With
+    /// inequalities, the check bears on the converged status.
+    pub check_singular: bool,
     /// How much the solve says about what it did.
     pub verbosity: Verbosity,
 }
@@ -206,6 +214,7 @@ impl Default for SolveOptions {
             cache: true,
             max_iter: 100,
             tol: 1e-10,
+            check_singular: false,
             verbosity: Verbosity::Silent,
         }
     }
