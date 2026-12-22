@@ -199,7 +199,7 @@ pub struct SolveOptions {
     /// with an error naming an unknown left free, instead of returning the
     /// finite and absurdly large solution such a matrix can give. Costs a few
     /// solves per factorization, nothing when a checked one is reused. With
-    /// inequalities, the check bears on the converged status, which
+    /// inequalities, the check applies to the converged status, which
     /// [`ActiveSetMethod::SchurComplement`] then factorizes, once per status.
     pub check_singular: bool,
     /// How much the solve says about what it did.
