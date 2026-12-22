@@ -95,11 +95,12 @@ mechanics. Complete scripts are in
 
 - **The book**, in French: <https://pyrucast.github.io/pyrucast/>. It covers
   installation, the tutorial, the object model, meshing, fields, physics and
-  development. It is built from `master`, so it can describe features newer
-  than the latest release.
-- **Rust API reference**: <https://docs.rs/pyrucast> for the published
-  versions, <https://pyrucast.github.io/pyrucast/rust/> for `master`, or
-  locally `cargo doc --no-deps --lib --open`.
+  development. It describes the latest release, whose number stands above the
+  table of contents. For `master`, build it locally, as described in
+  [Compilation et tests](https://github.com/Pyrucast/pyrucast/blob/master/book/src/compilation.md#compilation-et-tests-étape-par-étape).
+- **Rust API reference**: <https://docs.rs/pyrucast> for every published
+  version, <https://pyrucast.github.io/pyrucast/rust/> for the latest. For
+  `master`, build it locally: `cargo doc --no-deps --lib --open`.
 - **In Python**: `help(pyrucast.mesh.line)`. The wheel ships a type stub, so
   editors show signatures and docstrings.
 
