@@ -139,7 +139,8 @@ struct ReducedInequalities {
     /// The matrix column of each inequality's `lambda`: where its `λ` is
     /// returned.
     lambda_cols: Vec<usize>,
-    /// The unknown of each column of `saddle`.
+    /// The node and the variable of each column of `saddle`, to name one in the
+    /// error of [`SolveOptions::check_singular`].
     keys: Vec<DofKey>,
     /// The loop over `saddle`, with its warm start.
     set: ActiveSet,
@@ -147,9 +148,8 @@ struct ReducedInequalities {
 
 impl Condensation {
     /// Whether this condensation is what `options` ask for: its reduced system
-    /// factorized as they ask. Kept
-    /// inequalities make it a saddle-point, which the active-set loop
-    /// factorizes by LU whatever is asked, and checks itself.
+    /// factorized as they ask. Kept inequalities make it a saddle-point, which
+    /// the active-set loop factorizes by LU whatever is asked, and checks itself.
     fn answers(&self, options: &SolveOptions) -> bool {
         match &self.reduced {
             Reduced::Plain(factored) => factored.answers(options),

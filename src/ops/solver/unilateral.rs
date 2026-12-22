@@ -434,7 +434,8 @@ fn solve_refactorize(
         if !update_status(&state.inequalities, &mut status, &x, b_full, options.tol) {
             zero_released(&state.inequalities, &status, &mut x);
             if options.check_singular && !checked {
-                check_status(csc, &state.inequalities, &status, &lu, unknowns)?;
+                let (col_ptr, row_idx, vals) = status_system(csc, &state.inequalities, &status);
+                unknowns.check(&col_ptr, &row_idx, &vals, &*lu)?;
                 checked = true;
             }
             // Converged: remember the status + factors for the next warm start.
@@ -537,8 +538,9 @@ fn solve_schur(
             zero_released(&state.inequalities, &status, &mut x);
             let mut checked = cache.checked && cache.warm.as_ref() == Some(&status);
             if options.check_singular && !checked {
-                let lu = factorize_status(csc, &state.inequalities, &status)?;
-                check_status(csc, &state.inequalities, &status, &lu, unknowns)?;
+                let (col_ptr, row_idx, vals) = status_system(csc, &state.inequalities, &status);
+                let lu = factorize_csc_arrays(n, &col_ptr, &row_idx, &vals)?;
+                unknowns.check(&col_ptr, &row_idx, &vals, &lu)?;
                 checked = true;
             }
             if options.cache {
@@ -767,18 +769,6 @@ fn factorize_status(
     FACTORIZE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (col_ptr, row_idx, vals) = status_system(csc, inequalities, status);
     factorize_csc_arrays(csc.nrows(), &col_ptr, &row_idx, &vals)
-}
-
-/// Refuse a status whose system, factorized as `lu`, is singular to rounding.
-fn check_status(
-    csc: &nalgebra_sparse::CscMatrix<f64>,
-    inequalities: &[Inequality],
-    status: &[bool],
-    lu: &SparseLu,
-    unknowns: &Unknowns,
-) -> Result<()> {
-    let (col_ptr, row_idx, vals) = status_system(csc, inequalities, status);
-    unknowns.check(&col_ptr, &row_idx, &vals, lu)
 }
 
 /// The system of one status, as CSC arrays: the base saddle-point with, for every
