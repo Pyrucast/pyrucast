@@ -1,6 +1,8 @@
 """Contact, load control, adaptive steps, coupling passes and hooks of the
 step-by-step (``pyrucast.stepping``), each against a closed-form answer."""
 
+import itertools
+
 import pyrucast as pc
 import pytest
 
@@ -255,12 +257,9 @@ def test_coupling_passes_settle_on_the_one_pass_answer():
     assert answers[1] == pytest.approx(answers[0], rel=1e-12)
 
 
-@pytest.mark.parametrize("scheme", ["nonlinear", "linear", "dupont"])
-def test_the_lu_takes_over_from_whichever_solve_is_refused(scheme, monkeypatch):
-    """A strip heated from its left edge and pulled under indirect control.
-    Every solve goes to ``ldlt``. When one of them is refused, whichever it is,
-    the LU does it again and does the later ones of the same physics, the other
-    physics stays on ``ldlt``, and the results are the same."""
+def _heated_and_pulled_strip(scheme):
+    """A strip heated from its left edge and pulled under indirect control, in
+    three steps: every place of the stepping that solves is gone through."""
     _mesh, fes, node = _strip()
     conduction = pc.model.heat_conduction(fes)
     solid = pc.model.elasticity(fes, "plane_stress")
@@ -276,7 +275,26 @@ def test_the_lu_takes_over_from_whichever_solve_is_refused(scheme, monkeypatch):
         | _fix(solid, bottom, "u_y")[0]
     )
     constants = {"k": 1.0, "rho": 1.0, "cp": 1.0, "E": E, "nu": NU, "alpha": 1e-5}
-    materials = pc.element_field.material_field(model, list(constants.items()))
+    data = {
+        "model": model,
+        "times": [0.0, 1.0, 2.0, 3.0],
+        "materials": pc.element_field.material_field(model, list(constants.items())),
+        "loads": _value(hot_support, "imposed", 50.0),
+        "heat_scheme": scheme,
+        "indirect_control": {
+            "load": _edge_traction(right, "f_x", H),
+            "increment": 1e-3,
+        },
+    }
+    return node, data
+
+
+@pytest.mark.parametrize("scheme", ["nonlinear", "linear", "dupont"])
+def test_the_lu_takes_over_from_whichever_solve_is_refused(scheme, monkeypatch):
+    """Every solve goes to ``ldlt``. When one of them is refused, whichever it
+    is, the LU does it again and does the later ones of the same physics, the
+    other physics stays on ``ldlt``, and the results are the same."""
+    node, data = _heated_and_pulled_strip(scheme)
     solve, asked, refused = pc.solver.solve, [], None
 
     def refusing(matrix, rhs, method="lu"):
@@ -287,17 +305,6 @@ def test_the_lu_takes_over_from_whichever_solve_is_refused(scheme, monkeypatch):
 
     def run():
         asked.clear()
-        data = {
-            "model": model,
-            "times": [0.0, 1.0, 2.0, 3.0],
-            "materials": materials,
-            "loads": _value(hot_support, "imposed", 50.0),
-            "heat_scheme": scheme,
-            "indirect_control": {
-                "load": _edge_traction(right, "f_x", H),
-                "increment": 1e-3,
-            },
-        }
         pc.stepping.step_by_step(data)
         last = data["results"][-1]
         return [
@@ -316,6 +323,40 @@ def test_the_lu_takes_over_from_whichever_solve_is_refused(scheme, monkeypatch):
         for is_heat, method in asked[refused + 1 :]:
             assert method == ("lu" if is_heat == heat else "ldlt")
         assert len(asked) == len(usual) + 1
+
+
+@pytest.mark.parametrize("scheme", ["nonlinear", "linear", "dupont"])
+def test_each_solve_goes_by_the_symmetry_of_its_matrix(scheme, monkeypatch):
+    """In the second step, the tangents carry one coefficient without its
+    mirror, as those of a law without symmetry do: that step goes to the LU, in
+    both physics, and the steps before and after it to ``ldlt``."""
+    node, data = _heated_and_pulled_strip(scheme)
+    row, column = (pc.mesh.poi1_from_nodes([node(i, 1)]) for i in (1, 2))
+    solve, tangent, steps = pc.solver.solve, pc.matrix.tangent, []
+    asked = {"q": [], "f_x": []}
+
+    def lopsided(model, *state, **options):
+        k = tangent(model, *state, **options)
+        if len(steps) != 1:
+            return k
+        dual, primal = ("q", "T") if "thermal" in k.physics() else ("f_x", "u_x")
+        one_way = pc.Matrix.block(row, column, [dual], [primal])
+        one_way[0].add_entry(node(1, 1), dual, node(2, 1), primal, 1e-3)
+        one_way.assemble()
+        return k + one_way
+
+    def recording(matrix, rhs, method="lu"):
+        for dual in asked.keys() & set(rhs.components()):
+            asked[dual].append((matrix.symmetric, method))
+        return solve(matrix, rhs, method=method)
+
+    monkeypatch.setattr(pc.matrix, "tangent", lopsided)
+    monkeypatch.setattr(pc.solver, "solve", recording)
+    data |= {"tangent": True, "hooks": {"after_step": lambda _, s: steps.append(s)}}
+    pc.stepping.step_by_step(data)
+    for solves in asked.values():
+        in_turn = [choice for choice, _ in itertools.groupby(solves)]
+        assert in_turn == [(True, "ldlt"), (False, "lu"), (True, "ldlt")]
 
 
 @pytest.mark.parametrize(
