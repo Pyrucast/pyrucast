@@ -117,15 +117,40 @@ Trois factorisations sont offertes par `method` :
 | `"ldlt"` | symétrique, avec ou sans multiplicateurs | un triangle et une diagonale |
 | `"cholesky"` | symétrique définie positive, donc sans multiplicateur | un triangle |
 
-`"ldlt"` prend le système des multiplicateurs tel quel. Un multiplicateur a un
-zéro sur la diagonale : on ne peut pas l'éliminer en premier. Il est donc placé
-juste après la dernière des inconnues qu'il lie, dont l'élimination lui a donné
-une diagonale non nulle. Les pivots sont ensuite cherchés à l'intérieur de
-chaque bloc de colonnes factorisées ensemble, et non dans toute la matrice comme
-le fait la LU. Chaque factorisation est donc essayée sur un système dont on
-connaît la solution : si elle la manque, `solve` lève une erreur au lieu de
-rendre un résultat faux. Les relations doivent être indépendantes : deux relations qui
-disent la même chose rendent la matrice singulière, quelle que soit la méthode.
+`"ldlt"` garde le système des multiplicateurs. Deux difficultés l'attendent, et
+un même remède les lève. Un multiplicateur a un zéro sur la diagonale : on ne
+peut pas l'éliminer en premier. Et une pièce que seules ses relations tiennent
+est libre de bouger tant qu'aucune n'est entrée dans le calcul : on ne peut pas
+non plus l'éliminer avant elles. Chaque relation \\( C\\,u = g \\) commence donc par
+raidir les inconnues qu'elle lie :
+
+\\[
+\begin{bmatrix} K & C^{\mathsf T} \\\\ C & 0 \end{bmatrix}
+\begin{bmatrix} u \\\\ \lambda \end{bmatrix} =
+\begin{bmatrix} f \\\\ g \end{bmatrix}
+\quad\longrightarrow\quad
+\begin{bmatrix} K + \gamma\\,C^{\mathsf T} C & C^{\mathsf T} \\\\ C & 0 \end{bmatrix}
+\begin{bmatrix} u \\\\ \lambda \end{bmatrix} =
+\begin{bmatrix} f + \gamma\\,C^{\mathsf T} g \\\\ g \end{bmatrix}
+\\]
+
+La solution est la même, puisque \\( C\\,u = g \\) : on ajoute la même chose des deux
+côtés. Mais la structure raidie tient toute seule, et chaque multiplicateur peut
+être éliminé juste après la dernière inconnue qu'il lie, dont l'élimination lui
+a donné une diagonale. La raideur \\( \gamma \\) de chaque relation est choisie pour
+qu'elle fasse au plus doubler une diagonale. C'est la méthode des *doubles
+multiplicateurs de Lagrange* : chaque multiplicateur y est coupé en deux
+moitiés, et la première, éliminée avant les inconnues de la relation, laisse
+exactement ce terme.
+
+Les pivots sont ensuite cherchés à l'intérieur de chaque bloc de colonnes
+factorisées ensemble, et non dans toute la matrice comme le fait la LU. Chaque
+factorisation est donc essayée sur un système dont on connaît la solution : si
+elle la manque, `solve` lève une erreur au lieu de rendre un résultat faux. Les
+relations doivent être indépendantes : deux relations qui disent la même chose
+rendent la matrice singulière, quelle que soit la méthode. Une relation raidit
+toutes ses inconnues d'un coup : si elle en lie des milliers, le facteur les
+couple toutes entre elles, comme le ferait `relations="eliminate"`.
 
 `method` ne s'applique qu'aux factorisations directes : la boucle de
 l'ensemble actif factorise en LU quoi qu'on demande, parce que le système d'un
@@ -399,9 +424,9 @@ Premier levier, donc : quand le système éliminé est symétrique défini posit
 par cinq et le temps par huit.
 
 Quand on garde les multiplicateurs, `method="ldlt"` fait presque aussi bien sans
-rien éliminer : sur le cube de 31 k inconnues, le pic passe de 1019 Mo en LU à
-278 Mo, et le temps de 7,2 s à 1,5 s (Cholesky après élimination, mesuré de la
-même façon : 283 Mo et 1,3 s).
+rien éliminer : sur le cube de 31 k inconnues, le pic passe de 1035 Mo en LU à
+294 Mo, et le temps de 7,4 s à 1,6 s (Cholesky après élimination, mesuré de la
+même façon : 306 Mo et 1,3 s).
 
 Un cube est le pire cas du remplissage. Une pièce mince ou élancée s'en tient
 bien en dessous, à nombre de DDL égal.

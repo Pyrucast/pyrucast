@@ -520,10 +520,11 @@ pub enum SolveMethod {
     /// triangle of factors where the LU stores two, under an ordering made for
     /// symmetric patterns. A system with Lagrange multipliers admits it.
     ///
-    /// Each multiplier is eliminated right after the unknowns it binds, and
-    /// pivots are searched inside a block of columns factorized together, not
-    /// across the whole matrix as the LU does. Each factorization is therefore
-    /// tried on a system of known solution, and refused if it misses it.
+    /// Each relation first stiffens the unknowns it binds: the solution is the
+    /// same, and no part of the structure is left free to move. Pivots are then
+    /// searched inside a block of columns factorized together, not across the
+    /// whole matrix as the LU does. Each factorization is therefore tried on a
+    /// system of known solution, and refused if it misses it.
     Ldlt,
     /// Sparse Cholesky (`L·Lᵀ`). Half the factors of an LU, no pivot search,
     /// AMD ordering instead of COLAMD — but only a **symmetric positive
