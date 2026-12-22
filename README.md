@@ -96,7 +96,8 @@ mechanics. Complete scripts are in
 - **The book**, in French: <https://pyrucast.github.io/pyrucast/>. It covers
   installation, the tutorial, the object model, meshing, fields, physics and
   development. It describes the latest release, whose number stands above the
-  table of contents. For `master`, build it locally: `mdbook build book`.
+  table of contents. For `master`, build it locally, as described in
+  [Compilation et tests](https://github.com/Pyrucast/pyrucast/blob/master/book/src/compilation.md#compilation-et-tests-étape-par-étape).
 - **Rust API reference**: <https://docs.rs/pyrucast> for every published
   version, <https://pyrucast.github.io/pyrucast/rust/> for the latest. For
   `master`, build it locally: `cargo doc --no-deps --lib --open`.
