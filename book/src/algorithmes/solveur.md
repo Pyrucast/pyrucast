@@ -97,10 +97,10 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
                    sur le système réduit [[K̂, Bᵀ], [B, 0]]
           ├── active_set="schur" (défaut)
           │     calcul : une factorisation de la base (le système réduit,
-          │              toutes les inégalités relâchées), LU, LDLᵀ ou
-          │              Cholesky selon method, faite une fois ; à chaque
-          │              statut, une petite matrice dense, une ligne par
-          │              relation active
+          │              toutes les inégalités relâchées), LU, LDLᵀ,
+          │              LDMᵀ ou Cholesky selon method, faite une fois ;
+          │              à chaque statut, une petite matrice dense, une
+          │              ligne par relation active
           │     case   : la condensation : T, Tᵀ, K sans ses contraintes, le
           │              système réduit, et l'état de l'ensemble actif : les
           │              inégalités, la base factorisée, les colonnes déjà
@@ -125,11 +125,12 @@ Quatre factorisations sont offertes par `method` :
 | `"cholesky"` | symétrique définie positive, donc sans multiplicateur | un triangle |
 
 `"ldmt"` sert aux tangentes non symétriques : `L·D·Mᵀ`, où `M` remplace le second
-`L`. Il garde deux triangles comme la LU, mais élimine les inconnues dans l'ordre
-du LDLᵀ, qui remplit beaucoup moins les facteurs. Une matrice assemblée à partir
-de modèles a toujours un terme `(j, i)` en face d'un terme `(i, j)`, même quand
-leurs valeurs diffèrent : c'est tout ce qu'il demande. Le reste de cette section
-vaut pour `"ldlt"` et pour `"ldmt"`.
+`L`. Il garde deux triangles comme la LU, de taille voisine ; ce qu'il économise,
+c'est la mémoire occupée pendant la factorisation
+([mesures](#calculs-plus-gros-que-la-ram)). Une matrice assemblée à partir de
+modèles a toujours un terme `(j, i)` en face d'un terme `(i, j)`, même quand leurs
+valeurs diffèrent : c'est tout ce qu'il demande. Le reste de cette section vaut
+pour `"ldlt"` et pour `"ldmt"`.
 
 `"ldlt"` garde le système des multiplicateurs. Deux difficultés l'attendent, et
 un même remède les lève. Un multiplicateur a un zéro sur la diagonale : on ne
@@ -453,6 +454,8 @@ Quand la tangente n'est pas symétrique, `method="ldmt"` reste loin devant la LU
 474 Mo et 2,9 s sur le même cube. L'écart dépend du maillage. Sur des tangentes
 de Drucker-Prager, le pic passe de 1155 à 697 Mo pour un cube de 29 k inconnues,
 et de 643 à 355 Mo pour une plaque de 34 k ; le temps baisse de 12 % et de 30 %.
+Une fois la résolution finie, les facteurs gardés pèsent à peu près autant : 478 Mo
+contre 416 pour ce cube, 190 contre 221 pour cette plaque.
 
 Un cube est le pire cas du remplissage. Une pièce mince ou élancée s'en tient
 bien en dessous, à nombre de DDL égal.

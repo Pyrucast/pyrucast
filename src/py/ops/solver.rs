@@ -37,12 +37,13 @@ use pyrucast_macros::py_op;
 ///   asks that the system be symmetric, with multipliers or not, and stores one
 ///   triangle of factors where the LU stores two; `"ldmt"` asks only that the
 ///   non-zeros of the system sit symmetrically, as those of an assembled matrix
-///   do, and stores two triangles, smaller than those of the LU; `"cholesky"`
-///   asks that the system be symmetric **and** positive definite — never a system
-///   with multipliers, usually one reduced by elimination. The active-set loop
-///   factorizes the same way. With `"cholesky"`, it needs `active_set="schur"`, a
-///   structure that holds with every inequality released and, if `matrix` carries
-///   equalities, `relations="eliminate"`.
+///   do, and stores two triangles of a size similar to those of the LU, for a
+///   lower peak of memory; `"cholesky"` asks that the system be symmetric **and**
+///   positive definite — never a system with multipliers, usually one reduced by
+///   elimination. The active-set loop factorizes the same way. With
+///   `"cholesky"`, it needs `active_set="schur"`, a structure that holds with
+///   every inequality released and, if `matrix` carries equalities,
+///   `relations="eliminate"`.
 /// - `relations`: how the constraint relations are enforced. `"lagrange"`: by
 ///   their multipliers, the system solved as assembled. `"eliminate"`: each
 ///   equality relation eliminates one unknown and the smaller system left,

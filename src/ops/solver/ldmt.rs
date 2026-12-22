@@ -1,10 +1,10 @@
 //! The sparse `L·D·Mᵀ` of a matrix whose non-zeros sit symmetrically while its
 //! values do not ([`SolveMethod::Ldmt`](super::SolveMethod::Ldmt)).
 //!
-//! It is [`ldlt`](super::ldlt) with a second triangle: `M` takes the place `L`
-//! holds twice in a symmetric factorization. Both have the same non-zeros, so
-//! the care taken of the relations, the order of elimination and the search of the
-//! pivots are the same.
+//! It is [`ldlt`](super::ldlt) with a second triangle: `M` takes the place of
+//! the second `L` of a symmetric factorization. Both have the same non-zeros, so
+//! the care taken with the relations, the order of elimination and the search of
+//! the pivots are the same.
 //!
 //! faer has no such factorization. This one takes from it what the two have in
 //! common, the place of the non-zeros and the dense kernels, and follows the
