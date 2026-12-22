@@ -461,7 +461,8 @@ fn sort_abscissas(abscissas: Vec<Vec<f64>>, out_of_range: OutOfRange) -> Result<
         if Cloud::new(&flat, &default_abscissa_types(dims)).is_flat() {
             return Err(PyrucastError::Message(format!(
                 "SubEvolution: the {} sample(s) of this table of {dims} variables are aligned, \
-                 or in one plane — add samples off it, or tabulate fewer variables",
+                 or in one plane — add samples outside that line or plane, or tabulate \
+                 fewer variables",
                 order.len()
             )));
         }
@@ -3148,7 +3149,7 @@ mod tests {
         }
     }
 
-    /// Samples of three variables in no arrangement, in units far apart.
+    /// Scattered samples of three variables, in units far apart.
     fn scattered() -> Vec<[f64; 3]> {
         let mut samples = Vec::new();
         for i in 0..40 {
@@ -3261,6 +3262,31 @@ mod tests {
             let v = t.interpolate_scalar(&at, None).unwrap();
             assert!((v - (x[0] + x[1].powi(3))).abs() < 1e-9, "{x:?}: {v}");
         }
+    }
+
+    /// Samples a millionth away from a plane: `a` and `b` take the same values, so
+    /// that their names settle whether rounding tells the table from a flat one.
+    #[test]
+    fn a_table_that_its_names_make_flat_is_refused() {
+        let read = |names: [&str; 3]| {
+            let samples = vec![
+                ([0.0, 0.0, 0.0], 0.0),
+                ([1.0, 1.0, 1.0], 1.0),
+                ([0.0, 1.0, 0.5000005], 2.0),
+                ([1.0, 0.0, 0.5000005], 3.0),
+                ([0.0, 0.5, 0.25], 4.0),
+                ([0.5, 0.0, 0.25000125], 5.0),
+            ];
+            SubEvolution::from_scalars(samples, OutOfRange::Error)
+                .unwrap()
+                .with_abscissa_types(names.map(String::from).to_vec())
+                .unwrap()
+                .interpolate_scalar(&[("a", 0.5), ("b", 0.5), ("c", 0.5)], None)
+        };
+        // Halfway between the first two samples.
+        assert!((read(["a", "b", "c"]).unwrap() - 0.5).abs() < 1e-9);
+        let message = read(["b", "a", "c"]).unwrap_err().to_string();
+        assert!(message.contains("too close"), "{message}");
     }
 
     /// Off a grid the domain is the triangle (0, 0), (2, 0), (0, 1): the policy

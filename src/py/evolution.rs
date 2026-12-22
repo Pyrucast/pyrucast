@@ -105,11 +105,11 @@ impl PySubEvolution {
     ///   a curve, a tuple of floats for a table of several variables
     ///   (`((T, phi), value)`). On a full grid — every combination of the values
     ///   of each variable — the interpolation is multilinear. Any other samples,
-    ///   in no arrangement, are joined into triangles (tetrahedra for three
+    ///   whatever their arrangement, are joined into triangles (tetrahedra for three
     ///   variables) and the interpolation is linear in each; they must not be
     ///   aligned, and those too close or too nearly aligned for rounding to
     ///   tell apart are refused when the table is read. The order of the
-    ///   samples does not matter, nor that of the variables once they are
+    ///   samples does not matter, nor does that of the variables once they are
     ///   named. The values are all floats, all `SubNodeField`s or all
     ///   `SubElementField`s on one support; fields are **shared**, not copied:
     ///   a field changed afterwards changes the table (`field * 1.0` freezes a

@@ -164,9 +164,9 @@ interpolée linéairement entre les trois sommets du triangle qui le contient. E
 1. Le point est dans le triangle de sommets `(20, 0)`, `(20, 1)` et
    `(500, 0,5)`, de valeurs 300, 450 et 260.
 2. Chaque sommet reçoit un poids. Les trois poids ont pour somme 1, et
-   retrouvent le point demandé : `T = 300` et `φ = 0,4`. Ce sont ici 0,308,
-   0,108 et 0,583.
-3. Le résultat est `0,308 × 300 + 0,108 × 450 + 0,583 × 260 ≈ 292,9`.
+   retrouvent le point demandé : `T = 300` et `φ = 0,4`. Ce sont ici
+   0,30833, 0,10833 et 0,58333.
+3. Le résultat est `0,30833 × 300 + 0,10833 × 450 + 0,58333 × 260 ≈ 292,9`.
 
 Avec les sommets `(T_k, φ_k)`, leurs valeurs `f_k` et leurs poids `w_k` :
 
@@ -368,10 +368,10 @@ tampon neuf, chaque échantillon lu à son tour.
 échantillons en triangles, tétraèdres ou leur équivalent à quatre variables,
 par un seul algorithme. Il part d'un premier simplexe et trouve les autres en
 traversant ses faces, vague après vague : les simplexes d'une vague sont traités
-en parallèle, puis numérotés dans l'ordre. La lecture va ensuite de simplexe en
-voisin jusqu'à celui qui contient le point, sans allocation. Les simplexes sont
-construits au début de chaque appel, une fois par loi, et servent à toutes les
-zones du champ ; ni la courbe ni l'archive ne les gardent.
+en parallèle, puis numérotés dans l'ordre. La lecture va ensuite d'un
+simplexe à son voisin, jusqu'à celui qui contient le point, sans allocation. Les
+simplexes sont construits au début de chaque appel, une fois par loi, et servent
+à toutes les zones du champ ; ni la courbe ni l'archive ne les gardent.
 
 **Appliquer à un champ.** Quelles composantes chaque loi lit et quelle
 politique elle applique se décident une fois, avant de parcourir le champ. Les
