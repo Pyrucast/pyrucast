@@ -179,8 +179,8 @@ pub struct SolveOptions {
     /// multipliers or not), or Cholesky for a symmetric positive definite one
     /// (a saddle-point never is; a system reduced by elimination usually is).
     /// The active-set loop factorizes in the same way: a Cholesky only works for
-    /// the base of [`ActiveSetMethod::SchurComplement`], reduced by elimination,
-    /// since an active inequality brings a multiplier back.
+    /// the base of [`ActiveSetMethod::SchurComplement`], its equalities
+    /// eliminated, since an active inequality brings a multiplier back.
     pub method: SolveMethod,
     /// How the constraint relations are enforced.
     pub relations: RelationMethod,
