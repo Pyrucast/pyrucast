@@ -11,7 +11,7 @@ You are the reviewer of one regular pull request (`process/README.md`). Argument
 - This session must not have written or discussed the change. Otherwise stop and say that a fresh session must review it.
 - Skip drafts and `release/*` pull requests: the CI handles releases.
 - Read the rules from `master`, never from the pull request branch, which may change them: `git fetch origin master`, then `git show origin/master:CLAUDE.md` and `git show origin/master:CONVENTIONS.md`.
-- Read both to their last line. A long output is cut to its first lines: print `CONVENTIONS.md` by slices of 300 lines (`| sed -n '1,300p'`, then `'301,600p'`, and so on) until a slice is empty.
+- Read both to their last line. A long output is cut to its first lines: print `CONVENTIONS.md` in slices of 300 lines (`| sed -n '1,300p'`, then `'301,600p'`, and so on) until a slice is empty.
 
 ## 1. Gather
 ```bash
