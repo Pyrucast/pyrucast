@@ -37,7 +37,7 @@ A pull request that changes `CLAUDE.md`, `CONVENTIONS.md`, `.github/`, `script/`
 Post exactly one comment per round, `gh pr comment N --body-file <file>`, starting with `Review round K:`. K counts this reviewer's earlier `Review round` comments, plus one. GitHub forbids approving or requesting changes on a pull request from one's own account, hence comments.
 
 - **Changes requested**: one numbered list, each item `file:line`, the problem, the expected fix. Nothing left for a later round.
-- **Round 3 would be needed**: comment that the pull request goes to the maintainer, and stop.
+- **Disagreement** (the developer disputes an item and you maintain it): comment that the pull request goes to the maintainer, and stop. The number of rounds is not limited.
 - **Accepted**:
   - author is the maintainer (`gh variable get MAINTAINER`), or the maintainer has approved the current head on GitHub: merge.
   - otherwise: comment `accepted, waiting for the maintainer's approval`, and stop. The maintainer approves on GitHub, then starts a review again, which merges.

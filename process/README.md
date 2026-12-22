@@ -12,7 +12,7 @@ Nothing enters `master` without a pull request and a green CI.
 
 1. The **developer** opens a pull request linked to an issue, with the code, the tests and the documentation together. For a small fix, two lines of description replace the issue.
 2. The CI checks it. If it is red, the **developer** fixes it; nobody reviews before it is green.
-3. The **reviewer** accepts it, or sends back one list of changes. After two round trips without agreement, the **maintainer** decides.
+3. The **reviewer** accepts it, or sends back one list of changes. There are as many rounds as needed. If the **developer** and the **reviewer** disagree, the **maintainer** decides.
 4. Once accepted, the **reviewer** merges it on GitHub. If it does not come from the maintainer, the **maintainer** approves it first.
 
 ## Release pull request
