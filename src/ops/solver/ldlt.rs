@@ -114,7 +114,7 @@ impl SolveCore<f64> for SparseLdlt {
     fn solve_in_place_with_conj(&self, conj: Conj, mut x: MatMut<'_, f64>) {
         for mut b in x.as_mut().col_iter_mut() {
             for relation in &self.relations {
-                let along = relation.stiffness.unwrap_or(0.0) * b[relation.multiplier];
+                let along = relation.stiffness * b[relation.multiplier];
                 for &(i, c) in &relation.terms {
                     b[i] += along * c;
                 }
@@ -149,10 +149,9 @@ struct Relation {
     /// `(unknown, coefficient)`, by unknown, those without stiffness included.
     terms: Vec<(usize, f64)>,
     /// `γ`, the stiffness the relation gives the unknowns it binds: see
-    /// [`relations`] and [`stiffened`]. `None` if it gives none and is eliminated
-    /// last: it binds the multiplier of another relation, as an imposed reaction
-    /// does, or no unknown at all.
-    stiffness: Option<f64>,
+    /// [`relations`] and [`stiffened`]. Zero if it binds the multiplier of another
+    /// relation, as an imposed reaction does.
+    stiffness: f64,
 }
 
 /// The relations of `a`, whose multipliers are named by the caller: an unknown
@@ -199,25 +198,23 @@ fn relations(a: SparseColMatRef<'_, usize, f64>, multipliers: &[usize]) -> Vec<R
             .filter(|&(_, &c)| c != 0.0)
             .map(|(i, &c)| (i, c))
             .collect();
-        // Its own diagonal, the compliance of a support, is not another's.
-        let mut others = terms.iter().filter(|&&(i, _)| i != multiplier).peekable();
-        let stiffens = others.peek().is_some() && others.all(|&(i, _)| !is_multiplier[i]);
-        if stiffens {
-            for &(i, _) in &terms {
-                bound_by[i] += 1.0;
-            }
+        for &(i, _) in &terms {
+            bound_by[i] += 1.0;
         }
         relations.push(Relation {
             multiplier,
             terms,
-            stiffness: stiffens.then_some(0.5),
+            stiffness: 0.0,
         });
     }
     for relation in &mut relations {
-        if let Some(half) = &mut relation.stiffness {
-            *half /= (relation.terms.iter())
-                .map(|&(i, c)| bound_by[i] * c * c / diagonal[i])
-                .sum::<f64>();
+        let size: f64 = (relation.terms.iter())
+            .map(|&(i, c)| bound_by[i] * c * c / diagonal[i])
+            .sum();
+        // Its own diagonal, the compliance of a support, is not another's.
+        let mut others = (relation.terms.iter()).filter(|&&(i, _)| i != relation.multiplier);
+        if size > 0.0 && others.all(|&(i, _)| !is_multiplier[i]) {
+            relation.stiffness = 0.5 / size;
         }
     }
     relations
@@ -244,10 +241,8 @@ fn stiffened(
     // unknown on, and the factor that multiplies them.
     let mut bound_by = vec![Vec::new(); n];
     for relation in relations {
-        if let Some(stiffness) = relation.stiffness {
-            for (k, &(i, c)) in relation.terms.iter().enumerate() {
-                bound_by[i].push((&relation.terms[k..], stiffness * c));
-            }
+        for (k, &(i, c)) in relation.terms.iter().enumerate() {
+            bound_by[i].push((&relation.terms[k..], relation.stiffness * c));
         }
     }
     let mut col_ptr = Vec::with_capacity(n + 1);
@@ -282,9 +277,8 @@ fn stiffened(
 /// It is the approximate minimum degree order, which keeps the factor small,
 /// with one change: a multiplier comes right after the last unknown it binds,
 /// whose elimination leaves it a diagonal. Left alone, it has so few neighbours
-/// that it would come first, on its zero. The relations without a stiffness come
-/// after everything else, those that bind no unknown at the very end: they wait
-/// for the multipliers they bind.
+/// that it would come first, on its zero. A relation that binds another
+/// multiplier waits for it, after everything else.
 fn elimination_order(
     pattern: SymbolicSparseColMatRef<'_, usize>,
     relations: &[Relation],
@@ -299,29 +293,17 @@ fn elimination_order(
         Default::default(),
         MemStack::new(&mut MemBuffer::try_new(scratch)?),
     )?;
-    let mut is_multiplier = vec![false; n];
+    // An unknown keeps its rank, a multiplier follows the last unknown it binds.
+    let mut place: Vec<(usize, bool)> = rank.iter().map(|&r| (r, false)).collect();
     for relation in relations {
-        is_multiplier[relation.multiplier] = true;
+        let bound = (relation.terms.iter()).filter(|&&(i, _)| i != relation.multiplier);
+        let last = match bound.map(|&(i, _)| rank[i]).max() {
+            Some(last) if relation.stiffness > 0.0 => last,
+            _ => n,
+        };
+        place[relation.multiplier] = (last, true);
     }
-    let mut followers = vec![Vec::new(); n];
-    let (mut late, mut last) = (Vec::new(), Vec::new());
-    for relation in relations {
-        let unknowns = relation.terms.iter().filter(|&&(i, _)| !is_multiplier[i]);
-        match (unknowns.map(|&(i, _)| rank[i]).max(), relation.stiffness) {
-            (Some(r), Some(_)) => followers[r].push(relation.multiplier),
-            (Some(_), None) => late.push(relation.multiplier),
-            (None, _) => last.push(relation.multiplier),
-        }
-    }
-    let minimum_degree = std::mem::take(&mut order);
-    for (&j, followers) in std::iter::zip(&minimum_degree, &followers) {
-        if !is_multiplier[j] {
-            order.push(j);
-            order.extend(followers);
-        }
-    }
-    order.extend(late);
-    order.extend(last);
+    order.sort_by_key(|&j| place[j]);
     for (r, &j) in order.iter().enumerate() {
         rank[j] = r;
     }
