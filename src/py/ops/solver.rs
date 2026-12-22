@@ -54,7 +54,8 @@ use pyrucast_macros::py_op;
 ///   and store what this one computes. The store is cleared when the matrix
 ///   changes. A matrix keeps one of them at a time, and a factorization serves
 ///   the `method` it was made with only: another `relations` or `method`
-///   computes afresh and replaces it. `False` neither reads nor fills it.
+///   computes afresh and replaces it, and so does asking for `check_singular`
+///   after a solve without it. `False` neither reads nor fills it.
 /// - `max_iter`: the bound of the active-set loop, in status changes.
 /// - `tol`: the sign tolerance of the active-set loop, on the multiplier and on
 ///   the gap.
