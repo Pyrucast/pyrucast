@@ -441,14 +441,21 @@ Le book est publié sur **GitHub Pages** à l'adresse
 sous <https://pyrucast.github.io/pyrucast/rust/>.
 
 La publication est automatisée par un workflow **GitHub Actions**
-(`.github/workflows/pages.yml`) : à chaque push sur `master` qui touche au
-book ou aux sources Rust, le workflow dessine les figures des fiches d'éléments
-(`python script/elements_figures.py`), build le book (`mdbook build book`) **et**
+(`.github/workflows/pages.yml`), que la publication d'une version lance en
+dernier. Le site décrit donc la version que `pip install pyrucast` installe, et
+un push sur `master` ne le change pas : qui compile la version en développement
+construit aussi son livre, avec les commandes
+[ci-dessus](#compilation-et-tests-étape-par-étape). Le numéro de version est
+écrit en tête du sommaire, sur toutes les pages ; il est lu dans `Cargo.toml`.
+
+Le workflow part du tag de la version : il dessine les figures des fiches
+d'éléments (`python script/elements_figures.py`), build le book (`mdbook build book`) **et**
 la doc Rust (`cargo doc --no-deps --lib`), assemble un site combiné — le book à
 la racine, la rustdoc sous `rust/` — et le déploie directement sur GitHub Pages
 via `actions/deploy-pages` (pas de branche `pages`, pas de token à gérer : le
 déploiement utilise les permissions natives du workflow). Il peut aussi être
-déclenché à la main (*workflow_dispatch*) depuis l'onglet *Actions*.
+déclenché à la main (*workflow_dispatch*) depuis l'onglet *Actions*, en donnant
+le tag à publier, par exemple `v0.19.0`.
 
 Prérequis à configurer une fois côté GitHub (interface web) :
 

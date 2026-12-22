@@ -8,6 +8,13 @@
 > est le bienvenu : une issue pour signaler un problème ou proposer une
 > évolution, une pull request pour proposer une modification.
 
+> 🏷️ **Version.** Le numéro écrit en tête du sommaire est celui de la version de
+> pyrucast que ce livre décrit ; `pyrucast.__version__` donne celui de votre
+> installation. Le site en ligne décrit la dernière version publiée. Si vous
+> compilez pyrucast depuis les sources, construisez aussi le livre :
+> les commandes sont dans
+> [Compilation et tests](compilation.md#compilation-et-tests-étape-par-étape).
+
 > 📖 **Référence API Rust (rustdoc).** Cette documentation couvre les principes,
 > l'architecture et les exemples ; la référence par item (signatures, types,
 > modules) est générée par rustdoc et publiée à côté de ce book :

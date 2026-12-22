@@ -1018,7 +1018,8 @@ def check_reference():
     And what nothing else reports: mdBook *skips* a preprocessor whose
     `supports` call fails — a `python` that is a Python 2, say — and builds
     the book with its directives left as text, exit code 0. So the built
-    pages are read back: each one holds the entries of its module."""
+    pages are read back: each one holds the entries of its module, and the
+    table of contents the version of pyrucast."""
     erreurs = book_pyapi.audit(ROOT)
     api = book_pyapi.load_api(ROOT)
     layout = book_pyapi.read_layout(book_pyapi.pages_on_disk(ROOT))
@@ -1038,6 +1039,15 @@ def check_reference():
                     "book` skipped the `pyapi` preprocessor (is `python` a "
                     "Python 3?) or the book is stale"
                 )
+    sommaire = BOOK_HTML / "toc.html"
+    version = book_pyapi.version_title()
+    if not sommaire.exists() or f">{version}<" not in sommaire.read_text(
+        encoding="utf-8"
+    ):
+        erreurs.append(
+            f"toc.html: the built table of contents lacks `{version}` — run "
+            "`mdbook build book`"
+        )
     return erreurs
 
 
