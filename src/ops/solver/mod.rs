@@ -178,7 +178,7 @@ pub struct SolveOptions {
     /// Direct factorization: LU, `L·D·Lᵀ` for a symmetric system (with
     /// multipliers or not), or Cholesky for a symmetric positive definite one
     /// (a saddle-point never is; a system reduced by elimination usually is).
-    /// The active-set loop factorizes every status so: a Cholesky only does for
+    /// The active-set loop factorizes in the same way: a Cholesky only works for
     /// the base of [`ActiveSetMethod::SchurComplement`], reduced by elimination,
     /// since an active inequality brings a multiplier back.
     pub method: SolveMethod,
@@ -206,7 +206,8 @@ pub struct SolveOptions {
     /// exactly zero: nothing then tells it from its neighbours. Costs a few
     /// solves per factorization, nothing when a checked one is reused. With
     /// inequalities, the check applies to the converged status, which
-    /// [`ActiveSetMethod::SchurComplement`] then factorizes when it is new.
+    /// [`ActiveSetMethod::SchurComplement`] then factorizes when it is new, by
+    /// `L·D·Lᵀ` if `method` is Cholesky.
     pub check_singular: bool,
     /// How much the solve says about what it did.
     pub verbosity: Verbosity,

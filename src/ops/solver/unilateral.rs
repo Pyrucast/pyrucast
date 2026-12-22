@@ -168,7 +168,7 @@ pub(super) struct System<'a> {
     pub(super) cols: &'a [usize],
     pub(super) vals: &'a [f64],
     /// Whether the array is symmetric (see [`factorize_csr`]). Every status's
-    /// system then is too.
+    /// system is then symmetric too.
     pub(super) symmetric: bool,
     /// The names of its columns.
     pub(super) unknowns: Unknowns<'a>,
@@ -460,7 +460,8 @@ fn solve_refactorize(
 ///
 /// [`SolveOptions::check_singular`] factorizes the converged status when it is
 /// new: a regular base says nothing of the relations that became active,
-/// one of which may repeat another.
+/// one of which may repeat another. Their multipliers are back in it: it takes an
+/// `L·D·Lᵀ` where the base took a Cholesky.
 fn solve_schur(
     state: &ActiveSet,
     system: System,
@@ -527,7 +528,11 @@ fn solve_schur(
             let checked = cache.checked && cache.warm.as_ref() == Some(&status);
             if options.check_singular && !checked {
                 let a = status_system(system, &state.inequalities, &status);
-                let factored = factorize_status(&a, system, options)?;
+                let method = match options.method {
+                    SolveMethod::Cholesky => SolveMethod::Ldlt,
+                    method => method,
+                };
+                let factored = factorize_status(&a, system, &SolveOptions { method, ..*options })?;
                 factored.check(&a, system.symmetric, &system.unknowns)?;
             }
             if options.cache {
@@ -976,11 +981,12 @@ mod tests {
         }
     }
 
-    /// Two unknowns of unit stiffness and two bounds that are one to rounding,
+    /// Two unknowns of unit stiffness and two bounds that are identical to rounding,
     /// `u₀ ≤ 0` and `u₀ + 2⁻²⁶·u₁ ≤ 0`. Every number is exact: the loop converges
-    /// with both held, on a base that is regular, and says nothing of it unasked.
+    /// with both held, on a base that is regular, and reports nothing unless the
+    /// check is asked for.
     #[test]
-    fn check_singular_refuses_two_active_bounds_that_are_one() {
+    fn check_singular_refuses_two_identical_active_bounds() {
         let small = 2.0_f64.powi(-26);
         let system = System {
             offsets: &[0, 3, 5, 6, 8],

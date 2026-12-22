@@ -1869,7 +1869,7 @@ class Matrix:
           neighbours. The check takes a few solves after each factorization, and none when a
           factorization already checked is reused. With an inequality, it applies to
           the status the active-set loop ends on, which `"schur"` then factorizes
-          when it is new.
+          when it is new, by `"ldlt"` if `method` is `"cholesky"`.
         
         # Returns
         
@@ -10480,7 +10480,7 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
       neighbours. The check takes a few solves after each factorization, and none when a
       factorization already checked is reused. With an inequality, it applies to
       the status the active-set loop ends on, which `"schur"` then factorizes
-      when it is new.
+      when it is new, by `"ldlt"` if `method` is `"cholesky"`.
     
     # Returns
     

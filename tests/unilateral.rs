@@ -273,14 +273,18 @@ fn every_factorization_gives_the_bounded_bar() -> Result<()> {
             (SolveMethod::Ldlt, Eliminate, SchurComplement),
             (SolveMethod::Cholesky, Eliminate, SchurComplement),
         ] {
-            let options = SolveOptions {
-                method,
-                relations,
-                active_set,
-                ..Default::default()
-            };
-            let solution = solver::solve_with_options(&k, &setup.rhs, &options)?;
-            check(&setup, &solution, slope, lambda)?;
+            // Checked or not: every status met here is regular.
+            for check_singular in [false, true] {
+                let options = SolveOptions {
+                    method,
+                    relations,
+                    active_set,
+                    check_singular,
+                    ..Default::default()
+                };
+                let solution = solver::solve_with_options(&k, &setup.rhs, &options)?;
+                check(&setup, &solution, slope, lambda)?;
+            }
         }
     }
     Ok(())
