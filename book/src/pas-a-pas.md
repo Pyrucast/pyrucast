@@ -158,11 +158,11 @@ réaction est `−Cᵀλ` :
 \\]
 
 Le système est résolu tel quel, avec ses multiplicateurs : par `ldlt` si la
-matrice est symétrique, avec bien moins de mémoire que la LU, et par la
-LU sinon (voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution)).
+matrice est symétrique, par `ldmt` sinon, avec bien moins de mémoire que la LU
+(voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution)).
 Le contact, les relations enchaînées et une raideur qui n'est plus définie
-positive, au-delà d'un flambement, passent par le même chemin. Si `ldlt` refuse
-une matrice, la LU la résout, et résout toutes les suivantes de la même physique,
+positive, au-delà d'un flambement, passent par le même chemin. Si une matrice est
+refusée, la LU la résout, et résout toutes les suivantes de la même physique,
 thermique ou mécanique, jusqu'à la fin du calcul.
 
 ```text

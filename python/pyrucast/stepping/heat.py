@@ -230,7 +230,7 @@ def heat_step(data, problem, state, t_end, options):
             if correction is not None:
                 pause = 2
                 rhs = rhs - node_field.restrict_like(correction, rhs)
-        method = "ldlt" if operator.symmetric else "lu"
+        method = "ldlt" if operator.symmetric else "ldmt"
         try:
             increment = solver.solve(
                 operator, rhs, method="lu" if state.heat_lu else method
@@ -299,7 +299,7 @@ def heat_step_linear(data, problem, state, t_end, options):
     loads = _loads(data, problem, state, t_end, materials, options)
     behaviour = _laws(problem, start["T"], materials, dt, state.heat_behaviour)
     system, _ = _system(problem, loads, start, behaviour, start, materials)
-    method = "ldlt" if operator.symmetric else "lu"
+    method = "ldlt" if operator.symmetric else "ldmt"
     try:
         increment = solver.solve(
             operator, system, method="lu" if state.heat_lu else method
@@ -386,7 +386,7 @@ def heat_step_dupont(data, problem, state, t_end, options):
         materials,
         tangent * (weighted - extrapolated),
     )
-    method = "ldlt" if operator.symmetric else "lu"
+    method = "ldlt" if operator.symmetric else "ldmt"
     try:
         increment = solver.solve(
             operator, system, method="lu" if state.heat_lu else method

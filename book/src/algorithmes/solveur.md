@@ -69,8 +69,8 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
 │   │     case   : la factorisation
 │   └── la matrice porte des inégalités
 │         calcul : boucle de l'ensemble actif sur la matrice ; chaque
-│                  factorisation, LU ou LDLᵀ selon method, ou Cholesky pour
-│                  une base sans égalité
+│                  factorisation, LU, LDLᵀ ou LDMᵀ selon method, ou Cholesky
+│                  pour une base sans égalité
 │         ├── active_set="schur" (défaut)
 │         │     calcul : une factorisation de la base (la matrice, toutes les
 │         │              inégalités relâchées), faite une fois ; à chaque
@@ -108,7 +108,7 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
           │     base singulière : calcul de active_set="refactorize"
           └── active_set="refactorize"
                 calcul : une factorisation de tout le système réduit à chaque
-                         statut, LU ou LDLᵀ selon method
+                         statut, LU, LDLᵀ ou LDMᵀ selon method
                 case   : la condensation : T, Tᵀ, K sans ses contraintes, le
                          système réduit, et l'état de l'ensemble actif : les
                          inégalités, le dernier statut convergé et sa
