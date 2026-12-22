@@ -454,23 +454,19 @@ mod tests {
         }
     }
 
-    /// A chain clamped at one end. The reaction of a second support is imposed by
-    /// a relation on its multiplier, and a third support gives way under load: its
-    /// multiplier is among its own terms.
+    /// A grid clamped at one corner. The reaction of a second support is imposed
+    /// by a relation on its multiplier, which has to be eliminated after it. A
+    /// third support gives way under load: its multiplier is among its own terms.
     #[test]
     fn a_relation_may_bind_a_multiplier() {
-        let springs = 40;
-        let mut k = DMatrix::zeros(springs, springs);
-        for i in 0..springs - 1 {
-            add_spring(&mut k, i, i + 1);
-        }
+        let (side, part) = (7, 49);
         let relations = [
-            vec![(springs + 1, 1.0)],
-            vec![(25, 1.0)],
+            vec![(part + 1, 1.0)],
+            vec![(10, 1.0)],
             vec![(0, 1.0)],
-            vec![(39, 1.0), (springs + 3, -0.5)],
+            vec![(48, 1.0), (part + 3, -0.5)],
         ];
-        let e = error(&bordered(&k, &relations), springs);
+        let e = error(&bordered(&grid(side, 0.0), &relations), part);
         assert!(e < 1e-11, "{e:e}");
     }
 }
