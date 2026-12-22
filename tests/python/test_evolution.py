@@ -69,7 +69,8 @@ def test_ordinate_type_rejected_on_field_evolution():
 def test_numbers_go_to_the_default_names():
     # A number is the variable absc1, a tuple absc1, absc2, …
     curve = pyrucast.SubEvolution([(0.0, 10.0), (1.0, 20.0)])
-    table = pyrucast.SubEvolution([((0.0, 0.0), 1.0), ((1.0, 1.0), 3.0)])
+    corners = [((0.0, 0.0), 1.0), ((0.0, 1.0), 2.0), ((1.0, 1.0), 3.0)]
+    table = pyrucast.SubEvolution(corners)
     assert (curve.abscissa_type(), curve.ordinate_type()) == ("absc1", "value")
     assert table.abscissa_type() == ("absc1", "absc2")
     assert curve.interpolate_scalar(0.5) == 15.0
@@ -78,9 +79,7 @@ def test_numbers_go_to_the_default_names():
     named = pyrucast.SubEvolution([(0.0, 10.0), (1.0, 20.0)], abscissa_type="T")
     with pytest.raises(RuntimeError, match="reads 'T'; the input gives 'absc1'"):
         named.interpolate_scalar(0.5)
-    pair = pyrucast.SubEvolution(
-        [((0.0, 0.0), 1.0), ((1.0, 1.0), 3.0)], abscissa_type=("T", "t")
-    )
+    pair = pyrucast.SubEvolution(corners, abscissa_type=("T", "t"))
     with pytest.raises(
         RuntimeError, match="reads 'T'; the input gives 'absc1', 'absc2'"
     ):

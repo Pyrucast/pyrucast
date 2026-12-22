@@ -103,13 +103,19 @@ impl PySubEvolution {
     ///
     /// - `samples`: a list of `(abscissa, value)`. The abscissa is a float for
     ///   a curve, a tuple of floats for a table of several variables
-    ///   (`((T, phi), value)`), read hierarchically — grouped by the first
-    ///   variable, then the second… — so the groups need not share their
-    ///   abscissas. The values are all floats, all `SubNodeField`s or all
+    ///   (`((T, phi), value)`). On a full grid — every combination of the values
+    ///   of each variable — the interpolation is multilinear. Any other samples,
+    ///   in no arrangement, are joined into triangles (tetrahedra for three
+    ///   variables) and the interpolation is linear in each; they must not be
+    ///   aligned. The order of the samples and of the variables does not
+    ///   matter. The values are all floats, all `SubNodeField`s or all
     ///   `SubElementField`s on one support; fields are **shared**, not copied:
     ///   a field changed afterwards changes the table (`field * 1.0` freezes a
     ///   value).
-    /// - `out_of_range`: `"error"` (default), `"clamp"` or `"extrapolate"`.
+    /// - `out_of_range`: `"error"` (default), `"clamp"` or `"extrapolate"`. A
+    ///   table that is not a full grid applies it outside the triangles, where
+    ///   `"clamp"` takes their nearest point, each variable counted over its
+    ///   range, and `"extrapolate"` is refused.
     /// - `abscissa_type`: the name of each variable — a name, or a tuple of
     ///   names for a table. It is what the curve reads from its input. `None`
     ///   names them `absc1`, `absc2`, … from the number of variables.
@@ -448,8 +454,8 @@ impl PyEvolution {
     ///   zones of every step grouped by support and components, each curve
     ///   tabulated at the steps that carry it — their zones **shared**, not
     ///   copied. The abscissa is a float, or a tuple of floats
-    ///   for a table of several variables (`((T, phi), value)`), read
-    ///   hierarchically — see `SubEvolution`.
+    ///   for a table of several variables (`((T, phi), value)`) — see
+    ///   `SubEvolution`.
     /// - `out_of_range`: the policy of every curve built (default `"error"`),
     ///   the evolution keeping none of its own.
     /// - `abscissa_type`, `ordinate_type`: as for `SubEvolution`, set on every
