@@ -381,7 +381,7 @@ puis lance `script/doc_lint.py`, neuf vérifications de texte :
 | `doctests` | registre : tout item public porte un exemple, et la liste des exceptions ne peut que diminuer |
 | `api-python` | registre : toute entrée Python est citée par un exemple exécuté |
 | `equations` | chaque équation arrive intacte à MathJax |
-| `reference` | toute fonction publique est rendue une fois dans la référence et listée une fois dans le sommaire ; les pages construites la contiennent (mdBook saute sans rien dire un préprocesseur qui ne démarre pas, par exemple si `python` désigne un Python 2) |
+| `reference` | toute fonction publique est rendue une fois dans la référence et listée une fois dans le sommaire ; les pages construites la contiennent (mdBook saute sans rien dire un préprocesseur qui ne démarre pas, par exemple si `python` est plus ancien que 3.11) ; le sommaire construit porte la version déclarée dans `Cargo.toml` |
 | `stub` | le stub commité dit ce que dit le module installé : noms, arguments, docstrings |
 | `docstrings` | registre : une docstring suit la règle d'écriture |
 
@@ -449,8 +449,8 @@ construit aussi son livre, avec les commandes
 écrit en tête du sommaire, sur toutes les pages ; il est lu dans `Cargo.toml`.
 
 Le workflow part du tag de la version : il dessine les figures des fiches
-d'éléments (`python script/elements_figures.py`), build le book (`mdbook build book`) **et**
-la doc Rust (`cargo doc --no-deps --lib`), assemble un site combiné — le book à
+d'éléments (`python script/elements_figures.py`), construit le book
+(`mdbook build book`) **et** la doc Rust (`cargo doc --no-deps --lib`), assemble un site combiné — le book à
 la racine, la rustdoc sous `rust/` — et le déploie directement sur GitHub Pages
 via `actions/deploy-pages` (pas de branche `pages`, pas de token à gérer : le
 déploiement utilise les permissions natives du workflow). Il peut aussi être
