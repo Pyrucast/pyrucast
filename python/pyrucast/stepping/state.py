@@ -120,8 +120,8 @@ def initial_state(data, problem, options):
         if options.dynamics:
             state.velocity = at_rest("velocity")
             state.acceleration = at_rest("acceleration")
-        # With contact, the active-set loop factorizes by LU whatever is asked:
-        # eliminating the other relations would only cost.
+        # With contact, the structure may not hold until a contact closes, which
+        # a Cholesky refuses.
         if len(problem.mechanics.filter("contact")) > 0:
             state.mechanics_method = "lu"
             state.mechanics_relations = "lagrange"

@@ -25,7 +25,7 @@ use pyrucast::handle::Handle;
 use pyrucast::models::symmetry::MaterialSymmetry;
 use pyrucast::models::RelationSense;
 use pyrucast::ops::matrix::stiffness;
-use pyrucast::ops::solver::{self, ActiveSetMethod, RelationMethod, SolveOptions};
+use pyrucast::ops::solver::{self, ActiveSetMethod, RelationMethod, SolveMethod, SolveOptions};
 use pyrucast::Result;
 
 const N_ELEMS: usize = 4;
@@ -246,47 +246,60 @@ fn unilateral_mpc_difference_relation() -> Result<()> {
     Ok(())
 }
 
-/// The two active-set back-ends — the Schur base-reuse method (default) and the
-/// per-status refactorization — must reach the **same** solution on every
-/// scenario (active, released, both senses). The Schur path here has a
-/// non-singular inequality-free base (`T(0) = 0` pins the bar), so it never
-/// falls back.
+/// Whatever factorizes, and whichever way each status is obtained, the bar is
+/// the analytical one. `T(0) = 0` holds it with every bound released, so the
+/// Schur base is regular, and once that equation is eliminated a Cholesky takes
+/// it.
 #[test]
-fn schur_and_refactorize_agree() -> Result<()> {
+fn every_factorization_gives_the_bounded_bar() -> Result<()> {
+    use ActiveSetMethod::{Refactorize, SchurComplement};
+    use RelationMethod::{Eliminate, Lagrange};
+    // (q, bound, sense, slope, λ): held or released, for both senses.
     let cases = [
-        (5.0, 2.0, RelationSense::GreaterEqual),
-        (1.0, 2.0, RelationSense::GreaterEqual),
-        (5.0, 2.0, RelationSense::LessEqual),
-        (1.0, 2.0, RelationSense::LessEqual),
+        (5.0, 2.0, RelationSense::GreaterEqual, 5.0, 0.0),
+        (1.0, 2.0, RelationSense::GreaterEqual, 2.0, -1.0),
+        (5.0, 2.0, RelationSense::LessEqual, 2.0, 3.0),
+        (1.0, 2.0, RelationSense::LessEqual, 1.0, 0.0),
     ];
-    for (q, bound, sense) in cases {
+    for (q, bound, sense, slope, lambda) in cases {
         let setup = bounded_bar(q, bound, sense)?;
         let k = stiffness(&setup.model, &setup.materials)?;
-        let schur = solver::solve_with_options(
-            &k,
-            &setup.rhs,
-            &SolveOptions {
-                active_set: ActiveSetMethod::SchurComplement,
+        for (method, relations, active_set) in [
+            (SolveMethod::Lu, Lagrange, SchurComplement),
+            (SolveMethod::Lu, Lagrange, Refactorize),
+            (SolveMethod::Lu, Eliminate, SchurComplement),
+            (SolveMethod::Ldlt, Lagrange, SchurComplement),
+            (SolveMethod::Ldlt, Lagrange, Refactorize),
+            (SolveMethod::Ldlt, Eliminate, SchurComplement),
+            (SolveMethod::Cholesky, Eliminate, SchurComplement),
+        ] {
+            let options = SolveOptions {
+                method,
+                relations,
+                active_set,
                 ..Default::default()
-            },
-        )?;
-        let refac = solver::solve_with_options(
-            &k,
-            &setup.rhs,
-            &SolveOptions {
-                active_set: ActiveSetMethod::Refactorize,
-                ..Default::default()
-            },
-        )?;
-        for node in &setup.nodes {
-            let a = schur.value(node.id(), "T")?;
-            let b = refac.value(node.id(), "T")?;
-            assert!((a - b).abs() < TOL, "T mismatch q={q} sense={sense:?}");
+            };
+            let solution = solver::solve_with_options(&k, &setup.rhs, &options)?;
+            check(&setup, &solution, slope, lambda)?;
         }
-        let la = schur.value(setup.uni_mult, "lambda")?;
-        let lb = refac.value(setup.uni_mult, "lambda")?;
-        assert!((la - lb).abs() < TOL, "λ mismatch q={q} sense={sense:?}");
     }
+    Ok(())
+}
+
+/// A Cholesky factorizes the base, every bound released, and nothing else: a
+/// status that holds a bound is a saddle-point, and is refused.
+#[test]
+fn cholesky_refuses_a_status_that_holds_a_bound() -> Result<()> {
+    let setup = bounded_bar(1.0, 2.0, RelationSense::GreaterEqual)?;
+    let k = stiffness(&setup.model, &setup.materials)?;
+    let options = SolveOptions {
+        method: SolveMethod::Cholesky,
+        relations: RelationMethod::Eliminate,
+        active_set: ActiveSetMethod::Refactorize,
+        ..Default::default()
+    };
+    let error = solver::solve_with_options(&k, &setup.rhs, &options).unwrap_err();
+    assert!(error.to_string().contains("positive definite"), "{error}");
     Ok(())
 }
 
@@ -426,27 +439,22 @@ fn schur_falls_back_when_base_is_singular() -> Result<()> {
     let rhs = NodeField::from_sub(rhs);
 
     let k = stiffness(&model, &materials)?;
-    let schur = solver::solve_with_options(
-        &k,
-        &rhs,
-        &SolveOptions {
-            active_set: ActiveSetMethod::SchurComplement,
-            ..Default::default()
-        },
-    )?;
-    let refac = solver::solve_with_options(
-        &k,
-        &rhs,
-        &SolveOptions {
-            active_set: ActiveSetMethod::Refactorize,
-            ..Default::default()
-        },
-    )?;
-    for node in &nodes {
-        let a = schur.value(node.id(), "T")?;
-        let b = refac.value(node.id(), "T")?;
-        assert!((a - b).abs() < TOL, "fallback must match refactorize");
-        assert!((a - 2.0).abs() < TOL, "active ≤ bound ⇒ T ≡ 2");
+    for method in [SolveMethod::Lu, SolveMethod::Ldlt] {
+        for active_set in [
+            ActiveSetMethod::SchurComplement,
+            ActiveSetMethod::Refactorize,
+        ] {
+            let options = SolveOptions {
+                method,
+                active_set,
+                ..Default::default()
+            };
+            let solution = solver::solve_with_options(&k, &rhs, &options)?;
+            for node in &nodes {
+                let t = solution.value(node.id(), "T")?;
+                assert!((t - 2.0).abs() < TOL, "active ≤ bound ⇒ T ≡ 2, got {t}");
+            }
+        }
     }
     Ok(())
 }

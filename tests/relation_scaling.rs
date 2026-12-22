@@ -161,8 +161,9 @@ fn released_bounds_push_nothing_and_both_methods_agree() {
         tip_scale = tip_scale.max(l.abs());
         worst = worst.max((l - e).abs());
     }
+    // Two systems of condition 3·10⁵: they agree to the round-off of the solves.
     assert!(
-        worst <= 1e-12 * tip_scale,
+        worst <= 1e-11 * tip_scale,
         "u_z: {worst:e} apart, of {tip_scale:e}"
     );
     for &m in bound_multipliers.get(0).unwrap().read().connectivity() {

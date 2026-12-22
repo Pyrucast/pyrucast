@@ -68,19 +68,21 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
 │   │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
 │   │     case   : la factorisation
 │   └── la matrice porte des inégalités
-│         calcul : boucle de l'ensemble actif sur la matrice, toujours en LU
+│         calcul : boucle de l'ensemble actif sur la matrice ; chaque
+│                  factorisation, LU ou LDLᵀ selon method
 │         ├── active_set="schur" (défaut)
-│         │     calcul : une LU de la base (la matrice, toutes les inégalités
-│         │              relâchées), faite une fois ; à chaque statut, une
-│         │              petite matrice dense, une ligne par relation active
-│         │     case   : l'état de l'ensemble actif : les inégalités, la LU de
-│         │              la base, les colonnes déjà calculées, le dernier
+│         │     calcul : une factorisation de la base (la matrice, toutes les
+│         │              inégalités relâchées), faite une fois ; à chaque
+│         │              statut, une petite matrice dense, une ligne par
+│         │              relation active
+│         │     case   : l'état de l'ensemble actif : les inégalités, la base
+│         │              factorisée, les colonnes déjà calculées, le dernier
 │         │              statut convergé
 │         │     base singulière : calcul de active_set="refactorize"
 │         └── active_set="refactorize"
-│               calcul : une LU de toute la matrice à chaque statut
+│               calcul : une factorisation de toute la matrice à chaque statut
 │               case   : l'état de l'ensemble actif : les inégalités, le
-│                        dernier statut convergé et sa LU
+│                        dernier statut convergé et sa factorisation
 └── relations="eliminate"
     ├── la matrice ne porte aucune relation
     │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
@@ -91,22 +93,25 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
     │     case   : la condensation : T, Tᵀ, K sans ses contraintes, K̂ factorisé
     └── la matrice porte des inégalités
           calcul : élimination des égalités, puis boucle de l'ensemble actif
-                   sur le système réduit [[K̂, Bᵀ], [B, 0]], toujours en LU
+                   sur le système réduit [[K̂, Bᵀ], [B, 0]]
           ├── active_set="schur" (défaut)
-          │     calcul : une LU de la base (le système réduit, toutes les
-          │              inégalités relâchées), faite une fois ; à chaque
+          │     calcul : une factorisation de la base (le système réduit,
+          │              toutes les inégalités relâchées), LU, LDLᵀ ou
+          │              Cholesky selon method, faite une fois ; à chaque
           │              statut, une petite matrice dense, une ligne par
           │              relation active
           │     case   : la condensation : T, Tᵀ, K sans ses contraintes, le
           │              système réduit, et l'état de l'ensemble actif : les
-          │              inégalités, la LU de la base, les colonnes déjà
+          │              inégalités, la base factorisée, les colonnes déjà
           │              calculées, le dernier statut convergé
           │     base singulière : calcul de active_set="refactorize"
           └── active_set="refactorize"
-                calcul : une LU de tout le système réduit à chaque statut
+                calcul : une factorisation de tout le système réduit à chaque
+                         statut, LU ou LDLᵀ selon method
                 case   : la condensation : T, Tᵀ, K sans ses contraintes, le
                          système réduit, et l'état de l'ensemble actif : les
-                         inégalités, le dernier statut convergé et sa LU
+                         inégalités, le dernier statut convergé et sa
+                         factorisation
 ```
 
 Trois factorisations sont offertes par `method` :
@@ -154,10 +159,13 @@ rendent la matrice singulière, quelle que soit la méthode. Une relation raidit
 toutes ses inconnues d'un coup : si elle en lie des milliers, le facteur les
 couple toutes entre elles, comme le ferait `relations="eliminate"`.
 
-`method` ne s'applique qu'aux factorisations directes : la boucle de
-l'ensemble actif factorise en LU quoi qu'on demande, parce que le système d'un
-statut n'est jamais symétrique (une relation inactive y devient la ligne
-`λ = 0`, sa colonne restant en place).
+`method` vaut aussi pour la boucle de l'ensemble actif. Une relation inactive y
+perd sa ligne **et** la colonne de son multiplicateur : une matrice symétrique le
+reste à chaque statut. `"cholesky"` y factorise la base, toutes les inégalités
+relâchées, à trois conditions : les égalités sont éliminées
+(`relations="eliminate"`), la structure tient sans aucun contact, et
+`active_set` vaut `"schur"`. Dans les autres cas, un multiplicateur est présent
+et la matrice est refusée.
 
 **Le système est équilibré avant d'être factorisé : ses inconnues, puis ses
 relations.** Deux sortes d'échelles se rencontrent dans une matrice.
@@ -198,12 +206,10 @@ Cela coûte une copie des valeurs de la matrice et un vecteur par inconnue :
 sur une conduction de 70 602 inconnues, +0,58 Mo pour un pic de 3,30 Go, et un
 temps de résolution inchangé (35,37 contre 35,03 s).
 
-**Une relation relâchée tient à l'arrondi près.** Dans l'ensemble actif, la
-ligne d'une relation inactive devient \\( d\_r\\,\lambda\_r = 0 \\), avec un pivot
-\\( d\_r \\) de la taille des coefficients de la relation mis à l'échelle. Un pivot
-de 1 à côté de coefficients de \\( 10^{12} \\) laissait \\( \lambda\_r \\) à l'arrondi
-de la résolution, quelques newtons, qui poussaient la pièce par
-\\( C^{\mathsf T} \\). Le \\( \lambda\_r \\) rendu vaut ensuite exactement 0.
+**Une relation relâchée ne pousse rien.** Dans l'ensemble actif, une relation
+inactive est retirée du système : sa ligne devient \\( \lambda\_r = 0 \\), et la
+colonne de \\( \lambda\_r \\) est vidée. Plus rien ne lie \\( \lambda\_r \\) aux autres
+inconnues : il vaut exactement 0, et aucun arrondi ne passe de l'un aux autres.
 
 ## Factorisation réutilisable (cache transparent)
 
@@ -216,10 +222,9 @@ la descente/remontée, bien moins chère (cas de charge multiples, itérations d
 Newton, transitoire à matrice constante) ; la boucle de l'ensemble actif repart
 en plus du dernier statut convergé.
 
-- Le contenu n'est repris que s'il répond à la demande : la même voie, et pour
-  une factorisation, seule ou dans une condensation, la même `method`. Si
-  `check_singular=True` est demandé, cette factorisation doit aussi avoir déjà
-  été contrôlée. Sinon le contenu est recalculé et remplace l'ancien : alterner
+- Le contenu n'est repris que s'il répond à la demande : la même voie et la
+  même `method`. Si `check_singular=True` est demandé, il doit aussi avoir déjà
+  été contrôlé. Sinon le contenu est recalculé et remplace l'ancien : alterner
   deux voies sur une même matrice recalcule à chaque changement.
 - Il est oublié dès que la matrice change (`add_sub`), et n'est pas
   sauvegardé. `cache=False` ne le lit ni ne le remplit.
@@ -353,41 +358,39 @@ Les deux stratégies parcourent **exactement la même** trajectoire de statuts
 de factoriser le système d'un statut donné.
 
 **`"refactorize"` — refactorisation par itération.** La méthode d'origine :
-à chaque changement de statut, on refactorise le point-selle creux complet (une
-LU faer par itération). Robuste (aucune hypothèse sur la structure), mais paie
+à chaque changement de statut, on refactorise le point-selle creux complet.
+Robuste (aucune hypothèse sur la structure), mais paie
 une factorisation creuse à chaque pas.
 
 **`"schur"` (défaut) — complément de Schur / opérateur de Delassus.** On
 factorise **une seule fois** le **socle sans inégalités** `A` (physique `K` +
 contraintes d'égalité, toutes les relations unilatérales relâchées), on le met
-en cache sur la matrice, et on obtient chaque statut par une mise à jour dense.
+en cache sur la matrice, et on obtient chaque statut par un petit système dense.
 
-Le point clé : passer une relation `r` de l'état relâché à l'état actif ne
-change **qu'une seule ligne** de `A`. Dans le socle, la ligne relâchée porte
-l'identité `λᵣ = 0` (un `1` à la colonne du multiplicateur, notée `λcolᵣ`) ;
-l'activer y restaure la vraie ligne de contrainte `Cᵣ`. Restaurer les `k`
-relations actives est donc une **mise à jour de rang `k`** :
-
-```text
-M = A + Σ_{r actif} e_row(r) · (Cᵣ − e_λcol(r))ᵀ
-  = A + U Vᵀ,   U = [e_row(r)],   Vᵣ = Cᵣ − e_λcol(r)
-```
-
-La formule de Sherman–Morrison–Woodbury donne alors la solution du statut sans
-refactoriser `A` :
+Dans le socle, chaque relation relâchée est retirée : `λᵣ = 0`, et rien d'autre
+ne la touche. Une relation active `r` fait deux choses de plus : elle impose sa
+ligne, `Cᵣ·u = gᵣ`, et son multiplicateur pousse la structure par sa colonne,
+`Cᵣᵀ`. La solution du statut est donc celle du socle, moins ce que poussent les
+multiplicateurs actifs :
 
 ```text
-x = A⁻¹·b − X · (I + Vᵀ X)⁻¹ · (Vᵀ A⁻¹ b),   X = [A⁻¹·e_row(r)]
+y₀ = A⁻¹·b                       la solution du socle (b = 0 aux inégalités)
+zᵣ = A⁻¹·Cᵣᵀ − e_λ(r)            ce que λᵣ = 1 retranche ; le −1 porte λᵣ lui-même
+(C·Z)·λ = C·y₀ − g               les relations actives doivent tenir
+x = y₀ − Z·λ
 ```
 
-- les colonnes `xᵣ = A⁻¹·e_row(r)` (une descente/remontée creuse par relation)
+Un ressort de raideur 2 tiré par une force 4, en butée à `u ≤ 1` : `y₀ = 2`,
+`z = (½, −1)`, donc `½·λ = 2 − 1`, `λ = 2` et `x = (2 − ½·2, 2)`, soit `u = 1` et
+`λ = 2`. La force du ressort et celle de la butée font bien `2·1 + 2 = 4`.
+
+- les colonnes `zᵣ` (une descente/remontée creuse par relation)
   sont **mises en cache paresseusement** : calculées la première fois qu'une
   relation devient active, réutilisées ensuite ;
-- le petit système `k × k` `G = I + Vᵀ X` est l'**opérateur de Delassus**
+- le petit système `k × k` `C·Z` est l'**opérateur de Delassus**
   restreint aux relations actives — dense, factorisé par une LU dense
   (`nalgebra`) à chaque itération (coût `k³/3`, négligeable jusqu'à quelques
-  milliers de contacts) ; ses entrées se lisent des colonnes cachées :
-  `Gᵢⱼ = δᵢⱼ + Cᵢ·xⱼ − xⱼ[λcolᵢ]` ;
+  milliers de contacts) ;
 - une itération de statut ne coûte donc plus **aucune factorisation creuse** —
   seulement des descentes/remontées sur `A` (cachée) et une LU dense `k × k`.
   Un re-solve à chargement identique ou proche est quasi gratuit.
@@ -395,9 +398,9 @@ x = A⁻¹·b − X · (I + Vᵀ X)⁻¹ · (Vᵀ A⁻¹ b),   X = [A⁻¹·e_ro
 **Repli automatique sur socle singulier.** Le socle `A` doit être inversible,
 c.-à-d. la structure doit tenir **sans aucun contact** (bloquée par ailleurs).
 Un corps simplement *posé* sur un appui n'a pas ce luxe : `A` est singulière
-(mode rigide) alors que la méthode du statut converge très bien. Comme la LU
-creuse peut factoriser une matrice singulière en valeurs *finies fausses* sans
-erreur, la non-singularité du socle est confirmée par un **aller-retour**
+(mode rigide) alors que la méthode du statut converge très bien. Comme une
+factorisation creuse peut rendre d'une matrice singulière des valeurs *finies
+fausses* sans erreur, la non-singularité du socle est confirmée par un **aller-retour**
 `A⁻¹·(A·1) ≈ 1` ; s'il échoue, la voie `"schur"` **retombe automatiquement** sur
 `"refactorize"` (marqué une fois pour toutes sur la matrice). Aucune régression
 possible : le résultat est le même, seul le coût change.

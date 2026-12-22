@@ -17,7 +17,7 @@
 //! [`SolveOptions::relations`] chooses how the relations are enforced:
 //!
 //! - [`RelationMethod::Lagrange`] (default) — the saddle-point as assembled,
-//!   factorized by a sparse LU (or `L·D·Lᵀ`); as soon as the matrix carries an
+//!   factorized as [`SolveOptions::method`] says; as soon as the matrix carries an
 //!   inequality, the **active-set** method decides which relations are
 //!   saturated ([`ActiveSetMethod`]);
 //! - [`RelationMethod::Eliminate`] — every equality relation eliminates one
@@ -178,7 +178,9 @@ pub struct SolveOptions {
     /// Direct factorization: LU, `L·D·Lᵀ` for a symmetric system (with
     /// multipliers or not), or Cholesky for a symmetric positive definite one
     /// (a saddle-point never is; a system reduced by elimination usually is).
-    /// The active-set loop factorizes by LU whatever is asked.
+    /// The active-set loop factorizes every status so: a Cholesky only does for
+    /// the base of [`ActiveSetMethod::SchurComplement`], reduced by elimination,
+    /// since an active inequality brings a multiplier back.
     pub method: SolveMethod,
     /// How the constraint relations are enforced.
     pub relations: RelationMethod,
@@ -187,10 +189,10 @@ pub struct SolveOptions {
     pub active_set: ActiveSetMethod,
     /// Reuse / populate what is cached on the matrix: the factorization, the
     /// condensation or the active-set state (with its last converged status as
-    /// a warm start). A factorization, alone or inside a condensation, is
-    /// reused for the `method` it was made with only, and under
-    /// `check_singular` only if it was checked. When `false`, everything is
-    /// computed afresh and the cache is not touched.
+    /// a warm start). A factorization, wherever it is kept, is reused for the
+    /// `method` it was made with only, and under `check_singular` only if it was
+    /// checked. When `false`, everything is computed afresh and the cache is not
+    /// touched.
     pub cache: bool,
     /// Maximum number of status iterations of the active-set loop.
     pub max_iter: usize,

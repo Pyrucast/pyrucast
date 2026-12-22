@@ -67,15 +67,16 @@ use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::interrupt::Cancel;
 use crate::models::{RelationSense, IMPOSED, MULTIPLIER};
+use crate::named::Named;
 use nalgebra::DVector;
-use nalgebra_sparse::{CooMatrix, CscMatrix, CsrMatrix};
+use nalgebra_sparse::{CooMatrix, CsrMatrix};
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::lu::{self, factorize_csr, Factored};
 use super::relations::{relation_rows, RelationRow};
 use super::singular::Unknowns;
-use super::unilateral::{release_pivot, ActiveSet, Inequality};
+use super::unilateral::{ActiveSet, Inequality, System};
 use super::SolveOptions;
 
 /// One eliminated slave DOF and the data needed to build `u₀` and recover its
@@ -130,7 +131,9 @@ enum Reduced {
 struct ReducedInequalities {
     /// `[[K̂, Bᵀ], [B, 0]]` with `B = C_I·T`: the free unknowns, then one
     /// multiplier per inequality.
-    saddle: CscMatrix<f64>,
+    saddle: CsrMatrix<f64>,
+    /// Whether `saddle` is symmetric: `K` is.
+    symmetric: bool,
     /// `C_I` in physics numbering, one row per inequality — for
     /// `g_I − C_I·u₀` and for the inequalities' share `C_Iᵀλ` of the reactions.
     rows: Vec<Vec<(usize, f64)>>,
@@ -148,23 +151,22 @@ struct ReducedInequalities {
 
 impl Condensation {
     /// Whether this condensation is what `options` ask for: its reduced system
-    /// factorized as they ask. Kept inequalities make it a saddle-point, which
-    /// the active-set loop factorizes by LU whatever is asked, and checks itself.
+    /// factorized as they ask. The active-set loop checks its final status itself.
     fn answers(&self, options: &SolveOptions) -> bool {
         match &self.reduced {
             Reduced::Plain(factored) => factored.answers(options),
-            Reduced::Unilateral(_) => true,
+            Reduced::Unilateral(kept) => kept.set.method == options.method,
         }
     }
 
     /// Which factorization the **reduced** system admitted — `"cholesky"`,
     /// `"ldlt"` or `"lu"`. Unlike the saddle-point it came from, `K̂` carries no
-    /// multiplier DOFs, so it stands a real chance of being positive definite;
-    /// kept inequalities make it a saddle-point again, factorized by LU.
+    /// multiplier DOFs, so it stands a real chance of being positive definite.
+    #[cfg(test)]
     pub(crate) fn method(&self) -> &'static str {
         match &self.reduced {
             Reduced::Plain(factored) => factored.method(),
-            Reduced::Unilateral(_) => "lu",
+            Reduced::Unilateral(_) => unreachable!("factorized by the active-set loop"),
         }
     }
 }
@@ -231,13 +233,18 @@ pub(super) fn solve(
             for (row, g_i) in kept.rows.iter().zip(&g) {
                 b_full.push(g_i - row.iter().map(|&(p, a)| a * u0[p]).sum::<f64>());
             }
-            let unknowns = Unknowns {
-                vars: &cond.vars,
-                keys: &kept.keys,
+            let (offsets, cols, vals) = kept.saddle.csr_data();
+            let system = System {
+                offsets,
+                cols,
+                vals,
+                symmetric: kept.symmetric,
+                unknowns: Unknowns {
+                    vars: &cond.vars,
+                    keys: &kept.keys,
+                },
             };
-            let mut x = kept
-                .set
-                .run(&kept.saddle, &b_full, &unknowns, options, cancel)?;
+            let mut x = kept.set.run(system, &b_full, options, cancel)?;
             let lambdas = x.split_off(n_free);
             (x, lambdas)
         }
@@ -245,7 +252,7 @@ pub(super) fn solve(
     if u_hat.iter().any(|v| !v.is_finite()) {
         return Err(PyrucastError::Message(format!(
             "solve: {} failed on the reduced system (matrix is singular)",
-            cond.method()
+            options.method.name()
         )));
     }
     let u_phys = &cond.t * &DVector::from_vec(u_hat) + &u0;
@@ -561,7 +568,7 @@ fn build_condensation(
             kept.push(Inequality {
                 row: n_free + i,
                 lambda_col: n_free + i,
-                release_pivot: release_pivot(&term_cols),
+                term_rows: term_cols.clone(),
                 term_cols,
                 sense: rel.sense,
                 // The reduced system is built here, unscaled.
@@ -575,12 +582,13 @@ fn build_condensation(
             .collect::<Result<_>>()?;
         free_keys.extend(lambda_cols.iter().map(|&c| full_col[c]));
         Reduced::Unilateral(ReducedInequalities {
-            saddle: CscMatrix::from(&saddle),
+            saddle: CsrMatrix::from(&saddle),
+            symmetric: matrix.symmetric(),
             rows,
             multipliers: inequalities.iter().map(|r| r.multiplier).collect(),
             lambda_cols,
             keys: free_keys,
-            set: ActiveSet::new(kept),
+            set: ActiveSet::new(kept, options.method),
         })
     };
 
