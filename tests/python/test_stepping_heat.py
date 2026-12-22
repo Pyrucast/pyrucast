@@ -186,11 +186,10 @@ def _uniform(mesh, value):
     return field
 
 
-def test_a_chained_relation_is_solved_by_the_lu_with_multipliers():
+def test_a_chained_relation_is_solved_with_its_multipliers():
     """A rod held at ``T(0) = 0`` and bound by ``T(L) − T(0) = 1``: that
     relation's master is the clamp's slave, a chain the elimination does not
-    express. The first solve falls back on the LU with multipliers, and the
-    steady profile is the linear one, ``T = x / L``."""
+    express. The steady profile is the linear one, ``T = x / L``."""
     _, fes, nodes = _rod()
     conduction = pc.model.heat_conduction(fes)
     clamp = pc.model.dirichlet(pc.mesh.poi1_from_nodes([nodes[0]]), conduction, "T")

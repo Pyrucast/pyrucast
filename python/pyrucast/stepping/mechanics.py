@@ -657,16 +657,14 @@ def equilibrium_iterations(
                 pause = 2
                 accelerations += 1
                 rhs = rhs - node_field.restrict_like(correction, rhs)
+        method = "ldlt" if operator.symmetric else "lu"
         try:
             increment = solver.solve(
-                operator,
-                rhs,
-                method=state.mechanics_method,
-                relations=state.mechanics_relations,
+                operator, rhs, method="lu" if state.mechanics_lu else method
             )
         except RuntimeError:
-            state.mechanics_method, state.mechanics_relations = "lu", "lagrange"
             increment = solver.solve(operator, rhs)
+            state.mechanics_lu = True
         previous_increment = increment[problem.displacement_names]
         reached = solution
         # Displacement + δu; the multipliers come back as totals.
@@ -947,16 +945,14 @@ def mechanical_step(data, problem, state, t_end, temperature, options):
             step,
             inertia(start.solution) if inertia else None,
         )
+        method = "ldlt" if operator.symmetric else "lu"
         try:
             first_correction = solver.solve(
-                operator,
-                first.system,
-                method=state.mechanics_method,
-                relations=state.mechanics_relations,
+                operator, first.system, method="lu" if state.mechanics_lu else method
             )
         except RuntimeError:
-            state.mechanics_method, state.mechanics_relations = "lu", "lagrange"
             first_correction = solver.solve(operator, first.system)
+            state.mechanics_lu = True
         # This step's load increment: the first residual, less what the
         # previous step left unbalanced.
         increment = first.out_of_balance[forces]
@@ -1156,18 +1152,15 @@ def _controller(
     if options.indirect_control is not None:
         settings = options.indirect_control
         pilot = settings["load"]
+        load = node_field.restrict_like(pilot, first.system)
+        method = "ldlt" if operator.symmetric else "lu"
         try:
             response = solver.solve(
-                operator,
-                node_field.restrict_like(pilot, first.system),
-                method=state.mechanics_method,
-                relations=state.mechanics_relations,
+                operator, load, method="lu" if state.mechanics_lu else method
             )
         except RuntimeError:
-            state.mechanics_method, state.mechanics_relations = "lu", "lagrange"
-            response = solver.solve(
-                operator, node_field.restrict_like(pilot, first.system)
-            )
+            response = solver.solve(operator, load)
+            state.mechanics_lu = True
 
         def control_step(level):
             loads = step.loads + (pilot * level,)

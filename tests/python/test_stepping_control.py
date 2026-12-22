@@ -255,6 +255,69 @@ def test_coupling_passes_settle_on_the_one_pass_answer():
     assert answers[1] == pytest.approx(answers[0], rel=1e-12)
 
 
+@pytest.mark.parametrize("scheme", ["nonlinear", "linear", "dupont"])
+def test_the_lu_takes_over_from_whichever_solve_is_refused(scheme, monkeypatch):
+    """A strip heated from its left edge and pulled under indirect control.
+    Every solve goes to ``ldlt``. When one of them is refused, whichever it is,
+    the LU does it again and does the later ones of the same physics, the other
+    physics stays on ``ldlt``, and the results are the same."""
+    _mesh, fes, node = _strip()
+    conduction = pc.model.heat_conduction(fes)
+    solid = pc.model.elasticity(fes, "plane_stress")
+    left = [node(0, j) for j in range(NY + 1)]
+    right = [node(NX, j) for j in range(NY + 1)]
+    bottom = [node(i, 0) for i in range(NX + 1)]
+    hot, hot_support = _fix(conduction, left, "T")
+    model = (
+        conduction
+        | solid
+        | hot
+        | _fix(solid, left, "u_x")[0]
+        | _fix(solid, bottom, "u_y")[0]
+    )
+    constants = {"k": 1.0, "rho": 1.0, "cp": 1.0, "E": E, "nu": NU, "alpha": 1e-5}
+    materials = pc.element_field.material_field(model, list(constants.items()))
+    solve, asked, refused = pc.solver.solve, [], None
+
+    def refusing(matrix, rhs, method="lu"):
+        asked.append(("q" in rhs.components(), method))
+        if len(asked) - 1 == refused:
+            raise RuntimeError("refused")
+        return solve(matrix, rhs, method=method)
+
+    def run():
+        asked.clear()
+        data = {
+            "model": model,
+            "times": [0.0, 1.0, 2.0, 3.0],
+            "materials": materials,
+            "loads": _value(hot_support, "imposed", 50.0),
+            "heat_scheme": scheme,
+            "indirect_control": {
+                "load": _edge_traction(right, "f_x", H),
+                "increment": 1e-3,
+            },
+        }
+        pc.stepping.step_by_step(data)
+        last = data["results"][-1]
+        return [
+            last["temperature"].value(node(NX, 1), "T"),
+            last["displacement"].value(node(NX, 1), "u_x"),
+            last["load_multiplier"],
+        ]
+
+    monkeypatch.setattr(pc.solver, "solve", refusing)
+    reference = run()
+    usual = list(asked)
+    assert {method for _, method in usual} == {"ldlt"}
+    for refused in range(len(usual)):
+        assert run() == pytest.approx(reference, rel=1e-9)
+        heat, _ = asked[refused]
+        for is_heat, method in asked[refused + 1 :]:
+            assert method == ("lu" if is_heat == heat else "ldlt")
+        assert len(asked) == len(usual) + 1
+
+
 @pytest.mark.parametrize(
     "extra, message",
     [

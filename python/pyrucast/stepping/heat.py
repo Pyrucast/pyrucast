@@ -230,16 +230,14 @@ def heat_step(data, problem, state, t_end, options):
             if correction is not None:
                 pause = 2
                 rhs = rhs - node_field.restrict_like(correction, rhs)
+        method = "ldlt" if operator.symmetric else "lu"
         try:
             increment = solver.solve(
-                operator,
-                rhs,
-                method=state.heat_method,
-                relations=state.heat_relations,
+                operator, rhs, method="lu" if state.heat_lu else method
             )
         except RuntimeError:
-            state.heat_method, state.heat_relations = "lu", "lagrange"
             increment = solver.solve(operator, rhs)
+            state.heat_lu = True
         temperature = _advanced(problem, temperature, increment)
         change = increment.norm(0, ["T"])
         size = 0.5 * (size_start + temperature.norm(0, ["T"]))
@@ -301,16 +299,14 @@ def heat_step_linear(data, problem, state, t_end, options):
     loads = _loads(data, problem, state, t_end, materials, options)
     behaviour = _laws(problem, start["T"], materials, dt, state.heat_behaviour)
     system, _ = _system(problem, loads, start, behaviour, start, materials)
+    method = "ldlt" if operator.symmetric else "lu"
     try:
         increment = solver.solve(
-            operator,
-            system,
-            method=state.heat_method,
-            relations=state.heat_relations,
+            operator, system, method="lu" if state.heat_lu else method
         )
     except RuntimeError:
-        state.heat_method, state.heat_relations = "lu", "lagrange"
         increment = solver.solve(operator, system)
+        state.heat_lu = True
     temperature = _advanced(problem, start, increment)
     behaviour = _laws(
         problem,
@@ -390,16 +386,14 @@ def heat_step_dupont(data, problem, state, t_end, options):
         materials,
         tangent * (weighted - extrapolated),
     )
+    method = "ldlt" if operator.symmetric else "lu"
     try:
         increment = solver.solve(
-            operator,
-            system,
-            method=state.heat_method,
-            relations=state.heat_relations,
+            operator, system, method="lu" if state.heat_lu else method
         )
     except RuntimeError:
-        state.heat_method, state.heat_relations = "lu", "lagrange"
         increment = solver.solve(operator, system)
+        state.heat_lu = True
     temperature = _advanced(problem, state.temperature, increment)
     behaviour = _laws(
         problem,
