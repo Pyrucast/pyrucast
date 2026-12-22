@@ -365,8 +365,8 @@ par un seul algorithme. Il part d'un premier simplexe et trouve les autres en
 traversant ses faces, vague après vague : les simplexes d'une vague sont traités
 en parallèle, puis numérotés dans l'ordre. La lecture va ensuite de simplexe en
 voisin jusqu'à celui qui contient le point, sans allocation. Les simplexes sont
-construits au début de chaque appel, pour chaque loi et chaque zone du champ ;
-ni la courbe ni l'archive ne les gardent.
+construits au début de chaque appel, une fois par loi, et servent à toutes les
+zones du champ ; ni la courbe ni l'archive ne les gardent.
 
 **Appliquer à un champ.** Quelles composantes chaque loi lit et quelle
 politique elle applique se décident une fois, avant de parcourir le champ. Les

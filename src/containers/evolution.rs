@@ -1202,7 +1202,8 @@ impl SubEvolution {
                 },
             ) => Err(self.gauss_points_err(s)),
             (Input::Field(f), Values::Scalar { support: None, .. }) => {
-                map_through(&[self], f, policy, &|| f.support().read().to_string())
+                let reading = self.reading(policy)?;
+                map_through(&[&reading], f, &|| f.support().read().to_string())
             }
             (_, Values::Element(_)) => Err(PyrucastError::Message(format!(
                 "evolution: {} gives no node field",
@@ -1278,7 +1279,8 @@ impl SubEvolution {
                 {
                     return Err(self.support_not_in_input_err(s));
                 }
-                map_through(&[self], z, policy, &|| zs.read().to_string())
+                let reading = self.reading(policy)?;
+                map_through(&[&reading], z, &|| zs.read().to_string())
             }
             (_, Values::Node(_)) => Err(PyrucastError::Message(format!(
                 "evolution: {} gives no element field",
@@ -1458,7 +1460,8 @@ impl SubEvolution {
     }
 }
 
-/// How one call reads a curve, settled before any point is read.
+/// How one call reads a curve, settled before any point is read and shared by
+/// all the zones it is read on.
 struct Reading<'a> {
     curve: &'a SubEvolution,
     policy: OutOfRange,
@@ -1499,26 +1502,21 @@ impl Reading<'_> {
     }
 }
 
-/// Map `field` through every law of `curves`, one output component per curve,
-/// named after its ordinate.
+/// Map `field`, one zone, through every law of `readings`, one output component
+/// per curve, named after its ordinate.
 ///
-/// What each curve reads — its values, its variables' components in the field,
-/// its out-of-range policy — is settled **once**, before the rows are walked;
-/// a row then gathers its abscissas on the stack and weighs the samples without
-/// allocating. `policy`, when given, overrides every curve's own. `place`
-/// names the zone's support, for the message of a component given twice.
-fn map_through<F>(
-    curves: &[&SubEvolution],
-    field: &F,
-    policy: Option<OutOfRange>,
-    place: &dyn Fn() -> String,
-) -> Result<F>
+/// What each curve takes from the zone — its variables' components — is settled
+/// **once**, before the rows are walked; a row then gathers its abscissas on the
+/// stack and weighs the samples without allocating. `place` names the zone's
+/// support, for the message of a component given twice.
+fn map_through<F>(readings: &[&Reading], field: &F, place: &dyn Fn() -> String) -> Result<F>
 where
     F: SubField + Clone,
 {
-    let mut names: Vec<String> = Vec::with_capacity(curves.len());
-    let mut reads: Vec<(&[f64], Vec<usize>, Reading)> = Vec::with_capacity(curves.len());
-    for curve in curves {
+    let mut names: Vec<String> = Vec::with_capacity(readings.len());
+    let mut reads: Vec<(&[f64], Vec<usize>, &Reading)> = Vec::with_capacity(readings.len());
+    for &reading in readings {
+        let curve = reading.curve;
         let Values::Scalar {
             values,
             ordinate_type,
@@ -1537,10 +1535,10 @@ where
             return Err(two_curves_err(ordinate_type, &place()));
         }
         names.push(ordinate_type.clone());
-        reads.push((values.as_slice(), idx, curve.reading(policy)?));
+        reads.push((values.as_slice(), idx, reading));
     }
     let nc = field.component_count();
-    let k = curves.len();
+    let k = readings.len();
     let mut out = field.same_support_with(names)?;
     // Each output row written once, from its own input row ⇒ the result does
     // not depend on the thread count; the first out-of-range point aborts.
@@ -1779,9 +1777,12 @@ impl Evolution {
                 if let Some((c, s)) = curves.iter().find_map(|c| c.support().map(|s| (c, s))) {
                     return Err(c.gauss_points_err(s));
                 }
-                let refs: Vec<&SubEvolution> = curves.iter().map(|c| &**c).collect();
-                field
-                    .map_subs(|z| map_through(&refs, z, policy, &|| z.support().read().to_string()))
+                let readings: Vec<Reading> = curves
+                    .iter()
+                    .map(|c| c.reading(policy))
+                    .collect::<Result<_>>()?;
+                let applying: Vec<&Reading> = readings.iter().collect();
+                field.map_subs(|z| map_through(&applying, z, &|| z.support().read().to_string()))
             }
         }
     }
@@ -1902,19 +1903,22 @@ impl Evolution {
                         return Err(c.support_not_in_input_err(s));
                     }
                 }
+                let readings: Vec<Reading> = curves
+                    .iter()
+                    .map(|c| c.reading(policy))
+                    .collect::<Result<_>>()?;
                 let mut out = ElementField::default();
                 for z in field.iter() {
                     let zone = z.read();
                     let zs = zone.support();
-                    let applying: Vec<&SubEvolution> = curves
+                    let applying: Vec<&Reading> = readings
                         .iter()
-                        .map(|c| &**c)
-                        .filter(|c| c.support().is_none_or(|s| s.same_object(&zs)))
+                        .filter(|r| r.curve.support().is_none_or(|s| s.same_object(&zs)))
                         .collect();
                     if applying.is_empty() {
                         continue;
                     }
-                    let mapped = map_through(&applying, &*zone, policy, &|| zs.read().to_string())?;
+                    let mapped = map_through(&applying, &*zone, &|| zs.read().to_string())?;
                     out.add_sub(Handle::new(mapped))?;
                 }
                 Ok(out)
