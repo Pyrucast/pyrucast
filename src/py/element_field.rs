@@ -547,9 +547,8 @@ impl PyElementField {
                 inner: self.inner.merge_field(&other.inner, op)?,
             })
         } else if let Ok(sub) = rhs.extract::<PyRef<PySubElementField>>() {
-            let s = (*sub.handle.read()).clone();
             Ok(PyElementField {
-                inner: self.inner.merge_subfield(&s, op)?,
+                inner: self.inner.merge_subfield(&sub.handle, op)?,
             })
         } else {
             Err(PyTypeError::new_err(

@@ -335,6 +335,9 @@ vite :
   `deformation`, `divergence`, `restrict`, `integral`, le tracé…) lisent ainsi
   les valeurs sur place, sans copie ; d'autres lectures peuvent avoir lieu en
   même temps, une écriture attend la fin de la vue.
+  `merge_field`, `merge_subfield`, `dot_field` et `pscal_field` lisent de même
+  leurs deux champs sur place ; une zone présente des deux côtés (`u + u`)
+  n'est verrouillée qu'une fois.
 - **Parallélisme.** `min`, `max`, `sum`, `xtx`, `map_all`… parcourent les
   valeurs en parallèle. `min` et `max` donnent le même résultat quel que soit
   le nombre de threads ; `sum`, `xtx` et `dot` peuvent différer au dernier
