@@ -55,7 +55,7 @@
 
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::{ElementField, SubElementField};
-use crate::containers::field::{Field, SubField};
+use crate::containers::field::SubField;
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::containers::simplices::{Cloud, Simplices};
@@ -1782,7 +1782,14 @@ impl Evolution {
                     .map(|c| c.reading(policy))
                     .collect::<Result<_>>()?;
                 let applying: Vec<&Reading> = readings.iter().collect();
-                field.map_subs(|z| map_through(&applying, z, &|| z.support().read().to_string()))
+                let mut out = NodeField::default();
+                for z in field.iter() {
+                    let zone = z.read();
+                    let place = || zone.support().read().to_string();
+                    let mapped = map_through(&applying, &*zone, &place)?;
+                    out.add_sub(Handle::new(mapped))?;
+                }
+                Ok(out)
             }
         }
     }
