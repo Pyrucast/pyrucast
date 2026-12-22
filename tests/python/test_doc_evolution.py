@@ -113,17 +113,28 @@ sigma_y = pyrucast.SubEvolution(
     abscissa_type=("T", "phi"),
     ordinate_type="sigma_y",
 )
-print(sigma_y.interpolate_scalar([("T", 300.0), ("phi", 0.4)]))  # 294.666…
+print(sigma_y.interpolate_scalar([("T", 300.0), ("phi", 0.4)]))  # 292.916…
+au_dela = [("T", 600.0), ("phi", 0.4)]  # plus chaud que toutes les mesures
+print(sigma_y.interpolate_scalar(au_dela, out_of_range="clamp"))  # 248.0
 # ANCHOR_END: table
 
-# The two steps of the figure, computed by hand.
-_a_20 = 300.0 + 0.4 * (450.0 - 300.0)  # 360
-_a_500 = 200.0 + (0.4 / 0.5) * (260.0 - 200.0)  # 248
-_t = (300.0 - 20.0) / (500.0 - 20.0)
+# The weights of the figure, computed by hand.
+_c = (300.0 - 20.0) / (500.0 - 20.0)
+_b = 0.4 - 0.5 * _c
+_a = 1.0 - _b - _c
+assert [round(w, 3) for w in (_a, _b, _c)] == [0.308, 0.108, 0.583]
 assert (
     abs(
         sigma_y.interpolate_scalar([("phi", 0.4), ("T", 300.0)])
-        - (_a_20 + _t * (_a_500 - _a_20))
+        - (_a * 300.0 + _b * 450.0 + _c * 260.0)
+    )
+    < 1e-9
+)
+# Past 500 °C, the nearest point is at 500 °C, between phi = 0 and 0.5.
+assert (
+    abs(
+        sigma_y.interpolate_scalar(au_dela, out_of_range="clamp")
+        - (200.0 + (0.4 / 0.5) * (260.0 - 200.0))
     )
     < 1e-9
 )
@@ -142,41 +153,38 @@ _bilineaire = (
 assert abs(_grille.interpolate_scalar((_x, _y)) - _bilineaire) < 1e-12
 
 
-# A function linear in each variable separately is reproduced exactly, even on
-# the irregular table.
-def _f(T, phi):
-    return 1.0 + 2.0 * T + 3.0 * phi + 4.0 * T * phi
-
-
-_irreguliere = pyrucast.SubEvolution(
-    [((T, phi), _f(T, phi)) for T, phi in sigma_y.abscissas()]
-)
-assert abs(_irreguliere.interpolate_scalar((300.0, 0.4)) - _f(300.0, 0.4)) < 1e-9
-
-# A group whose next variable takes a single value is constant along it.
-_un_seul = pyrucast.SubEvolution(
-    [((0.0, 0.0), 1.0), ((0.0, 1.0), 2.0), ((1.0, 0.5), 10.0)]
+# Off a grid, a linear function is reproduced exactly.
+_lineaire = pyrucast.SubEvolution(
+    [((T, phi), 1.0 + 2.0 * T + 3.0 * phi) for T, phi in sigma_y.abscissas()]
 )
 assert (
-    _un_seul.interpolate_scalar((1.0, 0.0))
-    == _un_seul.interpolate_scalar((1.0, 1.0))
-    == 10.0
+    abs(_lineaire.interpolate_scalar((300.0, 0.4)) - (1.0 + 2.0 * 300.0 + 3.0 * 0.4))
+    < 1e-9
 )
 
-# On an irregular table, the order of the variables changes the result.
+# The order of the variables does not change the result, nor that of the samples.
 _echangee = pyrucast.SubEvolution(
     [
         ((phi, T), v)
         for (T, phi), v in zip(sigma_y.abscissas(), [300.0, 450.0, 200.0, 260.0, 320.0])
-    ]
+    ][::-1],
+    abscissa_type=("phi", "T"),
 )
-assert (
-    abs(
-        _echangee.interpolate_scalar((0.25, 300.0))
-        - sigma_y.interpolate_scalar([("T", 300.0), ("phi", 0.25)])
-    )
-    > 1.0
-)
+for _T, _phi in [(300.0, 0.4), (100.0, 0.9), (450.0, 0.25)]:
+    _point = [("T", _T), ("phi", _phi)]
+    assert _echangee.interpolate_scalar(_point) == sigma_y.interpolate_scalar(_point)
+
+# Off a grid, no extrapolation, and no aligned samples.
+try:
+    sigma_y.interpolate_scalar(au_dela, out_of_range="extrapolate")
+    raise AssertionError("a table that is not a grid is not extrapolated")
+except RuntimeError:
+    pass
+try:
+    pyrucast.SubEvolution([((0.0, 0.0), 1.0), ((1.0, 1.0), 2.0)])
+    raise AssertionError("aligned samples are refused")
+except RuntimeError:
+    pass
 
 # At most four variables.
 try:
@@ -225,11 +233,18 @@ assert E.value(noeuds[1], "E") == 190000.0
 lois = young | sigma_y  # deux courbes : E(T) et σ_y(T, φ)
 materiau = lois.interpolate_node_field(etat)  # chaque nœud, en ses propres T et φ
 print(materiau.components())  # ['E', 'sigma_y']
-print(materiau.value(noeuds[1], "sigma_y"))  # 304.0
+print(materiau.value(noeuds[1], "sigma_y"))  # 302.5
 # ANCHOR_END: lois
 
 assert materiau.components() == ["E", "sigma_y"]
-assert abs(materiau.value(noeuds[1], "sigma_y") - 304.0) < 1e-9
+# The middle of 20 and 500 °C: half of (500, 0.5), then what gives phi = 0.4.
+assert (
+    abs(
+        materiau.value(noeuds[1], "sigma_y")
+        - (0.35 * 300.0 + 0.15 * 450.0 + 0.5 * 260.0)
+    )
+    < 1e-9
+)
 
 # ── Une loi par matériau ────────────────────────────────────────────────────
 
