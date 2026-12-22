@@ -250,3 +250,39 @@ def test_check_singular_bears_on_the_final_contact_status(relations, active_set)
     assert solve(guided).value(top, "u_y") < 0.0
     with pytest.raises(RuntimeError, match="singular to rounding.*`u_x`"):
         solve(sliding)
+
+
+@pytest.mark.parametrize("active_set", ["schur", "refactorize"])
+@pytest.mark.parametrize("relations", ["lagrange", "eliminate"])
+def test_check_singular_refuses_a_repeated_contact(relations, active_set):
+    """A clamped plate pushed onto a floor `u_y ≥ 0` stated once, then twice.
+    Without contact it is held either way; in contact, the second statement
+    repeats the first and only their summed reaction is determined."""
+    c = pyrucast.Coords(2)
+    side = pyrucast.mesh.line(c.add_node([0.0, 0.0]), c.add_node([1.0, 0.0]), 4)
+    plate = pyrucast.mesh.extrude(side, [0.0, 1.0], 4)
+    elastic = pyrucast.model.elasticity(
+        pyrucast.FiniteElementSpace(plate), "plane_strain"
+    )
+    clamp = pyrucast.mesh.points_on_plane(plate, [0.0, 0.0], [1.0, 0.0])
+    right = pyrucast.mesh.points_on_plane(plate, [1.0, 0.0], [1.0, 0.0])
+    once = elastic
+    for component in ("u_x", "u_y"):
+        once = once | pyrucast.model.dirichlet(clamp, elastic, component)
+    once = once | pyrucast.model.dirichlet(right, elastic, "u_y", sense=">=")
+    twice = once | pyrucast.model.dirichlet(right, elastic, "u_y", sense=">=")
+    corner = plate.nearest_node([1.0, 1.0])
+    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([corner]), ["f_y"])
+    load[0].set_value(corner, "f_y", -1e3)
+
+    def solve(model):
+        materials = pyrucast.element_field.material_field(
+            model, [("E", 2e11), ("nu", 0.3)]
+        )
+        return pyrucast.matrix.stiffness(model, materials).solve(
+            load, relations=relations, active_set=active_set, check_singular=True
+        )
+
+    assert solve(once).value(corner, "u_y") == pytest.approx(0.0, abs=1e-12)
+    with pytest.raises(RuntimeError, match="singular"):
+        solve(twice)

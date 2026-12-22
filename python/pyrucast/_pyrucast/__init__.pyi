@@ -1862,7 +1862,8 @@ class Matrix:
           stiffness of a part nothing holds, with an error naming an unknown left
           free. The check takes a few solves after each factorization, and none when a
           factorization already checked is reused. With an inequality, it bears on
-          the status the active-set loop ends on.
+          the status the active-set loop ends on, which `"schur"` then factorizes,
+          once per new status.
         
         # Returns
         
@@ -1893,9 +1894,10 @@ class Matrix:
         solution. Ask for the check when the magnitudes are implausible.
         
         `check_singular` estimates the reciprocal condition number of the matrix
-        brought to a unit diagonal, and refuses it under the machine precision,
-        2.2e-16. It therefore also refuses a structure that is held but so slender,
-        or of so contrasted stiffnesses, that rounding swamps the solution.
+        brought to a unit diagonal, and refuses it when that number is
+        below the machine precision, 2.2e-16. It therefore also refuses a structure
+        that is held but so slender, or has stiffnesses so different, that rounding
+        swamps the solution.
         """
 
 @typing.final
@@ -10452,7 +10454,8 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
       stiffness of a part nothing holds, with an error naming an unknown left
       free. The check takes a few solves after each factorization, and none when a
       factorization already checked is reused. With an inequality, it bears on
-      the status the active-set loop ends on.
+      the status the active-set loop ends on, which `"schur"` then factorizes,
+      once per new status.
     
     # Returns
     
@@ -10483,9 +10486,10 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     solution. Ask for the check when the magnitudes are implausible.
     
     `check_singular` estimates the reciprocal condition number of the matrix
-    brought to a unit diagonal, and refuses it under the machine precision,
-    2.2e-16. It therefore also refuses a structure that is held but so slender,
-    or of so contrasted stiffnesses, that rounding swamps the solution.
+    brought to a unit diagonal, and refuses it when that number is
+    below the machine precision, 2.2e-16. It therefore also refuses a structure
+    that is held but so slender, or has stiffnesses so different, that rounding
+    swamps the solution.
     """
 
 def spill_stats() -> dict:
