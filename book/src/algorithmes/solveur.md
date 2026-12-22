@@ -250,9 +250,10 @@ plus aucun chiffre de la solution n'est garanti : la matrice est refusée.
 
 - **Le coût** : au plus 20 résolutions après chaque factorisation. Mesuré sur
   des pièces encastrées de 16 000 à 81 000 inconnues, un appel à `solve` dure
-  13 à 21 % de plus avec une LU et 33 à 37 % de plus avec une Cholesky. C'est
-  pourquoi l'option est désactivée par défaut. Une factorisation déjà contrôlée
-  et reprise du cache ne coûte rien de plus.
+  8 à 18 % de plus avec une LU, 17 à 32 % de plus avec une Cholesky et 11 à
+  37 % de plus avec une `L·D·Lᵀ`. C'est pourquoi l'option est désactivée par
+  défaut. Une factorisation déjà contrôlée et reprise du cache ne coûte rien de
+  plus.
 - **Avec des inégalités**, le contrôle porte sur l'état final des contacts :
   une pièce que seul le contact retient est acceptée. Avec
   `active_set="schur"`, qui ne factorise pas cet état, le contrôle ajoute une
