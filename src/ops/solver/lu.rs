@@ -256,8 +256,9 @@ fn transpose_to_csc(
 /// the moment the factorization allocates its own factors. Only the
 /// counting-sort transpose below remains, and only for an unsymmetric matrix.
 ///
-/// `unknowns` names the columns: the `L·D·Lᵀ` tells the multipliers by it, and
-/// the error of [`SolveOptions::check_singular`] an unknown left free.
+/// `unknowns` names the columns: the `L·D·Lᵀ` recognizes the multipliers by
+/// it, and the error of [`SolveOptions::check_singular`] names an unknown left
+/// free.
 ///
 /// The caller's arrays must satisfy what faer checks: offsets non-decreasing,
 /// and each row's column indices strictly increasing (sorted, no duplicate).
@@ -1282,8 +1283,8 @@ mod tests {
         assert!(err.to_string().contains("known solution"), "{err}");
     }
 
-    /// The methods answer the same question. On a matrix that admits both,
-    /// they must agree — to rounding, being different factorizations.
+    /// The LU and the Cholesky answer the same question. On a matrix that admits
+    /// both, they must agree — to rounding, being different factorizations.
     #[test]
     fn both_methods_agree_on_a_matrix_that_admits_both() {
         let (m, rhs) = spd_grid(3);

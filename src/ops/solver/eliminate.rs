@@ -19,7 +19,7 @@
 //! K̂ = Tᵀ K T          f̂ = Tᵀ (f − K·u₀)
 //! ```
 //!
-//! solved by the same sparse LU back-end as the Lagrange path (on a *smaller*,
+//! solved by the same sparse factorizations as the Lagrange path (on a *smaller*,
 //! definite matrix — no multiplier DOFs), then prolonged back `u = T·û + u₀`.
 //! The **multiplier** of each eliminated relation is recovered in
 //! post-processing from the residual at its slave's row, `aₛ·λ = f − K·u`,
