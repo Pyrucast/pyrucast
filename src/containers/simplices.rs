@@ -10,7 +10,7 @@
 //! Each variable is divided by its range, so that units do not matter, and each
 //! sample `p` lifted to the height `|p|²` along one more axis. The simplices are
 //! the faces of the lower side of the lifted cloud, which makes them Delaunay's.
-//! Samples on one circle, as the corners of a grid cell, leave a choice between
+//! Samples on one circle, such as the corners of a grid cell, leave a choice between
 //! several; two small terms added to the height settle it.
 //!
 //! # Independence from the order
@@ -291,10 +291,15 @@ pub(super) struct Simplices {
 }
 
 impl Simplices {
-    /// The simplices of a cloud that is not [flat](Cloud::is_flat), found from a
-    /// first one by crossing faces. Errors when rounding confuses them, samples
-    /// being too close to each other or too nearly aligned.
+    /// The simplices of a cloud, found from a first one by crossing faces. Errors
+    /// when rounding confuses them, samples being too close to each other or too
+    /// nearly aligned.
     pub(super) fn new(cloud: Cloud) -> Result<Self> {
+        // Also where the samples were told not to be: on the edge of being flat,
+        // the order that the names give the variables settles it.
+        if cloud.is_flat() {
+            return Err(confused_err());
+        }
         let heights = cloud.heights();
         let first = cloud.lowest(&heights);
         let mut known = HashMap::from([(first, 0)]);
@@ -484,8 +489,8 @@ mod tests {
     }
 
     /// Samples in the unit box with all its vertices, so that the domain is the
-    /// box: a grid of `values` missing nodes, whose square holes leave samples on
-    /// one circle.
+    /// box: a grid of `values` with missing nodes, whose square holes leave samples
+    /// on one circle.
     fn holed(dims: usize, seed: usize, values: &[f64]) -> Vec<Vec<f64>> {
         let mut nodes = vec![Vec::new()];
         for _ in 0..dims {
@@ -506,7 +511,7 @@ mod tests {
         p.iter().all(|&c| c == 0.0 || c == 1.0)
     }
 
-    /// Samples in no arrangement, and all the vertices of the unit box.
+    /// Scattered samples, and all the vertices of the unit box.
     fn scattered(dims: usize, seed: usize) -> Vec<Vec<f64>> {
         let mut samples = holed(dims, seed, &[0.0, 1.0]);
         for i in 0..[0, 0, 45, 56, 65][dims] {

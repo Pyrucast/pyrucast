@@ -122,7 +122,8 @@ print(sigma_y.interpolate_scalar(au_dela, out_of_range="clamp"))  # 248.0
 _c = (300.0 - 20.0) / (500.0 - 20.0)
 _b = 0.4 - 0.5 * _c
 _a = 1.0 - _b - _c
-assert [round(w, 3) for w in (_a, _b, _c)] == [0.308, 0.108, 0.583]
+assert [round(w, 5) for w in (_a, _b, _c)] == [0.30833, 0.10833, 0.58333]
+assert round(0.30833 * 300 + 0.10833 * 450 + 0.58333 * 260, 1) == 292.9
 assert (
     abs(
         sigma_y.interpolate_scalar([("phi", 0.4), ("T", 300.0)])
@@ -162,7 +163,8 @@ assert (
     < 1e-9
 )
 
-# The order of the variables does not change the result, nor that of the samples.
+# The order of the variables does not change the result, nor does that of
+# the samples.
 _echangee = pyrucast.SubEvolution(
     [
         ((phi, T), v)
