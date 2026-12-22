@@ -1026,4 +1026,75 @@ mod tests {
         let refusal = run(true).unwrap_err().to_string();
         assert!(refusal.contains("singular to rounding"), "{refusal}");
     }
+
+    /// A chain of springs pulling more one way than the other, clamped at one
+    /// end, pushed against two stops of which it reaches the last: a system the
+    /// `L·D·Mᵀ` takes at every status, by both strategies, and that the check of
+    /// the final one finds regular.
+    #[test]
+    fn a_non_symmetric_system_is_resolved_by_ldmt() {
+        let _guard = COUNT_LOCK.lock().unwrap();
+        let (n, clamp, stops) = (9, 6, [(7, 2), (8, 5)]);
+        let mut a = nalgebra::DMatrix::zeros(n, n);
+        for i in 0..5 {
+            a[(i, i)] += 1.3;
+            a[(i, i + 1)] -= 1.3;
+            a[(i + 1, i + 1)] += 0.7;
+            a[(i + 1, i)] -= 0.7;
+        }
+        for (row, unknown) in [(clamp, 0), stops[0], stops[1]] {
+            a[(row, unknown)] = 1.0;
+            a[(unknown, row)] = 1.0;
+        }
+        let csr = CsrMatrix::from(&a);
+        let (offsets, cols, vals) = csr.csr_data();
+        let keys: Vec<_> = (0..)
+            .take(n)
+            .map(|j| dof_key(NodeId(j), u32::from(j >= 6)))
+            .collect();
+        let system = System {
+            offsets,
+            cols,
+            vals,
+            symmetric: false,
+            unknowns: Unknowns {
+                vars: &["u".to_string(), MULTIPLIER.to_string()],
+                keys: &keys,
+            },
+        };
+        // Pushed by 1 at the end; the stops stand at 100 and at 0.5.
+        let b = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 100.0, 0.5];
+        for active_set in [
+            ActiveSetMethod::SchurComplement,
+            ActiveSetMethod::Refactorize,
+        ] {
+            let inequalities = stops.map(|(row, unknown)| Inequality {
+                row,
+                lambda_col: row,
+                term_cols: vec![(unknown, 1.0)],
+                term_rows: vec![(unknown, 1.0)],
+                sense: RelationSense::LessEqual,
+                lambda_scale: 1.0,
+                row_scale: 1.0,
+            });
+            let set = ActiveSet::new(inequalities.into(), SolveMethod::Ldmt);
+            let options = SolveOptions {
+                method: SolveMethod::Ldmt,
+                check_singular: true,
+                ..opts(active_set)
+            };
+            let x = set
+                .run(system, &b, &options, &crate::interrupt::NoCancel)
+                .unwrap();
+            assert_eq!(x[7], 0.0, "the far stop pushes nothing");
+            assert!(x[8] > 0.1, "the near stop holds: {}", x[8]);
+            assert!((x[5] - 0.5).abs() < 1e-14);
+            // Every row but that of the stop out of reach.
+            let gap = &a * nalgebra::DVector::from_column_slice(&x)
+                - nalgebra::DVector::from_column_slice(&b);
+            for (row, g) in gap.iter().enumerate().filter(|&(row, _)| row != 7) {
+                assert!(g.abs() < 1e-13, "row {row}: {g:e}");
+            }
+        }
+    }
 }

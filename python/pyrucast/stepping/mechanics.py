@@ -657,7 +657,7 @@ def equilibrium_iterations(
                 pause = 2
                 accelerations += 1
                 rhs = rhs - node_field.restrict_like(correction, rhs)
-        method = "ldlt" if operator.symmetric else "lu"
+        method = "ldlt" if operator.symmetric else "ldmt"
         try:
             increment = solver.solve(
                 operator, rhs, method="lu" if state.mechanics_lu else method
@@ -945,7 +945,7 @@ def mechanical_step(data, problem, state, t_end, temperature, options):
             step,
             inertia(start.solution) if inertia else None,
         )
-        method = "ldlt" if operator.symmetric else "lu"
+        method = "ldlt" if operator.symmetric else "ldmt"
         try:
             first_correction = solver.solve(
                 operator, first.system, method="lu" if state.mechanics_lu else method
@@ -1153,7 +1153,7 @@ def _controller(
         settings = options.indirect_control
         pilot = settings["load"]
         load = node_field.restrict_like(pilot, first.system)
-        method = "ldlt" if operator.symmetric else "lu"
+        method = "ldlt" if operator.symmetric else "ldmt"
         try:
             response = solver.solve(
                 operator, load, method="lu" if state.mechanics_lu else method
