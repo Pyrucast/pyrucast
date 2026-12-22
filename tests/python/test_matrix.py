@@ -1,5 +1,7 @@
 """Python tests for the Matrix / SubMatrix containers."""
 
+import math
+
 import pyrucast
 import pytest
 
@@ -327,6 +329,23 @@ def test_norm_reads_the_largest_coefficient():
     assert k.norm() == 5.0
     # The same, with the filters that keep every row and column.
     assert k.norm(0, ["q"], ["T"]) == 5.0
+
+
+def test_norm_does_not_hide_an_undefined_coefficient():
+    """A NaN on a row f_x: the norm is NaN, and so is that of the rows f_x;
+    the rows f_y, which do not carry it, are still measured."""
+    c = pyrucast.Coords(dim=1)
+    a, b = c.add_node([0.0]), c.add_node([1.0])
+    block = _make_block(c, [a, b], [a, b], ["f_x", "f_y"], ["u_x", "u_y"])
+    block.add_entry(a, "f_x", a, "u_x", 2.0)
+    block.add_entry(b, "f_x", b, "u_x", math.nan)
+    block.add_entry(b, "f_y", b, "u_y", 3.0)
+    k = pyrucast.Matrix()
+    k.add_sub(block)
+    k.assemble()
+    assert math.isnan(k.norm())
+    assert math.isnan(k.norm(0, ["f_x"]))
+    assert k.norm(0, ["f_y"]) == 3.0
 
 
 def test_norm_filters_rows_and_columns():
