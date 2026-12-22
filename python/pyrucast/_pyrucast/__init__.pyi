@@ -1856,8 +1856,10 @@ class Matrix:
           and store what this one computes. The store is cleared when the matrix
           changes. A matrix keeps one of them at a time, and a factorization serves
           the `method` it was made with only: another `relations` or `method`
-          computes afresh and replaces it, and so does asking for `check_singular`
-          after a solve without it. `False` neither reads nor fills it.
+          computes afresh and replaces it. So does asking for `check_singular` after
+          a solve without it, unless `matrix` carries an inequality: what is stored
+          is then kept, and only the final status is checked. `False` neither reads
+          nor fills it.
         - `max_iter`: the bound of the active-set loop, in status changes.
         - `tol`: the sign tolerance of the active-set loop, on the multiplier and on
           the gap.
@@ -1868,8 +1870,9 @@ class Matrix:
           except when a pivot is exactly zero: nothing then tells it from its
           neighbours. The check takes a few solves after each factorization, and none when a
           factorization already checked is reused. With an inequality, it applies to
-          the status the active-set loop ends on, which `"schur"` then factorizes
-          when it is new, by `"ldlt"` if `method` is `"cholesky"`.
+          the status the active-set loop ends on. `"schur"` factorizes that status
+          for it, by `"ldlt"` if `method` is `"cholesky"`, unless the previous solve
+          ended on the same one, already checked.
         
         # Returns
         
@@ -10467,8 +10470,10 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
       and store what this one computes. The store is cleared when the matrix
       changes. A matrix keeps one of them at a time, and a factorization serves
       the `method` it was made with only: another `relations` or `method`
-      computes afresh and replaces it, and so does asking for `check_singular`
-      after a solve without it. `False` neither reads nor fills it.
+      computes afresh and replaces it. So does asking for `check_singular` after
+      a solve without it, unless `matrix` carries an inequality: what is stored
+      is then kept, and only the final status is checked. `False` neither reads
+      nor fills it.
     - `max_iter`: the bound of the active-set loop, in status changes.
     - `tol`: the sign tolerance of the active-set loop, on the multiplier and on
       the gap.
@@ -10479,8 +10484,9 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
       except when a pivot is exactly zero: nothing then tells it from its
       neighbours. The check takes a few solves after each factorization, and none when a
       factorization already checked is reused. With an inequality, it applies to
-      the status the active-set loop ends on, which `"schur"` then factorizes
-      when it is new, by `"ldlt"` if `method` is `"cholesky"`.
+      the status the active-set loop ends on. `"schur"` factorizes that status
+      for it, by `"ldlt"` if `method` is `"cholesky"`, unless the previous solve
+      ended on the same one, already checked.
     
     # Returns
     
