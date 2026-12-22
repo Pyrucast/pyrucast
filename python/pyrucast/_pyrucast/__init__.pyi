@@ -1861,7 +1861,7 @@ class Matrix:
         - `check_singular`: refuse a matrix that is singular to rounding, the
           stiffness of a part nothing holds, with an error naming an unknown left
           free. The check takes a few solves after each factorization, and none when a
-          factorization already checked is reused. With an inequality, it bears on
+          factorization already checked is reused. With an inequality, it applies to
           the status the active-set loop ends on, which `"schur"` then factorizes,
           once per new status.
         
@@ -10453,7 +10453,7 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     - `check_singular`: refuse a matrix that is singular to rounding, the
       stiffness of a part nothing holds, with an error naming an unknown left
       free. The check takes a few solves after each factorization, and none when a
-      factorization already checked is reused. With an inequality, it bears on
+      factorization already checked is reused. With an inequality, it applies to
       the status the active-set loop ends on, which `"schur"` then factorizes,
       once per new status.
     

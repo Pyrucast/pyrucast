@@ -290,10 +290,16 @@ def test_check_singular_refuses_a_repeated_contact(relations, active_set):
 
 @pytest.mark.parametrize("active_set", ["schur", "refactorize"])
 @pytest.mark.parametrize("relations", ["lagrange", "eliminate"])
-def test_check_singular_accepts_a_contact_on_a_stiff_part(relations, active_set):
-    """A bar held at one end and pulled onto a stop `T ≥ 0` at the other, of
-    conductivity 1e20: next to it the coefficient 1 of the stop is tiny, and the
-    system regular all the same."""
+@pytest.mark.parametrize(
+    ("conductivity", "heat_in"), [(1e20, -1.0), (1e-17, 1.0)], ids=["stiff", "soft"]
+)
+def test_check_singular_accepts_a_contact_whatever_the_units(
+    conductivity, heat_in, relations, active_set
+):
+    """A bar held at one end, with a stop `T ≥ 0` at the other. Pulled onto it,
+    of conductivity 1e20, or pushed off it, of conductivity 1e-17: the
+    coefficient 1 of the stop is tiny or huge next to the bar, and the system
+    regular all the same."""
     c = pyrucast.Coords(1)
     left, right = c.add_node([0.0]), c.add_node([1.0])
     heat = pyrucast.model.heat_conduction(
@@ -304,12 +310,44 @@ def test_check_singular_accepts_a_contact_on_a_stiff_part(relations, active_set)
     model = heat | pyrucast.model.dirichlet(held, heat, "T")
     model = model | pyrucast.model.dirichlet(stop, heat, "T", sense=">=")
     k = pyrucast.matrix.stiffness(
-        model, pyrucast.element_field.material_field(model, [("k", 1e20)])
+        model, pyrucast.element_field.material_field(model, [("k", conductivity)])
     )
     load = pyrucast.NodeField(stop, ["q"])
-    load[0].set_value(right, "q", -1.0)
+    load[0].set_value(right, "q", heat_in)
     solution = k.solve(
         load, relations=relations, active_set=active_set, check_singular=True
     )
-    # The whole load goes into the stop, whose reaction is minus the multiplier.
-    assert solution.min("lambda") == pytest.approx(-1.0)
+    if heat_in < 0.0:
+        # The whole load goes into the stop, whose reaction is minus the multiplier.
+        assert solution.min("lambda") == pytest.approx(-1.0)
+    else:
+        assert solution.value(right, "T") == pytest.approx(1.0 / conductivity)
+
+
+@pytest.mark.parametrize("relations", ["lagrange", "eliminate"])
+def test_check_singular_sees_a_part_that_turns_about_its_centre(relations):
+    """A plate pinned at its centre only, next to a clamped one: the free
+    rotation is orthogonal to a uniform vector, and the clamped plate gives the
+    estimate something else to find."""
+    c = pyrucast.Coords(2)
+    plates = []
+    for x in (0.0, 3.0):
+        side = pyrucast.mesh.line(c.add_node([x, 0.0]), c.add_node([x + 1.0, 0.0]), 2)
+        plates.append(pyrucast.mesh.extrude(side, [0.0, 1.0], 2))
+    turning, clamped = plates
+    elastic = pyrucast.model.elasticity(
+        pyrucast.FiniteElementSpace(turning | clamped), "plane_strain"
+    )
+    centre = pyrucast.mesh.poi1_from_nodes([turning.nearest_node([0.5, 0.5])])
+    edge = pyrucast.mesh.points_on_plane(clamped, [3.0, 0.0], [1.0, 0.0])
+    model = elastic
+    for component in ("u_x", "u_y"):
+        for support in (centre, edge):
+            model = model | pyrucast.model.dirichlet(support, elastic, component)
+    materials = pyrucast.element_field.material_field(model, [("E", 2e11), ("nu", 0.3)])
+    k = pyrucast.matrix.stiffness(model, materials)
+    corner = clamped.nearest_node([4.0, 1.0])
+    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([corner]), ["f_y"])
+    load[0].set_value(corner, "f_y", 1.0)
+    with pytest.raises(RuntimeError, match="singular to rounding"):
+        k.solve(load, relations=relations, check_singular=True)

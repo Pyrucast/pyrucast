@@ -173,9 +173,9 @@ en plus du dernier statut convergé.
 
 - Le contenu n'est repris que s'il répond à la demande : la même voie, et pour
   une factorisation, seule ou dans une condensation, la même `method`. Si
-  `check_singular=True` est demandé, elle doit aussi avoir déjà été contrôlée.
-  Sinon il est recalculé et remplace l'ancien : alterner deux voies sur une même matrice
-  recalcule à chaque changement.
+  `check_singular=True` est demandé, cette factorisation doit aussi avoir déjà
+  été contrôlée. Sinon le contenu est recalculé et remplace l'ancien : alterner
+  deux voies sur une même matrice recalcule à chaque changement.
 - Il est oublié dès que la matrice change (`add_sub`), et n'est pas
   sauvegardé. `cache=False` ne le lit ni ne le remplit.
 - On ne stocke **jamais l'inverse explicite** (dense, coûteux, instable) —
@@ -202,9 +202,9 @@ relations à des coefficients de l'ordre de un, pour que les unités des inconnu
 n'y changent rien. Au-delà de `4,5·10¹⁵`, l'inverse de la précision machine,
 plus aucun chiffre de la solution n'est garanti : la matrice est refusée.
 
-- **Le coût** : au plus 10 résolutions après chaque factorisation. Mesuré sur
+- **Le coût** : au plus 20 résolutions après chaque factorisation. Mesuré sur
   des pièces encastrées de 16 000 à 81 000 inconnues, un appel à `solve` dure
-  8 à 11 % de plus avec une LU et 18 à 21 % de plus avec une Cholesky. C'est
+  13 à 21 % de plus avec une LU et 33 à 37 % de plus avec une Cholesky. C'est
   pourquoi l'option est désactivée par défaut. Une factorisation déjà contrôlée
   et reprise du cache ne coûte rien de plus.
 - **Avec des inégalités**, le contrôle porte sur l'état final des contacts :
