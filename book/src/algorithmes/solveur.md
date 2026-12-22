@@ -223,9 +223,11 @@ Newton, transitoire à matrice constante) ; la boucle de l'ensemble actif repart
 en plus du dernier statut convergé.
 
 - Le contenu n'est repris que s'il répond à la demande : la même voie et la
-  même `method`. Si `check_singular=True` est demandé, il doit aussi avoir déjà
-  été contrôlé. Sinon le contenu est recalculé et remplace l'ancien : alterner
-  deux voies sur une même matrice recalcule à chaque changement.
+  même `method`. Sinon il est recalculé et remplace l'ancien : alterner deux
+  voies sur une même matrice recalcule à chaque changement.
+- Demander `check_singular=True` après une résolution sans contrôle refait la
+  factorisation. Avec des inégalités, ce qui est rangé est gardé : seul l'état
+  final des contacts est contrôlé.
 - Il est oublié dès que la matrice change (`add_sub`), et n'est pas
   sauvegardé. `cache=False` ne le lit ni ne le remplit.
 - On ne stocke **jamais l'inverse explicite** (dense, coûteux, instable) —
@@ -262,8 +264,9 @@ plus aucun chiffre de la solution n'est garanti : la matrice est refusée.
 - **Avec des inégalités**, le contrôle porte sur l'état final des contacts :
   une pièce que seul le contact retient est acceptée. Avec
   `active_set="schur"`, qui ne factorise pas cet état, le contrôle ajoute une
-  factorisation chaque fois que l'état final est nouveau, par `"ldlt"` si la
-  méthode demandée est `"cholesky"`.
+  factorisation, par `"ldlt"` si la méthode demandée est `"cholesky"`. Il ne
+  l'ajoute pas si la résolution précédente finissait sur le même état, déjà
+  contrôlé.
 - **Un refus ne prouve pas qu'un blocage manque.** Une structure bien tenue, mais
   si élancée ou aux raideurs si différentes que les arrondis faussent le
   résultat, est refusée aussi.
@@ -382,7 +385,7 @@ zᵣ = A⁻¹·Cᵣᵀ − e_λ(r)            ce que λᵣ = 1 retranche ; le �
 x = y₀ − Z·λ
 ```
 
-Un ressort de raideur 2 tiré par une force 4, en butée à `u ≤ 1` : `y₀ = 2`,
+Un ressort de raideur 2 tiré par une force de 4, en butée à `u ≤ 1` : `y₀ = 2`,
 `z = (½, −1)`, donc `½·λ = 2 − 1`, `λ = 2` et `x = (2 − ½·2, 2)`, soit `u = 1` et
 `λ = 2`. La force du ressort et celle de la butée font bien `2·1 + 2 = 4`.
 
@@ -402,10 +405,11 @@ c.-à-d. la structure doit tenir **sans aucun contact** (bloquée par ailleurs).
 Un corps simplement *posé* sur un appui n'a pas ce luxe : `A` est singulière
 (mode rigide) alors que la méthode du statut converge très bien. Comme une
 factorisation creuse peut donner, pour une matrice singulière, des valeurs
-*finies mais fausses*, sans erreur, la non-singularité du socle est confirmée par un **aller-retour**
-`A⁻¹·(A·1) ≈ 1` ; s'il échoue, la voie `"schur"` **retombe automatiquement** sur
-`"refactorize"` (marqué une fois pour toutes sur la matrice). Aucune régression
-possible : le résultat est le même, seul le coût change.
+*finies mais fausses*, sans erreur, la non-singularité du socle est confirmée
+par un **aller-retour** `A⁻¹·(A·1) ≈ 1` ; s'il échoue, la voie `"schur"`
+**retombe automatiquement** sur `"refactorize"` (marqué une fois pour toutes sur
+la matrice). Aucune régression possible : le résultat est le même, seul le coût
+change.
 
 ```python
 {{#include ../../../tests/python/test_doc_ops_physiques.py:unilateral}}

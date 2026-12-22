@@ -189,8 +189,9 @@ pub struct SolveOptions {
     pub active_set: ActiveSetMethod,
     /// Reuse / populate what is cached on the matrix: the factorization, the
     /// condensation or the active-set state (with its last converged status as
-    /// a warm start). A factorization, wherever it is kept, is reused for the
-    /// `method` it was made with only, and under `check_singular` only if it was
+    /// a warm start). What is kept serves the `method` it was made with only.
+    /// Under `check_singular`, a factorization made without the check is made
+    /// again; an active-set state is kept, and only its converged status is
     /// checked. When `false`, everything is computed afresh and the cache is not
     /// touched.
     pub cache: bool,
@@ -205,9 +206,10 @@ pub struct SolveOptions {
     /// can give. The error names an unknown left free, except when a pivot is
     /// exactly zero: nothing then tells it from its neighbours. Costs a few
     /// solves per factorization, nothing when a checked one is reused. With
-    /// inequalities, the check applies to the converged status, which
-    /// [`ActiveSetMethod::SchurComplement`] then factorizes when it is new, by
-    /// `L·D·Lᵀ` if `method` is Cholesky.
+    /// inequalities, the check applies to the converged status.
+    /// [`ActiveSetMethod::SchurComplement`] factorizes that status for it, by
+    /// `L·D·Lᵀ` if `method` is Cholesky, unless the previous solve ended on the
+    /// same one, already checked.
     pub check_singular: bool,
     /// How much the solve says about what it did.
     pub verbosity: Verbosity,

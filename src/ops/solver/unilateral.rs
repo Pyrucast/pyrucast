@@ -215,7 +215,7 @@ struct Converged {
 pub(super) struct ActiveSet {
     /// The resolved inequality relations, in row order (deterministic).
     inequalities: Vec<Inequality>,
-    /// How its systems are factorized: the cached factors answer no other.
+    /// How its systems are factorized: the cached factors serve no other method.
     pub(super) method: SolveMethod,
     /// [`Refactorize`](ActiveSetMethod::Refactorize) warm start: last converged
     /// status and the factors of its system.
@@ -458,10 +458,10 @@ fn solve_refactorize(
 /// [`solve_refactorize`]) when the base is singular or any base solve goes
 /// non-finite; `Ok(Some(x))` on a converged solution.
 ///
-/// [`SolveOptions::check_singular`] factorizes the converged status when it is
-/// new: a regular base says nothing of the relations that became active,
-/// one of which may repeat another. Their multipliers are back in it: it takes an
-/// `L·D·Lᵀ` where the base took a Cholesky.
+/// [`SolveOptions::check_singular`] factorizes the converged status, unless it is
+/// the cached one, already checked: a regular base says nothing of the relations
+/// that became active, one of which may repeat another. Their multipliers are
+/// back in it: it takes an `L·D·Lᵀ` where the base took a Cholesky.
 fn solve_schur(
     state: &ActiveSet,
     system: System,
@@ -688,8 +688,8 @@ fn build_state(matrix: &Matrix, method: SolveMethod) -> Result<ActiveSetState> {
             }
         })
         .collect();
-    // The multipliers' columns, off the inequality rows, in one pass over the
-    // rows.
+    // The multipliers' columns, without their entries on the inequality rows, in
+    // one pass over the rows.
     let mut of_col = vec![None; n_cols];
     let mut is_inequality = vec![false; row_dofs.len()];
     for (i, ineq) in inequalities.iter().enumerate() {
@@ -724,7 +724,7 @@ pub(crate) static FACTORIZE_CALLS: std::sync::atomic::AtomicUsize =
 /// is the same, and a symmetric system stays symmetric.
 fn status_system(system: System, inequalities: &[Inequality], status: &[bool]) -> CsrMatrix<f64> {
     let n = system.offsets.len() - 1;
-    // Of each row taken out, the column that takes its `1`.
+    // For each row taken out, the column where its `1` goes.
     let mut unit_at = vec![None; n];
     let mut emptied_col = vec![false; n];
     for (ineq, _) in std::iter::zip(inequalities, status).filter(|&(_, &active)| !active) {

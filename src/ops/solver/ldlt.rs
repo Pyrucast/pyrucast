@@ -455,8 +455,9 @@ mod tests {
     }
 
     /// A grid clamped at one corner. The reaction of a second support is imposed
-    /// by a relation on its multiplier, which has to be eliminated after it. A
-    /// third support gives way under load: its multiplier is among its own terms.
+    /// by a relation on its multiplier; that relation has to be eliminated after
+    /// the multiplier. A third support gives way under load: its multiplier is
+    /// among its own terms.
     #[test]
     fn a_relation_may_bind_a_multiplier() {
         let (side, part) = (7, 49);
