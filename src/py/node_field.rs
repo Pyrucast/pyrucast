@@ -424,7 +424,7 @@ impl PyNodeField {
         mesh: PyRef<PyMesh>,
         components_per_submesh: Vec<Vec<String>>,
     ) -> PyResult<Self> {
-        let inner = NodeField::with(&mesh.inner, &components_per_submesh)?;
+        let inner = NodeField::with_components_per_submesh(&mesh.inner, &components_per_submesh)?;
         Ok(Self { inner })
     }
 
