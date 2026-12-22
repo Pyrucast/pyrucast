@@ -87,7 +87,8 @@ la courbe :
 
 La politique se donne à la construction (`out_of_range="clamp"`), se lit par
 `courbe.out_of_range`, et s'impose pour un seul appel :
-`interpolate_scalar(x, out_of_range="clamp")`.
+`interpolate_scalar(x, out_of_range="clamp")`. Une table à plusieurs variables a
+[ses propres règles](#une-abscisse-à-plusieurs-variables).
 
 ```python
 {{#include ../../tests/python/test_doc_evolution.py:hors_plage}}
@@ -134,60 +135,72 @@ devient une **table**. Chaque échantillon est alors `((T, φ), valeur)`, et
 {{#include ../../tests/python/test_doc_evolution.py:table}}
 ```
 
-La table se lit **variable après variable**. Les échantillons sont rangés par
-leur première variable : ici, un groupe à 20 °C (φ = 0 et 1), un autre à
-500 °C (φ = 0, 0,5 et 1). Chaque groupe est une courbe le long de la variable
-suivante. En `(300, 0,4)` :
+Les points peuvent être donnés **sans arrangement** : ici, deux valeurs de φ à
+20 °C et trois à 500 °C. Ni l'ordre des points ni celui des variables ne change
+le résultat.
+
+Les points sont reliés en **triangles**, et la valeur en un point est
+interpolée linéairement entre les trois sommets du triangle qui le contient. En
+`(300, 0,4)` :
 
 ```text
    φ
-   1  ● 450                               ● 320
-      │                                   │
- 0,5  │                                   ● 260
- 0,4  ◆ 360 ─────────────── ★ ─────────── ◆ 248
-      │                   294,7           │
-   0  ● 300                               ● 200
-      └────────────────────┬──────────────┴───── T
-      20                  300            500
+   1  450 ●─·─·────────────────────────────────● 320
+          │     · · · ·                        │
+          │             · · ·  · ·             │
+          │                        · · · ·     │
+ 0,5      │                                · · ● 260
+          │                     ★  · · · ·     │
+          │             · · ·  · ·             │
+          │     · · · ·                        │
+   0  300 ●─·─·────────────────────────────────● 200
+         20                   300            500   T
 
-  ●  échantillons de la table
-  ◆  étape 1 : chaque groupe est lu le long de φ, en φ = 0,4
-  ★  étape 2 : les deux résultats sont pesés le long de T, en T = 300
+  ●  points de la table, avec leur valeur
+  ·  bords des triangles
+  ★  point demandé
 ```
 
-1. On cherche les deux groupes qui encadrent `T = 300` : 20 °C et 500 °C.
-2. Chacun est interpolé le long de φ en `0,4` : entre 300 et 450 à 20 °C, ce
-   qui donne 360 ; entre 200 et 260 à 500 °C (φ de 0 à 0,5), ce qui donne 248.
-3. On interpole entre ces deux résultats le long de T :
-   `t = (300 − 20)/(500 − 20) ≈ 0,583`, et `360 + 0,583 × (248 − 360) ≈ 294,7`.
+1. Le point est dans le triangle de sommets `(20, 0)`, `(20, 1)` et
+   `(500, 0,5)`, de valeurs 300, 450 et 260.
+2. Chaque sommet reçoit un poids. Les trois poids ont pour somme 1, et
+   retrouvent le point demandé : `T = 300` et `φ = 0,4`. Ce sont ici 0,308,
+   0,108 et 0,583.
+3. Le résultat est `0,308 × 300 + 0,108 × 450 + 0,583 × 260 ≈ 292,9`.
 
-Pour deux variables, avec `T_a ≤ T ≤ T_b` les groupes encadrants et `f_a`,
-`f_b` leurs courbes en φ :
+Avec les sommets `(T_k, φ_k)`, leurs valeurs `f_k` et leurs poids `w_k` :
 
 \\[
-f(T, \varphi) = (1-t)\\, f_a(\varphi) + t\\, f_b(\varphi),
-\qquad t = \frac{T - T_a}{T_b - T_a}.
+f(T, \varphi) = \sum_{k=1}^{3} w_k\\, f_k,
+\qquad \sum_k w_k = 1,
+\quad \sum_k w_k T_k = T,
+\quad \sum_k w_k \varphi_k = \varphi.
 \\]
 
-Avec trois ou quatre variables, chaque groupe se lit de la même façon le long
-de la variable suivante. Ce que cela donne :
+Avec trois variables, les triangles deviennent des tétraèdres, et avec quatre,
+leur équivalent à cinq sommets. Ce que cela donne :
 
-- les groupes **n'ont pas à partager leurs abscisses** : la table ci-dessus
-  mesure deux valeurs de φ à 20 °C et trois à 500 °C ;
-- sur une **grille complète**, le résultat est l'interpolation
-  **multilinéaire** (bilinéaire pour deux variables). Une fonction linéaire en
-  chaque variable séparément, comme `a + bT + cφ + dTφ`, est retrouvée
-  exactement, grille complète ou non ;
-- un groupe où la variable suivante ne prend **qu'une valeur** est **constant**
-  le long d'elle : une propriété mesurée pour une seule valeur de φ à une
-  température donnée ne dépend pas de φ à cette température ;
-- l'**ordre des variables de la table** compte : la première range les
-  groupes, et c'est le long d'elle que se fait le dernier mélange. Sur une
-  table dont les groupes ne partagent pas leurs abscisses, échanger l'ordre des
-  variables change le résultat. L'ordre des valeurs données à l'interpolation,
-  lui, ne compte pas : elles sont lues par nom ;
-- hors de la plage d'une variable, la politique hors plage s'applique à cette
-  variable, dans le groupe où elle est lue.
+- la table passe **par tous ses points**, et une fonction linéaire, comme
+  `a + bT + cφ`, est retrouvée exactement ;
+- les triangles couvrent la zone que les points entourent, sans creux : c'est
+  le **domaine** de la table. En dehors, `"error"` refuse, et `"clamp"` prend
+  le point du domaine le plus proche. En `(600, 0,4)`, c'est `(500, 0,4)`, de
+  valeur 248. `"extrapolate"` est refusé, à la construction comme à l'appel ;
+- chaque variable est comptée en fraction de son étendue, pour choisir les
+  triangles comme pour trouver le point le plus proche : l'unité choisie ne
+  change rien ;
+- des points tous **alignés**, ou tous dans un même plan pour trois variables,
+  ne forment aucun triangle : la table est refusée. Il faut ajouter des points,
+  ou enlever une variable ;
+- les triangles sont refaits à chaque appel. Interroger la table une fois avec
+  un champ entier coûte donc moins que point par point.
+
+**Grille complète.** Quand toutes les combinaisons des valeurs de chaque
+variable sont données, il n'y a pas de triangles : l'interpolation est
+**multilinéaire** (bilinéaire pour deux variables). Une fonction linéaire en
+chaque variable séparément, comme `a + bT + cφ + dTφ`, est alors retrouvée
+exactement. La politique hors plage s'applique à chaque variable, et
+`"extrapolate"` est permis.
 
 `abscissas()` rend les abscisses triées : des nombres pour une courbe, des
 tuples pour une table, rangés par première variable puis par la suivante.
@@ -312,6 +325,8 @@ sauvés ensemble, l'évolution et un champ qu'elle tabule reviennent liés.
   échantillons triés dans l'ordre de leurs tuples (première variable, puis
   deuxième…) ;
 - `dims`, le nombre de variables, de 1 à `MAX_ABSCISSAS` (4) ;
+- `grid`, qui dit si les échantillons forment une grille complète. Une courbe à
+  une variable en est toujours une ;
 - `abscissa_type`, un `Vec<String>`, un nom par variable, jamais vide ;
 - `out_of_range` (`OutOfRange`) ;
 - `values`, un `Values`, qui range les valeurs une fois pour toute la courbe :
@@ -337,12 +352,21 @@ chaque sous-espace.
 **Interpolation.** `interpolate_scalar(s)` prend des valeurs nommées,
 `&[(&str, f64)]`. `interpolate_node_field` et `interpolate_element_field`
 prennent un `Input` : `Input::Uniform(&[("T", 170.0)])` pour des valeurs
-constantes en espace, `Input::Field(&champ)` pour un champ. Une interrogation
-pèse au plus deux échantillons par variable, donc au plus 16. `gather` les
-trouve par recherche dichotomique, variable après variable, et range leurs
-poids dans un tableau de taille fixe, sur la pile : les poids ne demandent
-aucune allocation. Pour des champs, la somme pondérée s'accumule dans **un**
+constantes en espace, `Input::Field(&champ)` pour un champ. Sur une grille, une
+interrogation pèse au plus deux échantillons par variable, donc au plus 16.
+`gather` les trouve par recherche dichotomique, variable après variable, et
+range leurs poids dans un tableau de taille fixe, sur la pile : les poids ne
+demandent aucune allocation. Pour des champs, la somme pondérée s'accumule dans **un**
 tampon neuf, chaque échantillon lu à son tour.
+
+**Hors d'une grille.** `Simplices` (`containers/simplices.rs`) relie les
+échantillons en triangles, tétraèdres ou leur équivalent à quatre variables,
+par un seul algorithme. Il part d'un premier simplexe et trouve les autres en
+traversant ses faces, vague après vague : les simplexes d'une vague sont traités
+en parallèle, puis numérotés dans l'ordre. La lecture va ensuite de simplexe en
+voisin jusqu'à celui qui contient le point, sans allocation. Les simplexes sont
+construits au début de chaque appel, pour chaque loi et chaque zone du champ ;
+ni la courbe ni l'archive ne les gardent.
 
 **Appliquer à un champ.** Quelles composantes chaque loi lit et quelle
 politique elle applique se décident une fois, avant de parcourir le champ. Les

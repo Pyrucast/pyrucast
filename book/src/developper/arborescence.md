@@ -34,6 +34,7 @@ src/
 ├── named.rs            # trait Named + macro named_enum! (une valeur ↔ son nom)
 ├── parallel.rs         # prelude rayon + politique de grain (MIN_PARALLEL_LEN)
 ├── interrupt.rs        # trait Cancel + jetons (NoCancel, AtomicBool, Deadline)
+├── splitmix.rs         # nombre sans motif tiré d'un indice, le même à chaque exécution
 ├── spill.rs            # allocations placées dans des fichiers (feature `spill`)
 │
 ├── coords.rs           # LE MAGASIN : Coords (jeux de coordonnées, compteur par nœud)
@@ -70,7 +71,8 @@ src/
 │   ├── element_field.rs# ElementField / SubElementField
 │   ├── model.rs        # Model / SubModel (enum de stockage + as_kind)
 │   ├── matrix.rs       # Matrix / SubMatrix (matrice creuse)
-│   └── evolution.rs    # Evolution / SubEvolution (valeur tabulée, interpolée)
+│   ├── evolution.rs    # Evolution / SubEvolution (valeur tabulée, interpolée)
+│   └── simplices.rs    # Simplices (table sans grille : triangles, tétraèdres…)
 │
 ├── models/             # LES PHYSIQUES (une struct + impl SubModelKind par fichier)
 │   ├── mod.rs              # traits SubModelKind / BehaviorSubModel,

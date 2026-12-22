@@ -150,7 +150,7 @@ Non-linéaire / transitoire;EPTH;Déformation thermique (dilatation libre);therm
 Non-linéaire / transitoire;CONF;Change la configuration d'un champ (transport de contraintes et de déformations);stress_measure — partiel : les contraintes seules, entre la configuration de référence et la courante (Cauchy, Kirchhoff, Piola–Kirchhoff 1 et 2, duale de Hencky), F donné ; ni déformations ni rotation de Jaumann, inutiles en lagrangien total
 Non-linéaire / transitoire;PRIN;Valeurs et directions principales (contraintes/déformations);—
 Non-linéaire / transitoire;VARI;Champ variable : caractéristiques évaluées à un état (VARI 'NUAG');Evolution.interpolate_element_field(champ d'état) — chaque loi lit ses variables par leur nom (abscissa_type), écrit sa composante (ordinate_type) sur son support, puis element_field.consolidate avec le matériau constant
-Non-linéaire / transitoire;NUAG;Interpolation par nuage de points (table -> champ);Evolution / SubEvolution à abscisses en tuple ((T, phi), valeur) : table lue hiérarchiquement, tables irrégulières acceptées
+Non-linéaire / transitoire;NUAG;Interpolation par nuage de points (table -> champ);Evolution / SubEvolution à abscisses en tuple ((T, phi), valeur) : points sans arrangement acceptés, interpolation linéaire par triangles ou tétraèdres ; multilinéaire sur une grille complète
 Non-linéaire / transitoire;MASQ;Masque logique (sélection conditionnelle sur un champ);mask (champ 0/1 par composante · sucre `>=` `>` `<=` `<`)
 Non-linéaire / transitoire;MULT;Produit matrice-champ (M . u);__matmul__ Matrix x field (partiel)
 Non-linéaire / transitoire;XTX;Produit X transposée par X (norme au carré);xtx
