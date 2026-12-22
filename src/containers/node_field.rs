@@ -1002,10 +1002,16 @@ impl NodeField {
     /// let deux = mesh::poi1_from_nodes(&[a.clone()]).unwrap()
     ///     .union(&mesh::poi1_from_nodes(&[b.clone()]).unwrap()).unwrap();
     /// # use pyrucast::containers::field::Field;
-    /// let f = NodeField::with(&deux, &[vec!["T".into()], vec!["UX".into()]]).unwrap();
+    /// let f = NodeField::with_components_per_submesh(
+    ///     &deux,
+    ///     &[vec!["T".into()], vec!["UX".into()]],
+    /// ).unwrap();
     /// assert_eq!(f.components(), vec!["T".to_string(), "UX".to_string()]);
     /// ```
-    pub fn with(mesh: &Mesh, components_per_submesh: &[Vec<String>]) -> Result<Self> {
+    pub fn with_components_per_submesh(
+        mesh: &Mesh,
+        components_per_submesh: &[Vec<String>],
+    ) -> Result<Self> {
         if mesh.is_empty() {
             return Err(PyrucastError::Message(
                 "NodeField: mesh has no submesh".into(),
@@ -2148,8 +2154,11 @@ mod tests {
     #[test]
     fn nf_with_per_zone_components() {
         let (_cfg, nodes, mesh) = make_two_zone_mesh();
-        let f =
-            NodeField::with(&mesh, &[vec!["T".into()], vec!["UX".into(), "UY".into()]]).unwrap();
+        let f = NodeField::with_components_per_submesh(
+            &mesh,
+            &[vec!["T".into()], vec!["UX".into(), "UY".into()]],
+        )
+        .unwrap();
         use crate::containers::field::Field;
         assert_eq!(Field::components(&f), vec!["T", "UX", "UY"]);
         // T exists on zone 0 only: defined at n0, absent at n3.
@@ -2161,7 +2170,7 @@ mod tests {
     #[test]
     fn nf_with_rejects_mismatched_length() {
         let (_cfg, _nodes, mesh) = make_two_zone_mesh();
-        assert!(NodeField::with(&mesh, &[vec!["T".into()]]).is_err());
+        assert!(NodeField::with_components_per_submesh(&mesh, &[vec!["T".into()]]).is_err());
     }
 
     #[test]
@@ -2244,7 +2253,9 @@ mod tests {
     fn nf_check_ok_on_disjoint_components() {
         let (_cfg, _nodes, mesh) = make_two_zone_mesh();
         // Same interface nodes, but disjoint components: no duplicate pair.
-        let f = NodeField::with(&mesh, &[vec!["T".into()], vec!["P".into()]]).unwrap();
+        let f =
+            NodeField::with_components_per_submesh(&mesh, &[vec!["T".into()], vec!["P".into()]])
+                .unwrap();
         f.check().unwrap();
     }
 

@@ -850,7 +850,8 @@ mod tests {
                 .unwrap();
         }
         let t = vec!["T".to_string()];
-        let f = NodeField::with(&mesh, &[t.clone(), t, vec!["Q".into()]]).unwrap();
+        let f = NodeField::with_components_per_submesh(&mesh, &[t.clone(), t, vec!["Q".into()]])
+            .unwrap();
         for (z, values) in [(0, [1.0, 2.0]), (1, [2.0, 3.0])] {
             let mut zone = f.get(z).unwrap().write();
             for (row, v) in values.into_iter().enumerate() {

@@ -3998,7 +3998,11 @@ mod tests {
             .unwrap();
         }
         // T on both zones, which share node 2; P on the first zone only.
-        let u = NodeField::with(&mesh, &[vec!["T".into(), "P".into()], vec!["T".into()]]).unwrap();
+        let u = NodeField::with_components_per_submesh(
+            &mesh,
+            &[vec!["T".into(), "P".into()], vec!["T".into()]],
+        )
+        .unwrap();
         u.add_to_component("T", 1.0).unwrap();
         u.add_to_component("P", 2.0).unwrap();
         // Four distinct nodes carry T = 1, three carry P = 2.
@@ -4231,9 +4235,15 @@ mod tests {
             .to_string();
         assert!(err.contains("zones 0 and 1"), "{err}");
         // Two component lists on the twice-listed zone: two zones, each its own.
-        let f = NodeField::with(&twice, &[vec!["T".into()], vec!["q".into()]]).unwrap();
+        let f =
+            NodeField::with_components_per_submesh(&twice, &[vec!["T".into()], vec!["q".into()]])
+                .unwrap();
         assert_eq!(f.len(), 2);
-        assert!(NodeField::with(&twice, &[vec!["T".into()], vec!["T".into()]]).is_err());
+        assert!(NodeField::with_components_per_submesh(
+            &twice,
+            &[vec!["T".into()], vec!["T".into()]]
+        )
+        .is_err());
 
         let fes = one_tri3_fes();
         let mut fes_twice = FiniteElementSpace::empty();
