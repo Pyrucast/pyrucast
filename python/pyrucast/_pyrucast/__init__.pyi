@@ -1833,9 +1833,11 @@ class Matrix:
           lives at its multiplier node, component `imposed`.
         - `method`: the factorization. `"lu"` works on any square matrix; `"ldlt"`
           asks that the system be symmetric, with multipliers or not, and stores one
-          triangle of factors where the LU stores two; `"cholesky"` asks that the
-          system be symmetric **and** positive definite — never a system with
-          multipliers, usually one reduced by elimination. The active-set loop
+          triangle of factors where the LU stores two; `"ldmt"` asks only that the
+          non-zeros of the system sit symmetrically, as those of an assembled matrix
+          do, and stores two triangles, smaller than those of the LU; `"cholesky"`
+          asks that the system be symmetric **and** positive definite — never a system
+          with multipliers, usually one reduced by elimination. The active-set loop
           factorizes the same way. With `"cholesky"`, it needs `active_set="schur"`, a
           structure that holds with every inequality released and, if `matrix` carries
           equalities, `relations="eliminate"`.
@@ -1884,14 +1886,14 @@ class Matrix:
         
         # Raises
         
-        `RuntimeError` if `matrix` has no assembled values, if the LU or the LDLt
-        meets an exactly zero pivot (an unknown nothing holds at all), if
-        `check_singular` finds the matrix singular to rounding, if `"ldlt"` misses the
-        known solution it is checked on, if `"ldlt"` or `"cholesky"` meets a matrix not
-        declared symmetric, if `"cholesky"` meets a matrix that is not positive
-        definite, if there is not enough memory for the factors, if a relation is out
-        of the scope of `"eliminate"`, or if the active-set loop has not converged after
-        `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
+        `RuntimeError` if `matrix` has no assembled values, if a method other than
+        `"cholesky"` meets an exactly zero pivot (an unknown nothing holds at all), if
+        `check_singular` finds the matrix singular to rounding, if `"ldlt"` or `"ldmt"`
+        misses the known solution it is checked on, if `"ldlt"` or `"cholesky"` meets a
+        matrix not declared symmetric, if `"cholesky"` meets a matrix that is not
+        positive definite, if there is not enough memory for the factors, if a relation
+        is out of the scope of `"eliminate"`, or if the active-set loop has not converged
+        after `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
         `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
         
         # Notes
@@ -10447,9 +10449,11 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
       lives at its multiplier node, component `imposed`.
     - `method`: the factorization. `"lu"` works on any square matrix; `"ldlt"`
       asks that the system be symmetric, with multipliers or not, and stores one
-      triangle of factors where the LU stores two; `"cholesky"` asks that the
-      system be symmetric **and** positive definite — never a system with
-      multipliers, usually one reduced by elimination. The active-set loop
+      triangle of factors where the LU stores two; `"ldmt"` asks only that the
+      non-zeros of the system sit symmetrically, as those of an assembled matrix
+      do, and stores two triangles, smaller than those of the LU; `"cholesky"`
+      asks that the system be symmetric **and** positive definite — never a system
+      with multipliers, usually one reduced by elimination. The active-set loop
       factorizes the same way. With `"cholesky"`, it needs `active_set="schur"`, a
       structure that holds with every inequality released and, if `matrix` carries
       equalities, `relations="eliminate"`.
@@ -10498,14 +10502,14 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     
     # Raises
     
-    `RuntimeError` if `matrix` has no assembled values, if the LU or the LDLt
-    meets an exactly zero pivot (an unknown nothing holds at all), if
-    `check_singular` finds the matrix singular to rounding, if `"ldlt"` misses the
-    known solution it is checked on, if `"ldlt"` or `"cholesky"` meets a matrix not
-    declared symmetric, if `"cholesky"` meets a matrix that is not positive
-    definite, if there is not enough memory for the factors, if a relation is out
-    of the scope of `"eliminate"`, or if the active-set loop has not converged after
-    `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
+    `RuntimeError` if `matrix` has no assembled values, if a method other than
+    `"cholesky"` meets an exactly zero pivot (an unknown nothing holds at all), if
+    `check_singular` finds the matrix singular to rounding, if `"ldlt"` or `"ldmt"`
+    misses the known solution it is checked on, if `"ldlt"` or `"cholesky"` meets a
+    matrix not declared symmetric, if `"cholesky"` meets a matrix that is not
+    positive definite, if there is not enough memory for the factors, if a relation
+    is out of the scope of `"eliminate"`, or if the active-set loop has not converged
+    after `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
     `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
     
     # Notes

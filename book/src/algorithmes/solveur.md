@@ -65,7 +65,7 @@ sa case de cache (section suivante).
 solve(matrice, second_membre, relations=…, method=…, active_set=…)
 ├── relations="lagrange" (défaut)
 │   ├── la matrice ne porte aucune inégalité
-│   │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
+│   │     calcul : factorisation de la matrice, LU, LDLᵀ, LDMᵀ ou Cholesky selon method
 │   │     case   : la factorisation
 │   └── la matrice porte des inégalités
 │         calcul : boucle de l'ensemble actif sur la matrice ; chaque
@@ -86,11 +86,11 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
 │                        dernier statut convergé et sa factorisation
 └── relations="eliminate"
     ├── la matrice ne porte aucune relation
-    │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
+    │     calcul : factorisation de la matrice, LU, LDLᵀ, LDMᵀ ou Cholesky selon method
     │     case   : la factorisation
     ├── la matrice ne porte que des égalités
     │     calcul : élimination des égalités, puis factorisation du système
-    │              réduit K̂ = TᵀKT, LU, LDLᵀ ou Cholesky selon method
+    │              réduit K̂ = TᵀKT, LU, LDLᵀ, LDMᵀ ou Cholesky selon method
     │     case   : la condensation : T, Tᵀ, K sans ses contraintes, K̂ factorisé
     └── la matrice porte des inégalités
           calcul : élimination des égalités, puis boucle de l'ensemble actif
@@ -115,13 +115,21 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
                          factorisation
 ```
 
-Trois factorisations sont offertes par `method` :
+Quatre factorisations sont offertes par `method` :
 
 | `method` | matrice acceptée | ce qui est gardé |
 |---|---|---|
 | `"lu"` (défaut) | carrée quelconque | deux triangles |
 | `"ldlt"` | symétrique, avec ou sans multiplicateurs | un triangle et une diagonale |
+| `"ldmt"` | quelconque, si ses termes non nuls sont placés symétriquement | deux triangles et une diagonale |
 | `"cholesky"` | symétrique définie positive, donc sans multiplicateur | un triangle |
+
+`"ldmt"` sert aux tangentes non symétriques : `L·D·Mᵀ`, où `M` remplace le second
+`L`. Il garde deux triangles comme la LU, mais élimine les inconnues dans l'ordre
+du LDLᵀ, qui remplit beaucoup moins les facteurs. Une matrice assemblée à partir
+de modèles a toujours un terme `(j, i)` en face d'un terme `(i, j)`, même quand
+leurs valeurs diffèrent : c'est tout ce qu'il demande. Le reste de cette section
+vaut pour `"ldlt"` et pour `"ldmt"`.
 
 `"ldlt"` garde le système des multiplicateurs. Deux difficultés l'attendent, et
 un même remède les lève. Un multiplicateur a un zéro sur la diagonale : on ne
@@ -438,8 +446,8 @@ par cinq et le temps par huit.
 
 Quand on garde les multiplicateurs, `method="ldlt"` fait presque aussi bien sans
 rien éliminer : sur le cube de 31 k inconnues, le pic passe de 1035 Mo en LU à
-294 Mo, et le temps de 7,4 s à 1,6 s (Cholesky après élimination, mesuré de la
-même façon : 306 Mo et 1,3 s).
+295 Mo, et le temps de 8,3 s à 1,9 s (Cholesky après élimination, mesuré de la
+même façon : 299 Mo et 1,5 s).
 
 Un cube est le pire cas du remplissage. Une pièce mince ou élancée s'en tient
 bien en dessous, à nombre de DDL égal.
