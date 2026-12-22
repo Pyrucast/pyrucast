@@ -19,7 +19,7 @@
 //! K̂ = Tᵀ K T          f̂ = Tᵀ (f − K·u₀)
 //! ```
 //!
-//! solved by the same sparse LU back-end as the Lagrange path (on a *smaller*,
+//! solved by the same sparse factorizations as the Lagrange path (on a *smaller*,
 //! definite matrix — no multiplier DOFs), then prolonged back `u = T·û + u₀`.
 //! The **multiplier** of each eliminated relation is recovered in
 //! post-processing from the residual at its slave's row, `aₛ·λ = f − K·u`,
@@ -157,11 +157,10 @@ impl Condensation {
         }
     }
 
-    /// Which factorization the **reduced** system admitted — `"cholesky"` or
-    /// `"lu"`. Unlike the saddle-point it came from, `K̂` carries no multiplier
-    /// DOFs, so it stands a real chance of being positive definite; kept
-    /// inequalities make it a saddle-point again, factorized by LU.
-    #[cfg(test)]
+    /// Which factorization the **reduced** system admitted — `"cholesky"`,
+    /// `"ldlt"` or `"lu"`. Unlike the saddle-point it came from, `K̂` carries no
+    /// multiplier DOFs, so it stands a real chance of being positive definite;
+    /// kept inequalities make it a saddle-point again, factorized by LU.
     pub(crate) fn method(&self) -> &'static str {
         match &self.reduced {
             Reduced::Plain(factored) => factored.method(),
@@ -244,9 +243,10 @@ pub(super) fn solve(
         }
     };
     if u_hat.iter().any(|v| !v.is_finite()) {
-        return Err(PyrucastError::Message(
-            "solve: reduced LU failed (matrix is singular)".into(),
-        ));
+        return Err(PyrucastError::Message(format!(
+            "solve: {} failed on the reduced system (matrix is singular)",
+            cond.method()
+        )));
     }
     let u_phys = &cond.t * &DVector::from_vec(u_hat) + &u0;
     cancel.check()?;

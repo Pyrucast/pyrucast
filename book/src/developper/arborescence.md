@@ -230,7 +230,7 @@ flowchart LR
         direction TB
         nalgebra["nalgebra<br/><small>primitives — atoms, containers, models, ops, viz</small>"]
         nsparse["nalgebra-sparse<br/><small>creux CSR/CSC — containers::matrix, models::kernel, ops</small>"]
-        faer["faer<br/><small>LU creux — ops::solver</small>"]
+        faer["faer<br/><small>factorisations creuses — ops::solver</small>"]
         rayon["rayon<br/><small>parallel, models::kernel, containers::matrix</small>"]
         parking["parking_lot<br/><small>verrous — handle, containers::matrix, ops::solver</small>"]
         serde["serde<br/><small>Portable — archive (+ derive)</small>"]

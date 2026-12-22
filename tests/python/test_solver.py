@@ -144,6 +144,8 @@ def test_the_cache_answers_only_the_method_it_was_made_with():
     assert k.solve(rhs).value(b, "T") == pytest.approx(1.0)
     with pytest.raises(RuntimeError, match="positive definite"):
         k.solve(rhs, method="cholesky")
+    # An LDLt takes it: symmetric is all it asks.
+    assert k.solve(rhs, method="ldlt").value(b, "T") == pytest.approx(1.0)
 
     # Elimination: the reduced system admits one, after an LU as well.
     assert k.solve(rhs, relations="eliminate").value(b, "T") == pytest.approx(1.0)
@@ -151,8 +153,11 @@ def test_the_cache_answers_only_the_method_it_was_made_with():
     assert eliminated.value(b, "T") == pytest.approx(1.0)
 
 
-@pytest.mark.parametrize("relations", ["lagrange", "eliminate"])
-def test_check_singular_names_an_unknown_of_the_part_nothing_holds(relations):
+@pytest.mark.parametrize(
+    ("method", "relations"),
+    [("lu", "lagrange"), ("lu", "eliminate"), ("ldlt", "lagrange")],
+)
+def test_check_singular_names_an_unknown_of_the_part_nothing_holds(method, relations):
     """Two plates, only the first one clamped. Unchecked, the solve answers;
     checked, on the same matrix whose cache holds that first factorization, it
     refuses and names a node of the second plate."""
@@ -175,9 +180,9 @@ def test_check_singular_names_an_unknown_of_the_part_nothing_holds(relations):
     load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([corner]), ["f_y"])
     load[0].set_value(corner, "f_y", 1.0)
 
-    k.solve(load, relations=relations)
+    k.solve(load, method=method, relations=relations)
     with pytest.raises(RuntimeError, match="singular to rounding") as refusal:
-        k.solve(load, relations=relations, check_singular=True)
+        k.solve(load, method=method, relations=relations, check_singular=True)
     named = int(re.search(r"of node (\d+)", str(refusal.value)).group(1))
     # The second plate's nodes were created in one run, corner to corner.
     first, last = (forgotten.nearest_node(p).id for p in ([3.0, 0.0], [4.0, 1.0]))

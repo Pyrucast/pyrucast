@@ -33,10 +33,12 @@ use pyrucast_macros::py_op;
 /// - `rhs`: the right-hand side `b`, read at every row of `matrix`; a row no zone
 ///   of `rhs` defines reads zero. The imposed value of a constraint relation
 ///   lives at its multiplier node, component `imposed`.
-/// - `method`: the factorization. `"lu"` works on any square matrix;
-///   `"cholesky"` asks that the system be symmetric **and** positive definite —
-///   never a system with multipliers, usually one reduced by elimination. The
-///   active-set loop factorizes by LU whatever is asked.
+/// - `method`: the factorization. `"lu"` works on any square matrix; `"ldlt"`
+///   asks that the system be symmetric, with multipliers or not, and stores one
+///   triangle of factors where the LU stores two; `"cholesky"` asks that the
+///   system be symmetric **and** positive definite — never a system with
+///   multipliers, usually one reduced by elimination. The active-set loop
+///   factorizes by LU whatever is asked.
 /// - `relations`: how the constraint relations are enforced. `"lagrange"`: by
 ///   their multipliers, the system solved as assembled. `"eliminate"`: each
 ///   equality relation eliminates one unknown and the smaller system left,
@@ -79,11 +81,14 @@ use pyrucast_macros::py_op;
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `matrix` has no assembled values, if the LU meets an
-/// exactly zero pivot (an unknown nothing holds at all), if `check_singular`
-/// finds the matrix singular to rounding, if `"cholesky"` meets a matrix that is
-/// not positive definite, if a relation is out of the scope of `"eliminate"`, or
-/// if the active-set loop has not converged after `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
+/// `RuntimeError` if `matrix` has no assembled values, if the LU or the LDLt
+/// meets an exactly zero pivot (an unknown nothing holds at all), if
+/// `check_singular` finds the matrix singular to rounding, if `"ldlt"` misses the
+/// known solution it is checked on, if `"ldlt"` or `"cholesky"` meets a matrix not
+/// declared symmetric, if `"cholesky"` meets a matrix that is not positive
+/// definite, if the memory is too short for the factors, if a relation is out of
+/// the scope of `"eliminate"`, or if the active-set loop has not converged after
+/// `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
 /// `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
 ///
 /// # Notes

@@ -3,7 +3,7 @@
 {{#pyalgo solver.solve}}
 
 `solve` résout le système linéaire `A · x = b` issu de l'assemblage. Le calcul
-est un **LU creux parallèle** (faer), confiné à `ops::solver` : il lit la
+est une **factorisation creuse parallèle** (faer), LU par défaut, confinée à `ops::solver` : il lit la
 matrice assemblée par `nalgebra-sparse`. Chaque bibliothèque garde son rôle —
 `nalgebra` (primitives), `nalgebra-sparse` (assemblage, stockage, sauvegarde),
 `faer` (factorise et résout). Voir
@@ -65,7 +65,7 @@ sa case de cache (section suivante).
 solve(matrice, second_membre, relations=…, method=…, active_set=…)
 ├── relations="lagrange" (défaut)
 │   ├── la matrice ne porte aucune inégalité
-│   │     calcul : factorisation de la matrice, LU ou Cholesky selon method
+│   │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
 │   │     case   : la factorisation
 │   └── la matrice porte des inégalités
 │         calcul : boucle de l'ensemble actif sur la matrice, toujours en LU
@@ -83,11 +83,11 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
 │                        dernier statut convergé et sa LU
 └── relations="eliminate"
     ├── la matrice ne porte aucune relation
-    │     calcul : factorisation de la matrice, LU ou Cholesky selon method
+    │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
     │     case   : la factorisation
     ├── la matrice ne porte que des égalités
     │     calcul : élimination des égalités, puis factorisation du système
-    │              réduit K̂ = TᵀKT, LU ou Cholesky selon method
+    │              réduit K̂ = TᵀKT, LU, LDLᵀ ou Cholesky selon method
     │     case   : la condensation : T, Tᵀ, K sans ses contraintes, K̂ factorisé
     └── la matrice porte des inégalités
           calcul : élimination des égalités, puis boucle de l'ensemble actif
@@ -108,6 +108,51 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
                          système réduit, et l'état de l'ensemble actif : les
                          inégalités, le dernier statut convergé et sa LU
 ```
+
+Trois factorisations sont offertes par `method` :
+
+| `method` | matrice acceptée | ce qui est gardé |
+|---|---|---|
+| `"lu"` (défaut) | carrée quelconque | deux triangles |
+| `"ldlt"` | symétrique, avec ou sans multiplicateurs | un triangle et une diagonale |
+| `"cholesky"` | symétrique définie positive, donc sans multiplicateur | un triangle |
+
+`"ldlt"` garde le système des multiplicateurs. Deux difficultés l'attendent, et
+un même remède les lève. Un multiplicateur a un zéro sur la diagonale : on ne
+peut pas l'éliminer en premier. Et une pièce que seules ses relations tiennent
+est libre de bouger tant qu'aucune n'est entrée dans le calcul : on ne peut pas
+non plus l'éliminer avant elles. Chaque relation \\( C\\,u = g \\) commence donc par
+raidir les inconnues qu'elle lie :
+
+\\[
+\begin{bmatrix} K & C^{\mathsf T} \\\\ C & 0 \end{bmatrix}
+\begin{bmatrix} u \\\\ \lambda \end{bmatrix} =
+\begin{bmatrix} f \\\\ g \end{bmatrix}
+\quad\longrightarrow\quad
+\begin{bmatrix} K + \gamma\\,C^{\mathsf T} C & C^{\mathsf T} \\\\ C & 0 \end{bmatrix}
+\begin{bmatrix} u \\\\ \lambda \end{bmatrix} =
+\begin{bmatrix} f + \gamma\\,C^{\mathsf T} g \\\\ g \end{bmatrix}
+\\]
+
+La solution est la même, puisque \\( C\\,u = g \\) : on ajoute la même chose des deux
+côtés. Mais la structure raidie tient toute seule, et chaque multiplicateur peut
+être éliminé juste après la dernière inconnue qu'il lie, dont l'élimination lui
+a donné une diagonale. La raideur \\( \gamma \\) de chaque relation est choisie pour
+renforcer les inconnues qu'elle lie sans jamais annuler une diagonale, même
+négative, comme en donne \\( K - \omega^2 M \\) : toutes les relations d'une
+inconnue réunies changent sa diagonale au plus de moitié. C'est la méthode des
+*doubles multiplicateurs de Lagrange* : chaque multiplicateur y est coupé en deux
+moitiés, et la première, éliminée avant les inconnues de la relation, laisse
+exactement ce terme.
+
+Les pivots sont ensuite cherchés à l'intérieur de chaque bloc de colonnes
+factorisées ensemble, et non dans toute la matrice comme le fait la LU. Chaque
+factorisation est donc essayée sur un système dont on connaît la solution : si
+elle la manque, `solve` lève une erreur au lieu de rendre un résultat faux. Les
+relations doivent être indépendantes : deux relations qui disent la même chose
+rendent la matrice singulière, quelle que soit la méthode. Une relation raidit
+toutes ses inconnues d'un coup : si elle en lie des milliers, le facteur les
+couple toutes entre elles, comme le ferait `relations="eliminate"`.
 
 `method` ne s'applique qu'aux factorisations directes : la boucle de
 l'ensemble actif factorise en LU quoi qu'on demande, parce que le système d'un
@@ -205,9 +250,10 @@ plus aucun chiffre de la solution n'est garanti : la matrice est refusée.
 
 - **Le coût** : au plus 20 résolutions après chaque factorisation. Mesuré sur
   des pièces encastrées de 16 000 à 81 000 inconnues, un appel à `solve` dure
-  13 à 21 % de plus avec une LU et 33 à 37 % de plus avec une Cholesky. C'est
-  pourquoi l'option est désactivée par défaut. Une factorisation déjà contrôlée
-  et reprise du cache ne coûte rien de plus.
+  8 à 18 % de plus avec une LU, 17 à 32 % de plus avec une Cholesky et 11 à
+  37 % de plus avec une `L·D·Lᵀ`. C'est pourquoi l'option est désactivée par
+  défaut. Une factorisation déjà contrôlée et reprise du cache ne coûte rien de
+  plus.
 - **Avec des inégalités**, le contrôle porte sur l'état final des contacts :
   une pièce que seul le contact retient est acceptée. Avec
   `active_set="schur"`, qui ne factorise pas cet état, le contrôle ajoute une
@@ -379,6 +425,11 @@ imposée :
 Premier levier, donc : quand le système éliminé est symétrique défini positif
 (thermique, élasticité), `solve(…, relations="eliminate", method="cholesky")` divise le pic
 par cinq et le temps par huit.
+
+Quand on garde les multiplicateurs, `method="ldlt"` fait presque aussi bien sans
+rien éliminer : sur le cube de 31 k inconnues, le pic passe de 1035 Mo en LU à
+294 Mo, et le temps de 7,4 s à 1,6 s (Cholesky après élimination, mesuré de la
+même façon : 306 Mo et 1,3 s).
 
 Un cube est le pire cas du remplissage. Une pièce mince ou élancée s'en tient
 bien en dessous, à nombre de DDL égal.

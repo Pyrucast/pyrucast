@@ -214,7 +214,7 @@ d'exemple vit où, et qui le vérifie.
 Le socle figé est :
 
 - **toujours lié** — `serde` + `bincode` (persistance), `nalgebra` +
-  `nalgebra-sparse` (primitives et stockage creux), `faer` (LU creux du
+  `nalgebra-sparse` (primitives et stockage creux), `faer` (factorisations creuses du
   solveur), `rayon` (parallélisme), `parking_lot` (verrous des objets), `paste`
   (macros d'agrégat et `physics_operator!`) ;
 - **optionnel, derrière une feature** — `pyo3` et `pyo3-stub-gen` (binding et

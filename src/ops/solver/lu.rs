@@ -11,8 +11,8 @@
 //!    per **row DOF** of the matrix (zones resolved first-found; missing
 //!    entries default to `0.0`);
 //! 3. runs a multithreaded sparse factorization — **LU** with partial pivoting
-//!    by default, **Cholesky** when the caller asks for it and the matrix is
-//!    symmetric positive definite;
+//!    by default; when the caller asks for it, **`L·D·Lᵀ`** on a symmetric
+//!    matrix, or **Cholesky** on a symmetric positive definite one;
 //! 4. wraps the solution back into a fresh single-zone `NodeField`
 //!    indexed by the **column DOFs** of the matrix.
 //!
@@ -20,7 +20,7 @@
 //! ([`SolveOptions::cache`]), so a Newton loop or a multi-load-case run pays
 //! for it once and only redoes descent / back-substitution afterwards —
 //! *factor once, solve many*. [`SolveMethod`] is the seam that already carries
-//! LU and Cholesky, and through which an iterative back-end could be selected
+//! LU, `L·D·Lᵀ` and Cholesky, and through which an iterative back-end could be selected
 //! later without touching the call sites.
 //!
 //! # Example
@@ -90,13 +90,18 @@ use crate::containers::matrix::{DofKey, Matrix};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::interrupt::Cancel;
+use crate::models::MULTIPLIER;
+use crate::named::Named;
 
+use super::ldlt::SparseLdlt;
+use super::relations::dofs_named;
 use super::scaling::SystemScaling;
 use super::singular::Unknowns;
 use super::SolveOptions;
 use faer::linalg::solvers::{Solve, SolveCore};
 use faer::sparse::linalg::LltError;
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
+use faer::Conj;
 use std::sync::Arc;
 
 /// A faer sparse LU factorization over `usize` indices and `f64` values — the
@@ -116,10 +121,10 @@ pub(crate) type SparseLlt = faer::sparse::linalg::solvers::Llt<usize, f64>;
 /// and it is only an attempt: positive-definiteness is a numerical property that
 /// depends on the boundary conditions, so nothing can declare it in advance.
 /// An unconstrained stiffness is only *semi*-definite, and a Lagrange
-/// saddle-point is symmetric **indefinite** — never positive definite.
+/// saddle-point is symmetric **indefinite** — never positive definite. That one
+/// is what `L·D·Lᵀ` is for: one triangle too, and pivots of either sign.
 ///
-/// Both variants answer `solve_in_place` identically: faer implements
-/// `Solve` for anything that implements `SolveCore`.
+/// Every variant answers `solve_in_place` identically.
 // faer's `Lu` is an order of magnitude wider than its `Llt` (344 bytes against
 // 32), and an enum is as wide as its widest variant. Here that costs nothing: a
 // factorization exists once per matrix, cached behind an `Arc`, never copied
@@ -129,8 +134,22 @@ pub(crate) type SparseLlt = faer::sparse::linalg::solvers::Llt<usize, f64>;
 enum Factors {
     /// `L·Lᵀ` — the matrix was symmetric positive definite.
     Cholesky(SparseLlt),
+    /// `L·D·Lᵀ` — the matrix was symmetric, definite or not.
+    Ldlt(SparseLdlt),
     /// `L·U` with partial pivoting — everything else.
     Lu(SparseLu),
+}
+
+impl Factors {
+    /// What every factorization answers: to solve with the matrix, and with its
+    /// transpose.
+    fn core(&self) -> &dyn SolveCore<f64> {
+        match self {
+            Factors::Cholesky(llt) => llt,
+            Factors::Ldlt(ldlt) => ldlt,
+            Factors::Lu(lu) => lu,
+        }
+    }
 }
 
 /// A factorized matrix, and what it was asked for.
@@ -145,10 +164,7 @@ impl Factored {
     pub(crate) fn solve_in_place(&self, b: &mut [f64]) {
         let n = b.len();
         let x = faer::MatMut::from_column_major_slice_mut(b, n, 1);
-        match &self.factors {
-            Factors::Cholesky(llt) => llt.solve_in_place(x),
-            Factors::Lu(lu) => lu.solve_in_place(x),
-        }
+        self.factors.core().solve_in_place_with_conj(Conj::No, x);
     }
 
     /// [`solve_in_place`](Self::solve_in_place) for a caller that owns no buffer.
@@ -158,13 +174,14 @@ impl Factored {
         x
     }
 
-    /// Which factorization ran — `"cholesky"` or `"lu"`.
+    /// Which factorization ran — `"cholesky"`, `"ldlt"` or `"lu"`.
     ///
     /// The one way to observe the attempt's outcome without reading printed
     /// text: what the tests assert on, and what the verbose modes report.
     pub(crate) fn method(&self) -> &'static str {
         match self.factors {
             Factors::Cholesky(_) => "cholesky",
+            Factors::Ldlt(_) => "ldlt",
             Factors::Lu(_) => "lu",
         }
     }
@@ -175,7 +192,9 @@ impl Factored {
     pub(crate) fn answers(&self, options: &SolveOptions) -> bool {
         matches!(
             (&self.factors, options.method),
-            (Factors::Lu(_), SolveMethod::Lu) | (Factors::Cholesky(_), SolveMethod::Cholesky)
+            (Factors::Lu(_), SolveMethod::Lu)
+                | (Factors::Ldlt(_), SolveMethod::Ldlt)
+                | (Factors::Cholesky(_), SolveMethod::Cholesky)
         ) && (self.checked || !options.check_singular)
     }
 }
@@ -226,7 +245,8 @@ fn transpose_to_csc(
 ///
 /// `symmetric` is what the caller guarantees about the **array**, and it decides
 /// two things: whether the CSR arrays can be handed over as their own CSC
-/// without a turnaround, and whether a Cholesky may be attempted at all.
+/// without a turnaround, and whether an `L·D·Lᵀ` or a Cholesky may be attempted
+/// at all.
 ///
 /// Takes the three CSR arrays **borrowed** rather than a `CscMatrix`, and hands
 /// faer a borrowed [`SparseColMatRef`] rather than an owned matrix built from
@@ -236,8 +256,9 @@ fn transpose_to_csc(
 /// the moment the factorization allocates its own factors. Only the
 /// counting-sort transpose below remains, and only for an unsymmetric matrix.
 ///
-/// `unknowns` names the columns, for the error of
-/// [`SolveOptions::check_singular`].
+/// `unknowns` names the columns: the `L·D·Lᵀ` recognizes the multipliers by
+/// it, and the error of [`SolveOptions::check_singular`] names an unknown left
+/// free.
 ///
 /// The caller's arrays must satisfy what faer checks: offsets non-decreasing,
 /// and each row's column indices strictly increasing (sorted, no duplicate).
@@ -276,21 +297,28 @@ pub(crate) fn factorize_csr(
         Some((ptr, idx, v)) => (&ptr[..], &idx[..], &v[..]),
         None => (offsets, cols, vals),
     };
+    // faer cannot catch this one: these methods read a single triangle, so on a
+    // non-symmetric matrix they do not fail — they quietly use the half they
+    // were handed. The refusal has to come from here.
+    if !symmetric && options.method != SolveMethod::Lu {
+        return Err(PyrucastError::Message(format!(
+            "solve: method \"{}\" needs a symmetric matrix, and this one does not \
+             declare itself symmetric. It reads only one triangle, so it would not \
+             fail on the other half — it would quietly use the wrong one. Solve with \
+             the LU, or fix the model's symmetry declaration.",
+            options.method.name()
+        )));
+    }
     let factors = match options.method {
         SolveMethod::Lu => Factors::Lu(lu_of(n, col_ptr, row_idx, values)?),
+        SolveMethod::Ldlt => {
+            let multipliers = dofs_named(MULTIPLIER, unknowns.vars, unknowns.keys);
+            let ldlt = SparseLdlt::new(n, col_ptr, row_idx, values, &multipliers);
+            Factors::Ldlt(ldlt.map_err(|e| {
+                PyrucastError::Message(format!("solve: LDLt could not be set up: {e:?}"))
+            })?)
+        }
         SolveMethod::Cholesky => {
-            // faer cannot catch this one: a Cholesky reads a single triangle, so
-            // on a non-symmetric matrix it does not fail — it quietly uses the
-            // half it was handed. The refusal has to come from here.
-            if !symmetric {
-                return Err(PyrucastError::Message(
-                    "solve: Cholesky needs a symmetric matrix, and this one does not \
-                     declare itself symmetric. A Cholesky reads only one triangle, so it \
-                     would not fail on the other half — it would quietly use the wrong \
-                     one. Solve with the LU, or fix the model's symmetry declaration."
-                        .into(),
-                ));
-            }
             Factors::Cholesky(cholesky_of(n, col_ptr, row_idx, values).map_err(|e| {
                 PyrucastError::Message(match e {
                     LltError::Numeric(
@@ -298,26 +326,68 @@ pub(crate) fn factorize_csr(
                     ) => format!(
                         "solve: Cholesky refused this matrix at pivot {index} — it is not \
                          positive definite. A Lagrange saddle-point never is; solve it with \
-                         the LU, or eliminate the constraints first."
+                         the LDLt or the LU, or eliminate the constraints first."
                     ),
                     other => format!("solve: Cholesky could not be set up: {other:?}"),
                 })
             })?)
         }
     };
-    if options.check_singular {
-        let core: &dyn SolveCore<f64> = match &factors {
-            Factors::Cholesky(llt) => llt,
-            Factors::Lu(lu) => lu,
-        };
-        unknowns.check(col_ptr, row_idx, values, core)?;
-    }
     let out = Factored {
         factors,
         checked: options.check_singular,
     };
+    if let Factors::Ldlt(_) = out.factors {
+        let error = backward_error(offsets, cols, vals, &out);
+        // A NaN is the trace of a zero pivot.
+        if error.is_nan() || error > MAX_BACKWARD_ERROR {
+            return Err(PyrucastError::Message(format!(
+                "solve: {} failed (matrix is singular, or needs pivots this method does \
+                 not look for): it misses a known solution by {error:.0e}. The LU looks \
+                 for its pivots in the whole matrix.",
+                out.method()
+            )));
+        }
+    }
+    // After the trial, so as to judge the matrix on factors that solve it.
+    if options.check_singular {
+        unknowns.check(col_ptr, row_idx, values, out.factors.core())?;
+    }
     report(options, n, cols.len(), &out, start);
     Ok(out)
+}
+
+/// The largest [`backward_error`] accepted from a factorization that searches
+/// its pivots inside a block of columns only. A sound one is within a few
+/// orders of magnitude of rounding, `1e-16`.
+const MAX_BACKWARD_ERROR: f64 = 1e-10;
+
+/// How far `factored` is from solving `A·x = b`, on a right-hand side whose
+/// solution is known: the largest residual, relative to `‖A‖·‖x‖ + ‖b‖`. It
+/// costs one substitution.
+///
+/// That solution differs from one unknown to the next. On a uniform one, most
+/// of `b` would be zero, a stiffness being blind to a uniform field, and an
+/// error on the difference of two unknowns would not show.
+fn backward_error(offsets: &[usize], cols: &[usize], vals: &[f64], factored: &Factored) -> f64 {
+    let row = |i: usize| {
+        let span = offsets[i]..offsets[i + 1];
+        std::iter::zip(&cols[span.clone()], &vals[span])
+    };
+    let n = offsets.len() - 1;
+    let known: Vec<f64> = (0..n).map(|i| (i as f64).sin() + 2.0).collect();
+    let b: Vec<f64> = (0..n)
+        .map(|i| row(i).map(|(&j, v)| v * known[j]).sum())
+        .collect();
+    let x = factored.solve_vec(&b);
+    if x.iter().any(|v| !v.is_finite()) {
+        return f64::NAN;
+    }
+    let largest = |it: &mut dyn Iterator<Item = f64>| it.fold(0.0, |m: f64, v| m.max(v.abs()));
+    let norm_a = largest(&mut (0..n).map(|i| row(i).map(|(_, v)| v.abs()).sum()));
+    let residual = largest(&mut (0..n).map(|i| b[i] - row(i).map(|(&j, v)| v * x[j]).sum::<f64>()));
+    let scale = norm_a * largest(&mut x.iter().copied()) + largest(&mut b.iter().copied());
+    residual / scale
 }
 
 /// Account for one factorization, at the level the caller asked for.
@@ -449,6 +519,11 @@ pub(crate) fn lu_solve_vec(lu: &SparseLu, b: &[f64]) -> Vec<f64> {
 /// let c = SolveOptions { method: SolveMethod::Cholesky, cache: false, ..Default::default() };
 /// let err = solver::solve_with_options(&k, &charge, &c).unwrap_err().to_string();
 /// assert!(err.contains("positive definite"), "{err}");
+///
+/// // The LDLt takes it: symmetric is all it asks.
+/// let d = SolveOptions { method: SolveMethod::Ldlt, cache: false, ..Default::default() };
+/// let u = solver::solve_with_options(&k, &charge, &d)?;
+/// assert!((u.value(n[2].id(), "T")? - 100.0).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -457,6 +532,16 @@ pub enum SolveMethod {
     /// square matrix, and is what a solve does unless told otherwise.
     #[default]
     Lu,
+    /// Sparse `L·D·Lᵀ`, for any **symmetric** matrix, definite or not: one
+    /// triangle of factors where the LU stores two, under an ordering made for
+    /// symmetric patterns. A system with Lagrange multipliers admits it.
+    ///
+    /// Each relation first stiffens the unknowns it binds: the solution is the
+    /// same, and no part of the structure is left free to move. Pivots are then
+    /// searched inside a block of columns factorized together, not across the
+    /// whole matrix as the LU does. Each factorization is therefore tried on a
+    /// system of known solution, and refused if it misses it.
+    Ldlt,
     /// Sparse Cholesky (`L·Lᵀ`). Half the factors of an LU, no pivot search,
     /// AMD ordering instead of COLAMD — but only a **symmetric positive
     /// definite** matrix admits one, and asking for it is asserting that.
@@ -513,11 +598,12 @@ impl crate::named::Named for Verbosity {
 
 impl crate::named::Named for SolveMethod {
     const LABEL: &'static str = "solver method";
-    const VALUES: &'static [Self] = &[SolveMethod::Lu, SolveMethod::Cholesky];
+    const VALUES: &'static [Self] = &[SolveMethod::Lu, SolveMethod::Ldlt, SolveMethod::Cholesky];
 
     fn name(self) -> &'static str {
         match self {
             SolveMethod::Lu => "lu",
+            SolveMethod::Ldlt => "ldlt",
             SolveMethod::Cholesky => "cholesky",
         }
     }
@@ -623,7 +709,7 @@ impl Factorization {
         }
     }
 
-    /// Which factorization this one turned out to be — `"cholesky"` or `"lu"`.
+    /// Which factorization this one turned out to be — `"cholesky"`, `"ldlt"` or `"lu"`.
     ///
     /// The one way to observe the attempt's outcome without reading printed
     /// text; the verbose modes report it, tests assert on it.
@@ -669,9 +755,10 @@ pub(super) fn solve(
     // then divides by it, yielding non-finite entries: an error, rather than a
     // garbage field.
     if x.iter().any(|v| !v.is_finite()) {
-        return Err(PyrucastError::Message(
-            "solve: LU failed (matrix is singular)".into(),
-        ));
+        return Err(PyrucastError::Message(format!(
+            "solve: {} failed (matrix is singular)",
+            fact.factored.method()
+        )));
     }
     cancel.check()?;
 
@@ -819,8 +906,10 @@ mod tests {
         let rhs_sm_h = Handle::new(rhs_sm);
         let rhs =
             NodeField::from_sub(SubNodeField::from_poi1(&rhs_sm_h, vec!["q".into()]).unwrap());
-        // K is singular ⇒ solve must err.
-        assert!(crate::ops::solver::solve(&k, &rhs).is_err());
+        // K is singular ⇒ solve must err, whichever method meets the zero pivot.
+        for options in [SolveOptions::default(), ldlt()] {
+            assert!(crate::ops::solver::solve_with_options(&k, &rhs, &options).is_err());
+        }
     }
 
     /// The solution's zones live on the matrix blocks' **own** column supports
@@ -1048,17 +1137,27 @@ mod tests {
         }
     }
 
-    /// A Cholesky reads one triangle, so on a non-symmetric matrix it does not
-    /// fail — it quietly uses the half it was handed. faer cannot catch that,
-    /// so the refusal comes from us, before anything is factorized.
+    fn ldlt() -> SolveOptions {
+        SolveOptions {
+            method: SolveMethod::Ldlt,
+            ..Default::default()
+        }
+    }
+
+    /// A Cholesky and an `L·D·Lᵀ` read one triangle, so on a non-symmetric
+    /// matrix they do not fail — they quietly use the half they were handed.
+    /// faer cannot catch that, so the refusal comes from us, before anything is
+    /// factorized.
     #[test]
-    fn cholesky_refuses_a_matrix_that_declares_no_symmetry() {
+    fn one_triangle_methods_refuse_a_matrix_that_declares_no_symmetry() {
         let (m, _, _) = tiny_system();
         assert!(!m.symmetric());
-        let Err(err) = Factorization::new(&m, &cholesky()) else {
-            panic!("a matrix declaring no symmetry must be refused");
-        };
-        assert!(err.to_string().contains("symmetric"), "{err}");
+        for options in [cholesky(), ldlt()] {
+            let Err(err) = Factorization::new(&m, &options) else {
+                panic!("a matrix declaring no symmetry must be refused");
+            };
+            assert!(err.to_string().contains("symmetric"), "{err}");
+        }
     }
 
     /// A conduction bar clamped at one end by a **Lagrange multiplier** — the
@@ -1118,8 +1217,57 @@ mod tests {
         assert!(err.contains("pivot"), "the message must say where: {err}");
     }
 
-    /// The two methods answer the same question. On a matrix that admits both,
-    /// they must agree — to rounding, being two different factorizations.
+    /// Every unknown starts on a pivot far below its couplings, and the ones
+    /// eliminated first meet it in a block of columns where nothing better
+    /// stands. The LU goes and fetches a pivot elsewhere; the `L·D·Lᵀ` cannot,
+    /// and must say so rather than hand back a wrong solution.
+    #[test]
+    fn a_factorization_that_lost_its_accuracy_is_refused() {
+        let side: usize = 20;
+        let n = side * side;
+        let (mut offsets, mut cols, mut vals) = (vec![0], vec![], vec![]);
+        for i in 0..n {
+            let (x, y) = (i % side, i / side);
+            let mut row = vec![(i, 1e-18)];
+            // A different coupling per edge, the same seen from both ends.
+            let edge = |a: usize, b: usize| 1.0 + ((a.min(b) * 7 + a.max(b) * 13) % 10) as f64;
+            for (near, j) in [
+                (x > 0, i.wrapping_sub(1)),
+                (x + 1 < side, i + 1),
+                (y > 0, i.wrapping_sub(side)),
+                (y + 1 < side, i + side),
+            ] {
+                if near {
+                    row.push((j, edge(i, j)));
+                }
+            }
+            row.sort_by_key(|&(j, _)| j);
+            for (j, v) in row {
+                cols.push(j);
+                vals.push(v);
+            }
+            offsets.push(cols.len());
+        }
+        let factorize = |options: &SolveOptions| {
+            // No multiplier among them, and nothing to name.
+            let unknowns = Unknowns {
+                vars: &[],
+                keys: &[],
+            };
+            factorize_csr(n, &offsets, &cols, &vals, true, &unknowns, options)
+        };
+        let lu = factorize(&SolveOptions::default()).unwrap();
+        let error = backward_error(&offsets, &cols, &vals, &lu);
+        assert!(error < 1e-14, "{error:e}");
+
+        let Err(err) = factorize(&ldlt()) else {
+            panic!("an inaccurate factorization must be refused");
+        };
+        assert!(err.to_string().contains("known solution"), "{err}");
+    }
+
+    /// The LU and the Cholesky answer the same question. On a matrix that admits
+    /// both, they must agree — to rounding, being different factorizations.
     #[test]
     fn both_methods_agree_on_a_matrix_that_admits_both() {
         let (m, rhs) = spd_grid(3);
