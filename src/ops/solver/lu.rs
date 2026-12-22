@@ -349,20 +349,7 @@ pub(crate) fn factorize_csr(
             })?)
         }
         SolveMethod::Ldmt => Factors::Ldmt(SparseLdmt::new(n, offsets, cols, vals, &multipliers)?),
-        SolveMethod::Cholesky => {
-            Factors::Cholesky(cholesky_of(n, col_ptr, row_idx, values).map_err(|e| {
-                PyrucastError::Message(match e {
-                    LltError::Numeric(
-                        faer::linalg::cholesky::llt::factor::LltError::NonPositivePivot { index },
-                    ) => format!(
-                        "solve: Cholesky refused this matrix at pivot {index} — it is not \
-                         positive definite. A Lagrange saddle-point never is; solve it with \
-                         the LDLt or the LU, or eliminate the constraints first."
-                    ),
-                    other => format!("solve: Cholesky could not be set up: {other:?}"),
-                })
-            })?)
-        }
+        SolveMethod::Cholesky => Factors::Cholesky(cholesky_of(n, col_ptr, row_idx, values)?),
     };
     let out = Factored {
         factors,
@@ -449,9 +436,22 @@ fn cholesky_of(
     col_ptr: &[usize],
     row_idx: &[usize],
     values: &[f64],
-) -> std::result::Result<SparseLlt, LltError> {
+) -> Result<SparseLlt> {
     let symbolic = SymbolicSparseColMatRef::<usize>::new_checked(n, n, col_ptr, None, row_idx);
-    SparseColMatRef::<usize, f64>::new(symbolic, values).sp_cholesky(faer::Side::Lower)
+    SparseColMatRef::<usize, f64>::new(symbolic, values)
+        .sp_cholesky(faer::Side::Lower)
+        .map_err(|e| {
+            PyrucastError::Message(match e {
+                LltError::Numeric(
+                    faer::linalg::cholesky::llt::factor::LltError::NonPositivePivot { index },
+                ) => format!(
+                    "solve: Cholesky refused this matrix at pivot {index} — it is not \
+                     positive definite. A Lagrange saddle-point never is; solve it with \
+                     the LDLt or the LU, or eliminate the constraints first."
+                ),
+                other => format!("solve: Cholesky could not be set up: {other:?}"),
+            })
+        })
 }
 
 /// `L·U` of a matrix given as borrowed CSC arrays.
