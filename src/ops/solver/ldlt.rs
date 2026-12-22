@@ -235,8 +235,8 @@ fn stiffened(
     relations: &[Relation],
 ) -> SparseColMat<usize, f64> {
     let n = a.ncols();
-    // Of each unknown, the relations that stiffen it: their terms from its own on,
-    // and what these are multiplied by.
+    // For each unknown, the relations that stiffen it: their terms from that
+    // unknown on, and the factor that multiplies them.
     let mut bound_by = vec![Vec::new(); n];
     for relation in relations {
         if let Some(stiffness) = relation.stiffness {

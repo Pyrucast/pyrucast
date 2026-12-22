@@ -33,7 +33,7 @@ const ADVICE: &str = "check that the boundary conditions hold every part, and th
                       repeats another";
 
 /// The unknowns of a system, one per column: what an error names them by, and
-/// what tells the multipliers.
+/// what tells the multipliers apart.
 pub(super) struct Unknowns<'a> {
     /// The variable names the keys index.
     pub(super) vars: &'a [String],

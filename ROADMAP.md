@@ -162,11 +162,11 @@ scatter driver.
 
 ## Solver
 
-Direct sparse LU (`faer`), factorisation cached on the `Matrix`. One entry,
-`solve`, reading everything in the matrix (relation rows, coefficients, sense):
-**Lagrange** (augmented system), **elimination / condensation**
-(`relations="eliminate"`), **unilateral active-set** as soon as a relation is an
-inequality. Output on block supports (reused POI1 handles, subtractable fields).
+Direct sparse factorisation (`faer`: LU, LDLᵀ, Cholesky), cached on the
+`Matrix`. One entry, `solve`, reading everything in the matrix (relation rows,
+coefficients, sense): **Lagrange** (augmented system), **elimination /
+condensation** (`relations="eliminate"`), **unilateral active-set** as soon as a
+relation is an inequality. Output on block supports (reused POI1 handles, subtractable fields).
 
 ## Meshing
 
