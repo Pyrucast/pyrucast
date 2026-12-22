@@ -162,8 +162,8 @@ matrice est symétrique, avec bien moins de mémoire que la LU, et par la
 LU sinon (voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution)).
 Le contact, les relations enchaînées et une raideur qui n'est plus définie
 positive, au-delà d'un flambement, passent par le même chemin. Si `ldlt` refuse
-une matrice, la LU la résout, et résout toutes les suivantes jusqu'à la fin du
-calcul.
+une matrice, la LU la résout, et résout toutes les suivantes de la même physique,
+thermique ou mécanique, jusqu'à la fin du calcul.
 
 ```text
 pour chaque sous-pas (max_substeps au plus)
