@@ -97,8 +97,8 @@ l'écoulement :
 Un matériau endommagé flue plus vite, ce qui l'endommage davantage : c'est le
 fluage tertiaire. \\(D\\) ne décroît jamais et s'arrête à `D_c`.
 
-**La tangente** est obtenue par perturbation et symétrisée, comme celle de
-[Drucker-Prager](lois-plastiques.md#la-tangente-par-perturbation).
+**La tangente** est obtenue par perturbation et symétrisée, comme celle
+d'[Ottosen](lois-plastiques.md#la-tangente-par-perturbation).
 
 ## Variables
 
