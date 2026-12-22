@@ -135,9 +135,9 @@ devient une **table**. Chaque échantillon est alors `((T, φ), valeur)`, et
 {{#include ../../tests/python/test_doc_evolution.py:table}}
 ```
 
-Les points peuvent être donnés **sans arrangement** : ici, deux valeurs de φ à
-20 °C et trois à 500 °C. Ni l'ordre des points ni celui des variables, une fois
-nommées, ne change le résultat.
+Les points peuvent être donnés **sans disposition particulière** : ici, deux
+valeurs de φ à 20 °C et trois à 500 °C. Ni l'ordre des points ni celui des
+variables, une fois nommées, ne change le résultat.
 
 Les points sont reliés en **triangles**, et la valeur en un point est
 interpolée linéairement entre les trois sommets du triangle qui le contient. En

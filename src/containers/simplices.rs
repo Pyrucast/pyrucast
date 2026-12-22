@@ -35,9 +35,10 @@ const OUTSIDE: usize = usize::MAX;
 const TOLERANCE: f64 = 1e-7;
 /// The distance, in ranges of the variables, under which samples are aligned.
 const FLAT: f64 = 1e-6;
-/// The farthest coordinate read, in ranges of the variables: a point beyond it,
-/// even at infinity, is brought back to it.
-const FAR: f64 = 1e3;
+/// The farthest coordinate read, in ranges of the variables: one beyond it, even
+/// at infinity, is brought back to it. Farther, rounding would misplace the
+/// nearest point.
+const FAR: f64 = 1e6;
 
 /// Each variable over its range; those past the table's are 0.
 type Point = SVector<f64, MAX_ABSCISSAS>;
@@ -153,7 +154,7 @@ impl Cloud {
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                // In [0, 1), without pattern: samples that the second term
+                // Pseudo-random, in [0, 1): samples that the second term
                 // leaves on one circle are told apart by the third.
                 let scrambled = splitmix_unit(i as u64);
                 // The second term cuts every cell of a grid along the same diagonal.
@@ -364,28 +365,24 @@ impl Simplices {
     }
 
     /// The weights of the samples at the point of the domain nearest to `x`,
-    /// and its distance to `x`, each variable over its range: 0 inside, infinite
-    /// when `x` is not a number.
+    /// and its distance to `x`, each variable over its range: 0 inside, not a
+    /// number when `x` is not.
     pub(super) fn nearest(&self, x: &[f64]) -> (Weights, f64) {
         let p = self.cloud.point(x).map(|c| c.clamp(-FAR, FAR));
         let (s, w) = self.walk(&p);
         if w[self.lightest(&w)] >= -TOLERANCE {
             return (self.weigh(s, &w), 0.0);
         }
-        let mut best = (f64::INFINITY, s, w);
-        // The way to `p` stopped near the point sought: what is found there
-        // rules out most of the other faces.
+        let corner = self.cloud.points[self.corners[s][0]];
+        let mut best = (corner, s, CornerWeights::ith(0, 1.0));
         self.approach(s, &p, p, &[Point::zeros(); CORNERS], &mut best);
+        // The nearest point is on a face `p` is beyond.
         for &(s, k) in &self.boundary {
-            // A face `p` is beyond is no nearer than its plane.
-            let row = self.matrices[s].row(k);
-            let beyond = -row.dot(&p.push(1.0).transpose());
-            let slope = row.fixed_columns::<MAX_ABSCISSAS>(0).norm();
-            if beyond > 0.0 && beyond < best.0 * slope {
+            if self.matrices[s].row(k).dot(&p.push(1.0).transpose()) < 0.0 {
                 self.approach(s, &p, p, &[Point::zeros(); CORNERS], &mut best);
             }
         }
-        (self.weigh(best.1, &best.2), best.0)
+        (self.weigh(best.1, &best.2), (p - best.0).norm())
     }
 
     /// The simplex that holds `p`, or the one at the edge of the domain where
@@ -421,9 +418,9 @@ impl Simplices {
         p: &Point,
         q: Point,
         normals: &[Point; CORNERS],
-        best: &mut (f64, usize, CornerWeights),
+        best: &mut (Point, usize, CornerWeights),
     ) {
-        let w = self.matrices[s] * q.push(1.0);
+        let mut w = self.matrices[s] * q.push(1.0);
         let mut on_face = true;
         for k in 0..=self.cloud.axes.len() {
             if w[k] >= -TOLERANCE || normals[k] != Point::zeros() {
@@ -443,9 +440,24 @@ impl Simplices {
             let q = q - n * (w[k] / n.norm_squared());
             self.approach(s, p, q, &normals, best);
         }
-        let distance = (p - q).norm();
-        if on_face && distance < best.0 {
-            *best = (distance, s, w);
+        if !on_face {
+            return;
+        }
+        // Placed again from the corners kept: the rounding of the projections
+        // grows with the distance of `p`.
+        for (w, normal) in w.iter_mut().zip(normals) {
+            if *normal != Point::zeros() {
+                *w = 0.0;
+            }
+        }
+        w /= w.sum();
+        let q: Point = (0..=self.cloud.axes.len())
+            .map(|k| self.cloud.points[self.corners[s][k]] * w[k])
+            .sum();
+        // The difference of the two squared distances: far away, rounding makes
+        // the distances equal.
+        if (q - best.0).dot(&(p * 2.0 - q - best.0)) > 0.0 {
+            *best = (q, s, w);
         }
     }
 
@@ -590,6 +602,36 @@ mod tests {
                             (p - q).dot(&(s - q)) < 1e-6,
                             "{dims} variables, seed {seed}"
                         );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Far away too, where all the points of a side are nearly as distant: on a
+    /// box, the nearest point has the coordinates that were in range.
+    #[test]
+    fn a_far_point_is_brought_to_the_nearest_of_the_domain() {
+        for dims in 2..=4 {
+            for seed in 0..DRAWS[dims] {
+                let mut cloud = scattered(dims, seed);
+                for i in 0..20 {
+                    let at = 1_000_000 + 1000 * seed + 10 * i;
+                    let mut on_side: Vec<f64> = (0..dims).map(|a| random(at + a)).collect();
+                    on_side[0] = 1.0;
+                    cloud.push(on_side);
+                }
+                let t = simplices(&cloud);
+                for i in 0..40 {
+                    let mut x: Vec<f64> = (0..dims)
+                        .map(|a| random(2_000_000 + 1000 * seed + 10 * i + a))
+                        .collect();
+                    x[0] = 1e5;
+                    let (weights, _) = t.nearest(&x);
+                    x[0] = 1.0;
+                    for (a, exact) in x.iter().enumerate() {
+                        let near: f64 = weights.iter().map(|(s, w)| cloud[s][a] * w).sum();
+                        assert!((near - exact).abs() < 1e-5, "{dims} variables, seed {seed}");
                     }
                 }
             }

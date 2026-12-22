@@ -105,7 +105,8 @@ pub enum OutOfRange {
     Error,
     /// Return the value of the nearest endpoint (no extrapolation) — on a table
     /// that is not a full grid, of the nearest point of the convex hull, each
-    /// variable counted over its range.
+    /// variable counted over its range. A variable more than a million ranges
+    /// away is first brought back to that distance.
     Clamp,
     /// Extend linearly using the extreme segment.
     Extrapolate,
@@ -430,23 +431,32 @@ fn sort_abscissas(abscissas: Vec<Vec<f64>>, out_of_range: OutOfRange) -> Result<
         .collect();
     // No sample is given twice: as many as there are combinations of the
     // tabulated values, they are all the combinations.
-    let combinations = (0..dims)
+    let tabulated: Vec<Vec<f64>> = (0..dims)
         .map(|l| {
             let mut values: Vec<f64> = abscissas.iter().map(|x| x[l]).collect();
             values.sort_by(f64::total_cmp);
             values.dedup();
-            values.len()
+            values
         })
+        .collect();
+    let combinations = tabulated
+        .iter()
+        .map(Vec::len)
         .fold(1, usize::saturating_mul);
     let grid = combinations == order.len();
     if !grid {
         if out_of_range == OutOfRange::Extrapolate {
             return Err(extrapolate_err());
         }
-        if flat.iter().any(|c| c.is_infinite()) {
-            return Err(PyrucastError::Message(
-                "SubEvolution: infinite abscissa in a table that is not a full grid".into(),
-            ));
+        if let Some(l) = (0..dims).find(|&l| {
+            let values = &tabulated[l];
+            !(values[values.len() - 1] - values[0]).is_finite()
+        }) {
+            return Err(PyrucastError::Message(format!(
+                "SubEvolution: variable {} spans an infinite range, in a table that is not a \
+                 full grid",
+                l + 1
+            )));
         }
         if Cloud::new(&flat, &default_abscissa_types(dims)).is_flat() {
             return Err(PyrucastError::Message(format!(
@@ -533,10 +543,10 @@ fn field_at_field_err() -> PyrucastError {
 /// A tabulated map `f : ℝᵐ → ℝⁿ`: a **curve** when each abscissa is a number
 /// (`m = 1`, sorted, strictly increasing), a **table** when it is a tuple of
 /// `m` numbers. The samples of a table are read in one of two ways, neither of
-/// which depends on their order nor on that of the variables, once named:
+/// which depends on their order or on that of the variables, once named:
 ///
 /// - on a **full grid** — every combination of the values tabulated for each
-///   variable —, the interpolation is multilinear;
+///   variable — the interpolation is multilinear;
 /// - **any other** samples are joined into triangles (tetrahedra for three
 ///   variables, and so on), which fill the convex hull of the samples, and the
 ///   interpolation is linear in each. Samples need no arrangement, but must not
@@ -1364,7 +1374,7 @@ impl SubEvolution {
             reach: if policy == OutOfRange::Error {
                 0.0
             } else {
-                f64::MAX
+                f64::INFINITY
             },
         })
     }
@@ -1478,8 +1488,7 @@ struct Reading<'a> {
     policy: OutOfRange,
     /// `None` on a grid, which is read without them.
     simplices: Option<Simplices>,
-    /// How far from the domain of the simplices a point is read. Finite: a point
-    /// that is not a number is at an infinite distance.
+    /// How far from the domain of the simplices a point is read.
     reach: f64,
 }
 
@@ -1493,20 +1502,21 @@ impl Reading<'_> {
             return Ok(out);
         };
         let (weights, distance) = simplices.nearest(x);
-        if distance > self.reach {
-            let point: Vec<String> = curve
-                .abscissa_type
-                .iter()
-                .zip(x)
-                .map(|(name, v)| format!("{name} = {v}"))
-                .collect();
-            return Err(PyrucastError::Message(format!(
-                "evolution: ({}) is outside the domain the samples of {} cover",
-                point.join(", "),
-                curve.label()
-            )));
+        // False when `x` is not a number: neither is its distance.
+        if distance <= self.reach {
+            return Ok(weights);
         }
-        Ok(weights)
+        let point: Vec<String> = curve
+            .abscissa_type
+            .iter()
+            .zip(x)
+            .map(|(name, v)| format!("{name} = {v}"))
+            .collect();
+        Err(PyrucastError::Message(format!(
+            "evolution: ({}) is outside the domain the samples of {} cover",
+            point.join(", "),
+            curve.label()
+        )))
     }
 
     /// The value of a law at `x`, `values` being its numbers — handed in by the
@@ -3268,6 +3278,8 @@ mod tests {
         // Over their ranges, (0.75, 0.75) is nearest to the middle of the side…
         let clamp = Some(OutOfRange::Clamp);
         assert!((v(1.5, 0.75, clamp).unwrap() - 5.0).abs() < 1e-12);
+        // … beyond the end of that side, to the corner…
+        assert_eq!(v(10_000.0, 5_002.0, clamp).unwrap(), 7.0);
         // … and a point past a corner to that corner, however far.
         for x in [9.0, 1e20, f64::INFINITY] {
             assert!((v(x, -1.0, clamp).unwrap() - 3.0).abs() < 1e-9, "{x}");
@@ -3329,6 +3341,16 @@ mod tests {
             OutOfRange::Error,
         )
         .is_err());
+        // A range must be finite off a grid, not only its ends.
+        for end in [1.5e308, f64::INFINITY] {
+            let message = SubEvolution::from_scalars(
+                vec![([0.0, -end], 1.0), ([0.0, end], 2.0), ([1.0, 0.0], 3.0)],
+                OutOfRange::Error,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(message.contains("variable 2 spans"), "{message}");
+        }
         // Two samples off a grid are aligned: they do not define a plane.
         let message = SubEvolution::from_scalars(
             vec![([0.0, 0.0], 1.0), ([1.0, 1.0], 2.0)],

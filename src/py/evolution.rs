@@ -117,7 +117,8 @@ impl PySubEvolution {
     /// - `out_of_range`: `"error"` (default), `"clamp"` or `"extrapolate"`. A
     ///   table that is not a full grid applies it outside the triangles, where
     ///   `"clamp"` takes their nearest point, each variable counted over its
-    ///   range, and `"extrapolate"` is refused.
+    ///   range (and brought back to a million ranges when farther), and
+    ///   `"extrapolate"` is refused.
     /// - `abscissa_type`: the name of each variable — a name, or a tuple of
     ///   names for a table. It is what the curve reads from its input. `None`
     ///   names them `absc1`, `absc2`, … from the number of variables.
