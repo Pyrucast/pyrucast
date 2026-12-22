@@ -13,7 +13,7 @@
 //! not enter it. `‖A⁻¹‖₁` is estimated by Hager's method: starting from a
 //! uniform vector `x`, solve `A y = x`, then `Aᵀ w = sign(y)`, whose largest
 //! component names the column of `A⁻¹` to try next. It takes a few solves, and
-//! no factorization. Under the machine precision, no digit of the solution is
+//! no factorization. Below the machine precision, no digit of the solution is
 //! guaranteed: the matrix is singular to rounding.
 
 use crate::containers::matrix::{dof_node, dof_var, DofKey};
@@ -145,8 +145,8 @@ mod tests {
     use crate::ops::solver::lu::factorize_csc_arrays;
 
     /// `[[1, a], [b, 1]]` with its two unknowns in units `10¹²` apart: the units
-    /// change the condition number a millionfold, not the verdict, which is the
-    /// determinant's `1 − ab`.
+    /// change the condition number by many orders of magnitude, not the verdict,
+    /// which is the determinant's `1 − ab`.
     #[test]
     fn the_units_of_the_unknowns_do_not_make_a_matrix_singular() {
         let verdict = |a: f64, b: f64| {

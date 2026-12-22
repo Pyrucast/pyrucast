@@ -197,6 +197,9 @@ struct SchurCache {
     columns: HashMap<usize, Arc<Vec<f64>>>,
     /// Last converged status, reused as the Schur path's warm start.
     warm: Option<Vec<bool>>,
+    /// Last status whose system was found regular
+    /// ([`SolveOptions::check_singular`]).
+    checked: Option<Vec<bool>>,
 }
 
 /// The Schur base's lifecycle on a given matrix: not yet attempted, established
@@ -254,11 +257,9 @@ impl ActiveSet {
         cancel: &dyn Cancel,
     ) -> Result<Vec<f64>> {
         // The Schur path reuses one base factorization; it falls back to the
-        // refactorizing path (Ok(None)) when the base is singular. A base found
-        // regular holds every part without contact: `check_singular` has
-        // nothing to add there.
+        // refactorizing path (Ok(None)) when the base is singular.
         if options.active_set == ActiveSetMethod::SchurComplement
-            && let Some(x) = solve_schur(self, csc, b_full, options, cancel)?
+            && let Some(x) = solve_schur(self, csc, b_full, unknowns, options, cancel)?
         {
             return Ok(x);
         }
@@ -433,8 +434,7 @@ fn solve_refactorize(
         if !update_status(&state.inequalities, &mut status, &x, b_full, options.tol) {
             zero_released(&state.inequalities, &status, &mut x);
             if options.check_singular && !checked {
-                let (col_ptr, row_idx, vals) = status_system(csc, &state.inequalities, &status);
-                unknowns.check(&col_ptr, &row_idx, &vals, &*lu)?;
+                check_status(csc, &state.inequalities, &status, &lu, unknowns)?;
                 checked = true;
             }
             // Converged: remember the status + factors for the next warm start.
@@ -464,10 +464,15 @@ fn solve_refactorize(
 /// Returns `Ok(None)` (asking the caller to fall back to
 /// [`solve_refactorize`]) when the base is singular or any base solve goes
 /// non-finite; `Ok(Some(x))` on a converged solution.
+///
+/// [`SolveOptions::check_singular`] factorizes the converged status, once per
+/// status: a regular base says nothing of the relations that became active,
+/// one of which may repeat another.
 fn solve_schur(
     state: &ActiveSet,
     csc: &nalgebra_sparse::CscMatrix<f64>,
     b_full: &[f64],
+    unknowns: &Unknowns,
     options: &SolveOptions,
     cancel: &dyn Cancel,
 ) -> Result<Option<Vec<f64>>> {
@@ -490,6 +495,7 @@ fn solve_schur(
                         base: Arc::new(base),
                         columns: HashMap::new(),
                         warm: None,
+                        checked: None,
                     });
                 }
                 _ => {
@@ -529,6 +535,11 @@ fn solve_schur(
 
         if !update_status(&state.inequalities, &mut status, &x, b_full, options.tol) {
             zero_released(&state.inequalities, &status, &mut x);
+            if options.check_singular && cache.checked.as_ref() != Some(&status) {
+                let lu = factorize_status(csc, &state.inequalities, &status)?;
+                check_status(csc, &state.inequalities, &status, &lu, unknowns)?;
+                cache.checked = Some(status.clone());
+            }
             if options.cache {
                 cache.warm = Some(status);
             }
@@ -754,6 +765,18 @@ fn factorize_status(
     FACTORIZE_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (col_ptr, row_idx, vals) = status_system(csc, inequalities, status);
     factorize_csc_arrays(csc.nrows(), &col_ptr, &row_idx, &vals)
+}
+
+/// Refuse a status whose system, factorized as `lu`, is singular to rounding.
+fn check_status(
+    csc: &nalgebra_sparse::CscMatrix<f64>,
+    inequalities: &[Inequality],
+    status: &[bool],
+    lu: &SparseLu,
+    unknowns: &Unknowns,
+) -> Result<()> {
+    let (col_ptr, row_idx, vals) = status_system(csc, inequalities, status);
+    unknowns.check(&col_ptr, &row_idx, &vals, lu)
 }
 
 /// The system of one status, as CSC arrays: the base saddle-point with, for every

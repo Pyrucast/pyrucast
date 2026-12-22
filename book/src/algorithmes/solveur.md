@@ -172,8 +172,9 @@ Newton, transitoire à matrice constante) ; la boucle de l'ensemble actif repart
 en plus du dernier statut convergé.
 
 - Le contenu n'est repris que s'il répond à la demande : la même voie, et pour
-  une factorisation, seule ou dans une condensation, la même `method`. Sinon il
-  est recalculé et remplace l'ancien : alterner deux voies sur une même matrice
+  une factorisation, seule ou dans une condensation, la même `method`. Si
+  `check_singular=True` est demandé, elle doit aussi avoir déjà été contrôlée.
+  Sinon il est recalculé et remplace l'ancien : alterner deux voies sur une même matrice
   recalcule à chaque changement.
 - Il est oublié dès que la matrice change (`add_sub`), et n'est pas
   sauvegardé. `cache=False` ne le lit ni ne le remplit.
@@ -201,13 +202,15 @@ les unités des inconnues n'y changent rien. Au-delà de `1/2,2·10⁻¹⁶`, l'
 de la précision machine, plus aucun chiffre de la solution n'est garanti : la
 matrice est refusée.
 
-- **Le coût** : 4 à 6 résolutions après chaque factorisation. Mesuré sur des
-  pièces encastrées de 7 000 à 81 000 inconnues, c'est environ 10 % du temps
-  d'une LU et 25 % de celui d'une Cholesky. Une factorisation déjà contrôlée et
+- **Le coût** : au plus 10 résolutions après chaque factorisation. Mesuré sur
+  des pièces encastrées de 16 000 à 81 000 inconnues, un appel à `solve` dure
+  7 à 13 % de plus avec une LU et 15 à 18 % de plus avec une Cholesky. Une factorisation déjà contrôlée et
   reprise du cache ne coûte rien de plus. C'est pourquoi l'option est
   désactivée par défaut.
 - **Avec des inégalités**, le contrôle porte sur l'état final des contacts :
-  une pièce que seul le contact retient est acceptée.
+  une pièce que seul le contact retient est acceptée. Avec
+  `active_set="schur"`, qui ne factorise pas cet état, le contrôle ajoute une
+  factorisation chaque fois que l'état final est nouveau.
 - **Un refus ne prouve pas qu'un blocage manque.** Une structure bien tenue, mais
   si élancée ou aux raideurs si différentes que les arrondis faussent le
   résultat, est refusée aussi.
