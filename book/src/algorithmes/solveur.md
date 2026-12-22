@@ -69,7 +69,8 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
 │   │     case   : la factorisation
 │   └── la matrice porte des inégalités
 │         calcul : boucle de l'ensemble actif sur la matrice ; chaque
-│                  factorisation, LU ou LDLᵀ selon method
+│                  factorisation, LU ou LDLᵀ selon method, ou Cholesky pour
+│                  une base sans égalité
 │         ├── active_set="schur" (défaut)
 │         │     calcul : une factorisation de la base (la matrice, toutes les
 │         │              inégalités relâchées), faite une fois ; à chaque
@@ -162,10 +163,10 @@ couple toutes entre elles, comme le ferait `relations="eliminate"`.
 `method` vaut aussi pour la boucle de l'ensemble actif. Une relation inactive y
 perd sa ligne **et** la colonne de son multiplicateur : une matrice symétrique le
 reste à chaque statut. `"cholesky"` y factorise la base, toutes les inégalités
-relâchées, à trois conditions : les égalités sont éliminées
-(`relations="eliminate"`), la structure tient sans aucun contact, et
-`active_set` vaut `"schur"`. Dans les autres cas, un multiplicateur est présent
-et la matrice est refusée.
+relâchées, à trois conditions : la structure tient sans aucun contact,
+`active_set` vaut `"schur"`, et les égalités, s'il y en a, sont éliminées
+(`relations="eliminate"`). Dans les autres cas, un multiplicateur est présent et
+la matrice est refusée.
 
 **Le système est équilibré avant d'être factorisé : ses inconnues, puis ses
 relations.** Deux sortes d'échelles se rencontrent dans une matrice.

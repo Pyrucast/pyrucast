@@ -31,7 +31,8 @@
 //! - `LessEqual` — an active relation has `λ ≥ 0`; released when `λ < −tol`.
 //!
 //! An inactive relation reports `λ = 0` exactly: nothing couples `λ_r` to the
-//! rest of the system, so no round-off reaches it, nor the structure from it.
+//! rest of the system, so no round-off reaches it, and none passes from it to the
+//! structure.
 //!
 //! # Input
 //!
@@ -959,7 +960,7 @@ mod tests {
         }
     }
 
-    /// The cached factors answer only the method they were made by: asked for
+    /// The cached factors serve only the method they were made with: asked for
     /// another, the loop factorizes again. So does the elimination, whose cache
     /// holds the loop.
     #[test]

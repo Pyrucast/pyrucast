@@ -38,9 +38,9 @@ use pyrucast_macros::py_op;
 ///   triangle of factors where the LU stores two; `"cholesky"` asks that the
 ///   system be symmetric **and** positive definite — never a system with
 ///   multipliers, usually one reduced by elimination. The active-set loop
-///   factorizes the same way. With `"cholesky"`, it needs
-///   `relations="eliminate"`, `active_set="schur"` and a structure that holds
-///   with every inequality released.
+///   factorizes the same way. With `"cholesky"`, it needs `active_set="schur"`, a
+///   structure that holds with every inequality released and, if `matrix` carries
+///   equalities, `relations="eliminate"`.
 /// - `relations`: how the constraint relations are enforced. `"lagrange"`: by
 ///   their multipliers, the system solved as assembled. `"eliminate"`: each
 ///   equality relation eliminates one unknown and the smaller system left,
