@@ -34,7 +34,8 @@
 //!
 //! Each [`SubEvolution`] carries an [`OutOfRange`] policy (default
 //! [`OutOfRange::Error`]) that decides what happens when the requested
-//! abscissa falls outside its tabulated range. An [`Evolution`] holds no
+//! abscissa falls outside its tabulated range — for a table that is not a full
+//! grid, outside the convex hull of its samples. An [`Evolution`] holds no
 //! policy of its own: each of its curves applies its own. The interpolation
 //! call may **override** it for a single query.
 //!
@@ -57,6 +58,7 @@ use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::{Field, SubField};
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::node_field::{NodeField, SubNodeField};
+use crate::containers::simplices::{Cloud, Simplices};
 use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuard};
 use crate::parallel::*;
@@ -81,6 +83,11 @@ pub type ScalarSeriesSet = Vec<(String, Vec<(f64, f64)>)>;
 /// What an interpolation does when the requested abscissa falls **outside**
 /// the tabulated `[x_min, x_max]` range.
 ///
+/// A table of several variables on a full grid applies it to each variable in
+/// turn. Any other table applies it outside the convex hull of its samples, and
+/// refuses [`Extrapolate`](Self::Extrapolate): beyond scattered samples, the
+/// value would jump from one point to the next.
+///
 /// ```
 /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
 /// # let c = SubEvolution::from_scalars(vec![(0.0, 20.0), (1.0, 120.0)], OutOfRange::Error).unwrap();
@@ -96,7 +103,9 @@ pub enum OutOfRange {
     /// Raise an error (the default).
     #[default]
     Error,
-    /// Return the value of the nearest endpoint (no extrapolation).
+    /// Return the value of the nearest endpoint (no extrapolation) — on a table
+    /// that is not a full grid, of the nearest point of the convex hull, each
+    /// variable counted over its range.
     Clamp,
     /// Extend linearly using the extreme segment.
     Extrapolate,
@@ -307,14 +316,14 @@ pub const MAX_ABSCISSAS: usize = 4;
 
 /// The samples one query weighs in, with their weights — at most two per
 /// variable, so at most `2^MAX_ABSCISSAS`, on the stack.
-struct Weights {
+pub(super) struct Weights {
     index: [usize; 1 << MAX_ABSCISSAS],
     weight: [f64; 1 << MAX_ABSCISSAS],
     len: usize,
 }
 
 impl Weights {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             index: [0; 1 << MAX_ABSCISSAS],
             weight: [0.0; 1 << MAX_ABSCISSAS],
@@ -322,13 +331,13 @@ impl Weights {
         }
     }
 
-    fn push(&mut self, index: usize, weight: f64) {
+    pub(super) fn push(&mut self, index: usize, weight: f64) {
         self.index[self.len] = index;
         self.weight[self.len] = weight;
         self.len += 1;
     }
 
-    fn iter(&self) -> impl Iterator<Item = (usize, f64)> + '_ {
+    pub(super) fn iter(&self) -> impl Iterator<Item = (usize, f64)> + '_ {
         self.index[..self.len]
             .iter()
             .copied()
@@ -361,9 +370,18 @@ where
     out
 }
 
-/// The abscissas of a set of samples, checked and sorted, flattened `dims` per
-/// sample — with the order in which to take their values.
-fn sort_abscissas(abscissas: Vec<Vec<f64>>) -> Result<(Vec<f64>, usize, Vec<usize>)> {
+/// The abscissas of a set of samples, checked and sorted.
+struct Sorted {
+    /// `dims` numbers per sample.
+    flat: Vec<f64>,
+    dims: usize,
+    /// Whether the samples fill a full grid.
+    grid: bool,
+    /// The order in which to take the values of the samples.
+    order: Vec<usize>,
+}
+
+fn sort_abscissas(abscissas: Vec<Vec<f64>>, out_of_range: OutOfRange) -> Result<Sorted> {
     if abscissas.is_empty() {
         return Err(PyrucastError::Message(
             "SubEvolution requires at least one sample".into(),
@@ -406,11 +424,44 @@ fn sort_abscissas(abscissas: Vec<Vec<f64>>) -> Result<(Vec<f64>, usize, Vec<usiz
             )));
         }
     }
-    let flat = order
+    let flat: Vec<f64> = order
         .iter()
         .flat_map(|&i| abscissas[i].iter().copied())
         .collect();
-    Ok((flat, dims, order))
+    // No sample is given twice: as many as there are combinations of the
+    // tabulated values, they are all the combinations.
+    let combinations = (0..dims)
+        .map(|l| {
+            let mut values: Vec<f64> = abscissas.iter().map(|x| x[l]).collect();
+            values.sort_by(f64::total_cmp);
+            values.dedup();
+            values.len()
+        })
+        .fold(1, usize::saturating_mul);
+    let grid = combinations == order.len();
+    if !grid {
+        if out_of_range == OutOfRange::Extrapolate {
+            return Err(extrapolate_err());
+        }
+        if flat.iter().any(|c| c.is_infinite()) {
+            return Err(PyrucastError::Message(
+                "SubEvolution: infinite abscissa in a table that is not a full grid".into(),
+            ));
+        }
+        if Cloud::new(&flat, &default_abscissa_types(dims)).is_flat() {
+            return Err(PyrucastError::Message(format!(
+                "SubEvolution: the {} sample(s) of this table of {dims} variables are aligned, \
+                 or in one plane — add samples off it, or tabulate fewer variables",
+                order.len()
+            )));
+        }
+    }
+    Ok(Sorted {
+        flat,
+        dims,
+        grid,
+        order,
+    })
 }
 
 /// Verify that every field sample shares the first one's support and
@@ -460,6 +511,14 @@ fn two_curves_err(component: &str, place: &str) -> PyrucastError {
     ))
 }
 
+fn extrapolate_err() -> PyrucastError {
+    PyrucastError::Message(
+        "evolution: a table that is not a full grid is not extrapolated — use the policy \
+         'clamp', or add samples"
+            .into(),
+    )
+}
+
 fn field_at_field_err() -> PyrucastError {
     PyrucastError::Message(
         "evolution: a field-valued evolution is interpolated at uniform values, not at a field"
@@ -473,13 +532,15 @@ fn field_at_field_err() -> PyrucastError {
 ///
 /// A tabulated map `f : ℝᵐ → ℝⁿ`: a **curve** when each abscissa is a number
 /// (`m = 1`, sorted, strictly increasing), a **table** when it is a tuple of
-/// `m` numbers. A table is read **hierarchically**: the samples are grouped by
-/// their first coordinate, each group by the second, and so on, every
-/// innermost group being a curve. The groups need not share their abscissas —
-/// an irregular table, as material data usually comes — and a full grid gives
-/// back the multilinear interpolation. The first variable is the outer level,
-/// which matters on an irregular table: there, the order of the variables
-/// changes the result.
+/// `m` numbers. The samples of a table are read in one of two ways, neither of
+/// which depends on their order nor on that of the variables:
+///
+/// - on a **full grid** — every combination of the values tabulated for each
+///   variable —, the interpolation is multilinear;
+/// - **any other** samples are joined into triangles (tetrahedra for three
+///   variables, and so on), which fill the convex hull of the samples, and the
+///   interpolation is linear in each. Samples need no arrangement, but must not
+///   be aligned.
 ///
 /// Every variable has a name, and a table of numbers names what it gives: see
 /// [`abscissa_types`](Self::abscissa_types) and
@@ -502,6 +563,9 @@ pub struct SubEvolution {
     abscissas: Vec<f64>,
     /// How many variables each abscissa has: 1 for a curve, more for a table.
     dims: usize,
+    /// Whether the samples fill a full grid, read variable after variable; a
+    /// curve always does. Other samples are read through [`Simplices`].
+    grid: bool,
     /// The name of each variable — what a curve reads from its input. Never
     /// empty: one per variable.
     abscissa_type: Vec<String>,
@@ -519,7 +583,9 @@ impl SubEvolution {
     /// law has no support.
     ///
     /// Errors: no sample, a `NaN` abscissa, the same abscissa twice, abscissas
-    /// of different lengths, or more than [`MAX_ABSCISSAS`] variables.
+    /// of different lengths, or more than [`MAX_ABSCISSAS`] variables; and, for
+    /// a table that is not a full grid, samples that are aligned (or in one
+    /// plane, for three variables), or the policy [`OutOfRange::Extrapolate`].
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
@@ -528,8 +594,8 @@ impl SubEvolution {
     /// let c = SubEvolution::from_scalars(vec![(1.0, 120.0), (0.0, 20.0)], OutOfRange::Clamp)?;
     /// assert_eq!(c.abscissas(), &[0.0, 1.0]);
     /// assert!(SubEvolution::from_scalars(vec![(0.0, 1.0), (0.0, 2.0)], OutOfRange::Error).is_err());
-    /// // A table of two variables, tabulated irregularly: two values of the
-    /// // second at the first's 20, three at its 500.
+    /// // A table of two variables, not a full grid: two values of the second
+    /// // at the first's 20, three at its 500.
     /// let t = SubEvolution::from_scalars(
     ///     vec![([20.0, 0.0], 300.0), ([20.0, 1.0], 450.0),
     ///          ([500.0, 0.0], 200.0), ([500.0, 0.5], 260.0), ([500.0, 1.0], 320.0)],
@@ -546,14 +612,15 @@ impl SubEvolution {
             .into_iter()
             .map(|(x, v)| (x.coordinates(), v))
             .unzip();
-        let (abscissas, dims, order) = sort_abscissas(xs)?;
+        let sorted = sort_abscissas(xs, out_of_range)?;
         Ok(SubEvolution {
-            abscissas,
-            dims,
-            abscissa_type: default_abscissa_types(dims),
+            abscissa_type: default_abscissa_types(sorted.dims),
+            abscissas: sorted.flat,
+            dims: sorted.dims,
+            grid: sorted.grid,
             out_of_range,
             values: Values::Scalar {
-                values: order.iter().map(|&i| vs[i]).collect(),
+                values: sorted.order.iter().map(|&i| vs[i]).collect(),
                 ordinate_type: DEFAULT_ORDINATE.into(),
                 support: None,
             },
@@ -596,13 +663,15 @@ impl SubEvolution {
             .into_iter()
             .map(|(x, f)| (x.coordinates(), f))
             .unzip();
-        let (abscissas, dims, order) = sort_abscissas(xs)?;
-        let fields: Vec<Handle<SubNodeField>> = order.iter().map(|&i| fs[i].clone()).collect();
+        let sorted = sort_abscissas(xs, out_of_range)?;
+        let fields: Vec<Handle<SubNodeField>> =
+            sorted.order.iter().map(|&i| fs[i].clone()).collect();
         check_same_layout(&fields, "node")?;
         Ok(SubEvolution {
-            abscissas,
-            dims,
-            abscissa_type: default_abscissa_types(dims),
+            abscissa_type: default_abscissa_types(sorted.dims),
+            abscissas: sorted.flat,
+            dims: sorted.dims,
+            grid: sorted.grid,
             out_of_range,
             values: Values::Node(fields),
         })
@@ -644,13 +713,15 @@ impl SubEvolution {
             .into_iter()
             .map(|(x, f)| (x.coordinates(), f))
             .unzip();
-        let (abscissas, dims, order) = sort_abscissas(xs)?;
-        let fields: Vec<Handle<SubElementField>> = order.iter().map(|&i| fs[i].clone()).collect();
+        let sorted = sort_abscissas(xs, out_of_range)?;
+        let fields: Vec<Handle<SubElementField>> =
+            sorted.order.iter().map(|&i| fs[i].clone()).collect();
         check_same_layout(&fields, "element")?;
         Ok(SubEvolution {
-            abscissas,
-            dims,
-            abscissa_type: default_abscissa_types(dims),
+            abscissa_type: default_abscissa_types(sorted.dims),
+            abscissas: sorted.flat,
+            dims: sorted.dims,
+            grid: sorted.grid,
             out_of_range,
             values: Values::Element(fields),
         })
@@ -1040,13 +1111,9 @@ impl SubEvolution {
     /// a table of fields, on a variable the input lacks, or on a name given
     /// twice.
     ///
-    /// A table is read level by level: the two groups of the first variable
-    /// that bracket its value are found and weighed linearly, each is read the
-    /// same way along the second variable, and so on down to the samples. Out
-    /// of a level's range, the policy applies (`Error`, `Clamp` to the nearest
-    /// group, `Extrapolate` along the two nearest); a group whose next variable
-    /// takes a **single** value is constant along it — a property measured at
-    /// one value only there does not vary with it.
+    /// On a full grid the interpolation is multilinear. Any other table is read
+    /// in the triangle of samples that holds the point (a tetrahedron for three
+    /// variables, and so on), linearly between its corners.
     ///
     /// ```
     /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution};
@@ -1055,9 +1122,11 @@ impl SubEvolution {
     ///          ([500.0, 0.0], 200.0), ([500.0, 0.5], 260.0), ([500.0, 1.0], 320.0)],
     ///     OutOfRange::Error)?
     ///     .with_abscissa_types(vec!["T".into(), "phi".into()])?;
-    /// // At T = 20 the curve in φ gives 360, at T = 500 its own curve gives
-    /// // 248; between them, linearly in T. The order of the input is free.
-    /// let expected = 360.0 + (248.0 - 360.0) * (300.0 - 20.0) / 480.0;
+    /// // (300, 0.4) is in the triangle (20, 0), (20, 1), (500, 0.5): the last
+    /// // corner weighs what gives T = 300, the second what is left of phi = 0.4.
+    /// let c = (300.0 - 20.0) / 480.0;
+    /// let b = 0.4 - 0.5 * c;
+    /// let expected = (1.0 - b - c) * 300.0 + b * 450.0 + c * 260.0;
     /// assert!((sy.interpolate_scalar(&[("phi", 0.4), ("T", 300.0)], None)? - expected).abs() < 1e-9);
     /// // A variable the input lacks is refused, and named.
     /// assert!(sy.interpolate_scalar(&[("T", 300.0)], None).is_err());
@@ -1073,11 +1142,7 @@ impl SubEvolution {
             )));
         };
         let xc = self.read_uniform(x)?;
-        self.scalar_at(
-            values,
-            &xc[..self.dims],
-            policy.unwrap_or(self.out_of_range),
-        )
+        self.reading(policy)?.value(values, &xc[..self.dims])
     }
 
     /// Interpolate into a **node sub-field**: a table of node fields at
@@ -1122,7 +1187,7 @@ impl SubEvolution {
             (Input::Uniform(x), Values::Node(fields)) => {
                 check_unique(x)?;
                 let xc = self.read_uniform(x)?;
-                let w = self.weights(&xc[..self.dims], policy.unwrap_or(self.out_of_range))?;
+                let w = self.reading(policy)?.weights(&xc[..self.dims])?;
                 Ok(blend(fields, &w))
             }
             (Input::Uniform(_), Values::Scalar { .. }) => Err(PyrucastError::Message(format!(
@@ -1185,7 +1250,7 @@ impl SubEvolution {
             (Input::Uniform(x), Values::Element(fields)) => {
                 check_unique(x)?;
                 let xc = self.read_uniform(x)?;
-                let w = self.weights(&xc[..self.dims], policy.unwrap_or(self.out_of_range))?;
+                let w = self.reading(policy)?.weights(&xc[..self.dims])?;
                 Ok(blend(fields, &w))
             }
             (
@@ -1199,11 +1264,7 @@ impl SubEvolution {
                 check_unique(x)?;
                 let s = support.as_ref().ok_or_else(|| self.no_support_err())?;
                 let xc = self.read_uniform(x)?;
-                let v = self.scalar_at(
-                    values,
-                    &xc[..self.dims],
-                    policy.unwrap_or(self.out_of_range),
-                )?;
+                let v = self.reading(policy)?.value(values, &xc[..self.dims])?;
                 SubElementField::from_uniform_per_component(
                     s.clone(),
                     vec![ordinate_type.clone()],
@@ -1281,11 +1342,18 @@ impl SubEvolution {
         ))
     }
 
-    /// The samples `x` weighs in, and their weights.
-    fn weights(&self, x: &[f64], policy: OutOfRange) -> Result<Weights> {
-        let mut out = Weights::new();
-        self.gather(0, 0, self.len(), x, policy, 1.0, &mut out)?;
-        Ok(out)
+    /// How one call reads this curve, `policy` overriding its own.
+    fn reading(&self, policy: Option<OutOfRange>) -> Result<Reading<'_>> {
+        let policy = policy.unwrap_or(self.out_of_range);
+        if !self.grid && policy == OutOfRange::Extrapolate {
+            return Err(extrapolate_err());
+        }
+        Ok(Reading {
+            curve: self,
+            policy,
+            simplices: (!self.grid)
+                .then(|| Simplices::new(Cloud::new(&self.abscissas, &self.abscissa_type))),
+        })
     }
 
     /// The abscissa of sample `i` along variable `level`.
@@ -1309,9 +1377,9 @@ impl SubEvolution {
         lo
     }
 
-    /// Weigh the samples `[s, e)` — one group, all sharing their first `level`
-    /// coordinates — at `x`, along variable `level` and the ones after it,
-    /// scaling every weight by `w`.
+    /// On a grid, weigh the samples `[s, e)` — one group, all sharing their
+    /// first `level` coordinates — at `x`, along variable `level` and the ones
+    /// after it, scaling every weight by `w`.
     #[allow(clippy::too_many_arguments)]
     fn gather(
         &self,
@@ -1330,11 +1398,6 @@ impl SubEvolution {
         let first = (s, group_end(s));
         let last = (group_start(e - 1), e);
         let xl = x[level];
-        // A single value along this variable: constant along it, past the first
-        // variable (whose range is the table's own).
-        if first.1 == e && level > 0 {
-            return self.descend(level, first, x, policy, w, out);
-        }
         let k = self.partition(level, s, e, |v| v < xl);
         // The two groups to weigh, and the second's weight `t`.
         let (lo, hi, t) = if k < e && at(k) == xl {
@@ -1393,12 +1456,46 @@ impl SubEvolution {
             self.gather(level + 1, g.0, g.1, x, policy, w, out)
         }
     }
+}
+
+/// How one call reads a curve, settled before any point is read.
+struct Reading<'a> {
+    curve: &'a SubEvolution,
+    policy: OutOfRange,
+    /// `None` on a grid, which is read without them.
+    simplices: Option<Simplices>,
+}
+
+impl Reading<'_> {
+    /// The samples `x` weighs in, and their weights.
+    fn weights(&self, x: &[f64]) -> Result<Weights> {
+        let curve = self.curve;
+        let Some(simplices) = &self.simplices else {
+            let mut out = Weights::new();
+            curve.gather(0, 0, curve.len(), x, self.policy, 1.0, &mut out)?;
+            return Ok(out);
+        };
+        let (weights, distance) = simplices.nearest(x);
+        if distance > 0.0 && self.policy == OutOfRange::Error {
+            let point: Vec<String> = curve
+                .abscissa_type
+                .iter()
+                .zip(x)
+                .map(|(name, v)| format!("{name} = {v}"))
+                .collect();
+            return Err(PyrucastError::Message(format!(
+                "evolution: ({}) is outside the domain the samples of {} cover",
+                point.join(", "),
+                curve.label()
+            )));
+        }
+        Ok(weights)
+    }
 
     /// The value of a law at `x`, `values` being its numbers — handed in by the
     /// caller, who matched the kind once rather than at every point.
-    fn scalar_at(&self, values: &[f64], x: &[f64], policy: OutOfRange) -> Result<f64> {
-        let weights = self.weights(x, policy)?;
-        Ok(weights.iter().map(|(i, w)| values[i] * w).sum())
+    fn value(&self, values: &[f64], x: &[f64]) -> Result<f64> {
+        Ok(self.weights(x)?.iter().map(|(i, w)| values[i] * w).sum())
     }
 }
 
@@ -1420,7 +1517,7 @@ where
     F: SubField + Clone,
 {
     let mut names: Vec<String> = Vec::with_capacity(curves.len());
-    let mut reads: Vec<(&[f64], Vec<usize>, OutOfRange)> = Vec::with_capacity(curves.len());
+    let mut reads: Vec<(&[f64], Vec<usize>, Reading)> = Vec::with_capacity(curves.len());
     for curve in curves {
         let Values::Scalar {
             values,
@@ -1440,7 +1537,7 @@ where
             return Err(two_curves_err(ordinate_type, &place()));
         }
         names.push(ordinate_type.clone());
-        reads.push((values.as_slice(), idx, policy.unwrap_or(curve.out_of_range)));
+        reads.push((values.as_slice(), idx, curve.reading(policy)?));
     }
     let nc = field.component_count();
     let k = curves.len();
@@ -1454,11 +1551,11 @@ where
         .with_min_len((MIN_PARALLEL_LEN / nc.max(1)).max(1))
         .try_for_each(|(row, slot)| -> Result<()> {
             let mut x = [0.0_f64; MAX_ABSCISSAS];
-            for (j, (curve, (values, idx, policy))) in curves.iter().zip(&reads).enumerate() {
+            for (j, (values, idx, reading)) in reads.iter().enumerate() {
                 for (v, &i) in idx.iter().enumerate() {
                     x[v] = row[i];
                 }
-                slot[j] = curve.scalar_at(values, &x[..idx.len()], *policy)?;
+                slot[j] = reading.value(values, &x[..idx.len()])?;
             }
             Ok(())
         })?;
@@ -1773,7 +1870,7 @@ impl Evolution {
                     };
                     let s = support.as_ref().ok_or_else(|| c.no_support_err())?;
                     let xc = c.read_uniform(x)?;
-                    let v = c.scalar_at(values, &xc[..c.dims], policy.unwrap_or(c.out_of_range))?;
+                    let v = c.reading(policy)?.value(values, &xc[..c.dims])?;
                     match groups.iter_mut().find(|g| g.0.same_object(s)) {
                         Some((place, names, vals)) => {
                             if names.contains(ordinate_type) {
@@ -2998,70 +3095,154 @@ mod tests {
         assert!((z.get(1, 1).unwrap() - 11.0).abs() < 1e-12);
     }
 
-    /// `f(x, y) = 1 + 2x + 3y + 4xy` is linear in each variable alone, so the
-    /// hierarchical reading reproduces it exactly — on a full grid, and on an
-    /// irregular table whose groups do not share their second abscissas.
+    /// `f(x, y) = 1 + 2x + 3y + 4xy` is linear in each variable alone: a full
+    /// grid reproduces it exactly.
     #[test]
-    fn a_table_reproduces_a_bilinear_function() {
+    fn a_grid_reproduces_a_bilinear_function() {
         let f = |x: f64, y: f64| 1.0 + 2.0 * x + 3.0 * y + 4.0 * x * y;
-        let grid: Vec<([f64; 2], f64)> = [0.0, 1.0, 3.0]
+        let samples: Vec<([f64; 2], f64)> = [0.0, 1.0, 3.0]
             .iter()
             .flat_map(|&x| [0.0, 2.0].map(move |y| ([x, y], f(x, y))))
             .collect();
-        let irregular: Vec<([f64; 2], f64)> = [
-            [0.0, 0.0],
-            [0.0, 0.7],
-            [0.0, 2.0],
-            [1.0, 0.0],
-            [1.0, 2.0],
-            [3.0, 0.0],
-            [3.0, 1.2],
-            [3.0, 1.5],
-            [3.0, 2.0],
-        ]
-        .iter()
-        .rev() // given out of order: sorting is the constructor's business
-        .map(|&[x, y]| ([x, y], f(x, y)))
-        .collect();
-        for samples in [grid, irregular] {
-            let t = SubEvolution::from_scalars(samples, OutOfRange::Error).unwrap();
-            for (x, y) in [(0.3, 0.4), (1.0, 1.9), (2.2, 0.05), (3.0, 2.0), (0.0, 0.0)] {
-                let got = t
-                    .interpolate_scalar(&[("absc1", x), ("absc2", y)], None)
-                    .unwrap();
-                assert!((got - f(x, y)).abs() < 1e-12, "f({x}, {y}): {got}");
+        let t = SubEvolution::from_scalars(samples, OutOfRange::Error).unwrap();
+        for (x, y) in [(0.3, 0.4), (1.0, 1.9), (2.2, 0.05), (3.0, 2.0), (0.0, 0.0)] {
+            let got = t
+                .interpolate_scalar(&[("absc1", x), ("absc2", y)], None)
+                .unwrap();
+            assert!((got - f(x, y)).abs() < 1e-12, "f({x}, {y}): {got}");
+        }
+    }
+
+    /// Samples of three variables in no arrangement, in units far apart.
+    fn scattered() -> Vec<[f64; 3]> {
+        let mut samples = Vec::new();
+        for i in 0..40 {
+            let i = f64::from(i);
+            samples.push([
+                20.0 + 480.0 * (i * 0.618_034).fract(),
+                (i * 0.754_878).fract(),
+                1e-3 * (i * 0.569_84).fract(),
+            ]);
+        }
+        samples
+    }
+
+    /// A function linear in all its variables is reproduced exactly from
+    /// scattered samples, which the first variable alone would not separate.
+    #[test]
+    fn scattered_samples_reproduce_a_linear_function() {
+        let f = |x: &[f64; 3]| 1.0 + 0.2 * x[0] - 30.0 * x[1] + 4e4 * x[2];
+        let samples = scattered();
+        let t = SubEvolution::from_scalars(
+            samples.iter().map(|x| (*x, f(x))).collect(),
+            OutOfRange::Error,
+        )
+        .unwrap();
+        // Between any two samples, a point is inside the domain.
+        for (a, b) in samples.iter().zip(samples.iter().skip(1)) {
+            let x: [f64; 3] = std::array::from_fn(|k| 0.3 * a[k] + 0.7 * b[k]);
+            let at = [("absc1", x[0]), ("absc2", x[1]), ("absc3", x[2])];
+            let got = t.interpolate_scalar(&at, None).unwrap();
+            assert!((got - f(&x)).abs() < 1e-9, "{x:?}: {got}");
+        }
+    }
+
+    /// Neither the order of the samples nor that of the variables changes a
+    /// value, to the last bit — on a cloud, and on a grid missing its centre,
+    /// where the four samples around the hole leave a choice of triangles.
+    #[test]
+    fn the_order_of_samples_and_variables_does_not_matter() {
+        let cloud: Vec<[f64; 2]> = scattered().iter().map(|x| [x[0], x[1]]).collect();
+        let holed: Vec<[f64; 2]> = (0..25)
+            .filter(|i| *i != 12)
+            .map(|i| [f64::from(i / 5), f64::from(i % 5)])
+            .collect();
+        for samples in [cloud, holed] {
+            let v = |x: &[f64; 2]| (x[0] + 3.0 * x[1]).sin();
+            let table = |xs: Vec<([f64; 2], f64)>, names: [&str; 2]| {
+                SubEvolution::from_scalars(xs, OutOfRange::Clamp)
+                    .unwrap()
+                    .with_abscissa_types(names.map(String::from).to_vec())
+                    .unwrap()
+            };
+            let given = table(samples.iter().map(|x| (*x, v(x))).collect(), ["x", "y"]);
+            let swapped = table(
+                samples.iter().rev().map(|x| ([x[1], x[0]], v(x))).collect(),
+                ["y", "x"],
+            );
+            let last = samples[samples.len() - 1];
+            for i in 0..100 {
+                let i = f64::from(i);
+                let at = [
+                    ("x", 1.1 * last[0] * (i * 0.618_034).fract()),
+                    ("y", 1.1 * last[1] * (i * 0.754_878).fract()),
+                ];
+                assert_eq!(
+                    given.interpolate_scalar(&at, None).unwrap(),
+                    swapped.interpolate_scalar(&at, None).unwrap(),
+                    "{at:?}"
+                );
             }
         }
     }
 
-    /// Out of a level's range the policy applies; a variable measured at a
-    /// single value in a group is constant along it there.
+    /// Off a grid the domain is the triangle (0, 0), (2, 0), (0, 1): the policy
+    /// applies beyond its slanted side, where each variable is in its range.
     #[test]
-    fn a_table_honours_ranges_and_single_values() {
-        let t = SubEvolution::from_scalars(
-            vec![
-                ([0.0, 0.0], 1.0),
-                ([0.0, 1.0], 2.0),
-                ([1.0, 0.5], 7.0), // one value of the second variable
-            ],
-            OutOfRange::Error,
-        )
-        .unwrap();
+    fn a_scattered_table_honours_its_domain() {
+        let samples = vec![([0.0, 0.0], 1.0), ([2.0, 0.0], 3.0), ([0.0, 1.0], 7.0)];
+        let t = SubEvolution::from_scalars(samples.clone(), OutOfRange::Error).unwrap();
         let v = |x: f64, y: f64, p: Option<OutOfRange>| {
             t.interpolate_scalar(&[("absc1", x), ("absc2", y)], p)
         };
-        // At the first variable's 1, the second does not vary.
-        assert_eq!(v(1.0, 0.9, None).unwrap(), 7.0);
-        // Halfway: (1.5 + 7) / 2 at y = 0.5.
-        assert!((v(0.5, 0.5, None).unwrap() - 4.25).abs() < 1e-12);
-        // Out of the second variable's range in the first group: an error…
-        assert!(v(0.0, 1.5, None).is_err());
-        // …or the clamped value, if asked for.
-        assert_eq!(v(0.0, 1.5, Some(OutOfRange::Clamp)).unwrap(), 2.0);
-        // Extrapolated along the two nearest values of the first variable.
-        assert!((v(2.0, 0.5, Some(OutOfRange::Extrapolate)).unwrap() - 12.5).abs() < 1e-12);
+        assert!((v(0.5, 0.5, None).unwrap() - (1.0 + 0.5 + 3.0)).abs() < 1e-12);
+        let message = v(1.5, 0.75, None).unwrap_err().to_string();
+        assert!(message.contains("absc1 = 1.5, absc2 = 0.75"), "{message}");
+        // Over their ranges, (0.75, 0.75) is nearest to the middle of the side…
+        let clamp = Some(OutOfRange::Clamp);
+        assert!((v(1.5, 0.75, clamp).unwrap() - 5.0).abs() < 1e-12);
+        // … and a point past a corner to that corner.
+        assert!((v(9.0, -1.0, clamp).unwrap() - 3.0).abs() < 1e-12);
+        // Not extrapolated, whether the call or the table asks for it.
+        let extrapolate = OutOfRange::Extrapolate;
+        assert!(v(0.5, 0.25, Some(extrapolate)).is_err());
+        assert!(SubEvolution::from_scalars(samples, extrapolate).is_err());
         // A variable the input lacks is refused.
         assert!(t.interpolate_scalar(&at(0.5), None).is_err());
+    }
+
+    /// A variable tabulated at a single value has it for only range, whether it
+    /// comes first or last.
+    #[test]
+    fn a_single_value_is_a_range_of_one_point() {
+        for one in [0, 1] {
+            let abscissa = |v: f64| if one == 0 { [5.0, v] } else { [v, 5.0] };
+            let t = SubEvolution::from_scalars(
+                vec![(abscissa(0.0), 1.0), (abscissa(1.0), 2.0)],
+                OutOfRange::Error,
+            )
+            .unwrap();
+            let v = |x: f64, p: Option<OutOfRange>| {
+                let names = ["absc1", "absc2"];
+                t.interpolate_scalar(&[(names[one], x), (names[1 - one], 0.5)], p)
+            };
+            assert_eq!(v(5.0, None).unwrap(), 1.5);
+            assert!(v(6.0, None).is_err());
+            assert_eq!(v(6.0, Some(OutOfRange::Clamp)).unwrap(), 1.5);
+        }
+    }
+
+    /// The flag that tells a grid is saved with the table: read back, a
+    /// scattered table is still read as one.
+    #[test]
+    fn a_scattered_table_survives_an_archive() {
+        use crate::archive::Portable;
+        let samples: Vec<([f64; 3], f64)> = scattered().iter().map(|x| (*x, x[1])).collect();
+        let t = SubEvolution::from_scalars(samples, OutOfRange::Error).unwrap();
+        let back = SubEvolution::from_bytes(&t.to_bytes().unwrap()).unwrap();
+        let at = [("absc1", 250.0), ("absc2", 0.5), ("absc3", 5e-4)];
+        let value = back.interpolate_scalar(&at, None).unwrap();
+        assert!((value - 0.5).abs() < 1e-12);
     }
 
     /// Tuples of mixed lengths, and repeated tuples, are refused at build time.
@@ -3077,6 +3258,14 @@ mod tests {
             OutOfRange::Error,
         )
         .is_err());
+        // Two samples off a grid are aligned: they tell nothing of a plane.
+        let message = SubEvolution::from_scalars(
+            vec![([0.0, 0.0], 1.0), ([1.0, 1.0], 2.0)],
+            OutOfRange::Error,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(message.contains("aligned"), "{message}");
     }
 
     #[test]

@@ -49,6 +49,7 @@ pub mod ops;
 pub mod parallel;
 #[cfg(all(unix, feature = "spill"))]
 pub mod spill;
+mod splitmix;
 
 // Large allocations spill into file-backed mappings the kernel can evict
 // without swap — see `spill`. Opt-in at run time through `PYRUCAST_SPILL_DIR`.
