@@ -138,7 +138,9 @@ La solution est la même, puisque \\( C\\,u = g \\) : on ajoute la même chose d
 côtés. Mais la structure raidie tient toute seule, et chaque multiplicateur peut
 être éliminé juste après la dernière inconnue qu'il lie, dont l'élimination lui
 a donné une diagonale. La raideur \\( \gamma \\) de chaque relation est choisie pour
-qu'elle fasse au plus doubler une diagonale. C'est la méthode des *doubles
+renforcer les inconnues qu'elle lie sans jamais annuler une diagonale, même
+négative, comme en donne \\( K - \omega^2 M \\) : elle en change au plus la moitié.
+C'est la méthode des *doubles
 multiplicateurs de Lagrange* : chaque multiplicateur y est coupé en deux
 moitiés, et la première, éliminée avant les inconnues de la relation, laisse
 exactement ce terme.

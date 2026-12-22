@@ -1832,10 +1832,11 @@ class Matrix:
           of `rhs` defines reads zero. The imposed value of a constraint relation
           lives at its multiplier node, component `imposed`.
         - `method`: the factorization. `"lu"` works on any square matrix; `"ldlt"`
-          asks that the system be symmetric, with multipliers or not, and stores
-          about half as much; `"cholesky"` asks that the system be symmetric **and** positive definite —
-          never a system with multipliers, usually one reduced by elimination. The
-          active-set loop factorizes by LU whatever is asked.
+          asks that the system be symmetric, with multipliers or not, and stores one
+          triangle of factors where the LU stores two; `"cholesky"` asks that the
+          system be symmetric **and** positive definite — never a system with
+          multipliers, usually one reduced by elimination. The active-set loop
+          factorizes by LU whatever is asked.
         - `relations`: how the constraint relations are enforced. `"lagrange"`: by
           their multipliers, the system solved as assembled. `"eliminate"`: each
           equality relation eliminates one unknown and the smaller system left,
@@ -10430,10 +10431,11 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
       of `rhs` defines reads zero. The imposed value of a constraint relation
       lives at its multiplier node, component `imposed`.
     - `method`: the factorization. `"lu"` works on any square matrix; `"ldlt"`
-      asks that the system be symmetric, with multipliers or not, and stores
-      about half as much; `"cholesky"` asks that the system be symmetric **and** positive definite —
-      never a system with multipliers, usually one reduced by elimination. The
-      active-set loop factorizes by LU whatever is asked.
+      asks that the system be symmetric, with multipliers or not, and stores one
+      triangle of factors where the LU stores two; `"cholesky"` asks that the
+      system be symmetric **and** positive definite — never a system with
+      multipliers, usually one reduced by elimination. The active-set loop
+      factorizes by LU whatever is asked.
     - `relations`: how the constraint relations are enforced. `"lagrange"`: by
       their multipliers, the system solved as assembled. `"eliminate"`: each
       equality relation eliminates one unknown and the smaller system left,

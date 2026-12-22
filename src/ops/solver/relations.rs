@@ -8,7 +8,7 @@
 //! model is consulted: the matrix is what is solved, so it is what is read.
 
 use crate::atoms::NodeId;
-use crate::containers::matrix::{dof_node, dof_var, Matrix};
+use crate::containers::matrix::{dof_node, dof_var, DofKey, Matrix};
 use crate::error::{PyrucastError, Result};
 use crate::models::{RelationSense, IMPOSED, MULTIPLIER};
 use std::collections::HashMap;
@@ -27,6 +27,16 @@ pub(super) struct RelationRow {
     pub(super) sense: RelationSense,
 }
 
+/// The rows, or the columns, of a system that carry the variable `name`: the
+/// rows [`IMPOSED`] are its relations, the columns [`MULTIPLIER`] their
+/// multipliers.
+pub(super) fn dofs_named(name: &str, vars: &[String], keys: &[DofKey]) -> Vec<usize> {
+    let named = vars.iter().position(|v| v == name);
+    (0..keys.len())
+        .filter(|&k| named == Some(dof_var(keys[k]) as usize))
+        .collect()
+}
+
 /// Every relation of `matrix`, in row order. Empty for a matrix without
 /// relation rows.
 ///
@@ -36,11 +46,12 @@ pub(super) struct RelationRow {
 /// assembled from a constraint (each one writes both).
 pub(super) fn relation_rows(matrix: &Matrix) -> Result<Vec<RelationRow>> {
     let vars = matrix.dof_vars();
-    let Some(imposed) = vars.iter().position(|v| v == IMPOSED) else {
-        return Ok(Vec::new());
-    };
-    let lambda = vars.iter().position(|v| v == MULTIPLIER);
     let row_keys = matrix.row_dof_keys()?;
+    let indices = dofs_named(IMPOSED, &vars, &row_keys);
+    if indices.is_empty() {
+        return Ok(Vec::new());
+    }
+    let lambda = vars.iter().position(|v| v == MULTIPLIER);
     let col_keys = matrix.col_dof_keys()?;
     let lambda_col_of: HashMap<NodeId, usize> = col_keys
         .iter()
@@ -52,11 +63,8 @@ pub(super) fn relation_rows(matrix: &Matrix) -> Result<Vec<RelationRow>> {
     let (offsets, cols, values) = matrix.csr_arrays()?;
 
     let mut rows = Vec::new();
-    for (row, &key) in row_keys.iter().enumerate() {
-        if dof_var(key) as usize != imposed {
-            continue;
-        }
-        let multiplier = dof_node(key);
+    for row in indices {
+        let multiplier = dof_node(row_keys[row]);
         let lambda_col = *lambda_col_of.get(&multiplier).ok_or_else(|| {
             PyrucastError::Message(format!(
                 "solve: the relation row ({multiplier:?}, '{IMPOSED}') has no multiplier \
