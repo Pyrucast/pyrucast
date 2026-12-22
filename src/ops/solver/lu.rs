@@ -330,8 +330,8 @@ pub(crate) fn factorize_csr(
     };
     if let Factors::Ldlt(_) = out.factors {
         let error = backward_error(offsets, cols, vals, &out);
-        // Written so that a NaN, the trace of a zero pivot, is refused too.
-        if !(error <= MAX_BACKWARD_ERROR) {
+        // A NaN is the trace of a zero pivot.
+        if error.is_nan() || error > MAX_BACKWARD_ERROR {
             return Err(PyrucastError::Message(format!(
                 "solve: {} failed (matrix is singular, or needs pivots this method does \
                  not look for): it misses a known solution by {error:.0e}. The LU looks \
