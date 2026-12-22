@@ -9,8 +9,8 @@
 //! hinged beam that turns freely.
 //!
 //! What does is the reciprocal condition number `1 / (‖A‖₁ ‖A⁻¹‖₁)`, taken on
-//! the matrix brought to a unit diagonal so that the units of the unknowns do
-//! not enter it. `‖A⁻¹‖₁` is estimated by Hager's method: starting from a
+//! the matrix brought to a unit diagonal, and its relations to unit
+//! coefficients, so that the units of the unknowns do not enter it. `‖A⁻¹‖₁` is estimated by Hager's method: starting from a
 //! uniform vector `x`, solve `A y = x`, then `Aᵀ w = sign(y)`, whose largest
 //! component names the column of `A⁻¹` to try next. It takes a few solves, and
 //! no factorization. Below the machine precision, no digit of the solution is
@@ -35,20 +35,34 @@ fn free_unknown(
     factors: &dyn SolveCore<f64>,
 ) -> Option<usize> {
     let n = col_ptr.len() - 1;
-    // The unit diagonal: `D A D`, whose inverse is `D⁻¹ A⁻¹ D⁻¹`. A row without
-    // a diagonal entry (a relation) keeps its scale.
-    let scale: Vec<f64> = (0..n)
-        .map(|j| {
-            let diagonal = (col_ptr[j]..col_ptr[j + 1])
-                .find(|&k| row_idx[k] == j)
-                .map_or(0.0, |k| values[k].abs());
-            if diagonal > 0.0 {
-                1.0 / diagonal.sqrt()
-            } else {
-                1.0
-            }
+    // The unit diagonal: `D A D`, whose inverse is `D⁻¹ A⁻¹ D⁻¹`. A relation has
+    // no diagonal entry: once the others are scaled, its largest coefficient is
+    // brought to one.
+    let mut scale = vec![1.0; n];
+    let mut relations = Vec::new();
+    for j in 0..n {
+        let diagonal = (col_ptr[j]..col_ptr[j + 1])
+            .find(|&k| row_idx[k] == j)
+            .map_or(0.0, |k| values[k].abs());
+        if diagonal > 0.0 {
+            scale[j] = 1.0 / diagonal.sqrt();
+        } else {
+            relations.push(j);
+        }
+    }
+    let largest_coefficients: Vec<f64> = relations
+        .iter()
+        .map(|&j| {
+            (col_ptr[j]..col_ptr[j + 1])
+                .map(|k| values[k].abs() * scale[row_idx[k]])
+                .fold(0.0, f64::max)
         })
         .collect();
+    for (&j, &coefficient) in relations.iter().zip(&largest_coefficients) {
+        if coefficient > 0.0 {
+            scale[j] = 1.0 / coefficient;
+        }
+    }
     let norm = (0..n)
         .map(|j| {
             (col_ptr[j]..col_ptr[j + 1])

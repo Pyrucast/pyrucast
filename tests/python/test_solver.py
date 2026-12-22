@@ -286,3 +286,30 @@ def test_check_singular_refuses_a_repeated_contact(relations, active_set):
     assert solve(once).value(corner, "u_y") == pytest.approx(0.0, abs=1e-12)
     with pytest.raises(RuntimeError, match="singular"):
         solve(twice)
+
+
+@pytest.mark.parametrize("active_set", ["schur", "refactorize"])
+@pytest.mark.parametrize("relations", ["lagrange", "eliminate"])
+def test_check_singular_accepts_a_contact_on_a_stiff_part(relations, active_set):
+    """A bar held at one end and pulled onto a stop `T ≥ 0` at the other, of
+    conductivity 1e20: next to it the coefficient 1 of the stop is tiny, and the
+    system regular all the same."""
+    c = pyrucast.Coords(1)
+    left, right = c.add_node([0.0]), c.add_node([1.0])
+    heat = pyrucast.model.heat_conduction(
+        pyrucast.FiniteElementSpace(pyrucast.mesh.line(left, right, 3))
+    )
+    held = pyrucast.mesh.poi1_from_nodes([left])
+    stop = pyrucast.mesh.poi1_from_nodes([right])
+    model = heat | pyrucast.model.dirichlet(held, heat, "T")
+    model = model | pyrucast.model.dirichlet(stop, heat, "T", sense=">=")
+    k = pyrucast.matrix.stiffness(
+        model, pyrucast.element_field.material_field(model, [("k", 1e20)])
+    )
+    load = pyrucast.NodeField(stop, ["q"])
+    load[0].set_value(right, "q", -1.0)
+    solution = k.solve(
+        load, relations=relations, active_set=active_set, check_singular=True
+    )
+    # The whole load goes into the stop, whose reaction is minus the multiplier.
+    assert solution.min("lambda") == pytest.approx(-1.0)

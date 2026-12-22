@@ -197,16 +197,16 @@ La petitesse d'un pivot (un des nombres par lesquels la factorisation divise) ne
 suffit pas à reconnaître ces matrices : une poutre encastrée très élancée en a
 de plus petits qu'une poutre qui tourne librement sur une rotule. Le contrôle
 estime donc le **conditionnement** `‖A‖·‖A⁻¹‖`, qui dit combien les erreurs
-d'arrondi sont amplifiées, sur la matrice ramenée à une diagonale unité pour que
-les unités des inconnues n'y changent rien. Au-delà de `1/2,2·10⁻¹⁶`, l'inverse
-de la précision machine, plus aucun chiffre de la solution n'est garanti : la
-matrice est refusée.
+d'arrondi sont amplifiées, sur la matrice ramenée à une diagonale unité, et ses
+relations à des coefficients de l'ordre de un, pour que les unités des inconnues
+n'y changent rien. Au-delà de `4,5·10¹⁵`, l'inverse de la précision machine,
+plus aucun chiffre de la solution n'est garanti : la matrice est refusée.
 
 - **Le coût** : au plus 10 résolutions après chaque factorisation. Mesuré sur
   des pièces encastrées de 16 000 à 81 000 inconnues, un appel à `solve` dure
-  7 à 13 % de plus avec une LU et 15 à 18 % de plus avec une Cholesky. Une factorisation déjà contrôlée et
-  reprise du cache ne coûte rien de plus. C'est pourquoi l'option est
-  désactivée par défaut.
+  7 à 13 % de plus avec une LU et 15 à 18 % de plus avec une Cholesky. C'est
+  pourquoi l'option est désactivée par défaut. Une factorisation déjà contrôlée
+  et reprise du cache ne coûte rien de plus.
 - **Avec des inégalités**, le contrôle porte sur l'état final des contacts :
   une pièce que seul le contact retient est acceptée. Avec
   `active_set="schur"`, qui ne factorise pas cet état, le contrôle ajoute une
