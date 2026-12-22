@@ -116,7 +116,7 @@ def pull_request():
     b += box(15, 60, "Open the pull request", "code, tests, docs, issue")
     b += box(215, 150, "Check the branch")
     b += box(415, 240, "Review", "issue + diff, repository rules")
-    b += box(615, 240, "Decide", "after 2 round trips")
+    b += box(615, 240, "Decide", "on disagreement")
     b += box(15, 330, "Fix", "new commits")
     b += box(415, 430, "Merge")
     b += box(615, 430, "Approve")
