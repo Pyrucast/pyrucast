@@ -7,22 +7,17 @@ name: Publier le book
 # Prérequis côté GitHub (UI, hors dépôt) :
 #   Settings > Pages > Build and deployment > Source: "GitHub Actions"
 
+# The site describes the last release, the version `pip install pyrucast` gives:
+# `release.yml` starts this workflow once a version is published. A push to
+# master publishes nothing.
+
 on:
-  push:
-    branches: [master]
-    paths:
-      - 'book/**'
-      - 'src/**'
-      # La référence des opérateurs est fabriquée au build à partir de ces
-      # fichiers : le stub et les modules Python, les exemples, le générateur.
-      - 'python/**'
-      - 'tests/python/**'
-      - 'script/book_pyapi.py'
-      - 'script/elements_figures.py'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.github/workflows/pages.yml'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (vX.Y.Z)'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -39,6 +34,9 @@ jobs:
     steps:
       - name: Récupérer les sources
         uses: actions/checkout@v7
+        with:
+          # `refs/tags/` refuses a branch: only a release is published.
+          ref: refs/tags/${{ inputs.tag }}
 
       - name: Installer mdBook et mdbook-mermaid
         # Without `mdbook-mermaid`, mdBook only warns and publishes the diagram

@@ -363,11 +363,11 @@ jobs:
             --notes-file BODY.md
 
       # A merge made with the workflow token starts no workflow: pages.yml is
-      # started explicitly so the published docs follow the release.
+      # started explicitly. It runs from master, but builds the docs of the tag.
       - name: Rebuild the documentation site
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --ref master
+        run: gh workflow run pages.yml --ref master -f tag="v$VERSION"
 
       # GitHub does not delete the branch after a merge made with the workflow
       # token. Last step: until the version is published, a failed job can be

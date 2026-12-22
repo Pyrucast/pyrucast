@@ -4,7 +4,7 @@ One script, two uses:
 
 - an **mdBook preprocessor** (declared in `book/book.toml`, ahead of `links`):
   it replaces three directives in the pages, so nothing generated is ever
-  committed;
+  committed, and writes the pyrucast version above the table of contents;
 - a **module** `script/doc_lint.py` imports for its guards (`audit`).
 
 The directives:
@@ -48,6 +48,7 @@ import json
 import os
 import re
 import sys
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -607,6 +608,13 @@ def _chapters(node):
             yield from _chapters(value)
 
 
+def version_title() -> str:
+    """The line above the table of contents: the version the book describes, read
+    where `pyrucast.__version__` comes from."""
+    cargo = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+    return f"pyrucast {cargo['workspace']['package']['version']}"
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["supports"]:
         return 0  # plain Markdown out: every renderer is served
@@ -624,6 +632,7 @@ def main(argv: list[str]) -> int:
         for error in errors:
             print(f"book_pyapi: {error}", file=sys.stderr)
         return 1
+    book["items"].insert(0, {"PartTitle": version_title()})
     json.dump(book, sys.stdout)
     return 0
 
