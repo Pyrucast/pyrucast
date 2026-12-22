@@ -262,7 +262,8 @@ plus aucun chiffre de la solution n'est garanti : la matrice est refusée.
 - **Avec des inégalités**, le contrôle porte sur l'état final des contacts :
   une pièce que seul le contact retient est acceptée. Avec
   `active_set="schur"`, qui ne factorise pas cet état, le contrôle ajoute une
-  factorisation chaque fois que l'état final est nouveau.
+  factorisation chaque fois que l'état final est nouveau, par `"ldlt"` si la
+  méthode demandée est `"cholesky"`.
 - **Un refus ne prouve pas qu'un blocage manque.** Une structure bien tenue, mais
   si élancée ou aux raideurs si différentes que les arrondis faussent le
   résultat, est refusée aussi.
@@ -335,8 +336,9 @@ actives ; la méthode du statut itère dessus :
 
 1. partir d'un statut d'essai (toutes actives, ou le statut convergé précédent
    quand le cache est chaud — un *warm start*) ;
-2. résoudre le système point-selle avec, pour chaque relation **inactive**, sa
-   ligne de contrainte remplacée par `λᵣ = 0` (la matrice garde sa taille) ;
+2. résoudre le système point-selle, chaque relation **inactive** en étant
+   retirée : sa ligne devient `λᵣ = 0` et la colonne de son multiplicateur est
+   vidée (la matrice garde sa taille, et reste symétrique si elle l'était) ;
 3. vérifier les signes : une relation active dont le `λ` **tire** (signe
    inadmissible pour son sens) est **relâchée** ; une relation inactive dont le
    jeu **pénètre** est **activée** ;
@@ -399,8 +401,8 @@ Un ressort de raideur 2 tiré par une force 4, en butée à `u ≤ 1` : `y₀ = 
 c.-à-d. la structure doit tenir **sans aucun contact** (bloquée par ailleurs).
 Un corps simplement *posé* sur un appui n'a pas ce luxe : `A` est singulière
 (mode rigide) alors que la méthode du statut converge très bien. Comme une
-factorisation creuse peut rendre d'une matrice singulière des valeurs *finies
-fausses* sans erreur, la non-singularité du socle est confirmée par un **aller-retour**
+factorisation creuse peut donner, pour une matrice singulière, des valeurs
+*finies mais fausses*, sans erreur, la non-singularité du socle est confirmée par un **aller-retour**
 `A⁻¹·(A·1) ≈ 1` ; s'il échoue, la voie `"schur"` **retombe automatiquement** sur
 `"refactorize"` (marqué une fois pour toutes sur la matrice). Aucune régression
 possible : le résultat est le même, seul le coût change.
