@@ -1,0 +1,132 @@
+name = "thpl4"
+calculation_type = "THERMOPLASTICITY, 2D AXISYMMETRIC"
+castem_element = "QUA8"
+source = "D. Durban, Thermo-elastic behaviour of strain-hardening thick-walled sphere (title as the `.dgibi` file gives it), International Journal of Solids and Structures, vol. 19, no. 7, pp. 643-652, 1983; test of the Commission V.P.C.S., thermoplasticity."
+dgibi = "thpl4.dgibi"
+castem_replace = [["complet = faux", "complet = vrai"]]
+pyrucast = "`Coords.axisymmetric`, `model.plasticity_perfect(fes, \"axisymmetric\")`, temperature given by `variables` in `stepping.step_by_step`, QUA8"
+tolerance = 0.03
+tolerance_note = "criterion of the `.dgibi` file, each relative gap ≤ 3 % (its comment says 5 %, its test 3 %)."
+
+topic = """
+A thick hollow sphere, free of load, is hotter inside than outside. The temperature
+difference ΔT between its two faces grows: the inner face yields first, the plastic
+zone grows outwards, and at the end the outer face yields too.
+"""
+
+goal = """
+Find the displacements and the stresses when the inner face starts to yield
+(ΔT = 98 °C), the stresses and the radius of the plastic zone at ΔT = 196 °C, and that
+radius when the outer face starts to yield (ΔT = 264.83 °C).
+"""
+
+model = """
+Axisymmetric, a quarter of the meridian section: inner radius 1 mm (point A), outer
+radius 2 mm (point B). 11 QUA8 through the wall (7 from 1 to 1.5 mm, 4 from 1.5 to
+2 mm, of growing size), 10 over the 90°.
+
+| Data | Value |
+|---|---|
+| E | 200e3 MPa |
+| ν | 0.3 |
+| α | 1e-5 /°C |
+| σ_y (perfect plasticity) | 200 MPa |
+| reference temperature | 0 °C |
+
+- Temperature: T(r) = 2·ΔT/r, r in mm.
+- Boundary conditions: u_z = 0 on the radial edge z = 0, u_r = 0 on the axis.
+- 18 steps: ΔT = 98 °C at the first, then steps of 5 to 20 °C up to 264.83 °C.
+- σ_rr is the radial stress and σ_θθ the hoop stress, averaged at the nodes. The
+  radius of the plastic zone is that of the yielded Gauss point farthest from the
+  centre, in the row of elements along z = 0.
+"""
+
+notes = """
+As shipped, the `.dgibi` file stops after the first step (`complet = faux`), where the
+sphere is still elastic. The complete computation (`complet = vrai`) is run here with both
+codes.
+
+The references agree with the exact solution, computed again for this case: σ_rr =
+−2·σ_y·ln(r/a) in the plastic zone, whose radius is 1.13285 mm at ΔT = 196 °C and
+1.19682 mm at 264.83 °C.
+
+The largest gap, 2.8 % on σ_rr at r = 1.5 mm, comes from the mesh: it falls to 0.74 %
+with twice as many elements through the wall and to 0.19 % with four times as many. The
+radius of the plastic zone can only be that of a Gauss point: it is less than one
+spacing between Gauss points below the exact one. The `.dgibi` file recognises a yielded
+point by its stress, this script by its plastic strain; both find the same radii.
+
+The file gives the time 8 to two temperature fields, and none to the time 7. The
+temperatures used here are those Cast3M then applies: ΔT = 155 °C at t = 7 and 160 °C
+at t = 8, instead of 160 and 170 °C. The values compared are the same either way.
+"""
+
+[[quantity]]
+key = "ur_A_98"
+label = "u_r at A, ΔT = 98 °C"
+unit = "µm"
+reference = 1.26
+castem_probe = "1.E3 * UR98.1"
+
+[[quantity]]
+key = "ur_B_98"
+label = "u_r at B, ΔT = 98 °C"
+unit = "µm"
+reference = 2.52
+castem_probe = "1.E3 * UR98.3"
+
+[[quantity]]
+key = "srr_M_98"
+label = "σ_rr at r = 1.5 mm, ΔT = 98 °C"
+unit = "MPa"
+reference = -38.52
+castem_probe = "SMRR98.2"
+
+[[quantity]]
+key = "stt_A_98"
+label = "σ_θθ at A, ΔT = 98 °C"
+unit = "MPa"
+reference = -200.0
+castem_probe = "SMTT98.1"
+
+[[quantity]]
+key = "stt_B_98"
+label = "σ_θθ at B, ΔT = 98 °C"
+unit = "MPa"
+reference = 80.0
+castem_probe = "SMTT98.3"
+
+[[quantity]]
+key = "stt_A_196"
+label = "σ_θθ at A, ΔT = 196 °C"
+unit = "MPa"
+reference = -200.0
+castem_probe = "SMTT196.1"
+
+[[quantity]]
+key = "stt_B_196"
+label = "σ_θθ at B, ΔT = 196 °C"
+unit = "MPa"
+reference = 153.82
+castem_probe = "SMTT196.2"
+
+[[quantity]]
+key = "r_196"
+label = "radius of the plastic zone, ΔT = 196 °C"
+unit = "mm"
+reference = 1.1328
+castem_probe = "RAY1MAX"
+
+[[quantity]]
+key = "stt_r_196"
+label = "σ_θθ at that radius, ΔT = 196 °C"
+unit = "MPa"
+reference = -249.88
+castem_probe = "SMTTR1"
+
+[[quantity]]
+key = "r_265"
+label = "radius of the plastic zone, ΔT = 264.83 °C"
+unit = "mm"
+reference = 1.1968
+castem_probe = "RAY2MAX"
