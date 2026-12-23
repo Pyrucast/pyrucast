@@ -17,7 +17,7 @@ use crate::containers::field::SubField;
 use crate::containers::node_field::{first_rows, NodeField, SubNodeField};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuard};
+use crate::handle::{Handle, ReadGuards};
 
 /// The per-axis component names: one name per spatial axis, in axis order.
 /// `None` falls back to `default[..dim]`. Errors if the count does not match
@@ -62,10 +62,9 @@ fn axis_values(field: &NodeField, comps: &[String]) -> AxisValues {
     // may hold it.
     let mut missing: Vec<(usize, usize)> = Vec::new();
     {
-        let guards: Vec<ReadGuard<SubNodeField>> = field.iter().map(|h| h.read()).collect();
+        let guards = ReadGuards::read(field.iter());
         let zones: Vec<&SubNodeField> = guards
             .iter()
-            .map(|g| &**g)
             .filter(|z| comps.iter().any(|c| z.component_index(c).is_some()))
             .collect();
         first_rows(&zones, |z, rows| {

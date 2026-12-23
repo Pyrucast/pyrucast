@@ -23,7 +23,7 @@ use crate::aggregate::Aggregate;
 use crate::containers::field::SubField;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::Result;
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::parallel::*;
 
 /// Fuse the zones of `field` that share the same support `SubMesh`.
@@ -145,7 +145,7 @@ pub fn consolidate(field: &NodeField) -> Result<NodeField> {
 
         // Read the group's zones for the whole fusion — concurrent shared
         // locks, no copy.
-        let zones: Vec<_> = group.iter().map(|h| h.read()).collect();
+        let zones = ReadGuards::read(group);
 
         // One flat pass per zone, parallel over the node rows: each row of the
         // fused buffer is written by one task alone. A component several zones

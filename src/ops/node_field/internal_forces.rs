@@ -32,7 +32,7 @@ use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::models::kernel;
 use crate::models::ResidualContribution;
 
@@ -162,19 +162,19 @@ impl SubModel {
                         Some(_) => state.sub_for_fespace_reading(fespace, &names)?,
                         None => kind.residual_input(&layout.fespaces[0], solution)?,
                     };
-                    let guard = per_point.read();
-                    let mat_guard = material.read();
+                    let guards = ReadGuards::read([&per_point, &material]);
+                    let (input, mat_zone) = (&guards[0], &guards[1]);
                     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                    let lay = guard.resolve_components(&refs, "state")?;
+                    let lay = input.resolve_components(&refs, "state")?;
                     let mat_names = kind.material_components();
                     let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
-                    let mat = mat_guard.resolve_components(&mat_refs, "material")?;
+                    let mat = mat_zone.resolve_components(&mat_refs, "material")?;
                     let zone = kernel::scatter_to_nodes(
                         &layout.fespaces,
                         &SubMesh::to_poi1(&layout.fespaces[0].read().submesh()),
                         layout.dual_vars,
                         |cells, fe| {
-                            kind.internal_force_element(cells, &guard, &lay, &mat_guard, &mat, fe)
+                            kind.internal_force_element(cells, input, &lay, mat_zone, &mat, fe)
                         },
                     )?;
                     let mut one = NodeField::empty();

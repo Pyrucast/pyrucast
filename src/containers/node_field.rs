@@ -70,7 +70,7 @@ use crate::containers::field::{Overlaps, RowPoints, SubField, ABSENT_COMPONENT, 
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuard};
+use crate::handle::{Handle, ReadGuards};
 use crate::parallel::*;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -1209,8 +1209,8 @@ impl NodeField {
     /// assert_eq!(u.node_ids(), vec![a.id(), b.id()]);
     /// ```
     pub fn node_ids(&self) -> Vec<NodeId> {
-        let guards: Vec<ReadGuard<SubNodeField>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&SubNodeField> = guards.iter().map(|g| &**g).collect();
+        let guards = ReadGuards::read(self.iter());
+        let zones: Vec<&SubNodeField> = guards.iter().collect();
         let mut out = Vec::new();
         first_rows(&zones, |z, rows| {
             // At most the zone's rows are new: one growth per zone.
@@ -1237,8 +1237,8 @@ impl NodeField {
     /// assert_eq!(u.node_count(), 2); // nœuds **distincts**, zones confondues
     /// ```
     pub fn node_count(&self) -> usize {
-        let guards: Vec<ReadGuard<SubNodeField>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&SubNodeField> = guards.iter().map(|g| &**g).collect();
+        let guards = ReadGuards::read(self.iter());
+        let zones: Vec<&SubNodeField> = guards.iter().collect();
         let mut count = 0;
         first_rows(&zones, |_, rows| rows.for_each(|_, _| count += 1));
         count

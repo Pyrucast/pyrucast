@@ -19,7 +19,7 @@ use crate::aggregate::Aggregate;
 use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::SubField;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::parallel::*;
 
 /// Fuse the zones of `field` that share the same support
@@ -91,11 +91,11 @@ pub fn consolidate(field: &ElementField) -> Result<ElementField> {
 
         // Read the group's zones for the whole fusion — concurrent shared locks,
         // no copy.
-        let zones: Vec<_> = group.iter().map(|h| h.read()).collect();
+        let zones = ReadGuards::read(group);
 
         // Union of the group's components, first-seen order across the zones.
         let mut components: Vec<String> = Vec::new();
-        for z in &zones {
+        for z in zones.iter() {
             for c in z.components() {
                 if !components.contains(c) {
                     components.push(c.clone());
@@ -112,8 +112,8 @@ pub fn consolidate(field: &ElementField) -> Result<ElementField> {
         // the name up at every Gauss point instead would re-prove, a hundred
         // million times over, a property of the zone.
         let mut written = vec![false; out_nc];
-        let mut plans: Vec<Vec<(usize, usize, bool)>> = Vec::with_capacity(zones.len());
-        for z in &zones {
+        let mut plans: Vec<Vec<(usize, usize, bool)>> = Vec::with_capacity(group.len());
+        for z in zones.iter() {
             let plan = z
                 .components()
                 .iter()
