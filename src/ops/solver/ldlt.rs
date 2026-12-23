@@ -138,8 +138,8 @@ struct Term {
     unknown: usize,
     /// Its coefficient `c` in the relation.
     coefficient: f64,
-    /// What the multiplier pushes on it with, `c*`, off the multiplier's column:
-    /// the coefficient again, unless the matrix is not symmetric.
+    /// What the multiplier pushes on it with, `c*`, read in the multiplier's
+    /// column: the coefficient again, unless the matrix is not symmetric.
     push: f64,
 }
 
