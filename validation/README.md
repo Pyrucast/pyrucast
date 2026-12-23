@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-156 cases: 94 computed by pyrucast, 62 not computable yet, 0 pending.
+157 cases: 95 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -185,6 +185,7 @@ python validation/make_document.py    # this document
 | Thermal analysis | [test_vari_props](#test_vari_props) | run, within tolerance | 4.67 %; Δ = 1.1e-13 | 7.2e-06 |
 | Thermal analysis | [tran2](#tran2) | run, within tolerance | 1.11 % | 1.2e-02 |
 | Thermal analysis | [ajout1](#ajout1) | run, within tolerance | 7.79e-13 %; Δ = 6e-15 | 5.5e-15 |
+| Thermal analysis | [Test_celsius](#test_celsius) | run, within tolerance | 5.2e-05 %; Δ = 1.5e-12 | 1.4e-01 |
 | Thermo-mechanics | [thme1](#thme1) | run, within tolerance | 1.79 % | 2.5e-15 |
 | Thermo-mechanics | [thpl1](#thpl1) | gap | missing: rate-independent kinematic hardening | |
 | Thermo-mechanics | [thpl4](#thpl4) | run, within tolerance | 2.84 % | 2.3e-05 |
@@ -270,6 +271,7 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | `mazars`: D decreases when tension is followed by compression; Cast3M keeps its largest value | [mazars](#mazars) | 1 |
 | `mazars`: no reduction of the equivalent strain in biaxial and triaxial compression (Cast3M's factor γ), so more damage than Cast3M there | [mazars](#mazars) | 1 |
 | `mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use) | [mazars](#mazars) | 1 |
+| `mesh.pave_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle | [Test_celsius](#test_celsius) | 1 |
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
 | an ellipse, or the projection of a line onto a plane (Cast3M `PROJ`) | [elas8](#elas8) | 1 |
 | an integration rule of its own for the mass, richer in axisymmetry (issue #28) | [vibr2](#vibr2) | 1 |
@@ -17972,6 +17974,205 @@ def main(out: str | None = None) -> dict[str, float]:
             save=os.path.join(out, "T.svg"),
         )
     return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### Test_celsius
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | Test_celsius |
+| Calculation type | THERMAL TRANSIENT 2D, CELSIUS AND KELVIN |
+| Finite element type (Cast3M) | QUA8, TRI6 |
+| pyrucast model | `mesh.pave_surface`, `model.heat_conduction`, `model.dirichlet` on one node, `stepping.step_by_step` and its `reactions`, `measure.integral`, QUA8 |
+| Reference | None cited: the `.dgibi` file compares its two computations with each other. The energies are compared with the heat the disc gains (see the notes). |
+| Cast3M 2026 `.dgibi` file | `dgibi/Test_celsius.dgibi` |
+| Folder | [`14_thermal/Test_celsius/`](14_thermal/Test_celsius/) |
+
+**Topic.** A disc is heated by one node held at a temperature. The power this node supplies must
+not depend on the scale of the temperatures, degrees Celsius or kelvins.
+
+**Goal.** Compute the heating twice, in degrees Celsius and in kelvins, and check that the powers
+are the same at every step. Check the energy supplied against the heat the disc gains.
+
+**Model description.**
+
+Disc of radius 0.1 m, free mesh inside a circle of 50 segments; 100 steps of 400 s,
+implicit scheme.
+
+| Data | Value |
+|---|---|
+| k | 10 W/m/K |
+| ρ | 1000 kg/m³ |
+| c | 1000 J/kg/K |
+| initial temperature | 25 °C |
+
+- The node nearest to the centre is held at 100 °C from t = 0.
+- The edge of the disc is insulated.
+- The power is the thermal reaction at the held node, per metre of thickness.
+
+**Notes.** In Cast3M, the entry `CELSIUS` of `PASAPAS` says that the temperatures are in degrees
+Celsius: the procedure adds 273.15 to the initial and imposed temperatures, solves, and
+takes 273.15 away from the result. pyrucast has no such entry. Conduction gives the same
+powers in both scales, and only radiation needs kelvins. So the second computation is
+given all its temperatures in kelvins, which is what Cast3M solves when `CELSIUS` is true.
+
+At 40000 s the disc is uniform to 1e-7 °C, so it has gained ρ·c·π·R²·75 = 2356194 J/m.
+At any instant, the energy supplied (the sum of power × step) equals the heat gained,
+the integral of ρ·c·(T − 25); the table gives the gap at 4000 s. The file integrates the
+power with the trapezoidal rule. This gives the same energy at 40000 s, because the
+power is zero at t = 0 and almost zero at the end.
+
+The last three rows depend on the mesh and have no reference. A single node held at a
+temperature supplies a power that falls as the mesh is refined: 1371, 1164, 996 and
+852 W/m at the first step with 24, 50, 100 and 200 segments on the circle. The two free
+meshes differ: 356 QUA8 in pyrucast, 193 QUA8 and 46 TRI6 in Cast3M, whose held node is
+4.4 mm from the centre instead of 1.4 mm. On Cast3M's mesh, read by a separate program,
+pyrucast gives Cast3M's powers to 5e-11 W/m and its lowest temperatures to 1e-12 °C, at
+all the steps.
+
+**Improvement points.**
+
+- `mesh.pave_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap between the powers of the two computations (W/m) | 0 | — | 4.89166e-11 (Δ = 4.9e-11) | 1.50635e-12 | Δ = 1.5e-12 |
+| energy supplied up to t = 40000 s (J/m) | 2.35619e+06 | — | 2.35619e+06 (-5.19e-05 %) | 2.35619e+06 | -5.2e-05 % |
+| relative gap between the energy supplied and the heat gained, t = 4000 s | 0 | — | 1.15463e-14 (Δ = 1.2e-14) | -1.11022e-16 | Δ = -1.1e-16 |
+| energy supplied up to t = 4000 s (J/m) | — | — | 2.15196e+06 | 2.06678e+06 |  |
+| power at the first step, t = 400 s (W/m) | — | — | 1346.89 | 1163.56 |  |
+| lowest temperature, t = 4000 s (°C) | — | — | 92.6572 | 89.9916 |  |
+
+Acceptance: criterion of the `.dgibi` file, largest gap between the powers of the two computations
+≤ 1e-10 W/m. The file sets no criterion for the energies. The energy at 40000 s has
+1e-6, relative: the sides of the QUA8 are parabolas, and the disc they draw is 5.2e-7
+smaller than the circle. The gap of the heat balance has 1e-10, because it is zero up
+to rounding.
+
+pyrucast: the 3 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![power](14_thermal/Test_celsius/power.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""Test_celsius — power that heats a disc, in degrees Celsius and in kelvins, QUA8.
+
+Problem: a disc of radius 0.1 m, insulated, is at 25 °C. Its node nearest to the centre
+is held at 100 °C from t = 0, and the disc warms up to a uniform 100 °C. The computation
+is made twice, with every temperature in degrees Celsius, then in kelvins (T + 273.15).
+
+Compared: the power supplied by the held node, which must be the same in both
+computations at every step (the `.dgibi` file's test); the energy supplied up to
+t = 40000 s, next to ρ·c·π·R²·75; the energy supplied up to t = 4000 s, next to the heat
+the disc has gained, ∫ρ·c·(T − 25).
+
+Mesh and times: a free mesh of QUA8 inside a circle of 50 segments, as in the `.dgibi`
+file, with 100 steps of 400 s, implicit scheme.
+
+Running::
+
+    python validation/14_thermal/Test_celsius/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+RADIUS, N_CIRCLE = 0.1, 50  # m, segments
+K, RHO, CP = 10.0, 1000.0, 1000.0  # W/m/K, kg/m³, J/kg/K
+T_START, T_HELD = 25.0, 100.0  # °C
+KELVIN = 273.15  # temperature of 0 °C, in kelvins
+DT, N_STEPS = 400.0, 100  # s
+TIMES = [DT * i for i in range(N_STEPS + 1)]
+STEP_READ = 10  # t = 4000 s
+PRECISION = 1e-5  # of the iterations, relative, as in the `.dgibi` file
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    centre = coords.add_node([0.0, 0.0])
+    circle = pc.mesh.circle(centre, [0.0, 0.0, 1.0], RADIUS, N_CIRCLE)
+    disc = pc.mesh.pave_surface(circle, "QUA8")
+    # The paver leaves the middle nodes of the boundary on the chords: put them on
+    # the circle.
+    chord_distance = RADIUS * math.cos(math.pi / N_CIRCLE)
+    for cell in pc.mesh.points_on_sphere(disc, [0.0, 0.0], chord_distance)[0]:
+        x, y = cell[0].position()
+        cell[0].set_position([x * RADIUS / chord_distance, y * RADIUS / chord_distance])
+    held_node = disc.nearest_node([0.0, 0.0])
+
+    fes = pc.FiniteElementSpace(disc)
+    conduction = pc.model.heat_conduction(fes)
+    held = pc.model.dirichlet(pc.mesh.poi1_from_nodes([held_node]), conduction, "T")
+    model = conduction | held
+    materials = pc.element_field.material_field(
+        model, [("k", K), ("rho", RHO), ("cp", CP)]
+    )
+
+    def heat(zero_celsius):
+        """The temperatures and the powers at every instant, when 0 °C is written
+        ``zero_celsius``."""
+        imposed = pc.NodeField(held.multiplier_mesh(), ["imposed"])
+        imposed = imposed + (T_HELD + zero_celsius)
+        data = {
+            "model": model,
+            "times": TIMES,
+            "materials": materials,
+            "loads": pc.Evolution(
+                [(TIMES[0], imposed), (TIMES[-1], imposed)], abscissa_type="t"
+            ),
+            "initial": {
+                "temperature": pc.NodeField(disc, ["T"]) + (T_START + zero_celsius)
+            },
+            "precision": PRECISION,
+        }
+        pc.stepping.step_by_step(data)
+        results = data["results"]
+        # No power at t = 0: the node is held from the first step on.
+        powers = [0.0] + [record["reactions"].sum("q") for record in results[1:]]
+        return [record["temperature"] for record in results], powers
+
+    temperatures, powers = heat(0.0)
+    _, powers_kelvin = heat(KELVIN)
+
+    # The implicit scheme supplies the power of the end of a step during the whole step.
+    energy_read = DT * sum(powers[: STEP_READ + 1])
+    rise = temperatures[STEP_READ] - T_START
+    gained = RHO * CP * pc.measure.integral(rise, "T", fes)
+
+    if out:
+        pc.Evolution(list(zip(TIMES[1:], powers[1:], strict=True))).plot(
+            x_label="t (s)",
+            y_label="power (W/m)",
+            title="Test_celsius — power supplied by the held node",
+            save=os.path.join(out, "power.svg"),
+        )
+    return {
+        "power_gap": max(
+            abs(a - b) for a, b in zip(powers_kelvin, powers, strict=True)
+        ),
+        "E_end": DT * sum(powers),
+        "balance_gap": energy_read / gained - 1.0,
+        "E_4000": energy_read,
+        "P_400": powers[1],
+        "T_min_4000": temperatures[STEP_READ].min("T"),
+    }
 
 
 if __name__ == "__main__":
