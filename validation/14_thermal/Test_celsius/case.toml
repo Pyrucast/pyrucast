@@ -1,0 +1,108 @@
+name = "Test_celsius"
+calculation_type = "THERMAL TRANSIENT 2D, CELSIUS AND KELVIN"
+castem_element = "QUA8, TRI6"
+source = "None cited: the `.dgibi` file compares its two computations with each other. The energies are compared with the heat the disc gains (see the notes)."
+dgibi = "Test_celsius.dgibi"
+pyrucast = """`mesh.pave_surface`, `model.heat_conduction`, `model.dirichlet` on one \
+node, `stepping.step_by_step` and its `reactions`, `measure.integral`, QUA8"""
+tolerance_note = """
+criterion of the `.dgibi` file, largest gap between the powers of the two computations
+≤ 1e-10 W/m. The file sets no criterion for the energies. The energy at 40000 s has
+1e-6, relative: the sides of the QUA8 are parabolas, and the disc they draw is 5.2e-7
+smaller than the circle. The gap of the heat balance has 1e-10, because it is zero up
+to rounding.
+"""
+
+topic = """
+A disc is heated by one node held at a temperature. The power this node supplies must
+not depend on the scale of the temperatures, degrees Celsius or kelvins.
+"""
+
+goal = """
+Compute the heating twice, in degrees Celsius and in kelvins, and check that the powers
+are the same at every step. Check the energy supplied against the heat the disc gains.
+"""
+
+model = """
+Disc of radius 0.1 m, free mesh inside a circle of 50 segments; 100 steps of 400 s,
+implicit scheme.
+
+| Data | Value |
+|---|---|
+| k | 10 W/m/K |
+| ρ | 1000 kg/m³ |
+| c | 1000 J/kg/K |
+| initial temperature | 25 °C |
+
+- The node nearest to the centre is held at 100 °C from t = 0.
+- The edge of the disc is insulated.
+- The power is the thermal reaction at the held node, per metre of thickness.
+"""
+
+notes = """
+In Cast3M, the entry `CELSIUS` of `PASAPAS` says that the temperatures are in degrees
+Celsius: the procedure adds 273.15 to the initial and imposed temperatures, solves, and
+takes 273.15 away from the result. pyrucast has no such entry. Conduction gives the same
+powers in both scales, and only radiation needs kelvins. So the second computation is
+given all its temperatures in kelvins, which is what Cast3M solves when `CELSIUS` is true.
+
+At 40000 s the disc is uniform to 1e-7 °C, so it has gained ρ·c·π·R²·75 = 2356194 J/m.
+At any instant, the energy supplied (the sum of power × step) equals the heat gained,
+the integral of ρ·c·(T − 25); the table gives the gap at 4000 s. The file integrates the
+power with the trapezoidal rule. This gives the same energy at 40000 s, because the
+power is zero at t = 0 and almost zero at the end.
+
+The last three rows depend on the mesh and have no reference. A single node held at a
+temperature supplies a power that falls as the mesh is refined: 1371, 1164, 996 and
+852 W/m at the first step with 24, 50, 100 and 200 segments on the circle. The two free
+meshes differ: 356 QUA8 in pyrucast, 193 QUA8 and 46 TRI6 in Cast3M, whose held node is
+4.4 mm from the centre instead of 1.4 mm. On Cast3M's mesh, read by a separate program,
+pyrucast gives Cast3M's powers to 5e-11 W/m and its lowest temperatures to 1e-12 °C, at
+all the steps.
+"""
+
+improvements = [
+    "`mesh.pave_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle",
+]
+
+[[quantity]]
+key = "power_gap"
+label = "largest gap between the powers of the two computations"
+unit = "W/m"
+reference = 0.0
+abs_tolerance = 1e-10
+castem_probe = "Critere"
+
+[[quantity]]
+key = "E_end"
+label = "energy supplied up to t = 40000 s"
+unit = "J/m"
+reference = 2356194.490192345
+tolerance = 1e-6
+castem_probe = "E_four_vrai"
+
+[[quantity]]
+key = "balance_gap"
+label = "relative gap between the energy supplied and the heat gained, t = 4000 s"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-10
+castem_probe = "(SOMM (EXTR LISTPUI (LECT 2 PAS 1 11))) * 400. / 1.E6 / (INTG MOD_COND (CHAN 'CHAM' ((EXCO 'T' (TAPAS.'TEMPERATURES' . 10)) - 25.) MOD_COND)) - 1."
+
+[[quantity]]
+key = "E_4000"
+label = "energy supplied up to t = 4000 s"
+unit = "J/m"
+castem_probe = "(SOMM (EXTR LISTPUI (LECT 2 PAS 1 11))) * 400."
+
+[[quantity]]
+key = "P_400"
+label = "power at the first step, t = 400 s"
+unit = "W/m"
+castem_probe = "EXTR LISTPUI 2"
+
+[[quantity]]
+key = "T_min_4000"
+label = "lowest temperature, t = 4000 s"
+unit = "°C"
+castem_probe = "EXTR TEMP1 11"
