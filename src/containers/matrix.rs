@@ -3641,8 +3641,8 @@ impl Matrix {
     /// makes the array of a [symmetric](Self::symmetric) matrix symmetric and not
     /// merely the operator it represents, and what puts the non-zeros of a
     /// non-symmetric tangent at symmetric places. A matrix that is not symmetric
-    /// may hold blocks that pair nothing, or disagree — a rectangular one, half
-    /// of a pair —: its two orders are then collected independently.
+    /// may hold blocks that pair nothing, or disagree (a rectangular one, half of
+    /// a pair): its two orders are then collected independently.
     fn dof_orders(&self, vars: &[String]) -> Result<(Vec<DofKey>, Vec<DofKey>)> {
         match self.collect_conjugate_dof_keys(vars) {
             Err(_) if !self.symmetric() => Ok((
