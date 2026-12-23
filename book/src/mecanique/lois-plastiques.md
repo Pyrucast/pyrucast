@@ -121,9 +121,9 @@ symétrique**, et elle est gardée telle quelle. La matrice que rend
 `matrix.tangent` demande alors une factorisation qui l'accepte, `method="ldmt"`
 ou `method="lu"`.
 
-Celle d'Ottosen ne l'est pas non plus, mais seule sa partie symétrique est
-gardée. Elle est de plus doublement numérique (la normale, puis la tangente) :
-moins précise, elle suffit à faire converger Newton.
+La tangente d'Ottosen n'est pas symétrique non plus, mais seule sa partie
+symétrique est gardée. Elle est de plus doublement numérique (la normale, puis la
+tangente) : moins précise, elle suffit à faire converger Newton.
 
 ## Variables
 
