@@ -1,0 +1,75 @@
+name = "Contact2D"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRESS, CONTACT"
+castem_element = "QUA4"
+source = "Analytical solution, in the `.dgibi` file."
+dgibi = "Contact2D.dgibi"
+pyrucast = "`model.elasticity(fes, \"plane_stress\")`, `model.contact`, QUA4"
+tolerance = 1e-3
+tolerance_note = "criterion of the `.dgibi` file, on all the displacements and all the stresses: largest gap ≤ 1e-3 of the largest exact value. The file does not check the contact force."
+
+topic = """
+An elastic square stands a little above a rigid surface. Its top is moved down: the
+square touches the surface and is squeezed, without friction.
+"""
+
+goal = """
+Find the displacements of the bottom of the square, the stress σ_yy and the contact
+force. The exact stress is uniform.
+"""
+
+model = """
+Square of side 10, 7 × 7 QUA4, from (−5, 1) to (5, 11); rigid surface y = 0.9999, from
+x = −10 to 10, 5 SEG2: the initial gap is 1e-4. The file gives no unit.
+
+| Data | Value |
+|---|---|
+| E | 1000 |
+| ν | 0.3 |
+
+- Boundary conditions: u_x = 0 on the left side, the rigid surface fixed.
+- Imposed displacement: u_y = −3e-4 on the top.
+- Exact solution: ε_yy = −(3e-4 − 1e-4) / 10, σ_yy = E·ε_yy, u_x = −ν·ε_yy·(x + 5).
+"""
+
+notes = """
+The `.dgibi` file asks for a symmetric contact (`'SYME'`): the nodes of each side are kept
+out of the other. pyrucast's contact is one-sided: it keeps the nodes of the square out of
+the rigid surface. The two are the same here, both sides being straight.
+Cast3M always computes a contact in large displacements, pyrucast in small ones here: with
+strains of 2e-5, the stresses differ by less than 1e-5 of σ_yy.
+"""
+
+[[quantity]]
+key = "uy_bottom"
+label = "lowest u_y on the bottom side"
+unit = ""
+reference = -1e-4
+castem_probe = "MINI (EXCO (REDU DEP1 LM1) 'UY')"
+
+[[quantity]]
+key = "ux_corner"
+label = "u_x at the bottom right corner"
+unit = ""
+reference = 6e-5
+castem_probe = "EXTR DEP1 'UX' M2"
+
+[[quantity]]
+key = "syy_min"
+label = "lowest σ_yy in the square"
+unit = ""
+reference = -0.02
+castem_probe = "MINI (EXCO SIG2 'SMYY')"
+
+[[quantity]]
+key = "syy_max"
+label = "highest σ_yy in the square"
+unit = ""
+reference = -0.02
+castem_probe = "MAXI (EXCO SIG2 'SMYY')"
+
+[[quantity]]
+key = "force"
+label = "total contact force"
+unit = ""
+reference = 0.2
+castem_probe = "MAXI (EXCO (RESU (REDU (TAB2 . 'REACTIONS' . 1) LM1)) 'FY')"

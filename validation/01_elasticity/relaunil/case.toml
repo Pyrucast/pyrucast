@@ -1,0 +1,120 @@
+name = "relaunil"
+calculation_type = "MECHANICS ELASTICITY, BEAMS, UNILATERAL RELATIONS"
+castem_element = "POUT"
+source = "no source cited in the `.dgibi` file, which lists the expected reactions."
+dgibi = "relaunil.dgibi"
+pyrucast = "`model.bernoulli`, SEG2 with the HERMITE3 interpolation; `model.mpc(terms, target, sense=\">=\")`, `solver.solve`"
+tolerance = 0.01
+tolerance_note = "criterion of the `.dgibi` file, gap on the reaction of relation 2 ≤ 1 % at each of the ten load levels."
+
+topic = """
+Three parallel cantilever beams are tied by five unilateral relations with a gap. The
+outer beams are pinched by two opposite forces that grow over ten load levels.
+"""
+
+goal = """
+Find the reactions of the relations at each load level. They close and open as the load
+grows: relation 3 first, then 5, then 2; relation 3 opens again, and relations 1 and 4
+close together.
+"""
+
+model = """
+Three beams of 50 m along x, 3 m apart: top (y = 6 m), middle (y = 3 m) and bottom (y = 0),
+each of 5 beam elements of 10 m.
+
+| Data | Value |
+|---|---|
+| E | 1e8 Pa |
+| ν | 0.1 |
+| section | 0.27 m² |
+| bending inertias | 2.278125e-2 m⁴ |
+| torsion inertia | 4.55625e-2 m⁴ |
+
+- Boundary conditions: the three beams clamped at x = 0; u_z = 0, r_x = 0 and r_y = 0 on
+  the whole beams.
+- Relations, u_y(upper beam) − u_y(lower beam) ≥ −0.01 m at two facing points:
+
+| Relation | Upper beam | Lower beam | x |
+|---|---|---|---|
+| 1 | top | middle | 10 m |
+| 2 | top | middle | 30 m |
+| 3 | top | middle | 50 m |
+| 4 | middle | bottom | 10 m |
+| 5 | middle | bottom | 30 m |
+
+- Load: at x = 20 m, F_y = −20 i N on the top beam and +20 i N on the bottom one, at the
+  levels i = 1 to 10.
+"""
+
+notes = """
+The reaction of a relation is the force it exerts on its upper beam: −λ, λ being its
+multiplier. An open relation has none: at level 2, relation 3 is open again, its distance
+being above −0.01 m. From this level on the relations are symmetric about the middle
+beam, which stays straight.
+"""
+
+[[quantity]]
+key = "max_gap"
+label = "largest relative gap to the listed reactions of relation 2, over the ten levels"
+unit = ""
+reference = 0.0
+abs_tolerance = 0.01
+castem_probe = "maxerr"
+
+[[quantity]]
+key = "r2_1"
+label = "reaction of relation 2, level 1"
+unit = "N"
+reference = 6.1718
+castem_probe = "EXTR listr2 1"
+
+[[quantity]]
+key = "r2_2"
+label = "reaction of relation 2, level 2"
+unit = "N"
+reference = 18.209
+castem_probe = "EXTR listr2 2"
+
+[[quantity]]
+key = "r2_7"
+label = "reaction of relation 2, level 7"
+unit = "N"
+reference = 69.548
+castem_probe = "EXTR listr2 7"
+
+[[quantity]]
+key = "r2_10"
+label = "reaction of relation 2, level 10"
+unit = "N"
+reference = 91.366
+castem_probe = "EXTR listr2 10"
+
+[[quantity]]
+key = "r3_1"
+label = "reaction of relation 3, level 1"
+unit = "N"
+castem_probe = "EXTR listr3 1"
+
+[[quantity]]
+key = "d3_2"
+label = "u_y(top) − u_y(middle) at x = 50 m, level 2"
+unit = "m"
+castem_probe = "(EXTR (tabdepl . 2) UY p50) - (EXTR (tabdepl . 2) UY p51)"
+
+[[quantity]]
+key = "r5_1"
+label = "reaction of relation 5, level 1"
+unit = "N"
+castem_probe = "EXTR listr5 1"
+
+[[quantity]]
+key = "r1_10"
+label = "reaction of relation 1, level 10"
+unit = "N"
+castem_probe = "EXTR listr1 10"
+
+[[quantity]]
+key = "r4_10"
+label = "reaction of relation 4, level 10"
+unit = "N"
+castem_probe = "EXTR listr4 10"

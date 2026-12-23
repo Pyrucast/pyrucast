@@ -1,0 +1,95 @@
+name = "orth6"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRESS, ORTHOTROPIC"
+castem_element = "QUA4"
+source = "VPCS, test SSLS33/90."
+dgibi = "orth6.dgibi"
+pyrucast = "`model.elasticity(fes, \"plane_stress\", symmetry=\"orthotropic\")`, QUA4"
+tolerance = 0.01
+tolerance_note = """criterion of the `.dgibi` file, largest relative gap ≤ 1 % over u_x(A), u_x(D), \
+u_x(E), u_y(A), u_y(D) and σ_xx(E) (the `.dgibi` file lists u_y(D) twice and leaves u_y(E) out)."""
+
+topic = """
+The orthotropic square plate of [stru2](#stru2), in plane stress, clamped on one side
+and pulled by the opposite side, with other references and a tighter criterion.
+"""
+
+goal = """
+Find the displacements at the centre of the plate (point E) and at the two free
+corners (points A and D), and the stresses at the centre.
+"""
+
+model = """
+Square plate of side 1 m, 10 × 10 QUA4.
+
+| Data | Value |
+|---|---|
+| E_1 | 2.5737e10 Pa |
+| E_2 = E_3 | 7.377e9 Pa |
+| ν_12 = ν_23 = ν_13 | 0.31 |
+| G_12 | 2.319e9 Pa |
+| axis 1 | 30° from x |
+
+- Boundary condition: the side x = −0.5 clamped.
+- Load: total force 1e6 N along x on the side x = 0.5.
+"""
+
+[[quantity]]
+key = "ux_A"
+label = "u_x at A"
+unit = "1e-4 m"
+reference = 1.10
+castem_probe = "UA / 1.E-4"
+
+[[quantity]]
+key = "uy_A"
+label = "u_y at A"
+unit = "1e-4 m"
+reference = -1.31
+castem_probe = "VA / 1.E-4"
+
+[[quantity]]
+key = "ux_D"
+label = "u_x at D"
+unit = "1e-4 m"
+reference = 0.995
+castem_probe = "UD / 1.E-4"
+
+[[quantity]]
+key = "uy_D"
+label = "u_y at D"
+unit = "1e-4 m"
+reference = -0.717
+castem_probe = "VD / 1.E-4"
+
+[[quantity]]
+key = "ux_E"
+label = "u_x at E"
+unit = "1e-4 m"
+reference = 0.477
+castem_probe = "UE / 1.E-4"
+
+[[quantity]]
+key = "uy_E"
+label = "u_y at E"
+unit = "1e-4 m"
+reference = -0.498
+castem_probe = "VE / 1.E-4"
+
+[[quantity]]
+key = "sigma_xx_E"
+label = "σ_xx at E"
+unit = "MPa"
+reference = 1.02
+castem_probe = "SMXXE"
+
+[[quantity]]
+key = "sigma_yy_E"
+label = "σ_yy at E"
+unit = "MPa"
+castem_probe = "SMYYE"
+
+[[quantity]]
+key = "sigma_xy_E"
+label = "σ_xy at E"
+unit = "MPa"
+castem_probe = "SMXYE"

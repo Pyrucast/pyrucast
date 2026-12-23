@@ -1,0 +1,83 @@
+name = "Contact2Djeu"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRESS, CONTACT WITH A DISTANCE TO KEEP"
+castem_element = "QUA4"
+source = "Analytical solution, in the `.dgibi` file."
+dgibi = "Contact2Djeu.dgibi"
+pyrucast = "`model.elasticity(fes, \"plane_stress\")`, `model.contact` with an added right-hand side, QUA4"
+tolerance = 1e-3
+tolerance_note = "criterion of the `.dgibi` file, on all the displacements and all the stresses: largest gap ≤ 1e-3 of the largest exact value. The file does not check the contact force."
+
+topic = """
+The square of `Contact2D`, with a contact that keeps the two bodies at a given distance,
+as a coating between them would. Its top is moved down: the square stops before the rigid
+surface and is squeezed, without friction.
+"""
+
+goal = """
+Find the displacements of the bottom of the square, the stress σ_yy and the contact
+force. The exact stress is uniform.
+"""
+
+model = """
+Square of side 10, 7 × 7 QUA4, from (−5, 1) to (5, 11); rigid surface y = 0.9998, from
+x = −10 to 10, 5 SEG2: the initial gap is 2e-4. The file gives no unit.
+
+| Data | Value |
+|---|---|
+| E | 1000 |
+| ν | 0.3 |
+| distance the contact keeps (`JEU`) | 1e-4 |
+
+- Boundary conditions: u_x = 0 on the left side, the rigid surface fixed.
+- Imposed displacement: u_y = −2e-4 on the top.
+- Exact solution: the bottom goes down by 2e-4 − 1e-4 = 1e-4, so ε_yy = −(2e-4 − 1e-4) / 10,
+  σ_yy = E·ε_yy, u_x = −ν·ε_yy·(x + 5).
+"""
+
+notes = """
+In Cast3M the distance is a material parameter of the contact, `JEU`: "the minimal distance
+imposed between contacting objects" (notice of `MATE`). pyrucast's `contact` has no such
+parameter. The distance is given as the right-hand side of the contact relations: the contact
+carries minus its initial gap there, returned by `external_forces`, and the distance is added
+to it with `+` (`|` refuses two different values on one node). The mesh is the file's.
+The `.dgibi` file asks for a symmetric contact (`'SYME'`): the nodes of each side are kept
+out of the other. pyrucast's contact is one-sided: it keeps the nodes of the square away from
+the rigid surface. The two are the same here, both sides being straight.
+Cast3M always computes a contact in large displacements, pyrucast in small ones here: with
+strains of 1e-5, the stresses differ by less than 1e-5 of σ_yy.
+"""
+
+[[quantity]]
+key = "uy_bottom"
+label = "lowest u_y on the bottom side"
+unit = ""
+reference = -1e-4
+castem_probe = "MINI (EXCO (REDU DEP1 LM1) 'UY')"
+
+[[quantity]]
+key = "ux_corner"
+label = "u_x at the bottom right corner"
+unit = ""
+reference = 3e-5
+castem_probe = "EXTR DEP1 'UX' M2"
+
+[[quantity]]
+key = "syy_min"
+label = "lowest σ_yy in the square"
+unit = ""
+reference = -0.01
+castem_probe = "MINI (EXCO SIG2 'SMYY')"
+
+[[quantity]]
+key = "syy_max"
+label = "highest σ_yy in the square"
+unit = ""
+reference = -0.01
+castem_probe = "MAXI (EXCO SIG2 'SMYY')"
+
+[[quantity]]
+key = "force"
+label = "total contact force"
+unit = ""
+reference = 0.1
+castem_probe = "MAXI (EXCO (RESU (REDU (TAB2 . 'REACTIONS' . 1) LM1)) 'FY')"

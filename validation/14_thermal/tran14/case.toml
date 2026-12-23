@@ -1,0 +1,62 @@
+name = "tran14"
+calculation_type = "THERMAL TRANSIENT 2D"
+castem_element = "TRI6"
+source = "NAFEMS T3."
+dgibi = "tran14.dgibi"
+pyrucast = """two superimposed `model.heat_conduction`, `mesh.to_quadratic`, \
+`mesh.convert`, `stepping.step_by_step` with `heat_scheme="dupont"`, TRI6"""
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, relative gap ≤ 5 %."
+
+topic = """
+The wall of [tran12](#tran12), in quadratic triangles and with Dupont's scheme.
+"""
+
+goal = """
+Find the temperature 0.02 m from the heated face at t = 32 s. Find the heat
+exchanged through the heated face during the last step.
+"""
+
+model = """
+Wall 0.1 m thick, 10 cells through the thickness, each cut into two TRI6, the
+diagonal alternating from one cell to the next; steps of 1 s up to 32 s, Dupont's
+scheme.
+
+| Data | first part | second part | sum |
+|---|---|---|---|
+| k (W/m/K) | 20 | 15 | 35 |
+| ρ (kg/m³) | 7200 | 7200 | 7200 |
+| c (J/kg/K) | 240.5 | 200 | 440.5 |
+
+- Initial temperature 0 °C.
+- T = 0 on the face x = 0, T = 100·sin(π·t/40) on the face x = 0.1 m.
+"""
+
+notes = """
+As in tran12, the second part, which the `.dgibi` file gives to `PASAPAS` as
+`CAPACITE_CONSTANTE` and `CONDUCTIVITE_CONSTANTE`, is here a second conduction model
+on the same mesh.
+
+The gap between the two codes comes from the procedure `PASAPAS` of Cast3M 2026, as
+in [tran9](#tran9): Dupont's scheme uses the temperatures of the two previous
+instants, and `PASAPAS` gives it the same one twice. With the older temperature put
+there instead, in a copy of `PASAPAS`, the two codes agree to 1e-10 on both
+quantities, at every step.
+
+Dupont's scheme writes the heat balance at the middle of the step: the heat
+exchanged is that of t = 31.5 s, for which the exact solution of the wall gives
+−506.6 W/m (−618.6 W/m at t = 32 s).
+"""
+
+[[quantity]]
+key = "T_C"
+label = "T at C (0.08, 0), t = 32 s"
+unit = "°C"
+reference = 36.6
+castem_probe = "THET1"
+
+[[quantity]]
+key = "q_B"
+label = "heat entering through the heated face, last step (negative: leaving)"
+unit = "W/m"
+castem_probe = "MAXI (RESU (REDU (TAB1.'REACTIONS_THERMIQUES' . 32) D2))"
