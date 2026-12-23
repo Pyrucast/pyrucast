@@ -1,0 +1,142 @@
+name = "formation_pasapas_4_initial"
+calculation_type = "THERMO-ELASTICITY 2D PLANE STRAIN, TRANSIENT CONDUCTION, UNILATERAL RELATION WITH A GAP"
+castem_element = "QUA4"
+source = "None cited: the `.dgibi` file belongs to Cast3M's advanced training on `PASAPAS` and checks no value. The references are exact: Fourier series, then bars in series."
+dgibi = "formation_pasapas_4_initial.dgibi"
+pyrucast = """`model.heat_conduction`, `model.elasticity(fes, "plane_strain")`, \
+`model.mpc(terms, target, sense="<=")` with its gap in the loads, `stepping.step_by_step`, QUA4"""
+tolerance_note = """
+the `.dgibi` file checks nothing. The tolerances are chosen just above the error measured with the
+mesh and the steps of the file, which comes from the length of the steps (see the notes): 15 °C on the
+temperatures, 0.2 mm on the open gap, two steps on the instant of closing, 0.8 MN/m on the force
+at 150000 s. At the end the temperature is almost uniform and this error is gone: 1e-3 MN/m on
+the force, 1e-9 mm on the closed gap.
+"""
+
+topic = """
+Two bars in line are separated by a gap. The first one is heated from its outer end, expands and
+ends up touching the second one, which stays cold. The contact is a one-sided relation between
+the two faces; it acts on the mechanics only, and no heat crosses the gap, even closed.
+"""
+
+goal = """
+Follow the width of the gap, find the instant when it closes, then the force between the two bars.
+"""
+
+model = """
+Two bars 1 m long and 0.1 m high, in plane strain, 10 × 1 QUA4 each, separated by a gap of 10 mm.
+100 implicit steps of 5000 s.
+
+| Data | First bar | Second bar |
+|---|---|---|
+| k (W/m/K) | 60 | 80 |
+| c (J/kg/K) | 800 | 100 |
+| ρ (kg/m³) | 7800 | 7800 |
+| E (GPa) | 200 | 200 |
+| ν | 0.3 | 0.3 |
+| α (1/°C), no expansion at 20 °C | 12e-6 | 12e-6 |
+
+- Both bars start at 20 °C. The outer end of the first one is at 500 °C from the first step on, that
+  of the second one stays at 20 °C.
+- u_y = 0 on both bars; u_x = 0 on their two outer ends.
+- At each of the two heights of the faces, u_x(first bar) − u_x(second bar) ≤ 10 mm.
+
+Everything depends on x alone. With a = k/(ρc) and L = 1 m, the exact temperature of the face of the
+first bar on the gap and the mean temperature of this bar are, for n = 1, 3, 5…
+
+- T = 500 − 480 Σ ± 4/(nπ) exp(−a (nπ/2L)² t), with + for n = 1, 5, 9… and − for n = 3, 7, 11…
+- T_mean = 500 − 480 Σ 8/(nπ)² exp(−a (nπ/2L)² t)
+
+With nothing in front of it, the bar would grow by g = (1 + ν)/(1 − ν) α (T_mean − 20) L. The gap is
+10 mm − g while this is positive. Afterwards the two bars share the excess, and the force per metre of
+thickness is 0.1 m × M (g − 10 mm)/(2L), with M = E (1 − ν)/((1 + ν)(1 − 2ν)) = 269.2 GPa. For a very
+long time g = 10.697 mm and the force is 9.385 MN/m.
+"""
+
+notes = """
+**Both codes solve the same discrete problem.** They agree to 13 digits on every quantity, and on
+the temperature, the gap and the force at each of the 100 steps to the 9 digits compared.
+
+**The difference with the exact solution comes from the length of the steps.** An implicit step of 5000 s
+makes the temperature follow the exact one with a delay: the slowest term of the series, the only one that
+counts after the first steps, takes 5.6 % more time to die out. The bars should touch at 106248 s; with
+the delay they do at about 112200 s, hence in the step that ends at 115000 s. Shorter steps bring all the
+quantities to the exact values, in proportion to their length; more cells with the same steps
+change almost nothing:
+
+| Cells per bar | Step (s) | T, 50000 s (°C) | T, 100000 s (°C) | Gap, 25000 s (mm) | Gap, 50000 s (mm) | Closed at (s) | Force, 150000 s (MN/m) |
+|---|---|---|---|---|---|---|---|
+| 10 | 5000 | 300.95 | 435.22 | 4.272 | 2.124 | 115000 | 5.369 |
+| 40 | 5000 | 300.94 | 435.08 | 4.279 | 2.129 | 115000 | 5.344 |
+| 10 | 2500 | 307.03 | 439.18 | 4.183 | 2.036 | 110000 | 5.731 |
+| 40 | 500 | 312.08 | 442.22 | 4.117 | 1.969 | 107000 | 5.992 |
+| exact | | 313.38 | 443.01 | 4.099 | 1.951 | 106248 | 6.061 |
+
+**The mechanics has no error of its own.** With the computed temperatures in place of the exact ones, the
+formulas above give the width of the gap at each of the 100 steps to 1e-17 m, and the force to 1e-7 N/m. The
+two outer ends carry the same force as the contact.
+"""
+
+[[quantity]]
+key = "T_50"
+label = "T of the first bar at the gap, t = 50000 s"
+unit = "°C"
+reference = 313.3799281865797
+abs_tolerance = 15.0
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 10) 'T' p2"
+
+[[quantity]]
+key = "T_100"
+label = "T of the first bar at the gap, t = 100000 s"
+unit = "°C"
+reference = 443.0114985057893
+abs_tolerance = 15.0
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) 'T' p2"
+
+[[quantity]]
+key = "gap_25"
+label = "width of the gap, t = 25000 s"
+unit = "mm"
+reference = 4.098936887944342
+abs_tolerance = 0.2
+castem_probe = "1.E3 * (EXTR ljeu 6)"
+
+[[quantity]]
+key = "gap_50"
+label = "width of the gap, t = 50000 s"
+unit = "mm"
+reference = 1.9506232988452752
+abs_tolerance = 0.2
+castem_probe = "1.E3 * (EXTR ljeu 11)"
+
+[[quantity]]
+key = "t_closed"
+label = "end of the first step where the gap is closed"
+unit = "s"
+reference = 106247.51352705326
+abs_tolerance = 1e4
+castem_probe = "EXTR ltps (1 + (ENTI (SOMM (ljeu MASQ 'SUPERIEUR' 1.E-9))))"
+
+[[quantity]]
+key = "force_150"
+label = "force between the bars, per metre of thickness, t = 150000 s"
+unit = "MN/m"
+reference = 6.061032169360792
+abs_tolerance = 0.8
+castem_probe = "1.E-6 * (MAXI (RESU (EXCO (REDU (tab1 . 'REACTIONS' . 30) l3) 'FX')))"
+
+[[quantity]]
+key = "force_end"
+label = "force between the bars, per metre of thickness, t = 500000 s"
+unit = "MN/m"
+reference = 9.383792512880602
+abs_tolerance = 1e-3
+castem_probe = "1.E-6 * (MAXI (RESU (EXCO (REDU (tab1 . 'REACTIONS' . 100) l3) 'FX')))"
+
+[[quantity]]
+key = "gap_end"
+label = "width of the gap, t = 500000 s"
+unit = "mm"
+reference = 0.0
+abs_tolerance = 1e-9
+castem_probe = "1.E3 * (EXTR ljeu 101)"
