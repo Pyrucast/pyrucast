@@ -154,14 +154,18 @@ pub fn restrict_like(field: &ElementField, target: &ElementField) -> ElementFiel
     if field.is_empty() {
         return ElementField::empty();
     }
+    // Before the view, whose zones `target` may share: no zone is read twice.
+    let wanted: Vec<_> = target
+        .iter()
+        .map(|h| {
+            let zone = h.read();
+            (zone.support(), zone.components().to_vec())
+        })
+        .collect();
     let view = field.view();
     let coords = view.zones[0].support().read().coords();
     let mut out = ElementField::empty();
-    for h in target.iter() {
-        let (subspace, components) = {
-            let zone = h.read();
-            (zone.support(), zone.components().to_vec())
-        };
+    for (subspace, components) in wanted {
         // Another `Coords` first: no cell in common, the zone stays at 0.
         let same_coords = subspace.read().coords().same_object(&coords);
         let mut sub = SubElementField::new(subspace.clone(), components)

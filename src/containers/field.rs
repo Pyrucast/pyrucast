@@ -2023,26 +2023,30 @@ where
         // on one support: neither a zone nor its selection can be refused, and a
         // selection of components the zone carries builds on its own support.
         for h in self.iter() {
-            let s = h.read();
-            let n_present = s
-                .components()
-                .iter()
-                .filter(|c| wanted.iter().any(|w| w == *c))
-                .count();
-            if n_present == 0 {
-                continue; // zone carries nothing requested → dropped
-            }
-            if n_present == s.component_count() {
-                // Filter is a no-op on this zone: share the handle untouched.
-                out.add_sub(h.clone())
-                    .expect("a zone of a valid field joins a field of its zones");
-            } else {
-                let kept = s
-                    .select_components(wanted.as_slice())
-                    .expect("the zone carries at least one of the names");
-                out.add_sub(Handle::new(kept))
-                    .expect("a selection of a valid zone joins a field of its zones");
-            }
+            // The guard is dropped before `add_sub`, which reads the zone.
+            let zone = {
+                let s = h.read();
+                let n_present = s
+                    .components()
+                    .iter()
+                    .filter(|c| wanted.iter().any(|w| w == *c))
+                    .count();
+                if n_present == 0 {
+                    continue; // zone carries nothing requested → dropped
+                }
+                if n_present == s.component_count() {
+                    // Filter is a no-op on this zone: share the handle untouched.
+                    h.clone()
+                } else {
+                    Handle::new(
+                        s.select_components(wanted.as_slice())
+                            .expect("the zone carries at least one of the names"),
+                    )
+                }
+            };
+            out.add_sub(zone).expect(
+                "a zone of a valid field, or a selection of it, joins a field of its zones",
+            );
         }
         out
     }
@@ -2059,13 +2063,17 @@ where
         let mut out = Self::default();
         let mut found = false;
         for h in self.iter() {
-            let s = h.read();
-            if s.component_index(from).is_some() {
-                out.add_sub(Handle::new(s.rename_component(from, to)?))?;
-                found = true;
-            } else {
-                out.add_sub(h.clone())?;
-            }
+            // The guard is dropped before `add_sub`, which reads the zone.
+            let zone = {
+                let s = h.read();
+                if s.component_index(from).is_some() {
+                    found = true;
+                    Handle::new(s.rename_component(from, to)?)
+                } else {
+                    h.clone()
+                }
+            };
+            out.add_sub(zone)?;
         }
         if !found {
             return Err(PyrucastError::Message(format!(
@@ -2960,7 +2968,7 @@ mod tests {
     use crate::containers::mesh::{Mesh, SubMesh};
     use crate::containers::node_field::{NodeField, SubNodeField};
     use crate::coords::Coords;
-    use crate::handle::Handle;
+    use crate::handle::{finish_among_writers, Handle};
 
     fn make_node_field(values: &[f64]) -> SubNodeField {
         let coords = Handle::new(Coords::new(1).unwrap());
@@ -3823,38 +3831,6 @@ mod tests {
         assert!(ef.merge_subfield(&sub, |a, b| a + b).is_err());
     }
 
-    /// Run each operation in a loop on a thread of its own while one writer per
-    /// zone keeps writing: fails when they have not all returned in a minute.
-    fn finish_among_writers(zones: Vec<Handle<SubElementField>>, ops: Vec<Box<dyn Fn() + Send>>) {
-        let (done, finished) = std::sync::mpsc::channel();
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        for zone in zones {
-            let stop = stop.clone();
-            std::thread::spawn(move || {
-                while !stop.load(Ordering::Relaxed) {
-                    zone.write().set_uniform("k", 1.0).unwrap();
-                }
-            });
-        }
-        let count = ops.len();
-        for op in ops {
-            let done = done.clone();
-            std::thread::spawn(move || {
-                for _ in 0..2_000 {
-                    op();
-                }
-                done.send(()).unwrap();
-            });
-        }
-        let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        let all = (0..count).all(|_| {
-            let left = limit.saturating_duration_since(std::time::Instant::now());
-            finished.recv_timeout(left).is_ok()
-        });
-        stop.store(true, Ordering::Relaxed);
-        assert!(all, "the operations wait for one another forever");
-    }
-
     #[test]
     fn a_field_combined_with_itself_survives_a_waiting_writer() {
         // A zone read twice by one operation deadlocks as soon as a writer
@@ -3873,17 +3849,28 @@ mod tests {
         finish_among_writers(vec![zone], vec![Box::new(op)]);
     }
 
+    /// The zones of `field` by decreasing address: a reader following the order
+    /// of the field and one following the addresses would each hold the zone the
+    /// other wants, with a writer waiting on both.
+    fn by_decreasing_address(field: ElementField) -> (ElementField, Vec<Handle<SubElementField>>) {
+        let (a, b) = (field.get(0).unwrap(), field.get(1).unwrap());
+        let order = if a.id() > b.id() { [0, 1] } else { [1, 0] };
+        (field.subset(order).unwrap(), vec![a, b])
+    }
+
+    /// Two zones on one support, of components `k` and `E`.
+    fn two_zones_on_one_support() -> ElementField {
+        let fes = one_tri3_fes();
+        let mut field = ElementField::new(&fes, vec!["k".into()]).unwrap();
+        let other = ElementField::new(&fes, vec!["E".into()]).unwrap();
+        field.add_sub(other.get(0).unwrap()).unwrap();
+        field
+    }
+
     #[test]
     fn reads_of_a_field_and_of_two_fields_lock_the_zones_in_one_order() {
-        // The zones by decreasing address: a reader following the order of the
-        // field and one following the addresses would each hold the zone the
-        // other wants, with a writer waiting on both.
-        let mut ef = make_two_zone_element_field();
-        if ef.get(0).unwrap().id() < ef.get(1).unwrap().id() {
-            ef = ef.subset([1, 0]).unwrap();
-        }
-        let zones = vec![ef.get(0).unwrap(), ef.get(1).unwrap()];
-        let (one, view, two) = (ef.subset([0, 1]).unwrap(), ef.subset([0, 1]).unwrap(), ef);
+        let (ef, zones) = by_decreasing_address(make_two_zone_element_field());
+        let (one, view) = (ef.subset([0, 1]).unwrap(), ef.subset([0, 1]).unwrap());
         finish_among_writers(
             zones,
             vec![
@@ -3894,7 +3881,84 @@ mod tests {
                     view.view();
                 }),
                 Box::new(move || {
-                    two.dot_field(&two, None);
+                    ef.dot_field(&ef, None);
+                }),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_export_and_a_reduction_lock_the_zones_in_one_order() {
+        use crate::ops::export::arrays::{to_arrays, ElementLayout};
+        use crate::ops::mesh::arrays::NodeOrder;
+        let (ef, zones) = by_decreasing_address(two_zones_on_one_support());
+        let submesh = zones[0].read().support().read().submesh();
+        let groups = [("all".to_string(), Mesh::from_zone(submesh))];
+        let reduced = ef.subset([0, 1]).unwrap();
+        finish_among_writers(
+            zones,
+            vec![
+                Box::new(move || {
+                    let groups: Vec<_> = groups.iter().map(|(n, m)| (n.clone(), m)).collect();
+                    let fields = [(&ef, ElementLayout::Gauss)];
+                    to_arrays(&groups, &[], &fields, NodeOrder::Pyrucast, 1).unwrap();
+                }),
+                Box::new(move || {
+                    reduced.xtx(None);
+                }),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_element_kernel_and_a_reduction_lock_the_zones_in_one_order() {
+        use crate::containers::matrix::DofOrdering;
+        use crate::models::kernel::element_block_triplets_per_cell;
+        let (ef, zones) = by_decreasing_address(two_zones_on_one_support());
+        let (material, state) = (ef.get(0).unwrap(), ef.get(1).unwrap());
+        let fespace = material.read().support();
+        let nodes = SubMesh::to_poi1(&fespace.read().submesh());
+        finish_among_writers(
+            zones,
+            vec![
+                Box::new(move || {
+                    element_block_triplets_per_cell(
+                        std::slice::from_ref(&fespace),
+                        &nodes,
+                        &nodes,
+                        1,
+                        1,
+                        DofOrdering::NodesThenVars,
+                        &material,
+                        Some(&state),
+                        |_, _, _, _| Ok(()),
+                    )
+                    .unwrap();
+                }),
+                Box::new(move || {
+                    ef.xtx(None);
+                }),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_field_rebuilt_from_its_zones_survives_a_waiting_writer() {
+        // Each of these keeps a zone, or reads the field on its own zones.
+        let ef = make_two_zone_element_field();
+        let zones = vec![ef.get(0).unwrap(), ef.get(1).unwrap()];
+        let (filtered, renamed) = (ef.subset([0, 1]).unwrap(), ef.subset([0, 1]).unwrap());
+        finish_among_writers(
+            zones,
+            vec![
+                Box::new(move || {
+                    filtered.filter_components("k");
+                }),
+                Box::new(move || {
+                    renamed.rename_component("E", "F").unwrap();
+                }),
+                Box::new(move || {
+                    crate::ops::element_field::restrict_like(&ef, &ef);
                 }),
             ],
         );

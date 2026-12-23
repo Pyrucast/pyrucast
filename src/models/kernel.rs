@@ -2166,7 +2166,7 @@ pub fn element_block_triplets_per_cell(
     let sm = submesh.read();
     let coords_h = sm.coords();
     let coords = coords_h.read();
-    let mat_guard = material.read();
+    let fields = ReadGuards::read([material].into_iter().chain(state));
 
     let zones = ZoneTables::of_block("element_block_triplets_per_cell", &guards)?;
 
@@ -2178,9 +2178,8 @@ pub fn element_block_triplets_per_cell(
     coords.ensure_all_alive(conn)?;
     let zones_ref: &[ZoneTables] = &zones;
     let coords_ref: &Coords = &coords;
-    let state_guard = state.map(|h| h.read());
-    let state_ref: Option<&SubElementField> = state_guard.as_deref();
-    let mat_ref: &SubElementField = &mat_guard;
+    let mat_ref = &fields[0];
+    let state_ref = state.map(|_| &fields[1]);
 
     let n_cols_loc = n_nodes * n_primal;
     let ke_len = (n_nodes * n_dual) * n_cols_loc;
