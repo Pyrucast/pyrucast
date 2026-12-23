@@ -1,0 +1,136 @@
+name = "thgdep1"
+calculation_type = "THERMO-ELASTICITY 2D PLANE STRAIN, LARGE DISPLACEMENTS"
+castem_element = "QUA4"
+source = "None cited: the `.dgibi` file compares the temperature with the exact conduction through the square as deformed by the same computation."
+dgibi = "thgdep1.dgibi"
+pyrucast = """`model.heat_conduction`, `model.elasticity(fes, "plane_strain", strain_measure="hencky")`, \
+`model.flux` and `node_field.external_forces`, `stepping.step_by_step` with `coherence` and `initial`, QUA4"""
+tolerance_note = """
+criterion of the `.dgibi` file, gap ≤ 1e-4 °C at both instants. The file checks neither the
+temperatures nor the displacements one by one: they have no tolerance.
+"""
+
+topic = """
+A square is pulled and heated on its upper side. It stretches by about 5 %, and the heat
+crosses the square in its deformed shape: the mechanics changes the temperature. Each step
+is repeated until the temperature and the displacements agree. The computation is stopped
+at t = 1, then resumed up to t = 2.
+"""
+
+goal = """
+Check, at t = 1 and at t = 2, that the temperature of the upper side is the one of the
+conduction through the deformed square.
+"""
+
+model = """
+Square of side 1 m in plane strain, 5 QUA4 along x and 3 along y; steady conduction.
+
+| Data | Value |
+|---|---|
+| E | 2e9 Pa |
+| ν | 0.25 |
+| α | 1e-6 /°C, no expansion at 0 °C |
+| k | 100 W/m/K |
+
+- Lower side y = 0: u_y = 0 and T = 0 °C. Left side x = 0: u_x = 0.
+- Upper side y = 1: a traction of 1e8 Pa along y and a flux of 300 W/m², both multiplied by
+  0 at t = 0, 0.5 at t = 1 and 1 at t = 2. They are turned into nodal forces and nodal heats
+  on the initial square, and keep these values while the side narrows.
+- One step up to t = 1, then a second computation of one step up to t = 2, started from the
+  state reached.
+- Expected temperature of the upper side: T = q/k·(1 + u_y)/(1 + u_x), where q is the flux at
+  this instant, u_y the displacement of the upper side and u_x that of the right side. The heat
+  crosses a height 1 + u_y and a width 1 + u_x.
+"""
+
+notes = """
+The `.dgibi` file gives no unit; SI units are assumed.
+
+**The temperature.** pyrucast computes the conduction on the shape the square has at the
+start of the step, and `coherence` does not change this: its second pass uses the same shape,
+finds the same temperature and stops. At t = 1 the temperature is thus that of the initial
+square, 1.5 °C, and at t = 2 that of the square of t = 1, 3·1.024295/0.992031 = 3.0976 °C.
+Cast3M uses the displacements of the previous pass and meets the criterion. The conduction on
+a given shape is right in pyrucast, and only the delay of one step makes the gap:
+
+| Computation with pyrucast | Gap at t = 1 (°C) | Gap at t = 2 (°C) |
+|---|---|---|
+| steps of the file | 4.9e-2 | 1.1e-1 |
+| 10 steps per unit of time | 5.1e-3 | 1.1e-2 |
+| 80 steps per unit of time | 6.4e-4 | 1.4e-3 |
+| steps of the file, each followed by a step at constant load | 7.1e-6 | 2.1e-5 |
+
+**The displacements.** They differ because Hooke's law does not read the same strain in the two
+codes. The deformation is uniform, so each choice has an exact answer (thermal expansion, about
+1e-6, left out):
+
+| Hooke's law on | u_y at t = 1 | u_y at t = 2 | T at t = 1 (°C) | T at t = 2 (°C) |
+|---|---|---|---|---|
+| Truesdell's rate (Cast3M's default in large displacements) | 0.023528 | 0.047234 | 1.5472 | 3.1904 |
+| the Hencky strain (`"hencky"`), used here | 0.024297 | 0.050473 | 1.5488 | 3.2036 |
+| the Green-Lagrange strain (`"green_lagrange"`) | 0.022661 | 0.043937 | 1.5458 | 3.1798 |
+
+Each code gives the displacements of its own law within 0.02 %. The formula reads the
+displacements of the same computation, so it holds whatever the law.
+
+**The second computation.** It starts from the displacements, the state of the law and the
+temperature of t = 1, given by `initial`. It gives exactly the same results as a single
+computation from t = 0 to t = 2.
+"""
+
+improvements = [
+    "`coherence` in large displacements: every pass computes the heat on the shape of the start of the step; the shape reached by the previous pass would make the temperature and the displacements of a step agree",
+    "Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 %",
+]
+
+[[quantity]]
+key = "gap_1"
+label = "gap between T and the formula, t = 1"
+unit = "°C"
+reference = 0.0
+abs_tolerance = 1e-4
+castem_probe = "ERR1"
+
+[[quantity]]
+key = "gap_2"
+label = "gap between T and the formula, t = 2"
+unit = "°C"
+reference = 0.0
+abs_tolerance = 1e-4
+castem_probe = "ERR2"
+
+[[quantity]]
+key = "T_1"
+label = "T of the upper side, t = 1"
+unit = "°C"
+castem_probe = "TM1"
+
+[[quantity]]
+key = "T_2"
+label = "T of the upper side, t = 2"
+unit = "°C"
+castem_probe = "TM2"
+
+[[quantity]]
+key = "uy_1"
+label = "u_y of the upper side, t = 1"
+unit = "m"
+castem_probe = "UYM1"
+
+[[quantity]]
+key = "uy_2"
+label = "u_y of the upper side, t = 2"
+unit = "m"
+castem_probe = "UYM2"
+
+[[quantity]]
+key = "ux_1"
+label = "u_x of the right side, t = 1"
+unit = "m"
+castem_probe = "UXM1"
+
+[[quantity]]
+key = "ux_2"
+label = "u_x of the right side, t = 2"
+unit = "m"
+castem_probe = "UXM2"

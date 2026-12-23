@@ -43,6 +43,8 @@ EXPECTED_FAILURES = {
     "oscillation (no nodal averaging, no B-bar)",
     "plas9": "the two-surface Drucker-Prager does not soften with K_L = K",
     "chaboche2": "no sub-stepping at the Gauss points: 1 % off with 10 s steps",
+    "thgdep1": "`coherence` computes the heat of every pass on the shape of the start "
+    "of the step: the temperature is one step late on the deformed square",
 }
 
 

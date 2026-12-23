@@ -1,0 +1,95 @@
+name = "tran2"
+calculation_type = "THERMAL TRANSIENT 2D AXISYMMETRIC"
+castem_element = "TRI6"
+source = "Exact solution (series of Bessel functions), computed for this case."
+dgibi = "tran2.dgibi"
+pyrucast = """`Coords.axisymmetric`, `mesh.triangulate_surface`, `mesh.to_quadratic`, \
+`model.heat_conduction`, `model.boundary_transfer`, `model.flux`, \
+`stepping.step_by_step` with `heat_scheme="linear"`, TRI6"""
+tolerance = 0.05
+tolerance_note = """
+criterion of the `.dgibi` file, which applies it to the highest temperature at t = 0.6
+only: relative gap ≤ 5 %. The same 5 % is applied here to the other quantities.
+"""
+
+topic = """
+A cylinder starts to be heated from inside in its lower part, and is cooled by its
+side.
+"""
+
+goal = """
+Find how the highest temperature, at the bottom of the axis, rises towards 1.3.
+"""
+
+model = """
+Radius 1, height 10, in axisymmetry. TRI6: 4 along the radius, 5 along the heated height
+(z < 4), 8 above; steps of 0.1 up to t = 1.3, implicit scheme (θ = 1).
+
+| Data | Value |
+|---|---|
+| k | 1 |
+| ρ·c | 1 |
+| initial temperature | 1 |
+| volume source Q, for z < 4 | 1 |
+| h, on the side r = 1 | 10 |
+| temperature of the medium | 1 |
+
+- Convection on the side r = 1.
+- T = 1 on the upper face z = 10.
+- The lower face z = 0 is insulated.
+"""
+
+notes = """
+**The reference of the file is not the exact solution.** The `.dgibi` file announces an
+analytical solution and compares the highest temperature at t = 0.6 with 1.253; the
+exact value is 1.2809. The 13 values it lists are, within 0.001, those given by the same
+steps of 0.1 and a θ-scheme with θ = 1.5, which lags behind the exact solution. Their
+limit, 1.3, is right: 1 + Q·R²/(4k) + Q·R/(2h). The references here are the exact
+values.
+
+The gap of both codes to the exact highest temperature, largest at t = 0.3 (1.9 %), comes
+from the time steps: the exact solution in space, with the implicit scheme and steps of
+0.1, gives 1.0857, 1.2680 and 1.2979 at t = 0.1, 0.6 and 1.3. With cells 4 times smaller
+and steps 20 and 40 times smaller, pyrucast tends to the exact values.
+
+The two codes have the same boundary lines and different free meshes inside. They differ
+by 1.2 % at F, at the top of the heated part, because Cast3M's `SOURCE` puts the source on
+the nodes of the heated part: the cells just above receive a part of it, as in
+[ther1](#ther1), and the total heat is 1.1 % too high. With the source given on a model
+of the heated part alone, Cast3M gives 1.13407 at F, and pyrucast 1.13383.
+"""
+
+[[quantity]]
+key = "T_max_0.1"
+label = "highest T, t = 0.1"
+unit = ""
+reference = 1.097748
+castem_probe = "MAXI (ETAB.'TEMPERATURES'. 1)"
+
+[[quantity]]
+key = "T_max_0.6"
+label = "highest T, t = 0.6"
+unit = ""
+reference = 1.280910
+castem_probe = "MAXI (ETAB.'TEMPERATURES'. 6)"
+
+[[quantity]]
+key = "T_max_1.3"
+label = "highest T, t = 1.3"
+unit = ""
+reference = 1.299275
+castem_probe = "MAXI (ETAB.'TEMPERATURES'. 13)"
+
+[[quantity]]
+key = "T_F_0.6"
+label = "T at F (0, 4), on the axis at the top of the heated part, t = 0.6"
+unit = ""
+reference = 1.140456
+castem_probe = "EXTR (ETAB.'TEMPERATURES'. 6) T PF"
+
+[[quantity]]
+key = "T_C_0.6"
+label = "T at C (1, 0), on the side at the bottom, t = 0.6"
+unit = ""
+reference = 1.047675
+castem_probe = "EXTR (ETAB.'TEMPERATURES'. 6) T PC"

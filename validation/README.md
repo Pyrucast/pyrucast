@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-142 cases: 80 computed by pyrucast, 62 not computable yet, 0 pending.
+144 cases: 82 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -174,11 +174,13 @@ python validation/make_document.py    # this document
 | Thermal analysis | [rayo-axi-3](#rayo-axi-3) | run, within tolerance | 1.18 %; Δ = 0.0091 | 6.0e-02 |
 | Thermal analysis | [exemple_parather](#exemple_parather) | run, within tolerance | 4.67 %; Δ = 2e-07 | 9.3e-07 |
 | Thermal analysis | [test_vari_props](#test_vari_props) | run, within tolerance | 4.67 %; Δ = 1.1e-13 | 7.2e-06 |
+| Thermal analysis | [tran2](#tran2) | run, within tolerance | 1.11 % | 1.2e-02 |
 | Thermo-mechanics | [thme1](#thme1) | run, within tolerance | 1.79 % | 2.5e-15 |
 | Thermo-mechanics | [thpl1](#thpl1) | gap | missing: rate-independent kinematic hardening | |
 | Thermo-mechanics | [thpl4](#thpl4) | run, within tolerance | 2.84 % | 2.3e-05 |
 | Thermo-mechanics | [thpl3](#thpl3) | run, within tolerance | 2.28 % | 4.1e-06 |
 | Thermo-mechanics | [thpl5](#thpl5) | run, within tolerance | 1.58 % | 1.2e-04 |
+| Thermo-mechanics | [thgdep1](#thgdep1) | run, OUTSIDE tolerance | Δ = 0.11 | 6.8e-02 |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
 | Magneto-static | [Ac3d93](#ac3d93) | gap | missing: magnetostatics | |
 
@@ -241,8 +243,10 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | Isotropic hardening given by a curve σ_y(p) of several segments: `plasticity_isotropic` only has the linear one, enough here because the file's curve has two points | [gdep5](#gdep5) | 1 |
 | Kirchhoff quadrangle shell (DKQ): 4 % stiffer than Cast3M's COQ4 on elas4, to look into (GitHub issue #26) | [elas4](#elas4) | 1 |
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 10 % of elastic stretch the forces differ by 13 to 16 % | [grot1](#grot1) | 1 |
+| Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 % | [thgdep1](#thgdep1) | 1 |
 | Logarithmic strain in a bar: `truss` in large displacements only has the Green–Lagrange strain, Cast3M's bar follows the logarithmic one | [snap](#snap) | 1 |
 | Recording the steps of `automatic` control: `data["results"]` only keeps the instants of `save_times`, which these steps do not fall on, so the path is collected by the hook `after_step` | [snap](#snap) | 1 |
+| `coherence` in large displacements: every pass computes the heat on the shape of the start of the step; the shape reached by the previous pass would make the temperature and the displacements of a step agree | [thgdep1](#thgdep1) | 1 |
 | `damage_tc`: no fracture energy nor characteristic length (Cast3M's GVAL and HLEN); A_t has to be worked out by hand | [damage_tc_3d](#damage_tc_3d) | 1 |
 | `damage_tc`: no permanent strain in compression, and one parameter for the compression curve where Cast3M's DAMAGE_TC fits two | [damage_tc_3d](#damage_tc_3d) | 1 |
 | `damage_tc`: pure hydrostatic pressure damages the material, where Cast3M's law keeps it sound (the equivalent stress takes an absolute value instead of the positive part) | [damage_tc_3d](#damage_tc_3d) | 1 |
@@ -15425,6 +15429,221 @@ if __name__ == "__main__":
 
 </details>
 
+### tran2
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | tran2 |
+| Calculation type | THERMAL TRANSIENT 2D AXISYMMETRIC |
+| Finite element type (Cast3M) | TRI6 |
+| pyrucast model | `Coords.axisymmetric`, `mesh.triangulate_surface`, `mesh.to_quadratic`, `model.heat_conduction`, `model.boundary_transfer`, `model.flux`, `stepping.step_by_step` with `heat_scheme="linear"`, TRI6 |
+| Reference | Exact solution (series of Bessel functions), computed for this case. |
+| Cast3M 2026 `.dgibi` file | `dgibi/tran2.dgibi` |
+| Folder | [`14_thermal/tran2/`](14_thermal/tran2/) |
+
+**Topic.** A cylinder starts to be heated from inside in its lower part, and is cooled by its
+side.
+
+**Goal.** Find how the highest temperature, at the bottom of the axis, rises towards 1.3.
+
+**Model description.**
+
+Radius 1, height 10, in axisymmetry. TRI6: 4 along the radius, 5 along the heated height
+(z < 4), 8 above; steps of 0.1 up to t = 1.3, implicit scheme (θ = 1).
+
+| Data | Value |
+|---|---|
+| k | 1 |
+| ρ·c | 1 |
+| initial temperature | 1 |
+| volume source Q, for z < 4 | 1 |
+| h, on the side r = 1 | 10 |
+| temperature of the medium | 1 |
+
+- Convection on the side r = 1.
+- T = 1 on the upper face z = 10.
+- The lower face z = 0 is insulated.
+
+**Notes.** **The reference of the file is not the exact solution.** The `.dgibi` file announces an
+analytical solution and compares the highest temperature at t = 0.6 with 1.253; the
+exact value is 1.2809. The 13 values it lists are, within 0.001, those given by the same
+steps of 0.1 and a θ-scheme with θ = 1.5, which lags behind the exact solution. Their
+limit, 1.3, is right: 1 + Q·R²/(4k) + Q·R/(2h). The references here are the exact
+values.
+
+The gap of both codes to the exact highest temperature, largest at t = 0.3 (1.9 %), comes
+from the time steps: the exact solution in space, with the implicit scheme and steps of
+0.1, gives 1.0857, 1.2680 and 1.2979 at t = 0.1, 0.6 and 1.3. With cells 4 times smaller
+and steps 20 and 40 times smaller, pyrucast tends to the exact values.
+
+The two codes have the same boundary lines and different free meshes inside. They differ
+by 1.2 % at F, at the top of the heated part, because Cast3M's `SOURCE` puts the source on
+the nodes of the heated part: the cells just above receive a part of it, as in
+[ther1](#ther1), and the total heat is 1.1 % too high. With the source given on a model
+of the heated part alone, Cast3M gives 1.13407 at F, and pyrucast 1.13383.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| highest T, t = 0.1 | 1.09775 | — | 1.0857 (-1.1 %) | 1.08559 | -1.11 % |
+| highest T, t = 0.6 | 1.28091 | — | 1.26796 (-1.01 %) | 1.26789 | -1.02 % |
+| highest T, t = 1.3 | 1.29927 | — | 1.29786 (-0.109 %) | 1.29785 | -0.11 % |
+| T at F (0, 4), on the axis at the top of the heated part, t = 0.6 | 1.14046 | — | 1.14746 (+0.614 %) | 1.13383 | -0.581 % |
+| T at C (1, 0), on the side at the bottom, t = 0.6 | 1.04767 | — | 1.04611 (-0.149 %) | 1.04611 | -0.149 % |
+
+Acceptance: criterion of the `.dgibi` file, which applies it to the highest temperature at t = 0.6
+only: relative gap ≤ 5 %. The same 5 % is applied here to the other quantities.
+
+pyrucast: the 5 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](14_thermal/tran2/T.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""tran2 — a cylinder heated in its lower part and cooled by its side, TRI6.
+
+Problem ("Valentin's problem"): a solid cylinder of radius 1 and height 10 is at
+T = 1 when a volume source Q = 1 starts in its lower part, z < 4. Its side
+exchanges heat with a medium at T = 1 (h = 10), its upper face is held at T = 1,
+its lower face is insulated; k = ρ·c = 1. Reference: the exact solution (a series
+of Bessel functions) for the highest temperature, reached at the bottom of the
+axis, at t = 0.1, 0.6 and 1.3, and for T on the axis at the top of the heated part
+and on the side at the bottom, at t = 0.6.
+
+Mesh and times: the boundary lines of the `.dgibi` file, in axisymmetry — 4 TRI6
+along the radius, 5 along the heated height and 8 above, the inside being a free
+mesh; steps of 0.1 up to 1.3, by the implicit scheme (θ = 1).
+
+Running::
+
+    python validation/14_thermal/tran2/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+RADIUS, HEIGHT, HEATED = 1.0, 10.0, 4.0
+K, RHO, C = 1.0, 1.0, 1.0
+H, T_EXT = 10.0, 1.0
+T_TOP = 1.0
+SOURCE = 1.0
+T_START = 1.0
+N_RADIUS, N_HEATED, N_ABOVE = 4, 5, 8
+TIMES = [i / 10 for i in range(14)]
+READ_AT = (0.1, 0.6, 1.3)
+
+# The highest temperature at the times 0.1, 0.2, ... 1.3: the exact solution, and
+# the values given in the `.dgibi` file.
+# fmt: off
+EXACT = [
+    1.097748, 1.172609, 1.220650, 1.250644, 1.269306, 1.280910, 1.288124,
+    1.292608, 1.295393, 1.297123, 1.298196, 1.298862, 1.299275,
+]
+DGIBI = [
+    1.076, 1.135, 1.179, 1.212, 1.236, 1.253, 1.266,
+    1.276, 1.282, 1.287, 1.290, 1.293, 1.295,
+]
+# fmt: on
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    # The corners, named as in the `.dgibi` file.
+    coords = pc.Coords.axisymmetric()
+    a = coords.add_node([0.0, HEIGHT])
+    b = coords.add_node([RADIUS, HEIGHT])
+    c = coords.add_node([RADIUS, 0.0])
+    d = coords.add_node([0.0, 0.0])
+    e = coords.add_node([RADIUS, HEATED])
+    f = coords.add_node([0.0, HEATED])
+    middle = pc.mesh.line(e, f, N_RADIUS)
+    heated_contour = pc.mesh.consolidate(
+        pc.mesh.line(d, c, N_RADIUS)
+        | pc.mesh.line(c, e, N_HEATED)
+        | middle
+        | pc.mesh.line(f, d, N_HEATED)
+    )
+    upper_contour = pc.mesh.consolidate(
+        pc.mesh.invert(middle)
+        | pc.mesh.line(e, b, N_ABOVE)
+        | pc.mesh.line(b, a, N_RADIUS)
+        | pc.mesh.line(a, f, N_ABOVE)
+    )
+    # Zone 0 is the heated part.
+    cylinder = pc.mesh.to_quadratic(
+        pc.mesh.triangulate_surface(heated_contour, "TRI3")
+        | pc.mesh.triangulate_surface(upper_contour, "TRI3")
+    )
+    side = pc.mesh.elements_on(
+        pc.mesh.border(cylinder),
+        pc.mesh.points_on_cylinder(cylinder, [0.0, 0.0], [0.0, HEIGHT], RADIUS),
+    )
+    top = pc.mesh.points_on_plane(cylinder, [0.0, HEIGHT], [0.0, 1.0])
+
+    fes = pc.FiniteElementSpace(cylinder)
+    conduction = pc.model.heat_conduction(fes)
+    held = pc.model.dirichlet(top, conduction, "T")
+    model = (
+        conduction
+        | held
+        | pc.model.boundary_transfer(pc.FiniteElementSpace(side), conduction, ["T"])
+        | pc.model.flux(fes[:1], conduction, "q")
+    )
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("k", K),
+            ("rho", RHO),
+            ("cp", C),
+            ("h_T", H),
+            ("a_ext_T", T_EXT),
+            ("phi_q", SOURCE),
+        ],
+    )
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": pc.NodeField(held.multiplier_mesh(), ["imposed"]) + T_TOP,
+        "initial": {"temperature": pc.NodeField(cylinder, ["T"]) + T_START},
+        "heat_scheme": "linear",
+    }
+    pc.stepping.step_by_step(data)
+    temperatures = [record["temperature"] for record in data["results"]]
+    highest = [field.max("T") for field in temperatures]
+
+    if out:
+        curves = pc.Evolution.empty()
+        for values in (highest[1:], EXACT, DGIBI):
+            curves = curves | pc.SubEvolution(list(zip(TIMES[1:], values, strict=True)))
+        curves.plot(
+            x_label="t",
+            y_label="highest T",
+            title="tran2 — zone 0: pyrucast; 1: exact; 2: values of the .dgibi file",
+            save=os.path.join(out, "T.svg"),
+        )
+    middle_time = temperatures[TIMES.index(0.6)]
+    return {
+        **{f"T_max_{t}": highest[TIMES.index(t)] for t in READ_AT},
+        "T_F_0.6": middle_time.value(f, "T"),
+        "T_C_0.6": middle_time.value(c, "T"),
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Thermo-mechanics
 
 ### thme1
@@ -16280,6 +16499,213 @@ def main(out: str | None = None) -> dict[str, float]:
         "szz_M": stress.value(m, "sigma_zz"),
         "srr_M": stress.value(m, "sigma_xx"),
     }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### thgdep1
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | thgdep1 |
+| Calculation type | THERMO-ELASTICITY 2D PLANE STRAIN, LARGE DISPLACEMENTS |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.heat_conduction`, `model.elasticity(fes, "plane_strain", strain_measure="hencky")`, `model.flux` and `node_field.external_forces`, `stepping.step_by_step` with `coherence` and `initial`, QUA4 |
+| Reference | None cited: the `.dgibi` file compares the temperature with the exact conduction through the square as deformed by the same computation. |
+| Cast3M 2026 `.dgibi` file | `dgibi/thgdep1.dgibi` |
+| Folder | [`15_thermo_mechanics/thgdep1/`](15_thermo_mechanics/thgdep1/) |
+
+**Topic.** A square is pulled and heated on its upper side. It stretches by about 5 %, and the heat
+crosses the square in its deformed shape: the mechanics changes the temperature. Each step
+is repeated until the temperature and the displacements agree. The computation is stopped
+at t = 1, then resumed up to t = 2.
+
+**Goal.** Check, at t = 1 and at t = 2, that the temperature of the upper side is the one of the
+conduction through the deformed square.
+
+**Model description.**
+
+Square of side 1 m in plane strain, 5 QUA4 along x and 3 along y; steady conduction.
+
+| Data | Value |
+|---|---|
+| E | 2e9 Pa |
+| ν | 0.25 |
+| α | 1e-6 /°C, no expansion at 0 °C |
+| k | 100 W/m/K |
+
+- Lower side y = 0: u_y = 0 and T = 0 °C. Left side x = 0: u_x = 0.
+- Upper side y = 1: a traction of 1e8 Pa along y and a flux of 300 W/m², both multiplied by
+  0 at t = 0, 0.5 at t = 1 and 1 at t = 2. They are turned into nodal forces and nodal heats
+  on the initial square, and keep these values while the side narrows.
+- One step up to t = 1, then a second computation of one step up to t = 2, started from the
+  state reached.
+- Expected temperature of the upper side: T = q/k·(1 + u_y)/(1 + u_x), where q is the flux at
+  this instant, u_y the displacement of the upper side and u_x that of the right side. The heat
+  crosses a height 1 + u_y and a width 1 + u_x.
+
+**Notes.** The `.dgibi` file gives no unit; SI units are assumed.
+
+**The temperature.** pyrucast computes the conduction on the shape the square has at the
+start of the step, and `coherence` does not change this: its second pass uses the same shape,
+finds the same temperature and stops. At t = 1 the temperature is thus that of the initial
+square, 1.5 °C, and at t = 2 that of the square of t = 1, 3·1.024295/0.992031 = 3.0976 °C.
+Cast3M uses the displacements of the previous pass and meets the criterion. The conduction on
+a given shape is right in pyrucast, and only the delay of one step makes the gap:
+
+| Computation with pyrucast | Gap at t = 1 (°C) | Gap at t = 2 (°C) |
+|---|---|---|
+| steps of the file | 4.9e-2 | 1.1e-1 |
+| 10 steps per unit of time | 5.1e-3 | 1.1e-2 |
+| 80 steps per unit of time | 6.4e-4 | 1.4e-3 |
+| steps of the file, each followed by a step at constant load | 7.1e-6 | 2.1e-5 |
+
+**The displacements.** They differ because Hooke's law does not read the same strain in the two
+codes. The deformation is uniform, so each choice has an exact answer (thermal expansion, about
+1e-6, left out):
+
+| Hooke's law on | u_y at t = 1 | u_y at t = 2 | T at t = 1 (°C) | T at t = 2 (°C) |
+|---|---|---|---|---|
+| Truesdell's rate (Cast3M's default in large displacements) | 0.023528 | 0.047234 | 1.5472 | 3.1904 |
+| the Hencky strain (`"hencky"`), used here | 0.024297 | 0.050473 | 1.5488 | 3.2036 |
+| the Green-Lagrange strain (`"green_lagrange"`) | 0.022661 | 0.043937 | 1.5458 | 3.1798 |
+
+Each code gives the displacements of its own law within 0.02 %. The formula reads the
+displacements of the same computation, so it holds whatever the law.
+
+**The second computation.** It starts from the displacements, the state of the law and the
+temperature of t = 1, given by `initial`. It gives exactly the same results as a single
+computation from t = 0 to t = 2.
+
+**Improvement points.**
+
+- `coherence` in large displacements: every pass computes the heat on the shape of the start of the step; the shape reached by the previous pass would make the temperature and the displacements of a step agree
+- Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 %
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| gap between T and the formula, t = 1 (°C) | 0 | — | 1.11052e-06 (Δ = 1.1e-06) | 0.0487854 | Δ = 0.049 |
+| gap between T and the formula, t = 2 (°C) | 0 | — | 4.59963e-06 (Δ = 4.6e-06) | 0.105992 | Δ = 0.11 |
+| T of the upper side, t = 1 (°C) | — | — | 1.54725 | 1.5 |  |
+| T of the upper side, t = 2 (°C) | — | — | 3.19041 | 3.09757 |  |
+| u_y of the upper side, t = 1 (m) | — | — | 0.0235326 | 0.0242954 |  |
+| u_y of the upper side, t = 2 (m) | — | — | 0.0472384 | 0.0504713 |  |
+| u_x of the right side, t = 1 (m) | — | — | -0.00772234 | -0.00796904 |  |
+| u_x of the right side, t = 2 (m) | — | — | -0.0152654 | -0.0162776 |  |
+
+Acceptance: criterion of the `.dgibi` file, gap ≤ 1e-4 °C at both instants. The file checks neither the
+temperatures nor the displacements one by one: they have no tolerance.
+
+pyrucast OUTSIDE tolerance: gap_1: |0.04878537033337316 - 0.0| > 0.0001
+
+pyrucast OUTSIDE tolerance: gap_2: |0.10599150269845481 - 0.0| > 0.0001
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""thgdep1 — heat through a square stretched by a pressure, large displacements, QUA4.
+
+Problem: a square of side 1, in plane strain, is pulled and heated on its upper side.
+Both loads are nodal, computed once on the initial square, and grow with time up to
+t = 2. The square stretches along y and narrows along x: the same heat crosses a
+longer and narrower part, so the upper side is hotter than on the initial square.
+Reference: the uniform conduction through the deformed square, whose upper side is at
+T = q/k·(1 + u_y)/(1 + u_x), with the displacements of the same computation.
+
+Compared: the gap between the computed temperature and this formula at t = 1 and
+t = 2, then the temperature and the displacements themselves.
+
+Mesh and times: the `.dgibi` file's — 5 x 3 QUA4, one step up to t = 1, then a second
+computation from t = 1 to t = 2, started from the state reached by the first.
+
+Running::
+
+    python validation/15_thermo_mechanics/thgdep1/run.py
+"""
+
+import pyrucast as pc
+
+SIDE, NX, NY = 1.0, 5, 3  # m, cells along x and y
+E, NU, ALPHA = 2e9, 0.25, 1e-6  # Pa, -, 1/K
+K = 100.0  # W/m/K
+TRACTION = 1e8  # Pa, on the upper side at t = 2
+FLUX = 300.0  # W/m², into the upper side at t = 2
+LOAD = [(0.0, 0.0), (1.0, 0.5), (2.0, 1.0)]  # (time, load factor)
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    origin = coords.add_node([0.0, 0.0])
+    bottom = pc.mesh.line(origin, coords.add_node([SIDE, 0.0]), NX)
+    square = pc.mesh.extrude(bottom, [0.0, SIDE], NY)
+    left = pc.mesh.points_on_line(square, [0.0, 0.0], [0.0, SIDE])
+    top = pc.mesh.elements_on(
+        pc.mesh.border(square),
+        pc.mesh.points_on_line(square, [0.0, SIDE], [SIDE, SIDE]),
+    )
+
+    fes = pc.FiniteElementSpace(square)
+    conduction = pc.model.heat_conduction(fes)
+    solid = pc.model.elasticity(fes, "plane_strain", strain_measure="hencky")
+    model = (
+        conduction
+        | solid
+        | pc.model.dirichlet(bottom, conduction, "T")
+        | pc.model.dirichlet(bottom, solid, "u_y")
+        | pc.model.dirichlet(left, solid, "u_x")
+    )
+    materials = pc.element_field.material_field(
+        model, [("k", K), ("E", E), ("nu", NU), ("alpha", ALPHA)]
+    )
+
+    # Nodal forces and heats of the initial square: they do not follow the side.
+    top_space = pc.FiniteElementSpace(top)
+    full = pc.NodeField.empty()
+    for target, dual, density in ((solid, "f_y", TRACTION), (conduction, "q", FLUX)):
+        load = pc.model.flux(top_space, target, dual)
+        values = pc.element_field.material_field(load, [(f"phi_{dual}", density)])
+        full = full | pc.node_field.external_forces(load, values)
+
+    first = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": materials,
+        "loads": pc.Evolution([(t, full * a) for t, a in LOAD], abscissa_type="t"),
+        "coherence": True,
+    }
+    pc.stepping.step_by_step(first)
+    reached = first["results"][-1]
+    second = first | {
+        "times": [1.0, 2.0],
+        "initial": {
+            name: reached[name] for name in ("displacement", "behaviour", "temperature")
+        },
+    }
+    pc.stepping.step_by_step(second)
+
+    values = {}
+    for i, record in enumerate((reached, second["results"][-1]), start=1):
+        t, factor = LOAD[i]
+        assert record["time"] == t
+        u_x = record["displacement"].min("u_x")
+        u_y = record["displacement"].max("u_y")
+        temperature = record["temperature"].max("T")
+        expected = factor * FLUX / K * (1.0 + u_y) / (1.0 + u_x)
+        values[f"gap_{i}"] = abs(temperature - expected)
+        values[f"T_{i}"] = temperature
+        values[f"uy_{i}"] = u_y
+        values[f"ux_{i}"] = u_x
+    return values
 
 
 if __name__ == "__main__":
