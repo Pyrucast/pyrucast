@@ -36,7 +36,7 @@ use crate::containers::matrix::Symmetry;
 use crate::containers::matrix::{DofOrdering, SubMatrix};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::named::Named;
 use serde::{Deserialize, Serialize};
 
@@ -1849,7 +1849,10 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
         let out_components = self.behavior_output_components();
         // One resolution per zone, against the fields actually handed over —
         // which is also where a hand-built field is refused.
-        let lay = self.zone_layout(&start.read(), &end.read(), &material.read())?;
+        let lay = {
+            let guards = ReadGuards::read([start, end, material]);
+            self.zone_layout(&guards[0], &guards[1], &guards[2])?
+        };
         kernel::element_pointwise(
             fespace,
             end,

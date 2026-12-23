@@ -62,7 +62,7 @@ use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeFieldView, SubNodeField};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuard};
+use crate::handle::{Handle, ReadGuard, ReadGuards};
 use crate::ops::coloring;
 use crate::parallel::*;
 use nalgebra::Matrix3;
@@ -1571,9 +1571,7 @@ pub fn element_pointwise(
     let sm = submesh.read();
     let coords_h = sm.coords();
     let coords = coords_h.read();
-    let fin = input.read();
-    let prev_guard = prev.read();
-    let mat_guard = material.read();
+    let guards = ReadGuards::read([input, prev, material]);
 
     let zone = ZoneTables::of(&fe)?;
     let n_gauss = zone.n_gauss;
@@ -1606,9 +1604,9 @@ pub fn element_pointwise(
         }
         Ok((f.values(), f.component_count()))
     }
-    let (in_vals, in_stride) = rows(&fin, "deformation", n_cells, n_gauss)?;
-    let (prev_vals, prev_stride) = rows(&prev_guard, "previous state", n_cells, n_gauss)?;
-    let (mat_vals, mat_stride) = rows(&mat_guard, "material", n_cells, n_gauss)?;
+    let (in_vals, in_stride) = rows(&guards[0], "deformation", n_cells, n_gauss)?;
+    let (prev_vals, prev_stride) = rows(&guards[1], "previous state", n_cells, n_gauss)?;
+    let (mat_vals, mat_stride) = rows(&guards[2], "material", n_cells, n_gauss)?;
 
     // The row of `(cell, g)`: contiguous, so a start offset and a stride. A
     // stride of zero (an absent input) lands on the empty range of an empty

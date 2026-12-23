@@ -439,13 +439,12 @@ pub(crate) fn node_field_points(
     use crate::containers::node_field::{first_rows, SubNodeField};
     let mut held: Vec<(crate::atoms::NodeId, f64)> = Vec::new();
     {
-        let guards: Vec<crate::handle::ReadGuard<SubNodeField>> =
-            field.iter().map(|h| h.read()).collect();
+        let guards = crate::handle::ReadGuards::read(field.iter());
         // Only the zones holding the component: a node none of them holds is
         // skipped, one several hold is drawn once, with its first zone's value.
         let zones: Vec<(&SubNodeField, usize)> = guards
             .iter()
-            .filter_map(|g| Some((&**g, g.component_index(component)?)))
+            .filter_map(|g| Some((g, g.component_index(component)?)))
             .collect();
         let only: Vec<&SubNodeField> = zones.iter().map(|&(z, _)| z).collect();
         first_rows(&only, |z, rows| {

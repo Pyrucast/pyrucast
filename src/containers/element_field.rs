@@ -1200,7 +1200,7 @@ impl ElementFieldView {
         &self,
         submesh: &Handle<crate::containers::mesh::SubMesh>,
     ) -> Option<&SubElementField> {
-        for z in &self.zones {
+        for z in self.zones.iter() {
             let sm = z.support().read().submesh();
             if sm.same_object(submesh) {
                 return Some(z);

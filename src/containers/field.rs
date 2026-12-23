@@ -43,10 +43,9 @@ use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuard};
+use crate::handle::{Handle, ReadGuard, ReadGuards};
 use crate::parallel::*;
 use std::any::Any;
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Validate a component-name list: non-empty, no duplicate names.
@@ -183,7 +182,7 @@ impl<const N: usize> IntoComponentNames for [&str; N] {
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub struct FieldView<S: Any + Send + Sync> {
-    pub(crate) zones: Vec<ReadGuard<S>>,
+    pub(crate) zones: ReadGuards<S>,
     components: Vec<String>,
 }
 
@@ -1521,8 +1520,8 @@ where
     /// Errors if no sub defines the component; a defining sub with an empty
     /// support contributes `0.0`. Thread-count-dependent to the last ULP.
     fn sum(&self, component: &str) -> Result<f64> {
-        let guards: Vec<ReadGuard<Self::Sub>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&Self::Sub> = guards.iter().map(|g| &**g).collect();
+        let guards = ReadGuards::read(self.iter());
+        let zones: Vec<&Self::Sub> = guards.iter().collect();
         if !zones.iter().any(|z| z.component_index(component).is_some()) {
             return Err(PyrucastError::Message(format!(
                 "sum: no sub-field defines component {}",
@@ -1550,8 +1549,8 @@ where
     /// is ignored —, `None` takes every component; a field carrying none of
     /// them gives `0`. Thread-count-dependent to the last ULP.
     fn xtx(&self, components: Option<&[&str]>) -> f64 {
-        let guards: Vec<ReadGuard<Self::Sub>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&Self::Sub> = guards.iter().map(|g| &**g).collect();
+        let guards = ReadGuards::read(self.iter());
+        let zones: Vec<&Self::Sub> = guards.iter().collect();
         match zones[..] {
             [] => 0.0,
             [zone] => SubField::xtx(zone, components),
@@ -1633,8 +1632,8 @@ where
         if order == 2 {
             return self.xtx(components).sqrt();
         }
-        let guards: Vec<ReadGuard<Self::Sub>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&Self::Sub> = guards.iter().map(|g| &**g).collect();
+        let guards = ReadGuards::read(self.iter());
+        let zones: Vec<&Self::Sub> = guards.iter().collect();
         // Read once per column of each zone, never per row.
         let counts = |z: usize, c: usize| {
             components.is_none_or(|names| names.contains(&zones[z].components()[c].as_str()))
@@ -1664,7 +1663,7 @@ where
     fn view(&self) -> FieldView<Self::Sub> {
         FieldView {
             components: self.components(),
-            zones: self.iter().map(|h| h.read()).collect(),
+            zones: ReadGuards::read(self.iter()),
         }
     }
 
@@ -1838,8 +1837,9 @@ where
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> f64 {
-        let guards = ZoneGuards::read(self.items(), other.items());
-        let (zones, rights) = (guards.zones(self.items()), guards.zones(other.items()));
+        let guards = ReadGuards::read(self.iter().chain(other.iter()));
+        let both: Vec<&Self::Sub> = guards.iter().collect();
+        let (zones, rights) = both.split_at(self.len());
         // For each column of each zone, the right columns it multiplies on the
         // same support — (right zone, its column): its namesake for `pairs`
         // `None`, otherwise the right component of each pair naming it.
@@ -1879,7 +1879,7 @@ where
                 .fold(0.0, |acc, v| acc + v);
         }
         sum_once(
-            &zones,
+            zones,
             |z, c| !links[z][c].is_empty(),
             |z, cols| {
                 // Per counted column, each right column it multiplies: its
@@ -1910,9 +1910,10 @@ where
     where
         Self: Sized,
     {
-        let guards = ZoneGuards::read(self.items(), other.items());
-        let (zones, rights) = (guards.zones(self.items()), guards.zones(other.items()));
-        let pairs = partners(&zones, &rights);
+        let guards = ReadGuards::read(self.iter().chain(other.iter()));
+        let both: Vec<&Self::Sub> = guards.iter().collect();
+        let (zones, rights) = both.split_at(self.len());
+        let pairs = partners(zones, rights);
         let mut out = Self::default();
         // Per output zone, the components its product sums.
         let mut summed: Vec<Vec<String>> = Vec::new();
@@ -2664,26 +2665,6 @@ enum Taken {
     Right,
 }
 
-/// The zones of two fields, read in place for a whole operation: one guard per
-/// distinct zone, whichever side holds it and however many times. A second
-/// guard on one zone could deadlock against a writer waiting between the two.
-/// Guards are taken in one global order, the address of the zone, so `u + v`
-/// and `v + u` on two threads cannot block each other either.
-struct ZoneGuards<S>(BTreeMap<usize, ReadGuard<S>>);
-
-impl<S> ZoneGuards<S> {
-    fn read(left: &[Handle<S>], right: &[Handle<S>]) -> Self {
-        let distinct: BTreeMap<usize, &Handle<S>> =
-            left.iter().chain(right).map(|h| (h.id(), h)).collect();
-        Self(distinct.into_iter().map(|(id, h)| (id, h.read())).collect())
-    }
-
-    /// The zones behind `handles`, one of the two sides given to `read`.
-    fn zones(&self, handles: &[Handle<S>]) -> Vec<&S> {
-        handles.iter().map(|h| &*self.0[&h.id()]).collect()
-    }
-}
-
 /// `left op right`, paired per (support, component) — the body of
 /// [`Field::merge_field`] and [`Field::merge_subfield`]. Returns the result and
 /// the components obtained differently from one zone to the next (see
@@ -2697,9 +2678,10 @@ where
     A: Aggregate,
     A::Sub: SubField + Clone,
 {
-    let guards = ZoneGuards::read(left.items(), right);
-    let (lefts, rights) = (guards.zones(left.items()), guards.zones(right));
-    let pairs = partners(&lefts, &rights);
+    let guards = ReadGuards::read(left.iter().chain(right));
+    let both: Vec<&A::Sub> = guards.iter().collect();
+    let (lefts, rights) = both.split_at(left.len());
+    let pairs = partners(lefts, rights);
     let mut used: Vec<Vec<bool>> = rights
         .iter()
         .map(|r| vec![false; r.component_count()])
@@ -2750,7 +2732,7 @@ where
         let zone = if cols.iter().all(|c| matches!(c, Source::Left(_))) {
             (**l).clone()
         } else {
-            combine_columns(*l, &rights, components, &cols, op)?
+            combine_columns(*l, rights, components, &cols, op)?
         };
         out.add_sub(Handle::new(zone))?;
     }
@@ -2867,8 +2849,8 @@ where
     if field.len() < 2 {
         return Ok(());
     }
-    let guards: Vec<ReadGuard<A::Sub>> = field.iter().map(|h| h.read()).collect();
-    let zones: Vec<&A::Sub> = guards.iter().map(|g| &**g).collect();
+    let guards = ReadGuards::read(field.iter());
+    let zones: Vec<&A::Sub> = guards.iter().collect();
     let checked = |z: usize, c: usize| components.contains(&zones[z].components()[c]);
     const UNSEEN: u32 = u32::MAX;
     for group in column_groups(&zones, checked) {
@@ -3839,32 +3821,81 @@ mod tests {
         assert!(ef.merge_subfield(&sub, |a, b| a + b).is_err());
     }
 
+    /// Run each operation in a loop on a thread of its own while one writer per
+    /// zone keeps writing: fails when they have not all returned in a minute.
+    fn finish_among_writers(zones: Vec<Handle<SubElementField>>, ops: Vec<Box<dyn Fn() + Send>>) {
+        let (done, finished) = std::sync::mpsc::channel();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        for zone in zones {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    zone.write().set_uniform("k", 1.0).unwrap();
+                }
+            });
+        }
+        let count = ops.len();
+        for op in ops {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                for _ in 0..2_000 {
+                    op();
+                }
+                done.send(()).unwrap();
+            });
+        }
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let all = (0..count).all(|_| {
+            let left = limit.saturating_duration_since(std::time::Instant::now());
+            finished.recv_timeout(left).is_ok()
+        });
+        stop.store(true, Ordering::Relaxed);
+        assert!(all, "the operations wait for one another forever");
+    }
+
     #[test]
     fn a_field_combined_with_itself_survives_a_waiting_writer() {
         // A zone read twice by one operation deadlocks as soon as a writer
         // queues between the two reads.
         let ef = make_two_zone_element_field();
         let zone = ef.get(0).unwrap();
-        let (done, finished) = std::sync::mpsc::channel();
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let (writer_zone, writer_stop) = (zone.clone(), stop.clone());
-        std::thread::spawn(move || {
-            while !writer_stop.load(Ordering::Relaxed) {
-                writer_zone.write().set_uniform("k", 1.0).unwrap();
-            }
-        });
-        std::thread::spawn(move || {
-            for _ in 0..2_000 {
+        let op = {
+            let zone = zone.clone();
+            move || {
                 ef.merge_field(&ef, |a, b| a + b).unwrap();
                 ef.merge_subfield(&zone, |a, b| a + b).unwrap();
                 ef.dot_field(&ef, None);
                 ef.pscal_field(&ef).unwrap();
             }
-            done.send(()).unwrap();
-        });
-        let outcome = finished.recv_timeout(std::time::Duration::from_secs(60));
-        stop.store(true, Ordering::Relaxed);
-        outcome.expect("an operation of a field with itself never returned");
+        };
+        finish_among_writers(vec![zone], vec![Box::new(op)]);
+    }
+
+    #[test]
+    fn reads_of_a_field_and_of_two_fields_lock_the_zones_in_one_order() {
+        // The zones by decreasing address: a reader following the order of the
+        // field and one following the addresses would each hold the zone the
+        // other wants, with a writer waiting on both.
+        let mut ef = make_two_zone_element_field();
+        if ef.get(0).unwrap().id() < ef.get(1).unwrap().id() {
+            ef = ef.subset([1, 0]).unwrap();
+        }
+        let zones = vec![ef.get(0).unwrap(), ef.get(1).unwrap()];
+        let (one, view, two) = (ef.subset([0, 1]).unwrap(), ef.subset([0, 1]).unwrap(), ef);
+        finish_among_writers(
+            zones,
+            vec![
+                Box::new(move || {
+                    one.xtx(None);
+                }),
+                Box::new(move || {
+                    view.view();
+                }),
+                Box::new(move || {
+                    two.dot_field(&two, None);
+                }),
+            ],
+        );
     }
 
     // ─── Arithmetic operator sugar (`+ - * /`) ───────────────────────────────

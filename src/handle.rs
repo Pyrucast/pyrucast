@@ -41,7 +41,7 @@
 //! (`'static`): they can be returned from functions and stored in structs, so
 //! operators read the data **in place** instead of copying it out.
 //!
-//! Two usage rules apply, and the compiler checks neither:
+//! Three usage rules apply, and the compiler checks neither:
 //!
 //! - **Do not take a second guard on an object the same thread already holds,
 //!   even for reading.** The lock is not reentrant, and it is task-fair: a
@@ -49,6 +49,10 @@
 //!   wait for it, while it waits for the first reader — forever.
 //! - **Nest locks in one order**: a `SubMesh` before its `Coords`, never the
 //!   reverse.
+//! - **Hold several zones of fields through one `ReadGuards`**, whether they
+//!   belong to one field or to several. It locks them by increasing address:
+//!   two threads that each held the zone the other wants next, with a writer
+//!   waiting on both, would wait forever.
 //!
 //! Apart from that, distinct objects are independent.
 //!
@@ -108,6 +112,52 @@ use std::sync::Arc;
 /// assert_eq!(lu.dim(), dim);
 /// ```
 pub type ReadGuard<T> = ArcRwLockReadGuard<RawRwLock, T>;
+
+/// Read guards on several objects at once, indexed by the position of their
+/// handle in the list given to [`ReadGuards::read`].
+///
+/// Each distinct object is locked once, however many times the list names it,
+/// and the locks are taken by increasing address: every thread takes them in
+/// the same order, whatever the order of its list.
+pub(crate) struct ReadGuards<T> {
+    /// One guard per distinct object, by increasing address.
+    guards: Vec<ReadGuard<T>>,
+    /// Per handle of the list, the rank of its object in `guards`.
+    ranks: Vec<usize>,
+}
+
+impl<T> ReadGuards<T> {
+    pub(crate) fn read<'a>(handles: impl IntoIterator<Item = &'a Handle<T>>) -> Self
+    where
+        T: 'a,
+    {
+        let handles: Vec<&Handle<T>> = handles.into_iter().collect();
+        let mut distinct = handles.clone();
+        distinct.sort_unstable_by_key(|h| h.id());
+        distinct.dedup_by_key(|h| h.id());
+        let ranks = handles
+            .iter()
+            .map(|h| distinct.partition_point(|d| d.id() < h.id()))
+            .collect();
+        Self {
+            guards: distinct.into_iter().map(Handle::read).collect(),
+            ranks,
+        }
+    }
+
+    /// The objects, in the order of the list.
+    pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator {
+        self.ranks.iter().map(|&k| &*self.guards[k])
+    }
+}
+
+impl<T> std::ops::Index<usize> for ReadGuards<T> {
+    type Output = T;
+
+    fn index(&self, i: usize) -> &T {
+        &self.guards[self.ranks[i]]
+    }
+}
 
 /// Exclusive (write) access to an object, returned by [`Handle::write`].
 ///
