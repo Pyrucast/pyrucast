@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-134 cases: 72 computed by pyrucast, 62 not computable yet, 0 pending.
+137 cases: 75 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -74,8 +74,10 @@ python validation/make_document.py    # this document
 | Elasticity | [q4ri_bcn](#q4ri_bcn) | run, within tolerance | 6e-13 %; Δ = 4.6e-11 | 1.7e-15 |
 | Elasticity | [test_pres_cham](#test_pres_cham) | run, within tolerance | 3.41e-14 %; Δ = 0 | 2.4e-15 |
 | Elasticity | [relamili](#relamili) | run, within tolerance | 8.49e-14 %; Δ = 1.1e-15 | 1.9e-15 |
+| Elasticity | [gdep2ma](#gdep2ma) | run, within tolerance | 9.22e-11 %; Δ = 1.6e-08 | 6.4e-11 |
 | Buckling | [flam1](#flam1) | gap | missing: axisymmetric shell element (COQ2) | |
 | Buckling | [four1](#four1) | gap | missing: Fourier harmonic analysis; axisymmetric shell element (COQ2) | |
+| Buckling | [snap](#snap) | run, within tolerance | 0.463 % | 9.8e-03 |
 | Plasticity | [plas1](#plas1) | run, within tolerance | 1.03 % | 4.7e-10 |
 | Plasticity | [plas2](#plas2) | run, within tolerance | 3.16 % | 9.7e-16 |
 | Plasticity | [plas4](#plas4) | run, within tolerance | 0.402 % | 2.0e-15 |
@@ -92,6 +94,7 @@ python validation/make_document.py    # this document
 | Plasticity | [cube](#cube) | run, within tolerance | 0.402 % | 2.0e-15 |
 | Plasticity | [grot1](#grot1) | run, OUTSIDE tolerance | 13.2 %; Δ = 3e-11 | 1.3e-01 |
 | Plasticity | [gdep5](#gdep5) | run, within tolerance | 0.133 %; Δ = 0.0014 | 5.5e-03 |
+| Plasticity | [plas_incomp](#plas_incomp) | run, within tolerance | 0.00158 %; Δ = 6.9e-08 | 3.3e-02 |
 | Behaviour laws | [norton_cis1](#norton_cis1) | gap | missing: Norton creep with a time-hardening exponent (Cast3M AF3) | |
 | Behaviour laws | [chaboche2](#chaboche2) | run, OUTSIDE tolerance | 1.07 % | 1.1e-02 |
 | Behaviour laws | [ohno2](#ohno2) | gap | missing: Ohno viscoplastic law | |
@@ -233,6 +236,8 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | Isotropic hardening given by a curve σ_y(p) of several segments: `plasticity_isotropic` only has the linear one, enough here because the file's curve has two points | [gdep5](#gdep5) | 1 |
 | Kirchhoff quadrangle shell (DKQ): 4 % stiffer than Cast3M's COQ4 on elas4, to look into (GitHub issue #26) | [elas4](#elas4) | 1 |
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 10 % of elastic stretch the forces differ by 13 to 16 % | [grot1](#grot1) | 1 |
+| Logarithmic strain in a bar: `truss` in large displacements only has the Green–Lagrange strain, Cast3M's bar follows the logarithmic one | [snap](#snap) | 1 |
+| Recording the steps of `automatic` control: `data["results"]` only keeps the instants of `save_times`, which these steps do not fall on, so the path is collected by the hook `after_step` | [snap](#snap) | 1 |
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
 | an ellipse, or the projection of a line onto a plane (Cast3M `PROJ`) | [elas8](#elas8) | 1 |
 | an integration rule of its own for the mass, richer in axisymmetry (issue #28) | [vibr2](#vibr2) | 1 |
@@ -5224,6 +5229,182 @@ if __name__ == "__main__":
 
 </details>
 
+### gdep2ma
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | gdep2ma |
+| Calculation type | MECHANICS ELASTICITY 3D, LARGE ROTATIONS |
+| Finite element type (Cast3M) | PRI6 |
+| pyrucast model | `model.elasticity(fes, "full_3d", strain_measure="green_lagrange")`, PENTA6, `stepping.step_by_step`, `element_field.stress_measure` |
+| Reference | exact solution, a rigid rotation; no source cited in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/gdep2ma.dgibi` |
+| Folder | [`01_elasticity/gdep2ma/`](01_elasticity/gdep2ma/) |
+
+**Topic.** A door, meshed with solid elements, is turned about its hinge by 45° in two steps.
+
+**Goal.** Check that a large rotation creates no stress, and that the whole door follows it.
+
+**Model description.**
+
+Door of width 4 along x, height 10 along y, thickness 1 along z. The face z = 0 is made of
+2 × 4 rectangles, each cut into two TRI3, and gives one layer of 16 PRI6.
+
+| Data | Value |
+|---|---|
+| E | 10 000 |
+| ν | 0.3 |
+
+- Hinge, the edge y = z = 0: u_y = u_z = 0, and u_x = 0 at (0, 0, 0).
+- Opposite edge, y = 10 and z = 0: u_y = 10 (cos θ − 1), u_z = 10 sin θ, with θ = 11.25° × t.
+- Times 0, 2 and 4: two steps of 22.5°. Precision of the equilibrium: 1e-8.
+
+Every other node is free. The rotation of the whole door satisfies all these conditions
+without any strain: it is the solution. It takes the free corner (0, 10, 1) to
+y = 10 cos θ − sin θ, z = 10 sin θ + cos θ.
+
+**Notes.** The `.dgibi` file gives no unit; none is written here.
+
+The file gives the displacements up to t = 10, that is 112.5°, but computes only up to t = 4;
+the case stops there too.
+
+The file also blocks the rotations RY and RZ of the face z = 0. Solid elements have no
+rotation, so this changes nothing, and it is left out here.
+
+The file checks the largest signed stress, which does not see a compression: the largest
+absolute value is checked here, with the same criterion.
+
+The precision matters here. With its default, 1e-4, pyrucast stops the iterations of the
+second step too early: the largest stress is 0.22, above the criterion, and the error on the
+corner reaches 1.7e-4. In large displacements, the force to which the residual is compared
+includes the forces that the linear stiffness gives for the displacement already reached. A
+rotation makes these forces large, although the door carries none: at the second step the
+comparison force is 20 times that of the first one. The case takes the precision of the
+file, 1e-8.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest stress component, in absolute value, t = 4 | 0 | — | 9.02722e-07 (Δ = 9e-07) | 1.59317e-08 | Δ = 1.6e-08 |
+| u_y at the free corner (0, 10, 1), t = 4 | -3.63604 | — | -3.63604 (-6.27e-09 %) | -3.63604 | +9.22e-11 % |
+| u_z at the free corner (0, 10, 1), t = 4 | 6.77817 | — | 6.77817 (-4.02e-09 %) | 6.77817 | +5.38e-11 % |
+
+Acceptance: criterion of the `.dgibi` file on the largest stress, < 1e-2. The file checks nothing else. For the corner, 1e-5 is chosen: 1e-2 divided by E = 10 000 is a strain of 1e-6, which over the height of 10 makes a displacement of 1e-5.
+
+pyrucast: the 3 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![door](01_elasticity/gdep2ma/door.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""gdep2ma — a door turned about its hinge, in large rotations.
+
+Problem: a door of width 4, height 10 and thickness 1, elastic (E = 10 000,
+ν = 0.3), lies in the plane z = 0. Its hinge, the edge y = z = 0, is held; the
+displacements imposed on the opposite edge, y = 10 and z = 0, are those of a
+rotation about the hinge, 45° in two equal steps.
+Reference: the whole door follows the rotation, so there is no stress, and the
+free corner (0, 10, 1) goes where the rotation takes it.
+
+The law reads the Green-Lagrange strain, which a rotation leaves at zero.
+
+Mesh: the `.dgibi` file's — 2 × 4 rectangles cut into TRI3, extruded into one
+layer of PENTA6.
+
+Running::
+
+    python validation/01_elasticity/gdep2ma/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+E, NU = 10_000.0, 0.3
+WIDTH, HEIGHT, THICKNESS = 4.0, 10.0, 1.0
+ANGLE = math.radians(11.25)  # rotation per unit time
+TIMES = [0.0, 2.0, 4.0]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    pa = coords.add_node([0.0, 0.0, 0.0])
+    pb = coords.add_node([WIDTH, 0.0, 0.0])
+    hinge = pc.mesh.line(pa, pb, 2)
+    face = pc.mesh.extrude(hinge, [0.0, HEIGHT, 0.0], 4, element_type="TRI3")
+    door = pc.mesh.extrude(face, [0.0, 0.0, THICKNESS], 1)
+    edge = pc.mesh.points_on_line(door, [0.0, HEIGHT, 0.0], [WIDTH, HEIGHT, 0.0])
+    corner = door.nearest_node([0.0, HEIGHT, THICKNESS])
+
+    fes = pc.FiniteElementSpace(door)
+    law = pc.model.elasticity(fes, "full_3d", strain_measure="green_lagrange")
+    turn_y = pc.model.dirichlet(edge, law, "u_y")
+    turn_z = pc.model.dirichlet(edge, law, "u_z")
+    model = (
+        law
+        | turn_y
+        | turn_z
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([pa]), law, "u_x")
+        | pc.model.dirichlet(hinge, law, "u_y")
+        | pc.model.dirichlet(hinge, law, "u_z")
+    )
+    materials = pc.element_field.material_field(model, [("E", E), ("nu", NU)])
+
+    # The rotation of the edge, given at every unit of time as in the `.dgibi` file.
+    unit_y = pc.NodeField(turn_y.multiplier_mesh(), ["imposed"]) + 1.0
+    unit_z = pc.NodeField(turn_z.multiplier_mesh(), ["imposed"]) + 1.0
+    rotation = []
+    for i in range(11):
+        u_y = HEIGHT * (math.cos(i * ANGLE) - 1.0)
+        u_z = HEIGHT * math.sin(i * ANGLE)
+        rotation.append((float(i), (unit_y * u_y) | (unit_z * u_z)))
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": pc.Evolution(rotation, abscissa_type="t"),
+        "precision": 1e-8,
+    }
+    pc.stepping.step_by_step(data)
+
+    last = data["results"][-1]
+    displacement = last["displacement"]
+    gradient = pc.element_field.deformation(displacement, fes, "gradient")
+    stress = pc.element_field.stress_measure(last["behaviour"], gradient, "cauchy")
+
+    if out:
+        # The copy has its own nodes, which the displacement does not move.
+        closed = pc.mesh.copy(door)
+        turned = coords.add_config("turned")
+        pc.coords.displace_from(displacement, coords.active, turned)
+        with coords.in_config(turned):
+            (closed | door).plot(
+                view=(45.0, 20.0, 1.0),
+                title="gdep2ma — the door at t = 0 and turned by 45° at t = 4",
+                save=os.path.join(out, "door.svg"),
+            )
+    return {
+        "stress_abs": stress.abs().max(),
+        "uy_corner": displacement.value(corner, "u_y"),
+        "uz_corner": displacement.value(corner, "u_z"),
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Buckling
 
 ### flam1
@@ -5320,6 +5501,193 @@ and length 100 mm, 4 COQ2 elements, thickness 1 mm.
 | multiplier λ_2, follower pressure | 5e-06 | — | 5e-06 (-1.29e-05 %) | not available |  |
 
 Acceptance: criterion of the `.dgibi` file, largest relative gap of the two multipliers < 2e-5 %.
+
+### snap
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | snap |
+| Calculation type | MECHANICS SNAP-THROUGH 2D, LARGE DISPLACEMENTS |
+| Finite element type (Cast3M) | BARR |
+| pyrucast model | `model.truss(fes, strain_measure="green_lagrange")`, SEG2, `stepping.step_by_step` with `automatic` and the hook `automatic_measure` |
+| Reference | closed form of the path of one bar; no source cited in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/snap.dgibi` |
+| Folder | [`02_buckling/snap/`](02_buckling/snap/) |
+
+**Topic.** Two bars leaning on each other form a shallow truss, pushed down at its top. The force it
+carries rises to a limit, falls, changes sign, reaches an opposite limit, then rises again: the
+top has gone to the other side.
+
+**Goal.** Follow the whole path past its two limit points, and find the force at these points.
+
+**Model description.**
+
+By symmetry, one bar from P1 (0, 1) to P2 (10, 0), one BARR element, in large displacements.
+
+| Data | Value |
+|---|---|
+| E | 2.1e11 Pa |
+| section A | 0.05 m² |
+
+- u_x = 0 at P1; u_x = u_y = 0 at P2.
+- Load: F_y = −1.25e6 t (N) at P1, from t = 0 to t = 2.
+- Automatic control: P1 goes down by 0.075 m at each step, and the time, hence the force, is
+  found from it. The path takes 30 steps, the last one cut to end at t = 2.
+- The reaction is the vertical one at P2, positive upwards.
+
+**Notes.** Both codes take an axial force E A ε in the bar, but not with the same strain ε. With l and L the
+current and initial lengths, y the height of P1, h = 1 its initial height and w = h − y its
+descent:
+
+| | strain | force carried | limit points | force at w = 0.3 | w at t = 2 |
+|---|---|---|---|---|---|
+| pyrucast | Green–Lagrange, (l² − L²) / 2L² | E A (h² − y²) y / 2L³ | ±1.99079 MN | 1.84648 MN | 2.18635 m |
+| Cast3M | logarithmic, ln(l / L) | E A ln(L / l) y / l | ±2.00403 MN | 1.85585 MN | 2.18696 m |
+
+The references other than −2 MN are those of the first line. Each code is on its own curve: every
+step of pyrucast to 1e-9 MN, except the last, within the precision of the iterations; every step of
+Cast3M to 3e-5 MN. Cast3M adds up the strain of each step, measured on the bar at mid-step, a sum
+that tends to the logarithm. The strain stays below 0.5 %, so the two curves are at most
+0.015 MN apart, 0.7 % of the limit force.
+
+The largest and smallest reactions are read at the steps, not at the limit points themselves: the
+step nearest to the first limit point is at w = 0.45 (0.3 % below it), the step nearest to the
+second at w = 1.575 (0.003 % from it).
+
+**Improvement points.**
+
+- Logarithmic strain in a bar: `truss` in large displacements only has the Green–Lagrange strain, Cast3M's bar follows the logarithmic one
+- Recording the steps of `automatic` control: `data["results"]` only keeps the instants of `save_times`, which these steps do not fall on, so the path is collected by the hook `after_step`
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| smallest reaction on the path (lower limit point) (MN) | -2 | — | -2.00405 (-0.202 %) | -1.99074 | +0.463 % |
+| largest reaction before the bars lie flat (upper limit point) (MN) | 1.99079 | — | 1.99802 (+0.363 %) | 1.98419 | -0.331 % |
+| reaction when P1 has gone down by 0.3 m (MN) | 1.84648 | — | 1.85588 (+0.509 %) | 1.84648 | -2.3e-08 % |
+| reaction when P1 has gone down by 0.9 m (MN) | 0.51205 | — | 0.517124 (+0.991 %) | 0.51205 | -3.45e-08 % |
+| reaction when P1 has gone down by 1.2 m (MN) | -0.993067 | — | -1.00261 (-0.961 %) | -0.993067 | +4.67e-08 % |
+| reaction when P1 has gone down by 1.8 m (MN) | -1.4896 | — | -1.49495 (-0.359 %) | -1.4896 | -2.04e-08 % |
+| descent of P1 at t = 2 (m) | 2.18635 | — | 2.18696 (+0.0277 %) | 2.18635 | -4.69e-05 % |
+
+Acceptance: criterion of the `.dgibi` file for the smallest reaction, within 5 % of −2 MN; the same 5 % is used for the largest one. The file does not check the other quantities: they are points of a path known in closed form, and 1e-5 is asked, ten times less than the precision of the iterations (1e-4).
+
+pyrucast: the 7 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![path](02_buckling/snap/path.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""snap — a shallow truss of two bars snaps through, in large displacements.
+
+Problem: two bars (E = 2.1e11 Pa, section 0.05 m²) lean on each other at P1, 1 m
+above their supports, 10 m on each side. A vertical force pushes P1 down. The
+force the truss carries rises, falls through zero when the bars lie flat, reaches
+its opposite, then rises again: P1 has gone to the other side. By symmetry only
+one bar is computed. Reference: the closed form of the path. With y the height of
+P1, a the half-span, h the initial height and L² = a² + h², a bar of
+Green–Lagrange strain gives the force F = E A (h² − y²) y / (2 L³), whose two
+limit points, at y = ±h/√3, are ±E A h³ / (3 √3 L³).
+
+The load is found at each step from the descent of P1, 0.075 m per step
+(automatic control), so the path goes past the two limit points.
+
+Mesh: the `.dgibi` file's — one SEG2.
+
+Running::
+
+    python validation/02_buckling/snap/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+E, AREA = 2.1e11, 0.05
+SPAN, HEIGHT = 10.0, 1.0
+FORCE = 12.5e5  # downward force on P1 per unit time
+T_END = 2.0
+DESCENT = 0.075  # descent of P1 in one step
+READ_AT = {4: "r_030", 12: "r_090", 16: "r_120", 24: "r_180"}  # step -> quantity
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    p1 = coords.add_node([0.0, HEIGHT])
+    p2 = coords.add_node([SPAN, 0.0])
+    mesh = pc.mesh.line(p1, p2, 1)
+    top = pc.mesh.poi1_from_nodes([p1])
+    support = pc.mesh.poi1_from_nodes([p2])
+
+    bar = pc.model.truss(pc.FiniteElementSpace(mesh), strain_measure="green_lagrange")
+    model = (
+        bar
+        | pc.model.dirichlet(top, bar, "u_x")
+        | pc.model.dirichlet(support, bar, "u_x")
+        | pc.model.dirichlet(support, bar, "u_y")
+    )
+    materials = pc.element_field.material_field(model, [("E", E), ("A", AREA)])
+    push = pc.NodeField(top, [("f_y", -FORCE)])
+
+    # The path, step after step: descent of P1 and vertical reaction at P2.
+    descents, reactions = [0.0], [0.0]
+
+    def descent_of_p1(_data, _state, increment, _elastic):
+        return -increment.value(p1, "u_y")
+
+    def store(_data, state):
+        # `constraint_forces` is what the bar exerts on its supports.
+        descents.append(-state.solution.value(p1, "u_y"))
+        reactions.append(-state.constraint_forces.value(p2, "f_y"))
+
+    data = {
+        "model": model,
+        "times": [0.0, T_END],
+        "materials": materials,
+        # The force on P1 follows the time. It is upward, so the time is
+        # negative, while P1 is between the level of the supports and 1 m below.
+        "loads": pc.Evolution(
+            [(-T_END, push * -T_END), (T_END, push * T_END)], abscissa_type="t"
+        ),
+        "automatic": True,
+        "automatic_target": DESCENT,
+        "hooks": {"automatic_measure": descent_of_p1, "after_step": store},
+    }
+    pc.stepping.step_by_step(data)
+
+    before_flat = [r for w, r in zip(descents, reactions, strict=True) if w < HEIGHT]
+    values = {
+        "r_min": min(reactions) * 1e-6,
+        "r_max": max(before_flat) * 1e-6,
+        "w_end": descents[-1],
+    }
+    for step, key in READ_AT.items():
+        values[key] = reactions[step] * 1e-6
+
+    if out:
+        path = [(w, r * 1e-6) for w, r in zip(descents, reactions, strict=True)]
+        pc.SubEvolution(path).plot(
+            x_label="descent of P1 (m)",
+            y_label="vertical reaction at P2 (MN)",
+            title="snap — force carried by one bar as P1 goes down",
+            save=os.path.join(out, "path.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
 
 ## Plasticity
 
@@ -7350,6 +7718,182 @@ def main(out: str | None = None) -> dict[str, float]:
             save=os.path.join(out, "curves.svg"),
         )
     return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### plas_incomp
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | plas_incomp |
+| Calculation type | MECHANICS PLASTICITY 3D, LARGE STRAINS |
+| Finite element type (Cast3M) | CUB8 |
+| pyrucast model | `model.plasticity_perfect(fes, "full_3d", strain_measure="hencky")`, HEX8, `stepping.step_by_step`, `coords.displace_from`, `measure.integral`, `element_field.stress_measure` |
+| Reference | exact solution; no source cited in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/plas_incomp.dgibi` |
+| Folder | [`03_plasticity/plas_incomp/`](03_plasticity/plas_incomp/) |
+
+**Topic.** A cube of a perfectly plastic material is pulled to three times its length by an imposed
+displacement.
+
+**Goal.** Check that the plastic flow keeps the volume of the cube, up to very large strains.
+
+**Model description.**
+
+Unit cube, one CUB8.
+
+| Data | Value |
+|---|---|
+| E | 2.5e11 Pa |
+| ν | 0.499 |
+| σ_y | 5e6 Pa, no hardening |
+
+- x = 0: u_x = −t; x = 1: u_x = 0.
+- z = 0 and z = 1: u_z = 0; u_y = 0 at (0, 0, 0).
+- 20 steps of 0.1 up to t = 2; the length is λ = 1 + t. Precision of the equilibrium: 1e-9.
+
+The two faces z = 0 and z = 1 are held, so the cube is in plane strain, although the title of
+the file says "uniaxial tension". Once the elastic strain is neglected:
+
+- σ_xx = 2 σ_y / √3, σ_zz = σ_xx / 2, σ_yy = 0;
+- the thickness along y is 1 / λ, so u_y = 1 / λ − 1 on the face y = 1;
+- the cumulated plastic strain is p = (2 / √3) ln λ.
+
+**Notes.** The `.dgibi` file gives no unit; Pa and m are assumed.
+
+The loop of the file stops one step before the last: the volume it checks is that of t = 1.9.
+The other quantities are read at t = 2.
+
+The volume is not exactly 1, because the elastic strain changes it: by
+(1 − 2ν)/E · (σ_xx + σ_zz) = 6.928e-8, constant once the cube flows. This is already 69 % of
+the criterion. pyrucast gives this value at every step. In Cast3M 2026 the change of volume
+goes from 6.94e-8 at t = 0.1 to −3.21e-8 at t = 2: Truesdell's stress rate, its default in
+large displacements, adds −2 (1 − 2ν)/E · σ_xx ln λ, which is −1.015e-7 at t = 2. The drift
+goes on with the elongation: Cast3M leaves the criterion at t = 5.2.
+
+Cast3M's σ_xx is 3.4 % too high at t = 2 because of the size of the steps: it is the exact
+stress multiplied by the elongation of the last step alone, 3 / 2.9. The gap is 1.7 % with
+steps of 0.05, 0.85 % with 0.025 and 0.42 % with 0.0125. pyrucast's stress does not depend on
+the step: the Hencky strain is computed from the initial shape.
+
+The precision matters here: ν is close to 0.5, and a small error on the volume makes a large
+one on the pressure. With its default precision, 1e-4, pyrucast still meets the criterion on
+the volume, but its σ_xx is 2.2 % too low at t = 2.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| volume of the deformed cube minus 1, t = 1.9 | 0 | — | -2.8846e-08 (Δ = -2.9e-08) | 6.9282e-08 | Δ = 6.9e-08 |
+| true axial stress σ_xx, t = 2 (MPa) | 5.7735 | — | 5.97259 (+3.45 %) | 5.7735 | -2.25e-05 % |
+| true stress σ_zz, t = 2 (MPa) | 2.88675 | — | 2.88748 (+0.0251 %) | 2.88675 | -3.8e-05 % |
+| u_y on the face y = 1, t = 2 (m) | -0.666667 | — | -0.666667 (-1.61e-06 %) | -0.666667 | +3.46e-06 % |
+| cumulated plastic strain p, t = 2 | 1.26857 | — | 1.26817 (-0.0318 %) | 1.26855 | -0.00158 % |
+
+Acceptance: on the volume, criterion of the `.dgibi` file, |V − 1| < 1e-7. The file checks nothing else: 0.1 % is chosen for the other quantities, whose exact values are known.
+
+pyrucast: the 5 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""plas_incomp — the plastic flow keeps the volume of a cube pulled to three times its length.
+
+Problem: a unit cube, elastic then perfectly plastic, is pulled along x by the
+displacement −t imposed on its face x = 0, the face x = 1 being held, up to
+t = 2. The faces z = 0 and z = 1 are held along z: the cube is in plane strain,
+and it gets thinner along y only.
+Reference: the plastic flow does not change the volume, which stays 1 but for
+the tiny elastic change; the exact solution of a rigid, perfectly plastic
+material in plane strain gives the stresses, the thickness and the plastic strain.
+
+The volume is measured on the deformed mesh: the nodes are moved by the
+displacement in a second configuration of the coordinates, where 1 is integrated.
+
+Mesh: the `.dgibi` file's — one HEX8.
+
+Running::
+
+    python validation/03_plasticity/plas_incomp/run.py
+"""
+
+import pyrucast as pc
+
+E = 2.5e11
+NU = 0.499
+SIGMA_Y = 5.0e6
+
+TIMES = [0.1 * i for i in range(21)]
+CHECKED = 19  # the step where the `.dgibi` file checks the volume, t = 1.9
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    p1 = coords.add_node([0.0, 0.0, 0.0])
+    p2 = coords.add_node([0.0, 1.0, 0.0])
+    side = pc.mesh.extrude(pc.mesh.line(p1, p2, 1), [0.0, 0.0, 1.0], 1)
+    cube = pc.mesh.extrude(side, [1.0, 0.0, 0.0], 1)
+    x0 = pc.mesh.points_on_plane(cube, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+    x1 = pc.mesh.points_on_plane(cube, [1.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+    z0 = pc.mesh.points_on_plane(cube, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+    z1 = pc.mesh.points_on_plane(cube, [0.0, 0.0, 1.0], [0.0, 0.0, 1.0])
+
+    fes = pc.FiniteElementSpace(cube)
+    law = pc.model.plasticity_perfect(fes, "full_3d", strain_measure="hencky")
+    pull = pc.model.dirichlet(x0, law, "u_x")
+    model = (
+        law
+        | pull
+        | pc.model.dirichlet(x1, law, "u_x")
+        | pc.model.dirichlet(z0, law, "u_z")
+        | pc.model.dirichlet(z1, law, "u_z")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([p1]), law, "u_y")
+    )
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y)]
+    )
+    unit = pc.NodeField(pull.multiplier_mesh(), ["imposed"]) - 1.0
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": pc.Evolution(
+            [(0.0, unit * 0.0), (20.0, unit * 20.0)], abscissa_type="t"
+        ),
+        "precision": 1e-9,
+    }
+    pc.stepping.step_by_step(data)
+
+    # The volume of the deformed cube, at the step the file checks.
+    deformed = coords.add_config("deformed")
+    pc.coords.displace_from(
+        data["results"][CHECKED]["displacement"], coords.active, deformed
+    )
+    one = pc.NodeField(cube, ["one"]) + 1.0
+    with coords.in_config(deformed):
+        volume = pc.measure.integral(one, "one", fes)
+
+    # The state at the end, t = 2.
+    last = data["results"][-1]
+    displacement, state = last["displacement"], last["behaviour"]
+    gradient = pc.element_field.deformation(displacement, fes, "gradient")
+    cauchy = pc.element_field.stress_measure(state, gradient, "cauchy")
+    return {
+        "volume_change": volume - 1.0,
+        "sxx_end": cauchy.max("sigma_xx") * 1e-6,
+        "szz_end": cauchy.max("sigma_zz") * 1e-6,
+        "uy_end": displacement.value(p2, "u_y"),
+        "p_end": state.max("p"),
+    }
 
 
 if __name__ == "__main__":

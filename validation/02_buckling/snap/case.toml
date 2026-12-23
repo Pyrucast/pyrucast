@@ -1,0 +1,113 @@
+name = "snap"
+calculation_type = "MECHANICS SNAP-THROUGH 2D, LARGE DISPLACEMENTS"
+castem_element = "BARR"
+source = "closed form of the path of one bar; no source cited in the `.dgibi` file."
+dgibi = "snap.dgibi"
+pyrucast = "`model.truss(fes, strain_measure=\"green_lagrange\")`, SEG2, `stepping.step_by_step` with `automatic` and the hook `automatic_measure`"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file for the smallest reaction, within 5 % of −2 MN; the same 5 % is used for the largest one. The file does not check the other quantities: they are points of a path known in closed form, and 1e-5 is asked, ten times less than the precision of the iterations (1e-4)."
+
+topic = """
+Two bars leaning on each other form a shallow truss, pushed down at its top. The force it
+carries rises to a limit, falls, changes sign, reaches an opposite limit, then rises again: the
+top has gone to the other side.
+"""
+
+goal = """
+Follow the whole path past its two limit points, and find the force at these points.
+"""
+
+model = """
+By symmetry, one bar from P1 (0, 1) to P2 (10, 0), one BARR element, in large displacements.
+
+| Data | Value |
+|---|---|
+| E | 2.1e11 Pa |
+| section A | 0.05 m² |
+
+- u_x = 0 at P1; u_x = u_y = 0 at P2.
+- Load: F_y = −1.25e6 t (N) at P1, from t = 0 to t = 2.
+- Automatic control: P1 goes down by 0.075 m at each step, and the time, hence the force, is
+  found from it. The path takes 30 steps, the last one cut to end at t = 2.
+- The reaction is the vertical one at P2, positive upwards.
+"""
+
+notes = """
+Both codes take an axial force E A ε in the bar, but not with the same strain ε. With l and L the
+current and initial lengths, y the height of P1, h = 1 its initial height and w = h − y its
+descent:
+
+| | strain | force carried | limit points | force at w = 0.3 | w at t = 2 |
+|---|---|---|---|---|---|
+| pyrucast | Green–Lagrange, (l² − L²) / 2L² | E A (h² − y²) y / 2L³ | ±1.99079 MN | 1.84648 MN | 2.18635 m |
+| Cast3M | logarithmic, ln(l / L) | E A ln(L / l) y / l | ±2.00403 MN | 1.85585 MN | 2.18696 m |
+
+The references other than −2 MN are those of the first line. Each code is on its own curve: every
+step of pyrucast to 1e-9 MN, except the last, within the precision of the iterations; every step of
+Cast3M to 3e-5 MN. Cast3M adds up the strain of each step, measured on the bar at mid-step, a sum
+that tends to the logarithm. The strain stays below 0.5 %, so the two curves are at most
+0.015 MN apart, 0.7 % of the limit force.
+
+The largest and smallest reactions are read at the steps, not at the limit points themselves: the
+step nearest to the first limit point is at w = 0.45 (0.3 % below it), the step nearest to the
+second at w = 1.575 (0.003 % from it).
+"""
+
+improvements = [
+    "Logarithmic strain in a bar: `truss` in large displacements only has the Green–Lagrange strain, Cast3M's bar follows the logarithmic one",
+    "Recording the steps of `automatic` control: `data[\"results\"]` only keeps the instants of `save_times`, which these steps do not fall on, so the path is collected by the hook `after_step`",
+]
+
+[[quantity]]
+key = "r_min"
+label = "smallest reaction on the path (lower limit point)"
+unit = "MN"
+reference = -2.0
+castem_probe = "strou / 1.E6"
+
+[[quantity]]
+key = "r_max"
+label = "largest reaction before the bars lie flat (upper limit point)"
+unit = "MN"
+reference = 1.990789568
+castem_probe = "(MAXI (EXTR PGY (LECT 1 PAS 1 14))) / 1.E6"
+
+[[quantity]]
+key = "r_030"
+label = "reaction when P1 has gone down by 0.3 m"
+unit = "MN"
+reference = 1.846483618
+tolerance = 1e-5
+castem_probe = "(EXTR PGY 5) / 1.E6"
+
+[[quantity]]
+key = "r_090"
+label = "reaction when P1 has gone down by 0.9 m"
+unit = "MN"
+reference = 0.512050079
+tolerance = 1e-5
+castem_probe = "(EXTR PGY 13) / 1.E6"
+
+[[quantity]]
+key = "r_120"
+label = "reaction when P1 has gone down by 1.2 m"
+unit = "MN"
+reference = -0.993066820
+tolerance = 1e-5
+castem_probe = "(EXTR PGY 17) / 1.E6"
+
+[[quantity]]
+key = "r_180"
+label = "reaction when P1 has gone down by 1.8 m"
+unit = "MN"
+reference = -1.489600229
+tolerance = 1e-5
+castem_probe = "(EXTR PGY 25) / 1.E6"
+
+[[quantity]]
+key = "w_end"
+label = "descent of P1 at t = 2"
+unit = "m"
+reference = 2.186350293
+tolerance = 1e-5
+castem_probe = "EXTR pgx (DIME pgx)"
