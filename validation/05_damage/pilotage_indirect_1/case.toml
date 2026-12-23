@@ -1,0 +1,143 @@
+name = "pilotage_indirect_1"
+calculation_type = "DAMAGE MECHANICS - CONCRETE, SNAP-BACK"
+castem_element = "QUA4"
+source = "closed form of the force - displacement curve, worked out for this case; the `.dgibi` file holds the same 24 points, rounded to six digits, without saying where they come from."
+dgibi = "pilotage_indirect_1.dgibi"
+pyrucast = "`model.mazars(fes, \"plane_stress\")`, `model.elasticity`, QUA4, `stepping.step_by_step` with `indirect_control`"
+tolerance = 1e-6
+tolerance_note = "criterion of the `.dgibi` file, relative gap ≤ 1e-3 on the displacement and on the force at each of the 24 steps (first line of the table). The values read at a few steps are compared within 1e-6, because the solution is exact with these elements."
+
+topic = """
+A bar is pulled until one short part of it, at mid-length, cracks. The damage grows in
+this part only. As the force falls, the rest of the bar shortens, by more than the cracked
+part opens: the pulled end moves back while the bar breaks.
+"""
+
+goal = """
+Follow the force F against the displacement u of the pulled edge, past the peak and along
+the branch where both decrease (snap-back).
+
+An imposed displacement that grows cannot follow this branch. The displacement is therefore an
+unknown, found at each step from a condition on the strain: the largest growth of the strain
+over the bar, measured along the strain already reached, is Δτ = 5e-5. This is the condition
+Cast3M applies by default when `PILOTAGE_INDIRECT` is on (called CMSI in the file), and that of
+`indirect_control` in pyrucast.
+
+The stress σ is the same all along the bar. With ε the strain of the damaged column, L_d = L / 29
+its length, and the Mazars law with A_t = 1:
+
+- σ = E ε up to the threshold ε_d0, then σ = E ε exp(−B_t (ε − ε_d0));
+- F = σ H (thickness 1 m) and u = (σ / E) (L − L_d) + ε L_d.
+
+The largest strain is that of the column, so ε = 5e-5 n at step n. The peak, F = E ε_d0 H = 10 kN,
+is step 2. Then u falls from 100 µm to 24.6 µm (step 12) and rises again, while F goes to zero.
+"""
+
+model = """
+Bar of length L = 1 m and height H = 0.1 m, plane stress, 29 x 3 QUA4. The 15th column of cells
+follows the Mazars law, the others are elastic.
+
+| Data | Value |
+|---|---|
+| E | 1e9 Pa |
+| ν | 0 |
+| threshold ε_d0 (KTR0) | 1e-4 |
+| A_t, B_t (ATRA, BTRA) | 1, 10 000 |
+| A_c, B_c (ACOM, BCOM) | 1.2, 1500 |
+
+- Boundary conditions: u_x = 0 on the left edge, u_y = 0 at the corner (0, 0).
+- Load: the same u_x on all the right edge, of unknown size; 24 steps.
+- The force is the sum of the reactions on the right edge.
+"""
+
+notes = """
+The path condition is the same in the two codes, so their steps are the same too, and the
+values can be compared step by step.
+
+ν = 0, so the column does not tend to shrink sideways and its neighbours do not hold it: it is in
+simple tension (σ_yy and σ_xy stay below 1e-4 Pa in both codes, for a peak stress of 1e5 Pa).
+Cast3M's exponent β = 1.06 (BETA), which pyrucast's law does not have, plays no part then: Cast3M
+gives the same 24 points with β = 1.
+
+The first line of the table compares pyrucast with the closed form, and Cast3M with the list of
+points written in the file. This list is rounded to six digits, which explains Cast3M's gap;
+against the closed form it is 2.2e-7.
+
+The curve depends on the mesh: the damage fills one column of cells, whatever its width. With
+more cells along the bar, the column is shorter and the end moves back further.
+"""
+
+improvements = [
+    "`indirect_control`: one path condition only, on the largest strain; Cast3M lets the user write another one, such as the opening between two nodes or the damage criterion (files `pilotage_indirect_1_cndi` and `pilotage_indirect_1_cmep`)",
+]
+
+[[quantity]]
+key = "err"
+label = "largest gap on the displacement and on the force over the 24 steps, relative"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-3
+castem_probe = "maxres"
+
+[[quantity]]
+key = "u_2"
+label = "displacement of the pulled edge at step 2, the peak"
+unit = "µm"
+reference = 100.0
+castem_probe = "(EXTR prod 3) * 1.E6"
+
+[[quantity]]
+key = "f_2"
+label = "force at step 2"
+unit = "N"
+reference = 10000.0
+castem_probe = "EXTR prof 3"
+
+[[quantity]]
+key = "u_5"
+label = "displacement of the pulled edge at step 5, on the way back"
+unit = "µm"
+reference = 62.47969383
+castem_probe = "(EXTR prod 6) * 1.E6"
+
+[[quantity]]
+key = "f_5"
+label = "force at step 5"
+unit = "N"
+reference = 5578.254004
+castem_probe = "EXTR prof 6"
+
+[[quantity]]
+key = "u_12"
+label = "displacement of the pulled edge at step 12, the smallest after the peak"
+unit = "µm"
+reference = 24.59301757
+castem_probe = "(EXTR prod 13) * 1.E6"
+
+[[quantity]]
+key = "f_12"
+label = "force at step 12"
+unit = "N"
+reference = 404.2768199
+castem_probe = "EXTR prof 13"
+
+[[quantity]]
+key = "u_24"
+label = "displacement of the pulled edge at step 24, the end"
+unit = "µm"
+reference = 41.39866128
+castem_probe = "(EXTR prod 25) * 1.E6"
+
+[[quantity]]
+key = "f_24"
+label = "force at step 24"
+unit = "N"
+reference = 2.004204095
+castem_probe = "EXTR prof 25"
+
+[[quantity]]
+key = "d_12"
+label = "damage D of the column at step 12"
+unit = ""
+reference = 0.993262053
+castem_probe = "MAXI (EXCO 'D' (tab1.'VARIABLES_INTERNES'.(12)))"
