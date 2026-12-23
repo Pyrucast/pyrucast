@@ -1,0 +1,79 @@
+name = "dyna8"
+calculation_type = "MODAL ANALYSIS 3D"
+castem_element = "CU20"
+source = "Analytical values of Timoshenko, quoted by the `.dgibi` file."
+dgibi = "dyna8.dgibi"
+castem_anchor = '\s*ERR=TABLE;\s*'
+pyrucast = "`model.elasticity(fes, \"full_3d\")`, HEX20, `solver.eigen`"
+tolerance_note = "criterion of the `.dgibi` file, relative gap < 1 %, on the first frequency only: the file stops at the `FIN;` that closes its loop over the six."
+
+topic = """
+Eigenfrequencies of a cantilever beam meshed in solid elements.
+"""
+
+goal = """
+Find the first six eigenfrequencies: two bending modes in each plane, a torsion mode
+and an extension mode.
+"""
+
+model = """
+Length 10 m, section 1 × 2 m; 10 CU20 along the beam, one in the section.
+
+| Data | Value |
+|---|---|
+| E | 2.1e11 Pa |
+| ν | 0.3 |
+| ρ | 7800 kg/m³ |
+
+- Boundary condition: one end clamped.
+"""
+
+notes = """
+The references are those of a slender beam. This one is 10 m long for 2 m deep: the
+shear and the rotary inertia lower the second bending mode about y to 90 Hz, and
+the clamp, which prevents the section from warping, raises the torsion. The `.dgibi`
+file looks for two modes between 50 and 100 Hz: it does not compute the third one
+found there, the bending at 90 Hz, and takes the extension for it.
+"""
+
+[[quantity]]
+key = "f1"
+label = "bending about z, first"
+unit = "Hz"
+reference = 8.391
+tolerance = 0.01
+castem_probe = "F1"
+
+[[quantity]]
+key = "f2"
+label = "bending about y, first"
+unit = "Hz"
+reference = 16.78
+castem_probe = "F2"
+
+[[quantity]]
+key = "f3"
+label = "bending about z, second"
+unit = "Hz"
+reference = 52.52
+castem_probe = "F3"
+
+[[quantity]]
+key = "f4"
+label = "torsion"
+unit = "Hz"
+reference = 59.75
+castem_probe = "F4"
+
+[[quantity]]
+key = "f5"
+label = "bending about y, second"
+unit = "Hz"
+reference = 105.0
+
+[[quantity]]
+key = "f6"
+label = "extension"
+unit = "Hz"
+reference = 129.6
+castem_probe = "F5"

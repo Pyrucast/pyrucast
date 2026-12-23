@@ -1,0 +1,37 @@
+name = "tran10"
+calculation_type = "THERMAL TRANSIENT 2D"
+castem_element = "QUA4"
+source = "NAFEMS T3."
+dgibi = "tran10.dgibi"
+pyrucast = "`model.heat_conduction`, `stepping.step_by_step` with `heat_scheme=\"nonlinear\"`, QUA4"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, relative gap ≤ 5 %."
+
+topic = """
+The wall of [tran8](#tran8), computed with the non-linear procedure although the
+problem is linear.
+"""
+
+goal = """
+Find the temperature 0.02 m from the heated face at t = 32 s: that of tran8.
+"""
+
+model = """
+Wall 0.1 m thick, 10 QUA4 through the thickness; steps of 1 s up to 32 s.
+
+| Data | Value |
+|---|---|
+| k | 35 W/m/K |
+| ρ | 7200 kg/m³ |
+| c | 440.5 J/kg/K |
+
+- Initial temperature 0 °C.
+- T = 0 on the face x = 0, T = 100·sin(π·t/40) on the face x = 0.1 m.
+"""
+
+[[quantity]]
+key = "T_C"
+label = "T at C (0.08, 0), t = 32 s"
+unit = "°C"
+reference = 36.6
+castem_probe = "THET1"

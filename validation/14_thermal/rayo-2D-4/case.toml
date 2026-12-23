@@ -1,0 +1,119 @@
+name = "rayo-2D-4"
+calculation_type = "THERMAL TRANSIENT 2D, RADIATION AND CONVECTION"
+castem_element = "QUA4"
+source = "K.-J. Bathe, M. R. Khoshgoftaar, Finite element formulation and solution of non-linear heat transfer, Nuclear Engineering and Design, vol. 51 (1979), pp. 389-401. A. Haji-Sheikh, E. M. Sparrow, The solution of heat conduction problems by probability methods, Journal of Heat Transfer, vol. 89 (1967), pp. 121-130."
+dgibi = "rayo-2D-4.dgibi"
+pyrucast = "`model.heat_conduction`, `model.boundary_transfer`, `model.radiation`, `stepping.step_by_step` with `heat_scheme=\"dupont\"`, QUA4"
+tolerance_note = "criterion of the `.dgibi` file, each gap ≤ 0.01."
+
+topic = """
+An infinite plate, hot at first, cools by convection and radiation towards a medium at
+0 K.
+"""
+
+goal = """
+Find the surface temperature divided by the initial one at the times 1 to 10, and
+compare it with a Monte-Carlo solution.
+"""
+
+model = """
+Half-thickness L = 1, insulated middle plane; steps from 2e-4 to 0.2 up to t = 10.
+
+| Data | Value |
+|---|---|
+| initial temperature T₀ | 273 K |
+| k = ρ·c | σ·T₀³·L, so that σ·T₀³·L/k = 1 |
+| h | 0.2·k/L (Biot number 0.2) |
+| emissivity | 1 |
+
+- Convection and radiation towards 0 K on the surface.
+"""
+
+notes = """
+The `.dgibi` file's cells shrink from 0.1 to 0.01 towards the surface; pyrucast's 20 are
+even.
+"""
+
+improvements = [
+    "graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density)",
+]
+
+[[quantity]]
+key = "phi_1"
+label = "T/T₀ at the surface, t = 1"
+unit = ""
+reference = 0.566607
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 1.) T p3) / Tempini"
+
+[[quantity]]
+key = "phi_2"
+label = "T/T₀ at the surface, t = 2"
+unit = ""
+reference = 0.437195
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 2.) T p3) / Tempini"
+
+[[quantity]]
+key = "phi_3"
+label = "T/T₀ at the surface, t = 3"
+unit = ""
+reference = 0.348971
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 3.) T p3) / Tempini"
+
+[[quantity]]
+key = "phi_4"
+label = "T/T₀ at the surface, t = 4"
+unit = ""
+reference = 0.283422
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 4.) T p3) / Tempini"
+
+[[quantity]]
+key = "phi_5"
+label = "T/T₀ at the surface, t = 5"
+unit = ""
+reference = 0.232317
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 5.) T p3) / Tempini"
+
+[[quantity]]
+key = "phi_6"
+label = "T/T₀ at the surface, t = 6"
+unit = ""
+reference = 0.19139
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 6.) T p3) / Tempini"
+
+[[quantity]]
+key = "phi_7"
+label = "T/T₀ at the surface, t = 7"
+unit = ""
+reference = 0.158117
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 7.) T p3) / Tempini"
+
+[[quantity]]
+key = "phi_8"
+label = "T/T₀ at the surface, t = 8"
+unit = ""
+reference = 0.130835
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 8.) T p3) / Tempini"
+
+[[quantity]]
+key = "phi_9"
+label = "T/T₀ at the surface, t = 9"
+unit = ""
+reference = 0.108357
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 9.) T p3) / Tempini"
+
+[[quantity]]
+key = "phi_10"
+label = "T/T₀ at the surface, t = 10"
+unit = ""
+reference = 0.0897874
+abs_tolerance = 0.01
+castem_probe = "(EXTR (PECHE tabnl TEMPERATURES 10.) T p3) / Tempini"

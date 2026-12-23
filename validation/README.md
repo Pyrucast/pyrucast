@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-86 cases: 24 computed by pyrucast, 62 not computable yet, 0 pending.
+112 cases: 50 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -52,6 +52,17 @@ python validation/make_document.py    # this document
 | Elasticity | [elas20](#elas20) | gap | missing: pipe element (TUYA) | |
 | Elasticity | [testICQ4](#testicq4) | gap | missing: incompatible-mode element (ICQ4) | |
 | Elasticity | [vsur1](#vsur1) | gap | missing: axisymmetric shell element (COQ2); surface vector operator (VSUR) | |
+| Elasticity | [elas10](#elas10) | run, within tolerance | 1.58 % | 1.0e-03 |
+| Elasticity | [elas12](#elas12) | run, within tolerance | 0.714 % | 3.4e-11 |
+| Elasticity | [elas14](#elas14) | run, OUTSIDE tolerance | 96.3 %; Δ = 0.49 | 9.6e-01 |
+| Elasticity | [elas15](#elas15) | run, within tolerance | 0 %; Δ = 6.2e-17 | 8.3e-02 |
+| Elasticity | [elas16](#elas16) | run, within tolerance | 0.008 % | 8.0e-05 |
+| Elasticity | [elas18](#elas18) | run, within tolerance | 6.61e-12 % | 2.5e-13 |
+| Elasticity | [nafems-le3](#nafems-le3) | run, OUTSIDE tolerance | 96.1 % | 9.6e-01 |
+| Elasticity | [nafems-le3-ortho](#nafems-le3-ortho) | run, OUTSIDE tolerance | 96.1 % | 9.6e-01 |
+| Elasticity | [ortho-cu20](#ortho-cu20) | run, within tolerance | Δ = 0 | 1.4e-13 |
+| Elasticity | [ortho-coq4](#ortho-coq4) | run, within tolerance | Δ = 1.2e-14 | 2.1e-03 |
+| Elasticity | [stru3](#stru3) | run, within tolerance | 1.01 % | 5.7e-03 |
 | Buckling | [flam1](#flam1) | gap | missing: axisymmetric shell element (COQ2) | |
 | Buckling | [four1](#four1) | gap | missing: Fourier harmonic analysis; axisymmetric shell element (COQ2) | |
 | Plasticity | [plas1](#plas1) | run, within tolerance | 1.03 % | 4.7e-10 |
@@ -67,6 +78,7 @@ python validation/make_document.py    # this document
 | Plasticity | [plas12](#plas12) | gap | missing: pipe element (TUYA) | |
 | Plasticity | [plas13](#plas13) | gap | missing: beam plasticity (global law) | |
 | Plasticity | [plas14](#plas14) | gap | missing: multi-fibre beam sections | |
+| Plasticity | [cube](#cube) | run, within tolerance | 0.402 % | 2.0e-15 |
 | Behaviour laws | [norton_cis1](#norton_cis1) | gap | missing: Norton creep with a time-hardening exponent (Cast3M AF3) | |
 | Behaviour laws | [chaboche2](#chaboche2) | run, OUTSIDE tolerance | 1.07 % | 1.1e-02 |
 | Behaviour laws | [ohno2](#ohno2) | gap | missing: Ohno viscoplastic law | |
@@ -116,11 +128,25 @@ python validation/make_document.py    # this document
 | Dynamics | [dy_devo8](#dy_devo8) | gap | missing: modal-basis transient dynamics with linkages (DYNE) | |
 | Dynamics | [dyne01](#dyne01) | gap | missing: modal-basis transient dynamics with linkages (DYNE) | |
 | Dynamics | [vibr2](#vibr2) | run, within tolerance | 1.65 % | 7.1e-05 |
+| Dynamics | [vibr3](#vibr3) | run, within tolerance | 5.26 % | 1.3e-12 |
+| Dynamics | [vibr5](#vibr5) | run, within tolerance | 0.285 %; Δ = 1.7e-05 | 1.5e-10 |
+| Dynamics | [vibr13](#vibr13) | run, within tolerance | 2.98 % | 2.9e-02 |
+| Dynamics | [dyna8](#dyna8) | run, within tolerance | 14.2 % | 1.6e-12 |
+| Dynamics | [dyna9](#dyna9) | run, within tolerance | 0.845 % | 1.1e-03 |
 | Non linear dynamics | [dyna_nl1](#dyna_nl1) | gap | missing: constant added mass in `step_by_step` (Cast3M `MASSE_CONSTANTE`) | |
 | Non linear dynamics | [dyna_nl3](#dyna_nl3) | gap | missing: large-displacement beam and shell dynamics | |
 | Thermal analysis | [ther2](#ther2) | run, within tolerance | 0.267 % | 1.1e-03 |
 | Thermal analysis | [ther7or](#ther7or) | gap | missing: thermal shell elements | |
 | Thermal analysis | [ther-perm](#ther-perm) | run, within tolerance | 1.97e-08 %; Δ = 5.3e-10 | 1.7e-07 |
+| Thermal analysis | [ther1](#ther1) | run, within tolerance | 1.45e-13 % | 2.9e-02 |
+| Thermal analysis | [ther1bis](#ther1bis) | run, within tolerance | 3.88e-12 % | 7.2e-03 |
+| Thermal analysis | [ther3](#ther3) | run, within tolerance | 0.415 % | 1.2e-02 |
+| Thermal analysis | [ther8](#ther8) | run, within tolerance | 2.21 % | 6.0e-16 |
+| Thermal analysis | [echang](#echang) | run, within tolerance | 1.12e-10 % | 1.5e-12 |
+| Thermal analysis | [test_thermique_1D](#test_thermique_1d) | run, within tolerance | 0.0001 %; Δ = 2.7e-18 | 4.5e-16 |
+| Thermal analysis | [tran8](#tran8) | run, within tolerance | 0.801 % | 3.9e-16 |
+| Thermal analysis | [tran10](#tran10) | run, within tolerance | 0.801 % | 1.3e-15 |
+| Thermal analysis | [rayo-2D-4](#rayo-2d-4) | run, within tolerance | 0.256 % | 8.8e-03 |
 | Thermo-mechanics | [thme1](#thme1) | run, within tolerance | 1.79 % | 2.5e-15 |
 | Thermo-mechanics | [thpl1](#thpl1) | gap | missing: rate-independent kinematic hardening | |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
@@ -176,10 +202,11 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 
 | Point | Cases | Count |
 |---|---|---|
+| graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density) | [elas3](#elas3), [ther-perm](#ther-perm), [rayo-2D-4](#rayo-2d-4) | 3 |
 | B-bar (selective integration) against the volumetric locking of QUA4/QUA8 in incompressible plastic flow | [plas7](#plas7), [chaboche2](#chaboche2) | 2 |
 | Drucker-Prager with two surfaces: pyrucast's interpolation driven by H·p departs from Cast3M when K_L < K, or when K_L = K with H ≠ 0 | [plas5](#plas5), [plas9](#plas9) | 2 |
+| QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26) | [nafems-le3](#nafems-le3), [nafems-le3-ortho](#nafems-le3-ortho) | 2 |
 | `dirichlet`: a node blocked twice for the same unknown (two supports meeting) makes the matrix singular, and the LU error does not name the cause | [elas2](#elas2), [elas3](#elas3) | 2 |
-| graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density) | [elas3](#elas3), [ther-perm](#ther-perm) | 2 |
 | DKT shell: u_z(P3) 3.2e-4 away from Cast3M's DKT on the same mesh (issue #26) | [elas2](#elas2) | 1 |
 | Kirchhoff quadrangle shell (DKQ): 4 % stiffer than Cast3M's COQ4 on elas4, to look into (GitHub issue #26) | [elas4](#elas4) | 1 |
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
@@ -187,6 +214,7 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | an integration rule of its own for the mass, richer in axisymmetry (issue #28) | [vibr2](#vibr2) | 1 |
 | local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents) | [chaboche2](#chaboche2) | 1 |
 | nodal stresses at a node of a single QUA8 cell: Cast3M's extrapolation (`CHAN NOEUD`) and pyrucast's least-squares fit (`to_nodes`) differ, to look into | [elas8](#elas8) | 1 |
+| thick shell on TRI3: shear locking on thin plates, where Cast3M's DST has none | [elas14](#elas14) | 1 |
 | σ_xx at the corner A, a node of a single cell: the `.dgibi` file's `CHAN 'CHPO'` on the Gauss stresses gives 547.2 MPa, which neither pyrucast's fit (`to_nodes`, 996.7) nor the cell mean (557.7) reproduces, to look into | [plas7](#plas7) | 1 |
 
 ## Elasticity
@@ -1647,6 +1675,1654 @@ Axisymmetric, meridian plane: the arc of centre (0, 10) from (0, 0) to
 | max |‖v‖² − J²| | 0 | — | 1.11022e-16 (Δ = 1.1e-16) | not available |  |
 | min ‖n‖² | 1 | — | 1 (+0 %) | not available |  |
 | max ‖n‖² | 1 | — | 1 (+0 %) | not available |  |
+
+### elas10
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | elas10 |
+| Calculation type | MECHANICS ELASTICITY 3D, THERMAL LOAD |
+| Finite element type (Cast3M) | CU20 |
+| pyrucast model | `model.elasticity(fes, "full_3d")`, HEX20, `element_field.thermal_strain` |
+| Reference | NAFEMS LE11: solid cylinder / taper / sphere, temperature. The reference value comes from an axisymmetric computation on a fine mesh. |
+| Cast3M 2026 `.dgibi` file | `dgibi/elas10.dgibi` |
+| Folder | [`01_elasticity/elas10/`](01_elasticity/elas10/) |
+
+**Topic.** A thick vessel — a spherical base, a cone, a cylinder — undergoes a temperature that
+varies linearly along the radius and the axis: T = r + z. It is the 3-D counterpart of
+[elas11](#elas11).
+
+**Goal.** Find the axial stress σ_zz at the point A (1, 0, 0).
+
+**Model description.**
+
+A quarter of the solid: the section of elas11, 40 quadrangles, turned by 90° about
+z in 6 layers (240 CU20).
+
+| Data | Value |
+|---|---|
+| E | 210e9 Pa |
+| ν | 0.3 |
+| α | 2.3e-4 /°C |
+
+- Boundary conditions: u_y = 0 on the plane y = 0, u_x = 0 on the plane x = 0,
+  u_z = 0 on the faces z = 0 and z = 1.79.
+- Load: the temperature T = r + z, from a stress-free state at 0 °C.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| σ_zz at A (MPa) | -105 | — | -103.446 (+1.48 %) | -103.338 | +1.58 % |
+
+Acceptance: criterion of the `.dgibi` file, |σ_zz(A) + 105| / 105 ≤ 2 %.
+
+pyrucast: the 1 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![sigma_zz](01_elasticity/elas10/sigma_zz.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""elas10 — thick cylinder / cone / sphere under a temperature gradient (NAFEMS LE11), 3-D.
+
+Problem: a thick vessel, spherical at its base, then conical, then cylindrical,
+undergoes the temperature T = r + z (°C). The faces z = 0 and z = 1.79 keep
+their level. A quarter of the solid is meshed. Reference: the axial stress at
+A (1, 0, 0), −105 MPa.
+
+Mesh: the `.dgibi` file's — the section of elas11 in 40 QUA8, turned by 90° about z in
+6 layers of HEX20.
+
+Running::
+
+    python validation/01_elasticity/elas10/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+E, NU, ALPHA = 210e9, 0.3, 2.3e-4  # Pa, —, /°C
+T_REF = 0.0  # °C
+COS30, SIN30 = math.cos(math.radians(30.0)), math.sin(math.radians(30.0))
+COS45 = math.cos(math.radians(45.0))
+N_TURN = 6  # layers over the 90° of revolution
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    origin = coords.add_node([0.0, 0.0, 0.0])
+    pa = coords.add_node([1.0, 0.0, 0.0])
+    pb = coords.add_node([1.4, 0.0, 0.0])
+    pc_ = coords.add_node([COS30, 0.0, SIN30])
+    pd = coords.add_node([1.4 * COS30, 0.0, 0.7])
+    pe = coords.add_node([COS45, 0.0, COS45])
+    pg = coords.add_node([1.0, 0.0, 1.39])
+    ph = coords.add_node([0.7071, 0.0, 1.79])
+    pi = coords.add_node([1.0, 0.0, 1.79])
+    bottom = pc.mesh.line(pa, pb, 2, "SEG3")
+    outer = pc.mesh.consolidate(
+        pc.mesh.arc(pb, origin, pd, 4, "SEG3")
+        | pc.mesh.line(pd, pg, 4, "SEG3")
+        | pc.mesh.line(pg, pi, 2, "SEG3")
+    )
+    top = pc.mesh.line(pi, ph, 2, "SEG3")
+    inner = pc.mesh.consolidate(
+        pc.mesh.line(ph, pe, 4, "SEG3")
+        | pc.mesh.arc(pe, origin, pc_, 2, "SEG3")
+        | pc.mesh.arc(pc_, origin, pa, 4, "SEG3")
+    )
+    section = pc.mesh.transfinite(bottom, outer, top, inner)
+    solid = pc.mesh.revolve(
+        section, math.pi / 2.0, N_TURN, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]
+    )
+    plane_y0 = pc.mesh.points_on_plane(solid, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+    plane_x0 = pc.mesh.points_on_plane(solid, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+    flat_faces = pc.mesh.consolidate(
+        pc.mesh.points_on_plane(solid, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+        | pc.mesh.points_on_plane(solid, [0.0, 0.0, 1.79], [0.0, 0.0, 1.0])
+    )
+
+    fes = pc.FiniteElementSpace(solid)
+    elasticity = pc.model.elasticity(fes, "full_3d")
+    model = (
+        elasticity
+        | pc.model.dirichlet(plane_y0, elasticity, "u_y")
+        | pc.model.dirichlet(plane_x0, elasticity, "u_x")
+        | pc.model.dirichlet(flat_faces, elasticity, "u_z")
+    )
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("alpha", ALPHA)]
+    )
+    # T = √(x² + y²) + z at the nodes.
+    x = pc.node_field.positions(solid, ["X"]).rename_component("X", "T")
+    y = pc.node_field.positions(solid, ["Y"]).rename_component("Y", "T")
+    z = pc.node_field.positions(solid, ["Z"]).rename_component("Z", "T")
+    temperature = (x * x + y * y) ** 0.5 + z
+    eps_th = pc.element_field.thermal_strain(
+        model, pc.element_field.interp_to_gauss(temperature, fes), materials, T_REF
+    )
+    sigma_th = pc.element_field.elastic_stress(model, eps_th, materials)
+    forces = (
+        pc.node_field.divergence(sigma_th, "sigma")
+        .rename_component("div_sigma_x", "f_x")
+        .rename_component("div_sigma_y", "f_y")
+        .rename_component("div_sigma_z", "f_z")
+    )
+    u = pc.solver.solve(pc.matrix.stiffness(model, materials), forces)
+
+    strain = pc.element_field.strain(model, u, materials)
+    stress = pc.element_field.elastic_stress(model, strain, materials) - sigma_th
+    at_nodes = pc.node_field.to_nodes(stress)
+
+    if out:
+        solid.plot(
+            title="elas10 — axial stress σ_zz (MPa)",
+            field=at_nodes * 1e-6,
+            component="sigma_zz",
+            cmap="viridis",
+            save=os.path.join(out, "sigma_zz.svg"),
+        )
+    return {"szz_A": at_nodes.value(pa, "sigma_zz") * 1e-6}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### elas12
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | elas12 |
+| Calculation type | MECHANICS ELASTICITY, BEAMS |
+| Finite element type (Cast3M) | POUT |
+| pyrucast model | `model.bernoulli`, SEG2 with the HERMITE3 interpolation |
+| Reference | V.P.C.S. SSLL08/90. P. Dellus, Résistance des matériaux, Paris, Technique et Vulgarisation, 1958. |
+| Cast3M 2026 `.dgibi` file | `dgibi/elas12.dgibi` |
+| Folder | [`01_elasticity/elas12/`](01_elasticity/elas12/) |
+
+**Topic.** A thin half-circular arch, pinned at one end and on a roller at the other, is loaded
+by a vertical force at its top.
+
+**Goal.** Find the rotations at the supports A and B, the vertical displacement of the top C
+and the horizontal displacement of B.
+
+**Model description.**
+
+Radius 1 m, tubular section of diameters 0.016 and 0.02 m; 6 straight beam
+elements on each quarter of circle.
+
+| Data | Value |
+|---|---|
+| E | 2e11 Pa |
+| ν | 0.3 |
+| section | 1.131e-4 m² |
+| bending inertias | 4.637e-9 m⁴ |
+
+- Boundary conditions: u_x = u_y = 0 at A (−1, 0), u_y = 0 at B (1, 0), u_z = 0 and
+  r_x = 0 on the whole arch.
+- Load: F_y = −100 N at C (0, 1).
+
+**Notes.** The gap to the reference is that of a circle replaced by 12 straight elements.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| rotation at A (rad) | -0.030774 | — | -0.0309936 (-0.714 %) | -0.0309936 | -0.714 % |
+| rotation at B (rad) | 0.030774 | — | 0.0309936 (+0.714 %) | 0.0309936 | +0.714 % |
+| u_y at C (m) | -0.019206 | — | -0.0192861 (-0.417 %) | -0.0192861 | -0.417 % |
+| u_x at B (m) | 0.053912 | — | 0.0537595 (-0.283 %) | 0.0537595 | -0.283 % |
+
+Acceptance: criterion of the `.dgibi` file, largest relative gap ≤ 5 %.
+
+pyrucast: the 4 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""elas12 — thin half-circular arch, pinned at one end and on a roller at the other.
+
+Problem: a half-circular arch of radius 1 m, of tubular section, is pinned at
+A (−1, 0) and rests on a roller at B (1, 0); a vertical force of 100 N acts
+at its top C (0, 1). Reference (V.P.C.S. SSLL08/90, P. Dellus): the rotations
+at A and B, the vertical displacement of C and the horizontal one of B.
+
+Mesh: the `.dgibi` file's — 6 beam elements on each quarter of circle.
+
+Running::
+
+    python validation/01_elasticity/elas12/run.py
+"""
+
+import pyrucast as pc
+
+E, NU = 2e11, 0.3
+SECTION, INERTIA, TORSION = 1.131e-4, 4.637e-9, 1000.0
+FORCE = -100.0  # N, along y at C
+N = 6  # elements per quarter of circle
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    centre = coords.add_node([0.0, 0.0, 0.0])
+    pa = coords.add_node([-1.0, 0.0, 0.0])
+    pb = coords.add_node([1.0, 0.0, 0.0])
+    pc_ = coords.add_node([0.0, 1.0, 0.0])
+    arch = pc.mesh.arc(pa, centre, pc_, N) | pc.mesh.arc(pc_, centre, pb, N)
+    every_node = pc.mesh.consolidate(pc.mesh.to_poi1(arch))
+
+    beam = pc.model.bernoulli(pc.FiniteElementSpace(arch, interpolation="HERMITE3"))
+    model = (
+        beam
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([pa]), beam, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([pa, pb]), beam, "u_y")
+        | pc.model.dirichlet(every_node, beam, "u_z")
+        | pc.model.dirichlet(every_node, beam, "r_x")
+    )
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("E", E),
+            ("G", E / (2.0 * (1.0 + NU))),
+            ("A", SECTION),
+            ("I_y", INERTIA),
+            ("I_z", INERTIA),
+            ("J", TORSION),
+        ],
+    )
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([pc_]), ["f_y"])
+    load[0].set_value(pc_, "f_y", FORCE)
+    u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
+    return {
+        "rz_A": u.value(pa, "r_z"),
+        "rz_B": u.value(pb, "r_z"),
+        "uy_C": u.value(pc_, "u_y"),
+        "ux_B": u.value(pb, "u_x"),
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### elas14
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | elas14 |
+| Calculation type | MECHANICS ELASTICITY, SHELLS |
+| Finite element type (Cast3M) | DST, DKT |
+| pyrucast model | `model.shell(fes, "thick")` and `model.shell(fes, "kirchhoff")`, TRI3 |
+| Reference | I. Chahrour, thesis, INSA Lyon, September 1991. |
+| Cast3M 2026 `.dgibi` file | `dgibi/elas14.dgibi` |
+| Folder | [`01_elasticity/elas14/`](01_elasticity/elas14/) |
+
+**Topic.** A cantilever plate under an end load, with a length-to-thickness ratio L/h from 1 to
+63: a shell element with transverse shear against a Kirchhoff element without.
+
+**Goal.** Find the deflection under the load divided by the one of beam theory, bending plus
+shear. It must be 1.
+
+**Model description.**
+
+Length 10, width 1; 4 blocks along the length, each cut into 4 TRI3 around its
+centre. Ten thicknesses, L/h = 100^(i/10) for i = 0 to 9.
+
+| Data | Value |
+|---|---|
+| E | 1.2e6 |
+| ν | 0 |
+
+- Boundary condition: one end clamped.
+- Load: a force of 500 along z on each corner of the other end.
+- Theory: w = P·L³/3EI + 1.2·(P/bh)·L/G, with P = 1000.
+
+**Notes.** pyrucast's thick TRI3 shell is far too stiff on this mesh as soon as the plate is
+thin: its transverse shear locks, although it is integrated at one point per
+triangle. Cast3M's DST does not lock. The Kirchhoff elements of the two codes
+agree.
+
+**Improvement points.**
+
+- thick shell on TRI3: shear locking on thin plates, where Cast3M's DST has none
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| thick shell: mean of |1 − w/w_th| over the ten thicknesses | 0 | — | 6.73206e-05 (Δ = 6.7e-05) | 0.48722 | Δ = 0.49 |
+| w/w_th, thick shell, L/h = 1 | 1 | — | 0.999898 (-0.0102 %) | 0.982752 | -1.72 % |
+| w/w_th, thick shell, L/h = 10 | 1 | — | 0.999953 (-0.00473 %) | 0.407148 | -59.3 % |
+| w/w_th, thick shell, L/h = 63 | 1 | — | 1.00001 (+0.00132 %) | 0.0369825 | -96.3 % |
+| w/w_th, Kirchhoff shell, L/h = 1 | 1 | — | 0.625013 (-37.5 %) | 0.625013 | -37.5 % |
+| w/w_th, Kirchhoff shell, L/h = 10 | 1 | — | 0.994057 (-0.594 %) | 0.994057 | -0.594 % |
+| w/w_th, Kirchhoff shell, L/h = 63 | 1 | — | 0.999871 (-0.0129 %) | 0.999871 | -0.0129 % |
+
+Acceptance: criterion of the `.dgibi` file, mean gap of the element with transverse shear ≤ 2 %. The Kirchhoff element has none: without shear, it is meant to miss the thick plates.
+
+pyrucast OUTSIDE tolerance: mean_gap: |0.48721974702541654 - 0.0| > 0.02
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""elas14 — cantilever plate under an end load, from thick to thin.
+
+Problem: a plate 10 long and 1 wide, clamped at one end, carries two forces of
+500 at the corners of the other end. The thickness h goes from 10 down to
+0.158 (L/h from 1 to 63). The deflection of the loaded corner is divided by the
+beam theory's, bending plus shear: 2F·L³/3EI + 1.2·(2F/bh)·L/G. Two elements are
+compared: a shell with transverse shear and a Kirchhoff shell without.
+
+Mesh: the `.dgibi` file's — 4 blocks 2.5 long, each cut into 4 TRI3 around its centre.
+
+Running::
+
+    python validation/01_elasticity/elas14/run.py
+"""
+
+import math
+
+import pyrucast as pc
+
+LENGTH, WIDTH = 10.0, 1.0
+FORCE = 500.0  # on each of the two corners
+E, NU = 1.2e6, 0.0
+N_BLOCKS = 4
+N_THICKNESS = 10  # L/h = 100^(i/10), i = 0 … 9
+
+
+def deflection(plate, clamped, loaded, formulation: str, h: float) -> float:
+    shell = pc.model.shell(pc.FiniteElementSpace(plate), formulation)
+    model = shell
+    for variable in shell.primal_vars():
+        model = model | pc.model.dirichlet(clamped, shell, variable)
+    materials = pc.element_field.material_field(model, [("E", E), ("nu", NU), ("h", h)])
+    load = pc.NodeField(pc.mesh.poi1_from_nodes(loaded), ["f_z"])
+    for node in loaded:
+        load[0].set_value(node, "f_z", FORCE)
+    u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
+    return u.value(loaded[0], "u_z")
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    size = LENGTH / N_BLOCKS
+    low = [coords.add_node([size * i, 0.0, 0.0]) for i in range(N_BLOCKS + 1)]
+    high = [coords.add_node([size * i, WIDTH, 0.0]) for i in range(N_BLOCKS + 1)]
+    plate = pc.Mesh(coords, "TRI3")
+    for i in range(N_BLOCKS):
+        centre = coords.add_node([size * (i + 0.5), WIDTH / 2.0, 0.0])
+        plate[0].add_cell([low[i], low[i + 1], centre])
+        plate[0].add_cell([low[i + 1], high[i + 1], centre])
+        plate[0].add_cell([high[i + 1], high[i], centre])
+        plate[0].add_cell([high[i], low[i], centre])
+    clamped = pc.mesh.poi1_from_nodes([low[0], high[0]])
+    loaded = [low[-1], high[-1]]
+
+    ratios = {"thick": [], "kirchhoff": []}
+    for i in range(N_THICKNESS):
+        h = LENGTH / math.exp(i * math.log(100.0) / N_THICKNESS)
+        bending = 2.0 * FORCE * LENGTH**3 / (3.0 * E * WIDTH * h**3 / 12.0)
+        shear = 1.2 * 2.0 * FORCE / (WIDTH * h) / (E / 2.0) * LENGTH
+        for formulation, values in ratios.items():
+            w = deflection(plate, clamped, loaded, formulation, h)
+            values.append(w / (bending + shear))
+
+    thick, thin = ratios["thick"], ratios["kirchhoff"]
+    return {
+        "mean_gap": sum(abs(1.0 - r) for r in thick) / N_THICKNESS,
+        "thick_1": thick[0],
+        "thick_10": thick[5],
+        "thick_63": thick[9],
+        "thin_1": thin[0],
+        "thin_10": thin[5],
+        "thin_63": thin[9],
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### elas15
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | elas15 |
+| Calculation type | MECHANICS ELASTICITY, BEAMS |
+| Finite element type (Cast3M) | TIMO |
+| pyrucast model | `model.timoshenko`, one SEG2 |
+| Reference | The `.dgibi` file cites none. |
+| Cast3M 2026 `.dgibi` file | `dgibi/elas15.dgibi` |
+| Folder | [`01_elasticity/elas15/`](01_elasticity/elas15/) |
+
+**Topic.** A cantilever beam made of one element, in bending and in shear in its two planes. The
+element is drawn from the clamp to the tip, then the other way.
+
+**Goal.** Find the displacement and the rotation of the tip, and the section force, in each state.
+
+**Model description.**
+
+Length 1 along x, one element.
+
+| Data | Value |
+|---|---|
+| E, ν | 1, 0.3 |
+| section and shear sections | 2.6 (so G·A_s = 1) |
+| inertias | 1 |
+
+- Boundary condition: one end clamped.
+- Bending: a unit moment at the tip, about z then about y.
+- Shear: a unit force at the tip, along y then along z, with the end moment that
+  makes the bending moment run from +1/2 to −1/2 along the beam.
+
+**Notes.** In the two shear states the `.dgibi` file expects a deflection of 1, the shear part
+alone: Cast3M's element sees the moment only at its middle, where it is zero.
+Beam theory adds the bending, 1/3 − 1/4: the deflection is 13/12, the reference
+kept here. Cast3M tends to it when the beam is cut into more elements (1.0833 with
+100); pyrucast's element gives it at once.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| moment about z: u_y (clamp to tip) | 0.5 | — | 0.5 (-2.22e-14 %) | 0.5 | +0 % |
+| moment about z: r_z (clamp to tip) | 1 | — | 1 (+0 %) | 1 | +0 % |
+| moment about z: M_z (clamp to tip) | 1 | — | 1 (+0 %) | 1 | +0 % |
+| moment about y: u_z (clamp to tip) | -0.5 | — | -0.5 (+2.22e-14 %) | -0.5 | +0 % |
+| moment about y: r_y (clamp to tip) | 1 | — | 1 (+0 %) | 1 | +0 % |
+| moment about y: M_y (clamp to tip) | 1 | — | 1 (+0 %) | 1 | +0 % |
+| shear along y: u_y (clamp to tip) | 1.08333 | — | 1 (-7.69 %) | 1.08333 | +0 % |
+| shear along y: r_z (clamp to tip) | 0 | — | 0 (Δ = 0) | -6.15841e-17 | Δ = -6.2e-17 |
+| shear along y: V_y (clamp to tip) | 1 | — | 1 (-2.22e-14 %) | 1 | +0 % |
+| shear along z: u_z (clamp to tip) | 1.08333 | — | 1 (-7.69 %) | 1.08333 | +0 % |
+| shear along z: r_y (clamp to tip) | 0 | — | 0 (Δ = 0) | 6.15841e-17 | Δ = 6.2e-17 |
+| shear along z: V_z (clamp to tip) | 1 | — | 1 (-2.22e-14 %) | 1 | +0 % |
+| moment about z: u_y (tip to clamp) | 0.5 | — | 0.5 (-2.22e-14 %) | 0.5 | +0 % |
+| moment about z: r_z (tip to clamp) | 1 | — | 1 (+0 %) | 1 | +0 % |
+| moment about z: M_z (tip to clamp) | 1 | — | 1 (+0 %) | 1 | +0 % |
+| moment about y: u_z (tip to clamp) | -0.5 | — | -0.5 (+2.22e-14 %) | -0.5 | +0 % |
+| moment about y: r_y (tip to clamp) | 1 | — | 1 (+0 %) | 1 | +0 % |
+| moment about y: M_y (tip to clamp) | 1 | — | 1 (+0 %) | 1 | +0 % |
+| shear along y: u_y (tip to clamp) | 1.08333 | — | 1 (-7.69 %) | 1.08333 | +0 % |
+| shear along y: r_z (tip to clamp) | 0 | — | 0 (Δ = 0) | -6.15841e-17 | Δ = -6.2e-17 |
+| shear along y: V_y (tip to clamp) | 1 | — | 1 (-2.22e-14 %) | 1 | +0 % |
+| shear along z: u_z (tip to clamp) | 1.08333 | — | 1 (-7.69 %) | 1.08333 | +0 % |
+| shear along z: r_y (tip to clamp) | 0 | — | 0 (Δ = 0) | 6.15841e-17 | Δ = 6.2e-17 |
+| shear along z: V_z (tip to clamp) | 1 | — | 1 (-2.22e-14 %) | 1 | +0 % |
+
+Acceptance: criterion of the `.dgibi` file, a sum of gaps ≤ 1e-6 for each state.
+
+pyrucast: the 24 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""elas15 — one Timoshenko element, bent and sheared in its two planes.
+
+Problem: a cantilever of length 1 (E = 1, ν = 0.3, A = A_s = 2.6, I = 1, so
+G·A_s = 1) is loaded at its free end in four ways: a unit moment about z, a
+unit moment about y, then a unit force along y and one along z, each with the
+end moment that makes the bending moment antisymmetric along the beam. Each
+state is computed with the element drawn from the clamp to the tip (a) and
+from the tip to the clamp (b). In the tip's local frame of (b), M_z and V_z
+change sign: they are read with the opposite sign.
+
+Mesh: the `.dgibi` file's — one element.
+
+Running::
+
+    python validation/01_elasticity/elas15/run.py
+"""
+
+import pyrucast as pc
+
+E, NU = 1.0, 0.3
+SECTION, INERTIA = 2.6, 1.0
+
+# For each state: the loads at the tip, then the displacement, the rotation and
+# the section force read.
+STATES = {
+    "bend_z": ({"m_z": 1.0}, "u_y", "r_z", "M_z"),
+    "bend_y": ({"m_y": 1.0}, "u_z", "r_y", "M_y"),
+    "shear_y": ({"f_y": 1.0, "m_z": -0.5}, "u_y", "r_z", "V_y"),
+    "shear_z": ({"f_z": 1.0, "m_y": 0.5}, "u_z", "r_y", "V_z"),
+}
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    values = {}
+    for direction in ("a", "b"):
+        coords = pc.Coords(3)
+        clamped = coords.add_node([0.0, 0.0, 0.0])
+        tip = coords.add_node([1.0, 0.0, 0.0])
+        if direction == "a":
+            line = pc.mesh.line(clamped, tip, 1)
+        else:
+            line = pc.mesh.line(tip, clamped, 1)
+        beam = pc.model.timoshenko(
+            pc.FiniteElementSpace(line, interpolation="MODEL_EMBEDDED")
+        )
+        model = beam
+        for variable in beam.primal_vars():
+            model = model | pc.model.dirichlet(
+                pc.mesh.poi1_from_nodes([clamped]), beam, variable
+            )
+        materials = pc.element_field.material_field(
+            model,
+            [
+                ("E", E),
+                ("G", E / (2.0 * (1.0 + NU))),
+                ("A", SECTION),
+                ("A_sy", SECTION),
+                ("A_sz", SECTION),
+                ("I_y", INERTIA),
+                ("I_z", INERTIA),
+                ("J", INERTIA),
+            ],
+        )
+        stiffness = pc.matrix.stiffness(model, materials)
+        for state, (loads, displacement, rotation, force) in STATES.items():
+            load = pc.NodeField(pc.mesh.poi1_from_nodes([tip]), list(loads))
+            for component, value in loads.items():
+                load[0].set_value(tip, component, value)
+            u = pc.solver.solve(stiffness, load)
+            strain = pc.element_field.strain(beam, u, materials)
+            forces = pc.element_field.integrate_behavior(
+                beam, pc.element_field.initial_state(beam, materials), strain, materials
+            )
+            sign = -1.0 if direction == "b" and force in ("M_z", "V_z") else 1.0
+            values[f"{state}_u_{direction}"] = u.value(tip, displacement)
+            values[f"{state}_r_{direction}"] = u.value(tip, rotation)
+            values[f"{state}_f_{direction}"] = sign * forces[0].value(0, 0, force)
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### elas16
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | elas16 |
+| Calculation type | MECHANICS ELASTICITY, BEAMS |
+| Finite element type (Cast3M) | TIMO |
+| pyrucast model | `model.timoshenko`, SEG2 |
+| Reference | The `.dgibi` file cites none. |
+| Cast3M 2026 `.dgibi` file | `dgibi/elas16.dgibi` |
+| Folder | [`01_elasticity/elas16/`](01_elasticity/elas16/) |
+
+**Topic.** A beam on two simple supports under a uniform load, for thickness-to-span ratios t/L
+from 1e-4 to 10: the shear, negligible at first, ends up carrying the whole
+deflection.
+
+**Goal.** Find the deflection at mid-span divided by q·L⁴/24EI. Theory:
+5/16 + (t/L)²·(1 + ν)/2.
+
+**Model description.**
+
+Half of the beam, 50 elements from mid-span to the support.
+
+| Data | Value |
+|---|---|
+| E, ν | 1e10, 0.3 |
+| span L, width | 1, 1 |
+| load q | 1 per unit length |
+| shear section | the whole section |
+
+- Boundary conditions: u_x = r_y = 0 at mid-span, u_z = 0 at the support; u_y, r_x
+  and r_z are zero everywhere.
+- Load: q·l/2 on the two nodes of each element of length l.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| deflection for t/L = 1e-4 ¹ | 0.3125 | — | 0.31245 (-0.016 %) | 0.312475 | -0.008 % |
+| deflection for t/L = 1e-3 ¹ | 0.312501 | — | 0.312451 (-0.016 %) | 0.312476 | -0.008 % |
+| deflection for t/L = 1e-2 ¹ | 0.312565 | — | 0.312515 (-0.016 %) | 0.31254 | -0.008 % |
+| deflection for t/L = 0.1 ¹ | 0.319 | — | 0.31895 (-0.0157 %) | 0.318975 | -0.00784 % |
+| deflection for t/L = 1 ¹ | 0.9625 | — | 0.96245 (-0.00519 %) | 0.962475 | -0.0026 % |
+| deflection for t/L = 10 ¹ | 65.3125 | — | 65.3125 (-7.66e-05 %) | 65.3125 | -3.83e-05 % |
+
+¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+
+Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 5e-4.
+
+pyrucast: the 6 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""elas16 — simply supported beam under a uniform load, Timoshenko, from slender to deep.
+
+Problem: a beam of span L = 1 m rests on two simple supports and carries
+q = 1 N/m. Half of it is meshed, from mid-span to the support. The deflection
+at mid-span, divided by q·L⁴/24EI, is 5/16 + (t/L)²·(1 + ν)/2, the second term
+being the shear; it is checked for t/L from 1e-4 to 10.
+
+Mesh: the `.dgibi` file's — 50 Timoshenko elements. The load is the `.dgibi` file's: each
+element gives q·l/2 to its two nodes.
+
+Running::
+
+    python validation/01_elasticity/elas16/run.py
+"""
+
+import pyrucast as pc
+
+Q, E, NU, SPAN, WIDTH = 1.0, 1e10, 0.3, 1.0, 1.0
+N = 50
+THICKNESSES = [1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0]
+STIFF = 1e10  # the inertias the bending in x-z does not use
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    middle = coords.add_node([0.0, 0.0, 0.0])
+    support = coords.add_node([SPAN / 2.0, 0.0, 0.0])
+    half = pc.mesh.line(middle, support, N)
+    every_node = pc.mesh.to_poi1(half)
+    on_middle = pc.mesh.poi1_from_nodes([middle])
+    on_support = pc.mesh.poi1_from_nodes([support])
+
+    beam = pc.model.timoshenko(
+        pc.FiniteElementSpace(half, interpolation="MODEL_EMBEDDED")
+    )
+    loading = pc.model.flux(pc.FiniteElementSpace(half), beam, "f_z")
+    model = beam | loading
+    for variable in ("u_y", "r_x", "r_z"):
+        model = model | pc.model.dirichlet(every_node, beam, variable)
+    for variable in ("u_x", "r_y"):
+        model = model | pc.model.dirichlet(on_middle, beam, variable)
+    model = model | pc.model.dirichlet(on_support, beam, "u_z")
+
+    values = {}
+    for i, t in enumerate(THICKNESSES):
+        section, inertia = WIDTH * t, WIDTH * t**3 / 12.0
+        materials = pc.element_field.material_field(
+            model,
+            [
+                ("E", E),
+                ("G", E / (2.0 * (1.0 + NU))),
+                ("A", section),
+                ("I_y", inertia),
+                ("I_z", STIFF),
+                ("J", STIFF),
+                ("A_sy", section),
+                ("A_sz", section),
+                ("phi_f_z", Q),
+            ],
+        )
+        forces = pc.node_field.external_forces(model, materials)
+        u = pc.solver.solve(pc.matrix.stiffness(model, materials), forces)
+        unit = Q * SPAN**4 / (24.0 * E * inertia)
+        values[f"w_{i + 1}"] = u.value(middle, "u_z") / unit
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### elas18
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | elas18 |
+| Calculation type | MECHANICS ELASTICITY, BEAMS |
+| Finite element type (Cast3M) | POUT |
+| pyrucast model | `model.bernoulli`, SEG2 with the HERMITE3 interpolation |
+| Reference | The `.dgibi` file cites none. |
+| Cast3M 2026 `.dgibi` file | `dgibi/elas18.dgibi` |
+| Folder | [`01_elasticity/elas18/`](01_elasticity/elas18/) |
+
+**Topic.** A cantilever beam under a force at its free end, in bending only.
+
+**Goal.** Find the deflection of the free end. Theory: P·L³/3EI.
+
+**Model description.**
+
+Length 10 m along x, 5 elements.
+
+| Data | Value |
+|---|---|
+| E, ν | 1e10 Pa, 0.3 |
+| section | 1 m along y, 0.5 m along z |
+
+- Boundary condition: one end clamped.
+- Load: F_y = 50 kN at the other end.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| u_y at the free end (m) ¹ | 0.04 | — | 0.04 (-1.8e-11 %) | 0.04 | +6.61e-12 % |
+
+¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+
+Acceptance: criterion of the `.dgibi` file, relative gap ≤ 5e-4.
+
+pyrucast: the 1 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""elas18 — cantilever beam under an end force, Bernoulli.
+
+Problem: a beam 10 m long, of section 0.5 × 1 m, clamped at one end, carries a
+force of 50 kN along y at the other end. Reference: P·L³/3EI, without shear.
+
+Mesh: the `.dgibi` file's — 5 beam elements along x.
+
+Running::
+
+    python validation/01_elasticity/elas18/run.py
+"""
+
+import pyrucast as pc
+
+HEIGHT, WIDTH, LENGTH = 1.0, 0.5, 10.0  # the height is along y
+E, NU, FORCE = 1e10, 0.3, 50000.0
+N = 5
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    clamped = coords.add_node([0.0, 0.0, 0.0])
+    tip = coords.add_node([LENGTH, 0.0, 0.0])
+    line = pc.mesh.line(clamped, tip, N)
+
+    beam = pc.model.bernoulli(pc.FiniteElementSpace(line, interpolation="HERMITE3"))
+    model = beam
+    for variable in beam.primal_vars():
+        model = model | pc.model.dirichlet(
+            pc.mesh.poi1_from_nodes([clamped]), beam, variable
+        )
+    i_y, i_z = HEIGHT * WIDTH**3 / 12.0, WIDTH * HEIGHT**3 / 12.0
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("E", E),
+            ("G", E / (2.0 * (1.0 + NU))),
+            ("A", WIDTH * HEIGHT),
+            ("I_y", i_y),
+            ("I_z", i_z),
+            ("J", i_y + i_z),
+        ],
+    )
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([tip]), ["f_y"])
+    load[0].set_value(tip, "f_y", FORCE)
+    u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
+    return {"uy_tip": u.value(tip, "u_y")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### nafems-le3
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | nafems-le3 |
+| Calculation type | MECHANICS ELASTICITY, SHELLS |
+| Finite element type (Cast3M) | COQ4 |
+| pyrucast model | `model.shell(fes, "thick")`, QUA4 |
+| Reference | NAFEMS LE3. |
+| Cast3M 2026 `.dgibi` file | `dgibi/nafems-le3.dgibi` |
+| Folder | [`01_elasticity/nafems-le3/`](01_elasticity/nafems-le3/) |
+
+**Topic.** A hemispherical shell, free at its edge, is pulled along x and pushed along y by unit
+forces: it bends almost without stretching.
+
+**Goal.** Find the displacement of the loaded points along their force.
+
+**Model description.**
+
+Radius 10 m, thickness 0.04 m. The quarter is made of three patches bounded by
+great circles, of 2 × 2 elements each.
+
+| Data | Value |
+|---|---|
+| E | 6.825e7 Pa |
+| ν | 0.3 |
+
+- Boundary conditions: symmetry about the planes x = 0 and y = 0, u_z = 0 at the pole.
+- Loads: F_x = 1 at (10, 0, 0), F_y = −1 at (0, 10, 0).
+
+**Notes.** pyrucast's QUA4 shell is about twenty times too stiff on this mesh. The gap closes
+only on very fine meshes: with 64 elements per side of patch instead of 2, the
+displacement reaches 0.0896 m. The Kirchhoff formulation behaves alike, so the
+cause is not the transverse shear. The middle node of each patch is pushed radially
+onto the sphere: it is 0.03 m away from Cast3M's (`DALL … SPHE`), far too little to
+explain the gap.
+
+**Improvement points.**
+
+- QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26)
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| u_x at (10, 0, 0) (m) | 0.0925 | — | 0.0900837 (-2.61 %) | 0.00466331 | -95 % |
+| −u_y at (0, 10, 0) (m) | 0.0925 | — | 0.0900836 (-2.61 %) | 0.00361485 | -96.1 % |
+
+Acceptance: the `.dgibi` file prints the gaps and sets no criterion; 5 %, that of most of its shell cases, is used here.
+
+pyrucast OUTSIDE tolerance: ux_x: 0.00466331361854652 vs 0.0925, beyond 0.05
+
+pyrucast OUTSIDE tolerance: uy_y: 0.0036148514071295684 vs 0.0925, beyond 0.05
+
+#### pyrucast figures
+
+![u_x](01_elasticity/nafems-le3/u_x.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""nafems-le3 — pinched hemisphere (NAFEMS LE3), shell.
+
+Problem: a hemisphere of radius 10 m and thickness 0.04 m, free at its edge, is
+pulled along x and pushed along y by opposite unit forces at the ends of two
+diameters of the edge. A quarter is meshed. Reference (NAFEMS LE3): the
+displacement of each loaded point along its force, 0.0925 m.
+
+Mesh: the `.dgibi` file's — three patches of 2 × 2 QUA4 bounded by great circles,
+their middle nodes pushed onto the sphere.
+
+Running::
+
+    python validation/01_elasticity/nafems-le3/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+RADIUS, THICKNESS = 10.0, 0.04
+E, NU = 6.825e7, 0.3
+FORCE = 1.0
+N = 2  # elements per side of each patch
+TOL = 1e-6
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    r2, r3 = RADIUS / math.sqrt(2.0), RADIUS / math.sqrt(3.0)
+    centre = coords.add_node([0.0, 0.0, 0.0])
+    px = coords.add_node([RADIUS, 0.0, 0.0])
+    py = coords.add_node([0.0, RADIUS, 0.0])
+    pz = coords.add_node([0.0, 0.0, RADIUS])
+    pxy = coords.add_node([r2, r2, 0.0])
+    pxz = coords.add_node([r2, 0.0, r2])
+    pyz = coords.add_node([0.0, r2, r2])
+    pxyz = coords.add_node([r3, r3, r3])
+
+    def patch(a, b, c, d):
+        sides = [
+            pc.mesh.arc(p, centre, q, N) for p, q in ((a, b), (b, c), (c, d), (d, a))
+        ]
+        return pc.mesh.transfinite(*sides)
+
+    patches = (
+        patch(px, pxy, pxyz, pxz)
+        | patch(py, pyz, pxyz, pxy)
+        | patch(pz, pxz, pxyz, pyz)
+    )
+    shell_mesh = pc.mesh.merge_nodes(
+        pc.mesh.project_on_sphere(patches, [0.0, 0.0, 0.0], RADIUS), TOL
+    )
+    at_x = shell_mesh.nearest_node([RADIUS, 0.0, 0.0])
+    at_y = shell_mesh.nearest_node([0.0, RADIUS, 0.0])
+    top = shell_mesh.nearest_node([0.0, 0.0, RADIUS])
+    plane_y0 = pc.mesh.points_on_plane(shell_mesh, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+    plane_x0 = pc.mesh.points_on_plane(shell_mesh, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+
+    shell = pc.model.shell(pc.FiniteElementSpace(shell_mesh), "thick")
+    blocked = {
+        "u_x": plane_x0,
+        "u_y": plane_y0,
+        "u_z": pc.mesh.poi1_from_nodes([top]),
+        "r_x": plane_y0,
+        "r_y": plane_x0,
+        "r_z": pc.mesh.consolidate(plane_x0 | plane_y0),
+    }
+    model = shell
+    for variable, nodes in blocked.items():
+        model = model | pc.model.dirichlet(nodes, shell, variable)
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("E", E),
+            ("nu", NU),
+            ("h", THICKNESS),
+        ],
+    )
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([at_x, at_y]), ["f_x", "f_y"])
+    load[0].set_value(at_x, "f_x", FORCE)
+    load[0].set_value(at_y, "f_y", -FORCE)
+    u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
+
+    if out:
+        shell_mesh.plot(
+            title="nafems-le3 — u_x (m)",
+            field=u,
+            component="u_x",
+            cmap="viridis",
+            save=os.path.join(out, "u_x.svg"),
+        )
+    return {"ux_x": u.value(at_x, "u_x"), "uy_y": -u.value(at_y, "u_y")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### nafems-le3-ortho
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | nafems-le3-ortho |
+| Calculation type | MECHANICS ELASTICITY, ORTHOTROPIC SHELLS |
+| Finite element type (Cast3M) | COQ4 |
+| pyrucast model | `model.shell(fes, "thick", symmetry="orthotropic")`, QUA4 |
+| Reference | NAFEMS LE3. |
+| Cast3M 2026 `.dgibi` file | `dgibi/nafems-le3-ortho.dgibi` |
+| Folder | [`01_elasticity/nafems-le3-ortho/`](01_elasticity/nafems-le3-ortho/) |
+
+**Topic.** The hemisphere of [nafems-le3](#nafems-le3), its material given as orthotropic with
+the constants of an isotropic one and an oblique fibre.
+
+**Goal.** Find the displacement of the loaded points along their force: that of the isotropic case.
+
+**Model description.**
+
+Radius 10 m, thickness 0.04 m. The quarter is made of three patches bounded by
+great circles, of 2 × 2 elements each.
+
+| Data | Value |
+|---|---|
+| E_1 = E_2 | 6.825e7 Pa |
+| ν_12 | 0.3 |
+| G_12 = G_13 = G_23 | E_1 / 2.6 |
+| fibre | (1, −1, 1), projected on each element |
+
+- Boundary conditions: symmetry about the planes x = 0 and y = 0, u_z = 0 at the pole.
+- Loads: F_x = 1 at (10, 0, 0), F_y = −1 at (0, 10, 0).
+
+**Notes.** The two codes give the values of their isotropic case. The gap to the reference is that
+of [nafems-le3](#nafems-le3), described there.
+
+**Improvement points.**
+
+- QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26)
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| u_x at (10, 0, 0) (m) | 0.0925 | — | 0.0900837 (-2.61 %) | 0.00466331 | -95 % |
+| −u_y at (0, 10, 0) (m) | 0.0925 | — | 0.0900836 (-2.61 %) | 0.00361485 | -96.1 % |
+
+Acceptance: the `.dgibi` file prints the gaps and sets no criterion; 5 %, that of most of its shell cases, is used here.
+
+pyrucast OUTSIDE tolerance: ux_x: 0.004663313618550097 vs 0.0925, beyond 0.05
+
+pyrucast OUTSIDE tolerance: uy_y: 0.0036148514071318244 vs 0.0925, beyond 0.05
+
+#### pyrucast figures
+
+![u_x](01_elasticity/nafems-le3-ortho/u_x.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""nafems-le3-ortho — pinched hemisphere (NAFEMS LE3), orthotropic shell.
+
+Problem: a hemisphere of radius 10 m and thickness 0.04 m, free at its edge, is
+pulled along x and pushed along y by opposite unit forces at the ends of two
+diameters of the edge. The
+material is given as orthotropic, with the constants of an isotropic one and an
+oblique fibre: the result must be the isotropic one's. A quarter is meshed. Reference (NAFEMS LE3): the
+displacement of each loaded point along its force, 0.0925 m, as
+in the isotropic case.
+
+Mesh: the `.dgibi` file's — three patches of 2 × 2 QUA4 bounded by great circles,
+their middle nodes pushed onto the sphere.
+
+Running::
+
+    python validation/01_elasticity/nafems-le3-ortho/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+RADIUS, THICKNESS = 10.0, 0.04
+E, NU = 6.825e7, 0.3
+G = E / (2.0 * (1.0 + NU))
+FIBRE = (1.0, -1.0, 1.0)  # projected on each element
+FORCE = 1.0
+N = 2  # elements per side of each patch
+TOL = 1e-6
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    r2, r3 = RADIUS / math.sqrt(2.0), RADIUS / math.sqrt(3.0)
+    centre = coords.add_node([0.0, 0.0, 0.0])
+    px = coords.add_node([RADIUS, 0.0, 0.0])
+    py = coords.add_node([0.0, RADIUS, 0.0])
+    pz = coords.add_node([0.0, 0.0, RADIUS])
+    pxy = coords.add_node([r2, r2, 0.0])
+    pxz = coords.add_node([r2, 0.0, r2])
+    pyz = coords.add_node([0.0, r2, r2])
+    pxyz = coords.add_node([r3, r3, r3])
+
+    def patch(a, b, c, d):
+        sides = [
+            pc.mesh.arc(p, centre, q, N) for p, q in ((a, b), (b, c), (c, d), (d, a))
+        ]
+        return pc.mesh.transfinite(*sides)
+
+    patches = (
+        patch(px, pxy, pxyz, pxz)
+        | patch(py, pyz, pxyz, pxy)
+        | patch(pz, pxz, pxyz, pyz)
+    )
+    shell_mesh = pc.mesh.merge_nodes(
+        pc.mesh.project_on_sphere(patches, [0.0, 0.0, 0.0], RADIUS), TOL
+    )
+    at_x = shell_mesh.nearest_node([RADIUS, 0.0, 0.0])
+    at_y = shell_mesh.nearest_node([0.0, RADIUS, 0.0])
+    top = shell_mesh.nearest_node([0.0, 0.0, RADIUS])
+    plane_y0 = pc.mesh.points_on_plane(shell_mesh, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+    plane_x0 = pc.mesh.points_on_plane(shell_mesh, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+
+    shell = pc.model.shell(
+        pc.FiniteElementSpace(shell_mesh), "thick", symmetry="orthotropic"
+    )
+    blocked = {
+        "u_x": plane_x0,
+        "u_y": plane_y0,
+        "u_z": pc.mesh.poi1_from_nodes([top]),
+        "r_x": plane_y0,
+        "r_y": plane_x0,
+        "r_z": pc.mesh.consolidate(plane_x0 | plane_y0),
+    }
+    model = shell
+    for variable, nodes in blocked.items():
+        model = model | pc.model.dirichlet(nodes, shell, variable)
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("E_1", E),
+            ("E_2", E),
+            ("nu_12", NU),
+            ("G_12", G),
+            ("G_13", G),
+            ("G_23", G),
+            ("V1X", FIBRE[0]),
+            ("V1Y", FIBRE[1]),
+            ("V1Z", FIBRE[2]),
+            ("h", THICKNESS),
+        ],
+    )
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([at_x, at_y]), ["f_x", "f_y"])
+    load[0].set_value(at_x, "f_x", FORCE)
+    load[0].set_value(at_y, "f_y", -FORCE)
+    u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
+
+    if out:
+        shell_mesh.plot(
+            title="nafems-le3-ortho — u_x (m)",
+            field=u,
+            component="u_x",
+            cmap="viridis",
+            save=os.path.join(out, "u_x.svg"),
+        )
+    return {"ux_x": u.value(at_x, "u_x"), "uy_y": -u.value(at_y, "u_y")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### ortho-cu20
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | ortho-cu20 |
+| Calculation type | MECHANICS ELASTICITY 3D, ORTHOTROPIC |
+| Finite element type (Cast3M) | CU20 |
+| pyrucast model | `model.elasticity(fes, "full_3d", symmetry="orthotropic")`, HEX20 |
+| Reference | M. Bulik, after a test by A. Moal (October 1996). |
+| Cast3M 2026 `.dgibi` file | `dgibi/ortho-cu20.dgibi` |
+| Folder | [`01_elasticity/ortho-cu20/`](01_elasticity/ortho-cu20/) |
+
+**Topic.** A clamped square plate of an orthotropic material under a uniform pressure, in solid
+elements. The material is described in two ways, turned by 90°.
+
+**Goal.** Find the deflection at the centre: the two descriptions must give the same.
+
+**Model description.**
+
+Side 2000 mm, thickness 50 mm, 4 × 4 × 1 CU20.
+
+| Data | Description 1 | Description 2 |
+|---|---|---|
+| axis 1 | x | y |
+| axis 2 | y | x |
+| E_1 | 2e5 MPa | 2e4 MPa |
+| E_2 | 2e4 MPa | 2e5 MPa |
+| E_3 | 2e3 MPa | 2e3 MPa |
+| ν_12 | 0.3 | 0.03 |
+| ν_13, ν_23 | 0.3 | 0.3 |
+| G_12 = G_13 = G_23 | (E_1 + E_2 + E_3) / 7.8 | the same |
+
+- Boundary condition: the displacements blocked on the four sides.
+- Load: a pressure of 0.5 MPa on the face z = 0.
+
+**Notes.** The axes of description 2 give ν_23 = 0.3 to the pair (x, z), which description 1 calls
+(1, 3): the two materials are the same because ν_13 = ν_23 and E_3 is common.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| u_z at the centre, description 1 (mm) | — | — | -6.47993 | -6.47993 |  |
+| u_z at the centre, description 2 (mm) | — | — | -6.47993 | -6.47993 |  |
+| gap between the two (mm) | 0 | — | 0 (Δ = 0) | 0 | Δ = 0 |
+
+Acceptance: criterion of the `.dgibi` file, gap between the two deflections ≤ 1e-10 mm.
+
+pyrucast: the 1 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![u_z_1](01_elasticity/ortho-cu20/u_z_1.svg)
+
+![u_z_2](01_elasticity/ortho-cu20/u_z_2.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""ortho-cu20 — clamped orthotropic square plate under pressure, in solid elements.
+
+Problem: a square plate of side 2000 mm and thickness 50 mm, clamped on its four
+sides, carries a uniform pressure of 0.5 MPa. Its material is orthotropic, ten
+times stiffer along one axis of the plate than along the other. Two
+descriptions of materials turned by 90° must give the same deflection at the
+centre: (1) first axis along x, E_1 = 2e5, E_2 = 2e4; (2) first axis along y,
+E_1 = 2e4, E_2 = 2e5.
+
+Mesh: the `.dgibi` file's — 4 × 4 × 1 HEX20.
+
+Running::
+
+    python validation/01_elasticity/ortho-cu20/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+HALF, THICKNESS = 1000.0, 50.0  # mm
+PRESSURE = 0.5  # MPa, on the face z = 0, towards the plate
+N = 4
+E_STIFF, E_SOFT, E_3 = 2e5, 2e4, 2e3  # MPa
+G = (E_STIFF + E_SOFT + E_3) / 3.0 / 2.6
+
+# Axis 1, axis 2, E_1, E_2, nu_12 of each description.
+CASES = [
+    ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), E_STIFF, E_SOFT, 0.3),
+    ((0.0, 1.0, 0.0), (1.0, 0.0, 0.0), E_SOFT, E_STIFF, 0.03),
+]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    p1 = coords.add_node([-HALF, -HALF, -THICKNESS])
+    p2 = coords.add_node([HALF, -HALF, -THICKNESS])
+    bottom = pc.mesh.extrude(
+        pc.mesh.line(p1, p2, N, "SEG3"), [0.0, 2.0 * HALF, 0.0], N, "QUA8"
+    )
+    plate = pc.mesh.extrude(bottom, [0.0, 0.0, THICKNESS], 1, "HEX20")
+    top_nodes = pc.mesh.points_on_plane(plate, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+    top = pc.mesh.elements_on(pc.mesh.skin(plate), top_nodes)
+    sides = pc.mesh.consolidate(
+        pc.mesh.points_on_plane(plate, [-HALF, 0.0, 0.0], [1.0, 0.0, 0.0])
+        | pc.mesh.points_on_plane(plate, [HALF, 0.0, 0.0], [1.0, 0.0, 0.0])
+        | pc.mesh.points_on_plane(plate, [0.0, -HALF, 0.0], [0.0, 1.0, 0.0])
+        | pc.mesh.points_on_plane(plate, [0.0, HALF, 0.0], [0.0, 1.0, 0.0])
+    )
+    centre = plate.nearest_node([0.0, 0.0, 0.0])
+
+    elasticity = pc.model.elasticity(
+        pc.FiniteElementSpace(plate), "full_3d", symmetry="orthotropic"
+    )
+    model = elasticity | pc.model.flux(pc.FiniteElementSpace(top), elasticity, "f_z")
+    for variable in elasticity.primal_vars():
+        model = model | pc.model.dirichlet(sides, elasticity, variable)
+
+    values = {}
+    for i, (axis_1, axis_2, e_1, e_2, nu_12) in enumerate(CASES):
+        materials = pc.element_field.material_field(
+            model,
+            [
+                ("E_1", e_1),
+                ("E_2", e_2),
+                ("E_3", E_3),
+                ("nu_12", nu_12),
+                ("nu_13", 0.3),
+                ("nu_23", 0.3),
+                ("G_12", G),
+                ("G_13", G),
+                ("G_23", G),
+                ("V1X", axis_1[0]),
+                ("V1Y", axis_1[1]),
+                ("V1Z", axis_1[2]),
+                ("V2X", axis_2[0]),
+                ("V2Y", axis_2[1]),
+                ("V2Z", axis_2[2]),
+                ("phi_f_z", -PRESSURE),
+            ],
+        )
+        forces = pc.node_field.external_forces(model, materials)
+        u = pc.solver.solve(pc.matrix.stiffness(model, materials), forces)
+        values[f"uz_{i + 1}"] = u.value(centre, "u_z")
+        if out:
+            plate.plot(
+                title=f"ortho-cu20 — u_z (mm), description {i + 1}",
+                field=u,
+                component="u_z",
+                cmap="viridis",
+                save=os.path.join(out, f"u_z_{i + 1}.svg"),
+            )
+    values["difference"] = abs(values["uz_2"] - values["uz_1"])
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### ortho-coq4
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | ortho-coq4 |
+| Calculation type | MECHANICS ELASTICITY, ORTHOTROPIC SHELLS |
+| Finite element type (Cast3M) | COQ4 |
+| pyrucast model | `model.shell(fes, "thick", symmetry="orthotropic")`, QUA4 |
+| Reference | M. Bulik, after a test by A. Moal (October 1996). |
+| Cast3M 2026 `.dgibi` file | `dgibi/ortho-coq4.dgibi` |
+| Folder | [`01_elasticity/ortho-coq4/`](01_elasticity/ortho-coq4/) |
+
+**Topic.** The plate of [ortho-cu20](#ortho-cu20) in shell elements. The material is described in
+four ways: the first axis along x or y, E_1 the larger or the smaller.
+
+**Goal.** Find the deflection at the centre: the four descriptions must give the same.
+
+**Model description.**
+
+Side 2000 mm, thickness 50 mm, 4 × 4 COQ4.
+
+| Data | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| axis 1 | x | x | y | y |
+| E_1 (MPa) | 2e5 | 2e4 | 2e5 | 2e4 |
+| E_2 (MPa) | 2e4 | 2e5 | 2e4 | 2e5 |
+| ν_12 | 0.3 | 0.03 | 0.3 | 0.03 |
+
+- G_12 = G_13 = G_23 = (E_1 + E_2) / 5.2.
+- Boundary condition: the four sides clamped.
+- Load: a pressure of 0.5 MPa.
+
+**Notes.** Descriptions 1 and 2 swap E_1 and E_2 without turning the axes: the plate being square
+and clamped alike on its four sides, the deflection at the centre does not change.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| u_z at the centre, description 1 (mm) | — | — | -8.75535 | -8.77342 |  |
+| u_z at the centre, description 2 (mm) | — | — | -8.75535 | -8.77342 |  |
+| u_z at the centre, description 3 (mm) | — | — | -8.75535 | -8.77342 |  |
+| u_z at the centre, description 4 (mm) | — | — | -8.75535 | -8.77342 |  |
+| gap between 1 and 2 (mm) | 0 | — | 1.29674e-13 (Δ = 1.3e-13) | 1.24345e-14 | Δ = 1.2e-14 |
+| gap between 2 and 3 (mm) | 0 | — | 0 (Δ = 0) | 0 | Δ = 0 |
+| gap between 3 and 4 (mm) | 0 | — | 1.29674e-13 (Δ = 1.3e-13) | 1.24345e-14 | Δ = 1.2e-14 |
+
+Acceptance: criterion of the `.dgibi` file, each gap between two deflections < 1e-10 mm.
+
+pyrucast: the 3 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![u_z](01_elasticity/ortho-coq4/u_z.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""ortho-coq4 — clamped orthotropic square plate under pressure, in shell elements.
+
+Problem: a square plate of side 2000 mm and thickness 50 mm, clamped on its four
+sides, carries a uniform pressure of 0.5 MPa. Its material is orthotropic, ten
+times stiffer along one axis of the plate than along the other. Four
+descriptions — first axis along x or y, E_1 the larger or the smaller — must
+give the same deflection at the centre.
+
+Mesh: the `.dgibi` file's — 4 × 4 QUA4.
+
+Running::
+
+    python validation/01_elasticity/ortho-coq4/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+HALF, THICKNESS = 1000.0, 50.0  # mm
+PRESSURE = 0.5  # MPa, towards −z
+N = 4
+E_STIFF, E_SOFT = 2e5, 2e4  # MPa
+G = (E_STIFF + E_SOFT) / 2.0 / 2.6
+X_AXIS, Y_AXIS = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
+
+# Fibre, E_1, E_2, nu_12 of each description.
+CASES = [
+    (X_AXIS, E_STIFF, E_SOFT, 0.3),
+    (X_AXIS, E_SOFT, E_STIFF, 0.03),
+    (Y_AXIS, E_STIFF, E_SOFT, 0.3),
+    (Y_AXIS, E_SOFT, E_STIFF, 0.03),
+]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    p1 = coords.add_node([-HALF, -HALF, 0.0])
+    p2 = coords.add_node([HALF, -HALF, 0.0])
+    plate = pc.mesh.extrude(pc.mesh.line(p1, p2, N), [0.0, 2.0 * HALF, 0.0], N)
+    sides = pc.mesh.consolidate(pc.mesh.to_poi1(pc.mesh.border(plate)))
+    centre = plate.nearest_node([0.0, 0.0, 0.0])
+
+    fes = pc.FiniteElementSpace(plate)
+    shell = pc.model.shell(fes, "thick", symmetry="orthotropic")
+    model = shell | pc.model.flux(fes, shell, "f_z")
+    for variable in shell.primal_vars():
+        model = model | pc.model.dirichlet(sides, shell, variable)
+
+    values = {}
+    for i, (fibre, e_1, e_2, nu_12) in enumerate(CASES):
+        materials = pc.element_field.material_field(
+            model,
+            [
+                ("E_1", e_1),
+                ("E_2", e_2),
+                ("nu_12", nu_12),
+                ("G_12", G),
+                ("G_13", G),
+                ("G_23", G),
+                ("h", THICKNESS),
+                ("V1X", fibre[0]),
+                ("V1Y", fibre[1]),
+                ("V1Z", fibre[2]),
+                ("phi_f_z", -PRESSURE),
+            ],
+        )
+        forces = pc.node_field.external_forces(model, materials)
+        u = pc.solver.solve(pc.matrix.stiffness(model, materials), forces)
+        values[f"uz_{i + 1}"] = u.value(centre, "u_z")
+    for i in (1, 2, 3):
+        values[f"difference_{i}{i + 1}"] = abs(
+            values[f"uz_{i + 1}"] - values[f"uz_{i}"]
+        )
+
+    if out:
+        plate.plot(
+            title="ortho-coq4 — u_z (mm)",
+            field=u,
+            component="u_z",
+            cmap="viridis",
+            save=os.path.join(out, "u_z.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### stru3
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | stru3 |
+| Calculation type | MECHANICS ELASTICITY, ORTHOTROPIC SHELLS |
+| Finite element type (Cast3M) | DKT |
+| pyrucast model | `model.shell(fes, "kirchhoff", symmetry="orthotropic")` (DKT), TRI3 |
+| Reference | SSLS34/91 of the commission “Structures assemblées”. J.-L. Batoz, J. Chatelain, J.-P. Jameux, Étude d'une plaque raidie, Bulletin du club SAP, vol. VIII, n° 1. Comparison with CA.ST.OR, ASELF, ELFINI and PERMAS. |
+| Cast3M 2026 `.dgibi` file | `dgibi/stru3.dgibi` |
+| Folder | [`01_elasticity/stru3/`](01_elasticity/stru3/) |
+
+**Topic.** An orthotropic plate stiffened by ribs, simply supported on its four sides, carries a
+uniform pressure.
+
+**Goal.** Find the deflection at the centre of the plate and the largest one.
+
+**Model description.**
+
+Plate of 2 × 1 m, 6 mm thick; ribs 0.1 m deep and 10 mm thick, parallel to y, every
+0.333 m. A quarter is meshed: 36 × 20 × 2 triangles on the plate, 20 × 4 × 2 on
+each of the three ribs; the central one, cut by the symmetry plane, counts for 5 mm.
+
+| Data | Value |
+|---|---|
+| E_1 (along y) | 2e11 Pa |
+| E_2 | 0.74e11 Pa |
+| ν_12 | 0.3 |
+| G_12 | 0.222e11 Pa |
+
+- Boundary conditions: symmetry about x = 0 and y = 0; u_z = r_y = 0 on the side
+  y = 0.5 and u_z = r_x = 0 on the side x = 1 of the plate.
+- Load: a pressure of 5e4 Pa on the plate, towards −z.
+
+**Notes.** The two codes may cut the quadrangles of the grid along different diagonals.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| u_z at the centre (m) | -0.000603 | — | -0.000596933 (+1.01 %) | -0.000596924 | +1.01 % |
+| largest deflection (m) | -0.00319 | — | -0.00319289 (-0.0905 %) | -0.00317478 | +0.477 % |
+
+Acceptance: criterion of the `.dgibi` file, both relative gaps ≤ 5 %.
+
+pyrucast: the 2 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""stru3 — orthotropic plate stiffened by ribs, simply supported, uniform pressure.
+
+Problem: a plate of 2 × 1 m, 6 mm thick, carries six ribs 0.1 m deep and is
+simply supported along its four sides; a uniform pressure of 5e4 Pa pushes it
+down. The material is orthotropic, its first axis along y (vertical in no rib:
+along the ribs). A quarter is meshed: the central rib counts for half its
+thickness (5 mm). Reference (SSLS34/91, comparison with other codes): the
+deflection at the centre of the plate and the largest one.
+
+Mesh: 36 × 20 × 2 TRI3 on the plate and 20 × 4 × 2 on each rib, as in the
+`.dgibi` file; the diagonals of the triangles may differ.
+
+Running::
+
+    python validation/01_elasticity/stru3/run.py
+"""
+
+import pyrucast as pc
+
+E_1, E_2, NU_12, G_12 = 2e11, 0.74e11, 0.3, 0.222e11  # Pa
+LENGTH, WIDTH, DEPTH = 1.0, 0.5, 0.1  # the quarter of the plate, the ribs
+H_PLATE, H_RIB, H_CENTRAL_RIB = 0.006, 0.01, 0.005
+RIB_POSITIONS = (0.0, 0.33333, 0.66667)
+PRESSURE = 5e4  # Pa, towards −z
+TOL = 1e-3
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+
+    def rectangle(origin, along, n_along, across, n_across):
+        a = coords.add_node(list(origin))
+        b = coords.add_node([o + d for o, d in zip(origin, along, strict=True)])
+        return pc.mesh.extrude(
+            pc.mesh.line(a, b, n_along), list(across), n_across, "TRI3"
+        )
+
+    top = rectangle((0.0, 0.0, 0.0), (LENGTH, 0.0, 0.0), 36, (0.0, WIDTH, 0.0), 20)
+    ribs = [
+        rectangle((x, 0.0, 0.0), (0.0, WIDTH, 0.0), 20, (0.0, 0.0, -DEPTH), 4)
+        for x in RIB_POSITIONS
+    ]
+    # Zone 0 is the plate, zones 1 to 3 the ribs.
+    structure = pc.mesh.merge_nodes(top | ribs[0] | ribs[1] | ribs[2], TOL)
+    centre = structure.nearest_node([0.0, 0.0, 0.0])
+
+    def on_plane(point, normal):
+        return pc.mesh.points_on_plane(structure, list(point), list(normal), 1e-4)
+
+    origin = (0.0, 0.0, 0.0)
+    symmetry_x = on_plane(origin, (1.0, 0.0, 0.0))
+    symmetry_y = on_plane(origin, (0.0, 1.0, 0.0))
+    # The supported sides carry the plate only, not the ends of the ribs.
+    side_y = pc.mesh.points_on_line(structure, [0.0, WIDTH, 0.0], [LENGTH, WIDTH, 0.0])
+    side_x = pc.mesh.points_on_line(structure, [LENGTH, 0.0, 0.0], [LENGTH, WIDTH, 0.0])
+    blocked = {
+        "u_x": symmetry_x,
+        "u_y": symmetry_y,
+        "u_z": side_y | side_x,
+        "r_x": symmetry_y | side_x,
+        "r_y": symmetry_x | side_y,
+        "r_z": symmetry_x | symmetry_y,
+    }
+
+    fes = pc.FiniteElementSpace(structure)
+    shell = pc.model.shell(fes, "kirchhoff", symmetry="orthotropic")
+    constraints = [
+        pc.model.dirichlet(pc.mesh.consolidate(nodes), shell, variable)
+        for variable, nodes in blocked.items()
+    ]
+    pressure = pc.model.flux(fes[0:1], shell, "f_z")
+    model = shell | pressure
+    for constraint in constraints:
+        model = model | constraint
+
+    laminate = [
+        ("E_1", E_1),
+        ("E_2", E_2),
+        ("nu_12", NU_12),
+        ("G_12", G_12),
+        ("V1X", 0.0),
+        ("V1Y", 1.0),
+        ("V1Z", 0.0),
+    ]
+    thicknesses = [H_PLATE, H_CENTRAL_RIB, H_RIB, H_RIB]
+    materials = pc.element_field.material_field(pressure, [("phi_f_z", -PRESSURE)])
+    for i, h in enumerate(thicknesses):
+        materials = materials | pc.element_field.material_field(
+            shell[i : i + 1], [*laminate, ("h", h)]
+        )
+    forces = pc.node_field.external_forces(model, materials)
+    u = pc.solver.solve(pc.matrix.stiffness(model, materials), forces)
+
+    return {"uz_C": u.value(centre, "u_z"), "uz_min": u.min("u_z")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
 
 ## Buckling
 
@@ -3243,6 +4919,145 @@ for the concrete (with confinement).
 | largest force of the response | 0.0772465 | — | 0.0772514 (+0.00633 %) | not available |  |
 
 Acceptance: criterion of the `.dgibi` file, |F_max − 7.72465e-2| ≤ 4e-2.
+
+### cube
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | cube |
+| Calculation type | MECHANICS PLASTICITY 3D |
+| Finite element type (Cast3M) | CUB8 |
+| pyrucast model | `model.plasticity_perfect(fes, "full_3d")`, HEX8, `stepping.step_by_step` |
+| Reference | E. Hinton, M. H. Ezatt, Fundamental tests for two and three dimensional, small strain, elastoplastic finite element analysis, NAFEMS, April 1987. |
+| Cast3M 2026 `.dgibi` file | `dgibi/cube.dgibi` |
+| Folder | [`03_plasticity/cube/`](03_plasticity/cube/) |
+
+**Topic.** A unit cube of an elastic, perfectly plastic material is strained in one direction, its
+lateral strains held at zero, then brought back to its initial shape.
+
+**Goal.** Find the three normal stresses at the end of each of the four steps.
+
+**Model description.**
+
+Cube of side 1, two CUB8 along x.
+
+| Data | Value |
+|---|---|
+| E | 2.5e11 Pa |
+| ν | 0.25 |
+| σ_y | 5e6 Pa |
+
+- Boundary conditions: u_y = u_z = 0 everywhere, u_x = 0 on the face x = 0.
+- Imposed displacements: u_x = x·ε, with ε = 2.5e-5, 5e-5, 2.5e-5 and 0 at the times
+  1, 2, 3 and 4.
+
+**Notes.** The `.dgibi` file gives the references with their last digits cut: 11.66 for 35/3.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| σ_xx at t = 1 (MPa) | 7.5 | — | 7.5 (+5.92e-14 %) | 7.5 | +0 % |
+| σ_yy at t = 1 (MPa) | 2.5 | — | 2.5 (+8.88e-14 %) | 2.5 | +0 % |
+| σ_zz at t = 1 (MPa) | 2.5 | — | 2.5 (+8.88e-14 %) | 2.5 | +0 % |
+| σ_xx at t = 2 (MPa) | 11.66 | — | 11.6667 (+0.0572 %) | 11.6667 | +0.0572 % |
+| σ_yy at t = 2 (MPa) | 6.66 | — | 6.66667 (+0.1 %) | 6.66667 | +0.1 % |
+| σ_zz at t = 2 (MPa) | 6.66 | — | 6.66667 (+0.1 %) | 6.66667 | +0.1 % |
+| σ_xx at t = 3 (MPa) | 4.16 | — | 4.16667 (+0.16 %) | 4.16667 | +0.16 % |
+| σ_yy at t = 3 (MPa) | 4.16 | — | 4.16667 (+0.16 %) | 4.16667 | +0.16 % |
+| σ_zz at t = 3 (MPa) | 4.16 | — | 4.16667 (+0.16 %) | 4.16667 | +0.16 % |
+| σ_xx at t = 4 (MPa) | -3.33 | — | -3.33333 (-0.1 %) | -3.33333 | -0.1 % |
+| σ_yy at t = 4 (MPa) | 1.66 | — | 1.66667 (+0.402 %) | 1.66667 | +0.402 % |
+| σ_zz at t = 4 (MPa) | 1.66 | — | 1.66667 (+0.402 %) | 1.66667 | +0.402 % |
+
+Acceptance: criterion of the `.dgibi` file, each relative gap < 5 %.
+
+pyrucast: the 12 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""cube — a cube strained in one direction, perfect plasticity (NAFEMS).
+
+Problem: a unit cube (E = 2.5e11 Pa, ν = 0.25, σ_y = 5e6 Pa) is strained along
+x with its lateral strains held at zero: ε_xx = 2.5e-5 per unit time, up to 5e-5
+at t = 2, then back to 0 at t = 4. Reference (Hinton and Ezatt, NAFEMS): the
+stresses at each of the four times, analytical — elastic at t = 1, yielding
+during the second step, elastic during the third, yielding the other way during
+the fourth.
+
+Mesh: the `.dgibi` file's — two HEX8 along x.
+
+Running::
+
+    python validation/03_plasticity/cube/run.py
+"""
+
+import pyrucast as pc
+
+E, NU, SIGMA_Y = 2.5e11, 0.25, 5e6
+STRAIN = 2.5e-5  # per unit time
+TIMES = [0.0, 1.0, 2.0, 3.0, 4.0]
+AMPLITUDES = [0.0, 1.0, 2.0, 1.0, 0.0]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    a = coords.add_node([0.0, 0.0, 0.0])
+    b = coords.add_node([0.0, 1.0, 0.0])
+    face = pc.mesh.extrude(pc.mesh.line(a, b, 1), [0.0, 0.0, 1.0], 1)
+    cube = pc.mesh.extrude(face, [1.0, 0.0, 0.0], 2)
+    every_node = pc.mesh.consolidate(pc.mesh.to_poi1(cube))
+
+    plasticity = pc.model.plasticity_perfect(pc.FiniteElementSpace(cube), "full_3d")
+
+    def hold(x):
+        section = pc.mesh.points_on_plane(cube, [x, 0.0, 0.0], [1.0, 0.0, 0.0])
+        return pc.model.dirichlet(section, plasticity, "u_x")
+
+    middle, end = hold(0.5), hold(1.0)
+    model = (
+        plasticity
+        | hold(0.0)
+        | middle
+        | end
+        | pc.model.dirichlet(every_node, plasticity, "u_y")
+        | pc.model.dirichlet(every_node, plasticity, "u_z")
+    )
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y)]
+    )
+    unit = (pc.NodeField(middle.multiplier_mesh(), ["imposed"]) + 0.5 * STRAIN) | (
+        pc.NodeField(end.multiplier_mesh(), ["imposed"]) + STRAIN
+    )
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": pc.Evolution(
+            [(t, unit * a) for t, a in zip(TIMES, AMPLITUDES, strict=True)],
+            abscissa_type="t",
+        ),
+    }
+    pc.stepping.step_by_step(data)
+
+    values = {}
+    for i, record in enumerate(data["results"][1:], start=1):
+        for axis in ("xx", "yy", "zz"):
+            stress = record["behaviour"][0].value(0, 0, f"sigma_{axis}")
+            values[f"s{axis}_{i}"] = stress * 1e-6
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
 
 ## Behaviour laws
 
@@ -6108,6 +7923,616 @@ if __name__ == "__main__":
 
 </details>
 
+### vibr3
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | vibr3 |
+| Calculation type | MODAL ANALYSIS 2D |
+| Finite element type (Cast3M) | QUA8 |
+| pyrucast model | `model.elasticity(fes, "plane_strain")`, QUA8, `solver.eigen` |
+| Reference | NAFEMS FV32. |
+| Cast3M 2026 `.dgibi` file | `dgibi/vibr3.dgibi` |
+| Folder | [`12_dynamics/vibr3/`](12_dynamics/vibr3/) |
+
+**Topic.** In-plane vibrations of a tapered cantilever beam.
+
+**Goal.** Find the first six eigenfrequencies.
+
+**Model description.**
+
+Length 10 m, depth 5 m at the clamp and 1 m at the tip; 8 × 4 QUA8.
+
+| Data | Value |
+|---|---|
+| E | 2e11 Pa |
+| ν | 0.3 |
+| ρ | 8000 kg/m³ |
+
+- Boundary condition: the deep end clamped.
+
+**Notes.** The `.dgibi` file sets no 2-D mode, and Cast3M's default is plane strain, which pyrucast
+follows. The reference frequencies, 3 to 5 % lower, are those of plane stress: this is
+why the criterion is wide.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| frequency 1 (Hz) | 44.623 | — | 46.714 (+4.69 %) | 46.714 | +4.69 % |
+| frequency 2 (Hz) | 130.03 | — | 134.291 (+3.28 %) | 134.291 | +3.28 % |
+| frequency 3 (Hz) | 162.7 | — | 171.263 (+5.26 %) | 171.263 | +5.26 % |
+| frequency 4 (Hz) | 246.05 | — | 253.114 (+2.87 %) | 253.114 | +2.87 % |
+| frequency 5 (Hz) | 379.9 | — | 391.335 (+3.01 %) | 391.335 | +3.01 % |
+| frequency 6 (Hz) | 391.44 | — | 409.567 (+4.63 %) | 409.567 | +4.63 % |
+
+Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 5.5 %.
+
+pyrucast: the 6 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![mesh](12_dynamics/vibr3/mesh.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""vibr3 — tapered cantilever beam, in-plane vibrations (NAFEMS FV32).
+
+Problem: a beam 10 m long, 5 m deep at the clamp and 1 m deep at the tip,
+vibrates in its plane. Reference: the first six eigenfrequencies.
+
+Mesh: the `.dgibi` file's — 4 QUA8 across the depth and 8 along the beam. The
+`.dgibi` file sets no 2-D mode, and Cast3M's default is plane strain.
+
+Running::
+
+    python validation/12_dynamics/vibr3/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+E, NU, RHO = 2e11, 0.3, 8e3
+LENGTH, DEPTH_CLAMP, DEPTH_TIP = 10.0, 5.0, 1.0
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    p1 = coords.add_node([0.0, -DEPTH_CLAMP / 2.0])
+    p2 = coords.add_node([0.0, DEPTH_CLAMP / 2.0])
+    p3 = coords.add_node([LENGTH, DEPTH_TIP / 2.0])
+    p4 = coords.add_node([LENGTH, -DEPTH_TIP / 2.0])
+    beam = pc.mesh.transfinite(
+        pc.mesh.line(p1, p4, 8, "SEG3"),
+        pc.mesh.line(p4, p3, 4, "SEG3"),
+        pc.mesh.line(p3, p2, 8, "SEG3"),
+        pc.mesh.line(p2, p1, 4, "SEG3"),
+    )
+    clamped = pc.mesh.points_on_plane(beam, [0.0, 0.0], [1.0, 0.0])
+
+    elasticity = pc.model.elasticity(pc.FiniteElementSpace(beam), "plane_strain")
+    model = (
+        elasticity
+        | pc.model.dirichlet(clamped, elasticity, "u_x")
+        | pc.model.dirichlet(clamped, elasticity, "u_y")
+    )
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("rho", RHO)]
+    )
+    stiffness = pc.matrix.stiffness(model, materials)
+    mass = pc.matrix.mass(elasticity, materials)
+    modes = pc.solver.eigen(stiffness, mass, 6)
+
+    if out:
+        beam.plot(title="vibr3 — QUA8 mesh", save=os.path.join(out, "mesh.svg"))
+    return {
+        f"f{i + 1}": math.sqrt(m["eigenvalue"]) / (2.0 * math.pi)
+        for i, m in enumerate(modes)
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### vibr5
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | vibr5 |
+| Calculation type | MODAL ANALYSIS, AXISYMMETRIC |
+| Finite element type (Cast3M) | QUA8 |
+| pyrucast model | `model.elasticity(fes, "axisymmetric")`, QUA8, `solver.eigen` with a negative shift |
+| Reference | NAFEMS FV41. |
+| Cast3M 2026 `.dgibi` file | `dgibi/vibr5.dgibi` |
+| Folder | [`12_dynamics/vibr5/`](12_dynamics/vibr5/) |
+
+**Topic.** Axisymmetric vibrations of a free thick cylinder.
+
+**Goal.** Find the first six eigenfrequencies; the first one, zero, is the translation along the
+axis.
+
+**Model description.**
+
+Inner radius 1.8 m, outer radius 2.2 m, height 10 m; 1 × 8 QUA8.
+
+| Data | Value |
+|---|---|
+| E | 2e11 Pa |
+| ν | 0.3 |
+| ρ | 8000 kg/m³ |
+
+- Boundary condition: none.
+
+**Notes.** The zero frequency is a round-off: its size depends on the solver and carries no
+criterion.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| frequency 1 (Hz) | 0 | — | -1.38978e-05 (Δ = -1.4e-05) | 1.65792e-05 | Δ = 1.7e-05 |
+| frequency 2 (Hz) | 243.53 | — | 243.5 (-0.0123 %) | 243.5 | -0.0123 % |
+| frequency 3 (Hz) | 377.41 | — | 377.457 (+0.0124 %) | 377.457 | +0.0124 % |
+| frequency 4 (Hz) | 394.11 | — | 394.295 (+0.047 %) | 394.295 | +0.047 % |
+| frequency 5 (Hz) | 397.72 | — | 397.968 (+0.0624 %) | 397.968 | +0.0624 % |
+| frequency 6 (Hz) | 405.28 | — | 406.435 (+0.285 %) | 406.435 | +0.285 % |
+
+Acceptance: criterion of the `.dgibi` file, relative gap of the frequencies 2 to 6 ≤ 0.5 %.
+
+pyrucast: the 5 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""vibr5 — free thick cylinder, axisymmetric vibrations (NAFEMS FV41).
+
+Problem: a cylinder of inner radius 1.8 m, outer radius 2.2 m and height 10 m,
+free, vibrates without losing its symmetry of revolution. Reference: its first
+six eigenfrequencies; the first, zero, is the translation along the axis.
+
+Mesh: the `.dgibi` file's — 1 QUA8 through the thickness and 8 along the axis.
+
+Running::
+
+    python validation/12_dynamics/vibr5/run.py
+"""
+
+import math
+
+import pyrucast as pc
+
+E, NU, RHO = 2e11, 0.3, 8e3
+R_IN, R_OUT, HEIGHT = 1.8, 2.2, 10.0
+# A free structure has a zero eigenvalue: the search starts below it.
+SHIFT = -((2.0 * math.pi * 50.0) ** 2)
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords.axisymmetric()
+    p1 = coords.add_node([R_IN, 0.0])
+    p2 = coords.add_node([R_OUT, 0.0])
+    cylinder = pc.mesh.extrude(
+        pc.mesh.line(p1, p2, 1, "SEG3"), [0.0, HEIGHT], 8, "QUA8"
+    )
+    elasticity = pc.model.elasticity(pc.FiniteElementSpace(cylinder), "axisymmetric")
+    materials = pc.element_field.material_field(
+        elasticity, [("E", E), ("nu", NU), ("rho", RHO)]
+    )
+    stiffness = pc.matrix.stiffness(elasticity, materials)
+    mass = pc.matrix.mass(elasticity, materials)
+    modes = pc.solver.eigen(stiffness, mass, 6, shift=SHIFT)
+    # The zero eigenvalue comes out as a round-off of either sign.
+    return {
+        f"f{i + 1}": math.sqrt(abs(m["eigenvalue"])) / (2.0 * math.pi)
+        for i, m in enumerate(modes)
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### vibr13
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | vibr13 |
+| Calculation type | MODAL ANALYSIS, PRESTRESSED BEAM |
+| Finite element type (Cast3M) | TIMO |
+| pyrucast model | `model.timoshenko`, `matrix.geometric`, `solver.eigen` |
+| Reference | Frequencies computed with the VITAMINE code, quoted by the `.dgibi` file (X. Delaune). |
+| Cast3M 2026 `.dgibi` file | `dgibi/vibr13.dgibi` |
+| Folder | [`12_dynamics/vibr13/`](12_dynamics/vibr13/) |
+
+**Topic.** Bending vibrations of a cantilever tube pulled by an axial force: the tension adds a
+geometric stiffness.
+
+**Goal.** Find the first ten eigenfrequencies in one plane; the sixth is the axial mode.
+
+**Model description.**
+
+Length 0.5 m along x, radii 4.18 and 4.75 mm; 50 elements.
+
+| Data | Value |
+|---|---|
+| E, ν | 9.8e10 Pa, 0.3 |
+| ρ | 6550 kg/m³ |
+| shear section | half the section |
+
+- Boundary conditions: one end clamped; u_z = r_x = 0 everywhere.
+- Prestress: F_x = 150 N at the free end.
+
+**Notes.** pyrucast's element is exact for a beam loaded at its ends; Cast3M's TIMO is linear
+and slightly too stiff on 50 elements. With 200 elements Cast3M's tenth frequency
+falls from 5272 to 5120 Hz and pyrucast's from 5118 to 5111 Hz: the two codes meet
+there, 3 % below the quoted reference. The `.dgibi` file also computes the
+frequencies with POUT elements, which it gives a shear section too: they add no
+other theory and are not repeated here.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| frequency 1 (Hz) | 37.24 | — | 37.2305 (-0.0255 %) | 37.2271 | -0.0348 % |
+| frequency 2 (Hz) | 184.35 | — | 184.258 (-0.0499 %) | 184.079 | -0.147 % |
+| frequency 3 (Hz) | 489.36 | — | 488.985 (-0.0767 %) | 487.632 | -0.353 % |
+| frequency 4 (Hz) | 942.76 | — | 941.818 (-0.0999 %) | 936.654 | -0.648 % |
+| frequency 5 (Hz) | 1541.4 | — | 1539.63 (-0.115 %) | 1525.75 | -1.02 % |
+| frequency 6 (Hz) | 1934.2 | — | 1934.2 (-7.91e-05 %) | 1934.11 | -0.00486 % |
+| frequency 7 (Hz) | 2280 | — | 2277.31 (-0.118 %) | 2247.1 | -1.44 % |
+| frequency 8 (Hz) | 3152.7 | — | 3149.29 (-0.108 %) | 3092.18 | -1.92 % |
+| frequency 9 (Hz) | 4153.3 | — | 4149.62 (-0.0886 %) | 4052 | -2.44 % |
+| frequency 10 (Hz) | 5275 | — | 5272.18 (-0.0534 %) | 5117.55 | -2.98 % |
+
+Acceptance: criterion of the `.dgibi` file, each relative gap < 5 %.
+
+pyrucast: the 10 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""vibr13 — bending vibrations of a cantilever tube under tension.
+
+Problem: a tube 0.5 m long, clamped at one end, is pulled by an axial force of
+150 N at the other, which stiffens it in bending. Its first ten frequencies in
+the plane x-y are computed with Timoshenko beams, then with Bernoulli beams.
+Reference: the frequencies the `.dgibi` file quotes, computed with another code.
+
+Mesh: the `.dgibi` file's — 50 beam elements.
+
+Running::
+
+    python validation/12_dynamics/vibr13/run.py
+"""
+
+import math
+
+import pyrucast as pc
+
+E, NU, RHO = 9.8e10, 0.3, 6550.0
+LENGTH, R_OUT, R_IN = 0.5, 4.75e-3, 4.18e-3
+SECTION = math.pi * (R_OUT**2 - R_IN**2)
+INERTIA = math.pi * ((2.0 * R_OUT) ** 4 - (2.0 * R_IN) ** 4) / 64.0
+SHEAR_SECTION = SECTION / 2.0
+TENSION = 150.0  # N
+N = 50
+N_MODES = 10
+
+
+def frequencies(line, clamped, tip, interpolation: str) -> list[float]:
+    fes = pc.FiniteElementSpace(line, interpolation=interpolation)
+    if interpolation == "HERMITE3":
+        beam = pc.model.bernoulli(fes)
+    else:
+        beam = pc.model.timoshenko(fes)
+    model = beam
+    for variable in ("u_x", "u_y", "r_y", "r_z"):
+        model = model | pc.model.dirichlet(clamped, beam, variable)
+    for variable in ("u_z", "r_x"):
+        model = model | pc.model.dirichlet(pc.mesh.to_poi1(line), beam, variable)
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("E", E),
+            ("G", E / (2.0 * (1.0 + NU))),
+            ("A", SECTION),
+            ("I_y", INERTIA),
+            ("I_z", INERTIA),
+            ("J", 2.0 * INERTIA),
+            ("A_sy", SHEAR_SECTION),
+            ("A_sz", SHEAR_SECTION),
+            ("rho", RHO),
+        ],
+    )
+    stiffness = pc.matrix.stiffness(model, materials)
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([tip]), ["f_x"])
+    load[0].set_value(tip, "f_x", TENSION)
+    u = pc.solver.solve(stiffness, load)
+    strain = pc.element_field.strain(beam, u, materials)
+    forces = pc.element_field.integrate_behavior(
+        beam, pc.element_field.initial_state(beam, materials), strain, materials
+    )
+    prestressed = stiffness + pc.matrix.geometric(beam, materials, forces)
+    mass = pc.matrix.mass(beam, materials)
+    modes = pc.solver.eigen(prestressed, mass, N_MODES)
+    return [math.sqrt(m["eigenvalue"]) / (2.0 * math.pi) for m in modes]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    clamp = coords.add_node([0.0, 0.0, 0.0])
+    tip = coords.add_node([LENGTH, 0.0, 0.0])
+    line = pc.mesh.line(clamp, tip, N)
+    clamped = pc.mesh.poi1_from_nodes([clamp])
+
+    timoshenko = frequencies(line, clamped, tip, "MODEL_EMBEDDED")
+    bernoulli = frequencies(line, clamped, tip, "HERMITE3")
+    values = {f"timoshenko_{i + 1}": f for i, f in enumerate(timoshenko)}
+    values |= {f"bernoulli_{i + 1}": f for i, f in enumerate(bernoulli)}
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### dyna8
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | dyna8 |
+| Calculation type | MODAL ANALYSIS 3D |
+| Finite element type (Cast3M) | CU20 |
+| pyrucast model | `model.elasticity(fes, "full_3d")`, HEX20, `solver.eigen` |
+| Reference | Analytical values of Timoshenko, quoted by the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/dyna8.dgibi` |
+| Folder | [`12_dynamics/dyna8/`](12_dynamics/dyna8/) |
+
+**Topic.** Eigenfrequencies of a cantilever beam meshed in solid elements.
+
+**Goal.** Find the first six eigenfrequencies: two bending modes in each plane, a torsion mode
+and an extension mode.
+
+**Model description.**
+
+Length 10 m, section 1 × 2 m; 10 CU20 along the beam, one in the section.
+
+| Data | Value |
+|---|---|
+| E | 2.1e11 Pa |
+| ν | 0.3 |
+| ρ | 7800 kg/m³ |
+
+- Boundary condition: one end clamped.
+
+**Notes.** The references are those of a slender beam. This one is 10 m long for 2 m deep: the
+shear and the rotary inertia lower the second bending mode about y to 90 Hz, and
+the clamp, which prevents the section from warping, raises the torsion. The `.dgibi`
+file looks for two modes between 50 and 100 Hz: it does not compute the third one
+found there, the bending at 90 Hz, and takes the extension for it.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| bending about z, first (Hz) | 8.391 | — | 8.47196 (+0.965 %) | 8.47196 | +0.965 % |
+| bending about y, first (Hz) | 16.78 | — | 16.5168 (-1.57 %) | 16.5168 | -1.57 % |
+| bending about z, second (Hz) | 52.52 | — | 51.0287 (-2.84 %) | 51.0287 | -2.84 % |
+| torsion (Hz) | 59.75 | — | 65.7021 (+9.96 %) | 65.7021 | +9.96 % |
+| bending about y, second (Hz) | 105 | — | — | 90.1161 | -14.2 % |
+| extension (Hz) | 129.6 | — | 130.489 (+0.686 %) | 130.489 | +0.686 % |
+
+Acceptance: criterion of the `.dgibi` file, relative gap < 1 %, on the first frequency only: the file stops at the `FIN;` that closes its loop over the six.
+
+pyrucast: the 1 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![mesh](12_dynamics/dyna8/mesh.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""dyna8 — eigenfrequencies of a cantilever beam meshed in solid elements.
+
+Problem: a steel beam 10 m long, of section 1 × 2 m, clamped at one end.
+Reference (Timoshenko): its first six eigenfrequencies — bending in the two
+planes, torsion and extension.
+
+Mesh: the `.dgibi` file's — 10 HEX20 along the beam, one in the section.
+
+Running::
+
+    python validation/12_dynamics/dyna8/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+E, NU, RHO = 2.1e11, 0.3, 7800.0
+LENGTH, WIDTH, HEIGHT = 10.0, 1.0, 2.0
+N = 10
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    p0 = coords.add_node([0.0, 0.0, 0.0])
+    py = coords.add_node([0.0, WIDTH, 0.0])
+    section = pc.mesh.extrude(
+        pc.mesh.line(p0, py, 1, "SEG3"), [0.0, 0.0, HEIGHT], 1, "QUA8"
+    )
+    beam = pc.mesh.extrude(section, [LENGTH, 0.0, 0.0], N, "HEX20")
+    clamped = pc.mesh.points_on_plane(beam, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+
+    elasticity = pc.model.elasticity(pc.FiniteElementSpace(beam), "full_3d")
+    model = elasticity
+    for variable in elasticity.primal_vars():
+        model = model | pc.model.dirichlet(clamped, elasticity, variable)
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("rho", RHO)]
+    )
+    stiffness = pc.matrix.stiffness(model, materials)
+    mass = pc.matrix.mass(elasticity, materials)
+    modes = pc.solver.eigen(stiffness, mass, 6)
+
+    if out:
+        beam.plot(title="dyna8 — HEX20 mesh", save=os.path.join(out, "mesh.svg"))
+    return {
+        f"f{i + 1}": math.sqrt(m["eigenvalue"]) / (2.0 * math.pi)
+        for i, m in enumerate(modes)
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### dyna9
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | dyna9 |
+| Calculation type | MODAL ANALYSIS, SHELLS |
+| Finite element type (Cast3M) | COQ4 |
+| pyrucast model | `model.shell(fes, "thick")`, QUA4, `solver.eigen` |
+| Reference | M. V. Barton, Vibrations of rectangular and skew cantilever plates, Journal of Applied Mechanics, vol. 18, 1951. |
+| Cast3M 2026 `.dgibi` file | `dgibi/dyna9.dgibi` |
+| Folder | [`12_dynamics/dyna9/`](12_dynamics/dyna9/) |
+
+**Topic.** Eigenfrequencies of a thin rectangular plate clamped along one short side.
+
+**Goal.** Find the first four eigenfrequencies.
+
+**Model description.**
+
+Length 2, width 1, thickness 0.01; 16 × 8 COQ4.
+
+| Data | Value |
+|---|---|
+| E | 30e6 |
+| ν | 0.3 |
+| ρ | 7.32e-4 |
+
+- Boundary condition: a side of length 1 clamped.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| frequency 1 (Hz) | 84.6 | — | 83.9182 (-0.806 %) | 83.8848 | -0.845 % |
+| frequency 2 (Hz) | 363.8 | — | 361.242 (-0.703 %) | 360.925 | -0.79 % |
+| frequency 3 (Hz) | 526.6 | — | 527.648 (+0.199 %) | 527.433 | +0.158 % |
+| frequency 4 (Hz) | 1187 | — | 1183.88 (-0.263 %) | 1182.6 | -0.371 % |
+
+Acceptance: criterion of the `.dgibi` file, each relative gap < 1 %.
+
+pyrucast: the 4 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![mode_2](12_dynamics/dyna9/mode_2.svg)
+
+![mode_4](12_dynamics/dyna9/mode_4.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""dyna9 — eigenfrequencies of a cantilever rectangular plate.
+
+Problem: a thin plate 2 long and 1 wide, clamped along one of its short sides
+and free on the three others. Reference (M. V. Barton, 1951): its first four
+eigenfrequencies.
+
+Mesh: the `.dgibi` file's — 16 × 8 QUA4.
+
+Running::
+
+    python validation/12_dynamics/dyna9/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+E, NU, RHO, THICKNESS = 30e6, 0.3, 7.32e-4, 0.01
+LENGTH, WIDTH = 2.0, 1.0
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    p0 = coords.add_node([0.0, 0.0, 0.0])
+    p1 = coords.add_node([0.0, WIDTH, 0.0])
+    clamped_side = pc.mesh.line(p0, p1, 8)
+    plate = pc.mesh.extrude(clamped_side, [LENGTH, 0.0, 0.0], 16)
+    clamped = pc.mesh.points_on_plane(plate, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+
+    shell = pc.model.shell(pc.FiniteElementSpace(plate), "thick")
+    model = shell
+    for variable in shell.primal_vars():
+        model = model | pc.model.dirichlet(clamped, shell, variable)
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("h", THICKNESS), ("rho", RHO)]
+    )
+    stiffness = pc.matrix.stiffness(model, materials)
+    mass = pc.matrix.mass(shell, materials)
+    modes = pc.solver.eigen(stiffness, mass, 4)
+
+    if out:
+        for i in (1, 3):
+            plate.plot(
+                title=f"dyna9 — u_z of mode {i + 1}",
+                field=modes[i]["shape"],
+                component="u_z",
+                cmap="viridis",
+                save=os.path.join(out, f"mode_{i + 1}.svg"),
+            )
+    return {
+        f"f{i + 1}": math.sqrt(m["eigenvalue"]) / (2.0 * math.pi)
+        for i, m in enumerate(modes)
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Non linear dynamics
 
 ### dyna_nl1
@@ -6596,6 +9021,1234 @@ def main(out: str | None = None) -> dict[str, float]:
             save=os.path.join(out, "T.svg"),
         )
     return {"gap_max": worst, "T_hot": temperature.value(hot, "T")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### ther1
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | ther1 |
+| Calculation type | THERMAL STEADY STATE 2D |
+| Finite element type (Cast3M) | QUA4, TRI3 |
+| pyrucast model | `model.heat_conduction`, `model.boundary_transfer`, `model.flux`, QUA4 and TRI3 |
+| Reference | Analytical solution, in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/ther1.dgibi` |
+| Folder | [`14_thermal/ther1/`](14_thermal/ther1/) |
+
+**Topic.** A wall held at a temperature on one side undergoes in turn a convection on the other
+side, a flux entering it, and a volume source in its upper third.
+
+**Goal.** Find the temperature of the upper side in the three cases.
+
+**Model description.**
+
+Wall of 3 × 6 m, 4 QUA4 and 4 TRI3.
+
+| Data | Value |
+|---|---|
+| k | 100 W/m/K |
+
+- Lower side held at 10 °C, lateral sides insulated.
+- Case 1: convection on the upper side, h = 15 W/m²/K, 200 °C outside.
+- Case 2: a flux of 20 W/m² entering the upper side.
+- Case 3: a source of 10 W/m³ above y = 4 m.
+
+**Notes.** Cast3M's `SOURCE` puts the source on the nodes of the heated part: the cells just
+below share some of these nodes and receive a part of it. Its temperature is
+therefore above the exact one, by 3 % on this coarse mesh. pyrucast integrates the
+source over the heated cells only.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T on the upper side, convection (°C) | 100 | — | 100 (-1.42e-14 %) | 100 | +8.53e-14 % |
+| T on the upper side, flux (°C) | 11.2 | — | 11.2 (+0 %) | 11.2 | +1.27e-13 % |
+| T on the upper side, source (°C) ¹ | 11 | — | 11.332 (+3.02 %) | 11 | +1.45e-13 % |
+
+¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+
+Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 5 %.
+
+pyrucast: the 3 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T_convection](14_thermal/ther1/T_convection.svg)
+
+![T_flux](14_thermal/ther1/T_flux.svg)
+
+![T_source](14_thermal/ther1/T_source.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""ther1 — a wall of QUA4 and TRI3 under convection, an imposed flux and a source.
+
+Problem: a wall 3 × 6 m (k = 100 W/m/K) has its lower side held at 10 °C, its
+lateral sides insulated. Three loads act in turn: a convection on the upper
+side (h = 15 W/m²/K, 200 °C), a flux of 20 W/m² entering it, a source of
+10 W/m³ in the upper third. Reference: the temperature of the upper side,
+analytical.
+
+Mesh: the `.dgibi` file's — two rows of QUA4 around a row of TRI3, 8 cells.
+
+Running::
+
+    python validation/14_thermal/ther1/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+K, T_LOW = 100.0, 10.0
+H, T_EXT = 15.0, 200.0
+FLUX, SOURCE = 20.0, 10.0
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    a1, a2, a3 = (coords.add_node([x, 0.0]) for x in (0.0, 1.5, 3.0))
+    b1, b2, b3 = (coords.add_node([x, 2.0]) for x in (0.0, 1.5, 3.0))
+    c1, c2, c3 = (coords.add_node([x, 4.0]) for x in (0.0, 1.5, 3.0))
+    d1, d2, d3 = (coords.add_node([x, 6.0]) for x in (0.0, 1.5, 3.0))
+
+    def zone(element_type, *cells):
+        mesh = pc.Mesh(coords, element_type)
+        for cell in cells:
+            mesh[0].add_cell(list(cell))
+        return mesh
+
+    low = zone("QUA4", (a1, a2, b2, b1), (a2, a3, b3, b2))
+    middle = zone("TRI3", (b1, b2, c2), (b2, b3, c2), (b1, c2, c1), (b3, c3, c2))
+    high = zone("QUA4", (c1, c2, d2, d1), (c2, c3, d3, d2))
+    wall = low | middle | high
+    upper_side = pc.mesh.line(d3, d2, 1) | pc.mesh.line(d2, d1, 1)
+    lower_side = pc.mesh.poi1_from_nodes([a1, a2, a3])
+
+    fes = pc.FiniteElementSpace(wall)
+    side_fes = pc.FiniteElementSpace(upper_side)
+    conduction = pc.model.heat_conduction(fes)
+    held = pc.model.dirichlet(lower_side, conduction, "T")
+    loads = {
+        "convection": pc.model.boundary_transfer(side_fes, conduction, ["T"]),
+        "flux": pc.model.flux(side_fes, conduction, "q"),
+        "source": pc.model.flux(fes[2:3], conduction, "q"),
+    }
+    densities = {
+        "convection": [("h_T", H), ("a_ext_T", T_EXT)],
+        "flux": [("phi_q", FLUX)],
+        "source": [("phi_q", SOURCE)],
+    }
+    imposed = pc.NodeField(held.multiplier_mesh(), ["imposed"]) + T_LOW
+
+    values = {}
+    for name, load in loads.items():
+        model = conduction | held | load
+        materials = pc.element_field.material_field(model, [("k", K), *densities[name]])
+        rhs = pc.node_field.external_forces(model, materials) | imposed
+        temperature = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
+        values[f"T_{name}"] = temperature.value(d2, "T")
+        if out:
+            wall.plot(
+                title=f"ther1 — {name}, T (°C)",
+                field=temperature,
+                component="T",
+                cmap="viridis",
+                save=os.path.join(out, f"T_{name}.svg"),
+            )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### ther1bis
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | ther1bis |
+| Calculation type | THERMAL STEADY STATE 2D |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.heat_conduction`, `model.flux`, QUA4 |
+| Reference | Analytical solution, in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/ther1bis.dgibi` |
+| Folder | [`14_thermal/ther1bis/`](14_thermal/ther1bis/) |
+
+**Topic.** The third case of [ther1](#ther1) on a fine mesh: a wall held at a temperature on one
+side, with a volume source in its upper third.
+
+**Goal.** Find the temperature of the upper side.
+
+**Model description.**
+
+Wall of 3 × 6 m, 50 QUA4 across, 100 below y = 4 m and 50 above.
+
+| Data | Value |
+|---|---|
+| k | 100 W/m/K |
+
+- Lower side held at 10 °C, the other sides insulated.
+- A source of 1000 W/m³ above y = 4 m.
+
+**Notes.** Cast3M's gap comes from its source, which spills over the cells just below the heated
+part: see the notes of [ther1](#ther1).
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T at C2 (3, 6) (°C) ¹ | 110 | — | 110.797 (+0.725 %) | 110 | +3.88e-12 % |
+
+¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+
+Acceptance: criterion of the `.dgibi` file, relative gap ≤ 1 %.
+
+pyrucast: the 1 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""ther1bis — a wall heated by a volume source in its upper third.
+
+Problem: a wall 3 × 6 m (k = 100 W/m/K) has its lower side held at 10 °C, its
+other sides insulated, and a source of 1000 W/m³ in its upper third.
+Reference: the temperature of the upper side, analytical.
+
+Mesh: the `.dgibi` file's — 50 QUA4 across, 100 in the lower part and 50 in the
+heated part.
+
+Running::
+
+    python validation/14_thermal/ther1bis/run.py
+"""
+
+import pyrucast as pc
+
+K, T_LOW, SOURCE = 100.0, 10.0, 1000.0
+WIDTH, H_COLD, H_HEATED = 3.0, 4.0, 2.0
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    a1 = coords.add_node([0.0, 0.0])
+    a2 = coords.add_node([WIDTH, 0.0])
+    b1 = coords.add_node([0.0, H_COLD])
+    b2 = coords.add_node([WIDTH, H_COLD])
+    c1 = coords.add_node([0.0, H_COLD + H_HEATED])
+    c2 = coords.add_node([WIDTH, H_COLD + H_HEATED])
+    bottom, middle, top = (
+        pc.mesh.line(p, q, 50) for p, q in ((a1, a2), (b1, b2), (c1, c2))
+    )
+    wall = pc.mesh.sweep(bottom, middle, 100) | pc.mesh.sweep(middle, top, 50)
+
+    fes = pc.FiniteElementSpace(wall)
+    conduction = pc.model.heat_conduction(fes)
+    held = pc.model.dirichlet(pc.mesh.to_poi1(bottom), conduction, "T")
+    model = conduction | held | pc.model.flux(fes[1:2], conduction, "q")
+    materials = pc.element_field.material_field(model, [("k", K), ("phi_q", SOURCE)])
+    imposed = pc.NodeField(held.multiplier_mesh(), ["imposed"]) + T_LOW
+    rhs = pc.node_field.external_forces(model, materials) | imposed
+    temperature = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
+
+    return {"T_C2": temperature.value(c2, "T")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### ther3
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | ther3 |
+| Calculation type | THERMAL STEADY STATE 3D |
+| Finite element type (Cast3M) | PYR5, PRI6, TET4, CUB8 |
+| pyrucast model | `model.heat_conduction`, `model.boundary_transfer`, `model.flux`, PYRA5, PENTA6, TET4 and HEX8 |
+| Reference | Analytical solution, in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/ther3.dgibi` |
+| Folder | [`14_thermal/ther3/`](14_thermal/ther3/) |
+
+**Topic.** The three cases of [ther1](#ther1) in 3-D, on a block made of all the linear solid
+elements.
+
+**Goal.** Find the temperature of the upper face in the three cases.
+
+**Model description.**
+
+Block of 1 × 3 × 6 m: 18 PYR5, 2 PRI6, 12 TET4 and 1 CUB8.
+
+| Data | Value |
+|---|---|
+| k | 100 W/m/K |
+
+- Lower face held at 10 °C, lateral faces insulated.
+- Case 1: convection on the upper face, h = 15 W/m²/K, 200 °C outside.
+- Case 2: a flux of 20 W/m² entering the upper face.
+- Case 3: a source of 2 W/m³ above z = 4 m.
+
+**Notes.** The mesh is not conforming where tetrahedra meet the quadrangular face of a
+pyramid, hence gaps on solutions that linear elements could give exactly. For the
+source, the `.dgibi` file's formula gives 10.36: it spreads the source over the whole
+height, while the file applies it above z = 4 m only. The reference kept here is the
+solution of the problem computed, T = 10 + 4·4/100 + 2·2²/(2·100) = 10.2. Cast3M's
+source spills over the cells just below, as in [ther1](#ther1).
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T at F4 (0, 1.5, 6), convection (°C) ¹ | 100 | — | 100.829 (+0.829 %) | 99.5848 | -0.415 % |
+| T at F4, flux (°C) ¹ | 11.2 | — | 11.2032 (+0.0283 %) | 11.1969 | -0.0281 % |
+| T at F4, source (°C) | 10.2 | — | 10.259 (+0.579 %) | 10.1997 | -0.00327 % |
+
+¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+
+Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 1.2 %.
+
+pyrucast: the 3 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T_convection](14_thermal/ther3/T_convection.svg)
+
+![T_flux](14_thermal/ther3/T_flux.svg)
+
+![T_source](14_thermal/ther3/T_source.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""ther3 — a block of pyramids, prisms, tetrahedra and a cube: convection, flux, source.
+
+Problem: the 3-D counterpart of ther1. A block 1 × 3 × 6 m (k = 100 W/m/K) has
+its lower face held at 10 °C, its lateral faces insulated. Three loads act in
+turn: a convection on the upper face (h = 15 W/m²/K, 200 °C), a flux of
+20 W/m² entering it, a source of 2 W/m³ in the upper third. Reference: the
+temperature of the upper face, analytical.
+
+Mesh: the `.dgibi` file's — 18 PYRA5, 2 PENTA6, 12 TET4 and 1 HEX8. Where the
+tetrahedra meet the faces of the pyramids, two triangles face a quadrangle: the
+mesh is not conforming there.
+
+Running::
+
+    python validation/14_thermal/ther3/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+K, T_LOW = 100.0, 10.0
+H, T_EXT = 15.0, 200.0
+FLUX, SOURCE = 20.0, 2.0
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    n = {}
+    for level, z in enumerate((0.0, 2.0, 4.0, 6.0), start=1):
+        for name, x, y in (
+            ("A", 0.0, 0.0),
+            ("B", 1.0, 0.0),
+            ("C", 1.0, 3.0),
+            ("D", 0.0, 3.0),
+            ("E", 1.0, 1.5),
+            ("F", 0.0, 1.5),
+        ):
+            n[f"{name}{level}"] = coords.add_node([x, y, z])
+    n["I1"] = coords.add_node([0.5, 0.75, 1.0])
+    n["I3"] = coords.add_node([0.5, 0.75, 5.0])
+    n["J2"] = coords.add_node([0.5, 2.25, 3.0])
+    n["J3"] = coords.add_node([0.5, 2.25, 5.0])
+
+    def zone(element_type, cells):
+        mesh = pc.Mesh(coords, element_type)
+        for cell in cells:
+            mesh[0].add_cell([n[name] for name in cell.split()])
+        return mesh
+
+    low_pyramids = zone(
+        "PYRA5",
+        [
+            "A1 B1 E1 F1 I1",
+            "E1 F1 F2 E2 I1",
+            "E2 F2 A2 B2 I1",
+            "A2 B2 B1 A1 I1",
+            "B1 E1 E2 B2 I1",
+            "A1 F1 F2 A2 I1",
+            "D2 C2 E2 F2 J2",
+            "E2 F2 F3 E3 J2",
+            "E3 F3 D3 C3 J2",
+            "D3 C3 C2 D2 J2",
+            "C2 E2 E3 C3 J2",
+            "D2 F2 F3 D3 J2",
+        ],
+    )
+    high_pyramids = zone(
+        "PYRA5",
+        [
+            "A3 B3 E3 F3 I3",
+            "E3 F3 F4 E4 I3",
+            "E4 F4 A4 B4 I3",
+            "A4 B4 B3 A3 I3",
+            "B3 E3 E4 B4 I3",
+            "A3 F3 F4 A4 I3",
+        ],
+    )
+    prisms = zone("PENTA6", ["E1 D1 F1 E2 D2 F2", "E1 C1 D1 E2 C2 D2"])
+    tetrahedra = zone(
+        "TET4",
+        [
+            "E3 D3 F3 J3",
+            "E3 D3 C3 J3",
+            "C3 D4 D3 J3",
+            "C3 D4 C4 J3",
+            "C4 F4 E4 J3",
+            "C4 F4 D4 J3",
+            "E3 F4 E4 J3",
+            "E3 F4 F3 J3",
+            "E3 C4 C3 J3",
+            "E3 C4 E4 J3",
+            "F3 D4 D3 J3",
+            "F3 D4 F4 J3",
+        ],
+    )
+    cube = zone("HEX8", ["B2 E2 F2 A2 B3 E3 F3 A3"])
+    # Zones 0 and 1 are the upper third, which the source heats.
+    block = high_pyramids | tetrahedra | low_pyramids | prisms | cube
+    upper_face = zone("QUA4", ["A4 B4 E4 F4", "F4 E4 C4 D4"])
+    lower_face = pc.mesh.poi1_from_nodes(
+        [n[name] for name in ("A1", "B1", "C1", "D1", "E1", "F1")]
+    )
+
+    fes = pc.FiniteElementSpace(block)
+    side_fes = pc.FiniteElementSpace(upper_face)
+    conduction = pc.model.heat_conduction(fes)
+    held = pc.model.dirichlet(lower_face, conduction, "T")
+    loads = {
+        "convection": pc.model.boundary_transfer(side_fes, conduction, ["T"]),
+        "flux": pc.model.flux(side_fes, conduction, "q"),
+        "source": pc.model.flux(fes[0:2], conduction, "q"),
+    }
+    densities = {
+        "convection": [("h_T", H), ("a_ext_T", T_EXT)],
+        "flux": [("phi_q", FLUX)],
+        "source": [("phi_q", SOURCE)],
+    }
+    imposed = pc.NodeField(held.multiplier_mesh(), ["imposed"]) + T_LOW
+
+    values = {}
+    for name, load in loads.items():
+        model = conduction | held | load
+        materials = pc.element_field.material_field(model, [("k", K), *densities[name]])
+        rhs = pc.node_field.external_forces(model, materials) | imposed
+        temperature = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
+        values[f"T_{name}"] = temperature.value(n["F4"], "T")
+        if out:
+            block.plot(
+                title=f"ther3 — {name}, T (°C)",
+                field=temperature,
+                component="T",
+                cmap="viridis",
+                save=os.path.join(out, f"T_{name}.svg"),
+            )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### ther8
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | ther8 |
+| Calculation type | THERMAL STEADY STATE 2D |
+| Finite element type (Cast3M) | QUA8 |
+| pyrucast model | `model.heat_conduction`, `model.boundary_transfer`, QUA8 |
+| Reference | NAFEMS T4. |
+| Cast3M 2026 `.dgibi` file | `dgibi/ther8.dgibi` |
+| Folder | [`14_thermal/ther8/`](14_thermal/ther8/) |
+
+**Topic.** A plate held at a temperature on one side is cooled by convection on two others.
+
+**Goal.** Find the temperature at the point E (0.6, 0.2), on a cooled side.
+
+**Model description.**
+
+Plate of 0.6 × 1.0 m, 3 × 5 QUA8.
+
+| Data | Value |
+|---|---|
+| k | 52 W/m/K |
+| h | 750 W/m²/K |
+
+- Lower side held at 100 °C, left side insulated.
+- Convection on the right and upper sides, 0 °C outside.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T at E (°C) | 18.3 | — | 17.8949 (-2.21 %) | 17.8949 | -2.21 % |
+
+Acceptance: criterion of the `.dgibi` file, relative gap ≤ 5 %.
+
+pyrucast: the 1 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](14_thermal/ther8/T.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""ther8 — a plate cooled by convection on two sides (NAFEMS T4).
+
+Problem: a plate 0.6 × 1.0 m (k = 52 W/m/K) has its lower side held at 100 °C,
+its left side insulated, and exchanges with a medium at 0 °C on its right and
+upper sides (h = 750 W/m²/K). Reference: the temperature at E (0.6, 0.2),
+18.3 °C.
+
+Mesh: the `.dgibi` file's — 3 × 5 QUA8.
+
+Running::
+
+    python validation/14_thermal/ther8/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+WIDTH, HEIGHT = 0.6, 1.0
+K, H, T_LOW, T_EXT = 52.0, 750.0, 100.0, 0.0
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    pa = coords.add_node([0.0, 0.0])
+    pb = coords.add_node([WIDTH, 0.0])
+    pc_ = coords.add_node([WIDTH, HEIGHT])
+    pd = coords.add_node([0.0, HEIGHT])
+    ab = pc.mesh.line(pa, pb, 3, "SEG3")
+    bc = pc.mesh.line(pb, pc_, 5, "SEG3")
+    cd = pc.mesh.line(pc_, pd, 3, "SEG3")
+    da = pc.mesh.line(pd, pa, 5, "SEG3")
+    plate = pc.mesh.transfinite(ab, bc, cd, da)
+    pe = plate.nearest_node([WIDTH, 0.2])
+
+    conduction = pc.model.heat_conduction(pc.FiniteElementSpace(plate))
+    held = pc.model.dirichlet(pc.mesh.consolidate(ab.to_poi1()), conduction, "T")
+    cooled = pc.FiniteElementSpace(bc | cd)
+    model = conduction | held | pc.model.boundary_transfer(cooled, conduction, ["T"])
+    materials = pc.element_field.material_field(
+        model, [("k", K), ("h_T", H), ("a_ext_T", T_EXT)]
+    )
+    imposed = pc.NodeField(held.multiplier_mesh(), ["imposed"]) + T_LOW
+    rhs = pc.node_field.external_forces(model, materials) | imposed
+    temperature = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
+
+    if out:
+        plate.plot(
+            title="ther8 — T (°C)",
+            field=temperature,
+            component="T",
+            cmap="viridis",
+            save=os.path.join(out, "T.svg"),
+        )
+    return {"T_E": temperature.value(pe, "T")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### echang
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | echang |
+| Calculation type | THERMAL STEADY STATE 3D, EXCHANGE BETWEEN SURFACES |
+| Finite element type (Cast3M) | CUB8, LIA4 |
+| pyrucast model | `model.heat_conduction`, `model.interface_transfer`, HEX8 |
+| Reference | The `.dgibi` file cites none. |
+| Cast3M 2026 `.dgibi` file | `dgibi/echang.dgibi` |
+| Folder | [`14_thermal/echang/`](14_thermal/echang/) |
+
+**Topic.** Three parallel plates exchange heat face to face by convection; the two outer ones are
+held at their temperature.
+
+**Goal.** Find the temperature of the middle plate.
+
+**Model description.**
+
+Plates of 1 × 1 m, 1 mm thick and 0.1 m apart; 3 cells per side, one through the
+thickness.
+
+| Data | Value |
+|---|---|
+| k | 2000 W/m/K |
+| exchange between two neighbours | 200 W/m²/K |
+
+- Lower plate held at 1000 K, upper plate at 2000 K.
+
+**Notes.** The solution is uniform in the plate, so the mesh plays no part: pyrucast's faces are
+regular grids where the `.dgibi` file's are meshed freely.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| mean T of the middle plate (K) | 1500 | — | 1500 (+3.52e-11 %) | 1500 | -1.12e-10 % |
+
+Acceptance: criterion of the `.dgibi` file, relative gap ≤ 1e-8.
+
+pyrucast: the 1 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""echang — three facing plates exchanging heat by convection.
+
+Problem: three parallel plates of 1 × 1 m, 1 mm thick and 0.1 m apart, exchange
+heat face to face (200 W/m²/K between neighbours). The lower one is held at
+1000 K, the upper one at 2000 K. Reference: the temperature of the middle
+plate, 1500 K.
+
+Mesh: one layer of 3 × 3 HEX8 per plate. The `.dgibi` file's surfaces are meshed
+freely from the same contour of 3 cells per side.
+
+Running::
+
+    python validation/14_thermal/echang/run.py
+"""
+
+import pyrucast as pc
+
+T_LOW, T_HIGH = 1000.0, 2000.0
+H, K = 200.0, 2e3
+GAP, THICKNESS = 0.1, 1e-3
+N = 3
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    a = coords.add_node([0.0, 0.0, 0.0])
+    b = coords.add_node([1.0, 0.0, 0.0])
+    base = pc.mesh.extrude(pc.mesh.line(a, b, N), [0.0, 1.0, 0.0], N)
+
+    plates, lower_faces, upper_faces = [], [], []
+    for i in range(3):
+        lower = pc.mesh.translate(base, [0.0, 0.0, i * (THICKNESS + GAP)])
+        upper = pc.mesh.translate(lower, [0.0, 0.0, THICKNESS])
+        lower_faces.append(lower)
+        upper_faces.append(upper)
+        plates.append(pc.mesh.sweep(lower, upper, 1))
+    low, middle, high = plates
+
+    conduction = pc.model.heat_conduction(pc.FiniteElementSpace(low | middle | high))
+
+    def exchange(face, facing):
+        return pc.model.interface_transfer(
+            pc.FiniteElementSpace(face),
+            pc.FiniteElementSpace(facing),
+            conduction,
+            ["T"],
+            tol=1.5 * GAP,
+        )
+
+    held_low = pc.model.dirichlet(
+        pc.mesh.consolidate(pc.mesh.to_poi1(low)), conduction, "T"
+    )
+    held_high = pc.model.dirichlet(
+        pc.mesh.consolidate(pc.mesh.to_poi1(high)), conduction, "T"
+    )
+    model = (
+        conduction
+        | exchange(upper_faces[0], lower_faces[1])
+        | exchange(upper_faces[1], lower_faces[2])
+        | held_low
+        | held_high
+    )
+    materials = pc.element_field.material_field(model, [("k", K), ("h_T", H)])
+    imposed = (pc.NodeField(held_low.multiplier_mesh(), ["imposed"]) + T_LOW) | (
+        pc.NodeField(held_high.multiplier_mesh(), ["imposed"]) + T_HIGH
+    )
+    temperature = pc.solver.solve(pc.matrix.stiffness(model, materials), imposed)
+    in_middle = pc.node_field.restrict(
+        temperature, pc.mesh.consolidate(pc.mesh.to_poi1(middle))
+    )
+    return {"T_2": in_middle.sum("T") / in_middle.node_count}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### test_thermique_1D
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | test_thermique_1D |
+| Calculation type | THERMAL STEADY STATE 1D |
+| Finite element type (Cast3M) | SEG2 |
+| pyrucast model | `model.heat_conduction`, `model.flux`, SEG2 in 1-D |
+| Reference | Analytical solution, in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/test_thermique_1D.dgibi` |
+| Folder | [`14_thermal/test_thermique_1D/`](14_thermal/test_thermique_1D/) |
+
+**Topic.** A bar held at zero at both ends is heated by a uniform source, in a 1-D space.
+
+**Goal.** Check that linear elements are exact at the nodes, and read the temperature at the
+middle of the bar, inside an element.
+
+**Model description.**
+
+Length 1, 5 SEG2.
+
+| Data | Value |
+|---|---|
+| k | 130 |
+| source | 25 per unit length |
+
+- T = 0 at both ends.
+
+**Notes.** At x = 0.5 the exact temperature is 2.4038e-2; the reference is the value the linear
+interpolation gives between the exact nodes x = 0.4 and 0.6. The end of the `.dgibi`
+file, on writing and reading a mesh file and on a problem without any imposed
+temperature, is left out.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| gap to the analytical solution at the nodes, root mean square | 0 | — | 5.43054e-18 (Δ = 5.4e-18) | 2.68742e-18 | Δ = 2.7e-18 |
+| T at x = 0.5 | 0.0230769 | — | 0.0230769 (+0.0001 %) | 0.0230769 | +0.0001 % |
+
+Acceptance: the `.dgibi` file sets no criterion; the values expected are those its comments give.
+
+pyrucast: the 2 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""test_thermique_1D — a 1-D bar heated by a uniform source, held at both ends.
+
+Problem: a bar of length 1 (k = 130) held at 0 at both ends carries a source
+of 25 per unit length. Reference: T = f·x·(1 − x)/2k, exact at the nodes of
+linear elements. The temperature is also read at x = 0.5, inside an element:
+there the linear interpolation gives 2.30769e-2 for an exact 2.4038e-2.
+
+Mesh: the `.dgibi` file's — 5 SEG2 in 1-D.
+
+Running::
+
+    python validation/14_thermal/test_thermique_1D/run.py
+"""
+
+import math
+
+import pyrucast as pc
+
+K, SOURCE = 130.0, 25.0
+N = 5
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(1)
+    p0 = coords.add_node([0.0])
+    p1 = coords.add_node([1.0])
+    bar = pc.mesh.line(p0, p1, N)
+    ends = pc.mesh.poi1_from_nodes([p0, p1])
+
+    fes = pc.FiniteElementSpace(bar)
+    conduction = pc.model.heat_conduction(fes)
+    model = (
+        conduction
+        | pc.model.dirichlet(ends, conduction, "T")
+        | pc.model.flux(fes, conduction, "q")
+    )
+    materials = pc.element_field.material_field(model, [("k", K), ("phi_q", SOURCE)])
+    rhs = pc.node_field.external_forces(model, materials)
+    temperature = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
+
+    square = 0.0
+    for i in range(N + 1):
+        x = i / N
+        exact = SOURCE * x * (1.0 - x) / (2.0 * K)
+        square += (temperature.value(bar.nearest_node([x]), "T") - exact) ** 2
+
+    middle = coords.add_node([0.5])
+    read = pc.node_field.project(
+        pc.element_field.interp_to_gauss(temperature, fes),
+        bar,
+        pc.mesh.poi1_from_nodes([middle]),
+    )
+    return {"error": math.sqrt(square / N), "T_middle": read.value(middle, "T")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### tran8
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | tran8 |
+| Calculation type | THERMAL TRANSIENT 2D |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.heat_conduction`, `stepping.step_by_step` with `heat_scheme="linear"`, QUA4 |
+| Reference | NAFEMS T3. |
+| Cast3M 2026 `.dgibi` file | `dgibi/tran8.dgibi` |
+| Folder | [`14_thermal/tran8/`](14_thermal/tran8/) |
+
+**Topic.** One-dimensional transient conduction in a wall: one face is held at 0 °C, the
+temperature of the other follows a sine.
+
+**Goal.** Find the temperature 0.02 m from the heated face at t = 32 s.
+
+**Model description.**
+
+Wall 0.1 m thick, 10 QUA4 through the thickness; steps of 1 s up to 32 s.
+
+| Data | Value |
+|---|---|
+| k | 35 W/m/K |
+| ρ | 7200 kg/m³ |
+| c | 440.5 J/kg/K |
+
+- Initial temperature 0 °C.
+- T = 0 on the face x = 0, T = 100·sin(π·t/40) on the face x = 0.1 m.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T at C (0.08, 0), t = 32 s (°C) | 36.6 | — | 36.8931 (+0.801 %) | 36.8931 | +0.801 % |
+
+Acceptance: criterion of the `.dgibi` file, relative gap ≤ 5 %.
+
+pyrucast: the 1 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](14_thermal/tran8/T.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""tran8 — a wall whose end temperature follows a sine (NAFEMS T3).
+
+Problem: a wall 0.1 m thick, initially at 0 °C, has one face held at 0 °C while
+the other follows T = 100·sin(π·t/40). Reference: the temperature 0.02 m from
+the heated face at t = 32 s, 36.6 °C.
+
+Mesh and times: the `.dgibi` file's — 10 QUA4 through the wall, one step per second.
+
+Running::
+
+    python validation/14_thermal/tran8/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+THICKNESS, HEIGHT = 0.1, 0.01
+RHO, K, C = 7200.0, 35.0, 440.5
+X_READ, T_END = 0.08, 32
+N = 10
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    a = coords.add_node([0.0, 0.0])
+    b = coords.add_node([THICKNESS, 0.0])
+    wall = pc.mesh.extrude(pc.mesh.line(a, b, N), [0.0, HEIGHT], 1)
+    cold_face = pc.mesh.points_on_plane(wall, [0.0, 0.0], [1.0, 0.0])
+    hot_face = pc.mesh.points_on_plane(wall, [THICKNESS, 0.0], [1.0, 0.0])
+    point = wall.nearest_node([X_READ, 0.0])
+
+    conduction = pc.model.heat_conduction(pc.FiniteElementSpace(wall))
+    cold = pc.model.dirichlet(cold_face, conduction, "T")
+    hot = pc.model.dirichlet(hot_face, conduction, "T")
+    model = conduction | cold | hot
+    materials = pc.element_field.material_field(
+        model, [("k", K), ("rho", RHO), ("cp", C)]
+    )
+    times = [float(t) for t in range(T_END + 1)]
+    unit = pc.NodeField(hot.multiplier_mesh(), ["imposed"]) + 1.0
+    imposed = pc.Evolution(
+        [(t, unit * (100.0 * math.sin(math.pi * t / 40.0))) for t in times],
+        abscissa_type="t",
+    )
+    data = {
+        "model": model,
+        "times": times,
+        "materials": materials,
+        "loads": imposed,
+        "initial": {"temperature": pc.NodeField(wall, ["T"])},
+        "heat_scheme": "linear",
+    }
+    pc.stepping.step_by_step(data)
+    temperature = data["results"][-1]["temperature"]
+
+    if out:
+        wall.plot(
+            title="tran8 — T at t = 32 s (°C)",
+            field=temperature,
+            component="T",
+            cmap="viridis",
+            save=os.path.join(out, "T.svg"),
+        )
+    return {"T_C": temperature.value(point, "T")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### tran10
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | tran10 |
+| Calculation type | THERMAL TRANSIENT 2D |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.heat_conduction`, `stepping.step_by_step` with `heat_scheme="nonlinear"`, QUA4 |
+| Reference | NAFEMS T3. |
+| Cast3M 2026 `.dgibi` file | `dgibi/tran10.dgibi` |
+| Folder | [`14_thermal/tran10/`](14_thermal/tran10/) |
+
+**Topic.** The wall of [tran8](#tran8), computed with the non-linear procedure although the
+problem is linear.
+
+**Goal.** Find the temperature 0.02 m from the heated face at t = 32 s: that of tran8.
+
+**Model description.**
+
+Wall 0.1 m thick, 10 QUA4 through the thickness; steps of 1 s up to 32 s.
+
+| Data | Value |
+|---|---|
+| k | 35 W/m/K |
+| ρ | 7200 kg/m³ |
+| c | 440.5 J/kg/K |
+
+- Initial temperature 0 °C.
+- T = 0 on the face x = 0, T = 100·sin(π·t/40) on the face x = 0.1 m.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T at C (0.08, 0), t = 32 s (°C) | 36.6 | — | 36.8931 (+0.801 %) | 36.8931 | +0.801 % |
+
+Acceptance: criterion of the `.dgibi` file, relative gap ≤ 5 %.
+
+pyrucast: the 1 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](14_thermal/tran10/T.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""tran10 — the wall of tran8 (NAFEMS T3) with the non-linear procedure.
+
+Problem: a wall 0.1 m thick, initially at 0 °C, has one face held at 0 °C while
+the other follows T = 100·sin(π·t/40). Reference: the temperature 0.02 m from
+the heated face at t = 32 s, 36.6 °C.
+The problem is linear: the non-linear procedure must give the result of tran8.
+
+Mesh and times: the `.dgibi` file's — 10 QUA4 through the wall, one step per second.
+
+Running::
+
+    python validation/14_thermal/tran10/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+THICKNESS, HEIGHT = 0.1, 0.01
+RHO, K, C = 7200.0, 35.0, 440.5
+X_READ, T_END = 0.08, 32
+N = 10
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    a = coords.add_node([0.0, 0.0])
+    b = coords.add_node([THICKNESS, 0.0])
+    wall = pc.mesh.extrude(pc.mesh.line(a, b, N), [0.0, HEIGHT], 1)
+    cold_face = pc.mesh.points_on_plane(wall, [0.0, 0.0], [1.0, 0.0])
+    hot_face = pc.mesh.points_on_plane(wall, [THICKNESS, 0.0], [1.0, 0.0])
+    point = wall.nearest_node([X_READ, 0.0])
+
+    conduction = pc.model.heat_conduction(pc.FiniteElementSpace(wall))
+    cold = pc.model.dirichlet(cold_face, conduction, "T")
+    hot = pc.model.dirichlet(hot_face, conduction, "T")
+    model = conduction | cold | hot
+    materials = pc.element_field.material_field(
+        model, [("k", K), ("rho", RHO), ("cp", C)]
+    )
+    times = [float(t) for t in range(T_END + 1)]
+    unit = pc.NodeField(hot.multiplier_mesh(), ["imposed"]) + 1.0
+    imposed = pc.Evolution(
+        [(t, unit * (100.0 * math.sin(math.pi * t / 40.0))) for t in times],
+        abscissa_type="t",
+    )
+    data = {
+        "model": model,
+        "times": times,
+        "materials": materials,
+        "loads": imposed,
+        "initial": {"temperature": pc.NodeField(wall, ["T"])},
+        "heat_scheme": "nonlinear",
+    }
+    pc.stepping.step_by_step(data)
+    temperature = data["results"][-1]["temperature"]
+
+    if out:
+        wall.plot(
+            title="tran10 — T at t = 32 s (°C)",
+            field=temperature,
+            component="T",
+            cmap="viridis",
+            save=os.path.join(out, "T.svg"),
+        )
+    return {"T_C": temperature.value(point, "T")}
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### rayo-2D-4
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | rayo-2D-4 |
+| Calculation type | THERMAL TRANSIENT 2D, RADIATION AND CONVECTION |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.heat_conduction`, `model.boundary_transfer`, `model.radiation`, `stepping.step_by_step` with `heat_scheme="dupont"`, QUA4 |
+| Reference | K.-J. Bathe, M. R. Khoshgoftaar, Finite element formulation and solution of non-linear heat transfer, Nuclear Engineering and Design, vol. 51 (1979), pp. 389-401. A. Haji-Sheikh, E. M. Sparrow, The solution of heat conduction problems by probability methods, Journal of Heat Transfer, vol. 89 (1967), pp. 121-130. |
+| Cast3M 2026 `.dgibi` file | `dgibi/rayo-2D-4.dgibi` |
+| Folder | [`14_thermal/rayo-2D-4/`](14_thermal/rayo-2D-4/) |
+
+**Topic.** An infinite plate, hot at first, cools by convection and radiation towards a medium at
+0 K.
+
+**Goal.** Find the surface temperature divided by the initial one at the times 1 to 10, and
+compare it with a Monte-Carlo solution.
+
+**Model description.**
+
+Half-thickness L = 1, insulated middle plane; steps from 2e-4 to 0.2 up to t = 10.
+
+| Data | Value |
+|---|---|
+| initial temperature T₀ | 273 K |
+| k = ρ·c | σ·T₀³·L, so that σ·T₀³·L/k = 1 |
+| h | 0.2·k/L (Biot number 0.2) |
+| emissivity | 1 |
+
+- Convection and radiation towards 0 K on the surface.
+
+**Notes.** The `.dgibi` file's cells shrink from 0.1 to 0.01 towards the surface; pyrucast's 20 are
+even.
+
+**Improvement points.**
+
+- graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density)
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T/T₀ at the surface, t = 1 | 0.566607 | — | 0.565003 (-0.283 %) | 0.566591 | -0.00275 % |
+| T/T₀ at the surface, t = 2 | 0.437195 | — | 0.436116 (-0.247 %) | 0.438313 | +0.256 % |
+| T/T₀ at the surface, t = 3 | 0.348971 | — | 0.348523 (-0.128 %) | 0.349588 | +0.177 % |
+| T/T₀ at the surface, t = 4 | 0.283422 | — | 0.28342 (-0.000684 %) | 0.283813 | +0.138 % |
+| T/T₀ at the surface, t = 5 | 0.232317 | — | 0.232641 (+0.139 %) | 0.232583 | +0.115 % |
+| T/T₀ at the surface, t = 6 | 0.19139 | — | 0.191943 (+0.289 %) | 0.191577 | +0.0975 % |
+| T/T₀ at the surface, t = 7 | 0.158117 | — | 0.158821 (+0.445 %) | 0.158248 | +0.083 % |
+| T/T₀ at the surface, t = 8 | 0.130835 | — | 0.131628 (+0.606 %) | 0.130926 | +0.0697 % |
+| T/T₀ at the surface, t = 9 | 0.108357 | — | 0.109192 (+0.77 %) | 0.108419 | +0.0571 % |
+| T/T₀ at the surface, t = 10 | 0.0897874 | — | 0.0906275 (+0.936 %) | 0.0898266 | +0.0437 % |
+
+Acceptance: criterion of the `.dgibi` file, each gap ≤ 0.01.
+
+pyrucast: the 10 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](14_thermal/rayo-2D-4/T.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""rayo-2D-4 — cooling of an infinite plate by convection and radiation.
+
+Problem: a plate of half-thickness L = 1, initially at 273 K, cools towards a
+medium at 0 K by convection (Biot number 0.2) and by radiation (black body,
+σ·T₀³·L/k = 1). Its middle is insulated. Reference (Haji-Sheikh and Sparrow):
+the surface temperature over the initial one at the reduced times 1 to 10, by a
+Monte-Carlo method.
+
+Mesh: 20 even QUA4 through the half-thickness; the `.dgibi` file's cells shrink
+from 0.1 to 0.01 towards the surface. The time steps are the `.dgibi` file's.
+
+Running::
+
+    python validation/14_thermal/rayo-2D-4/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+LENGTH, HEIGHT = 1.0, 0.1
+SIGMA = 5.673e-8  # the `.dgibi` file's Stefan-Boltzmann constant
+T_START, T_EXT = 273.0, 0.0
+K = SIGMA * T_START**3 * LENGTH
+BIOT, EMISSIVITY = 0.2, 1.0
+N = 20
+READ_AT = range(1, 11)
+
+# The `.dgibi` file's times: (step, last time) of each range.
+RANGES = [(2e-4, 0.001), (5e-4, 0.01), (0.005, 0.1), (0.05, 1.0), (0.2, 10.0)]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    a = coords.add_node([0.0, 0.0])
+    b = coords.add_node([LENGTH, 0.0])
+    plate = pc.mesh.extrude(pc.mesh.line(a, b, N), [0.0, HEIGHT], 1)
+    surface = pc.mesh.elements_on(
+        pc.mesh.border(plate),
+        pc.mesh.points_on_plane(plate, [LENGTH, 0.0], [1.0, 0.0]),
+    )
+
+    conduction = pc.model.heat_conduction(pc.FiniteElementSpace(plate))
+    side = pc.FiniteElementSpace(surface)
+    model = (
+        conduction
+        | pc.model.boundary_transfer(side, conduction, ["T"])
+        | pc.model.radiation(side, conduction)
+    )
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("k", K),
+            ("rho", 1.0),
+            ("cp", K),
+            ("h_T", BIOT * K / LENGTH),
+            ("a_ext_T", T_EXT),
+            ("emis", EMISSIVITY),
+            ("T_inf", T_EXT),
+            ("sigma", SIGMA),
+        ],
+    )
+    times = [0.0]
+    for step, last in RANGES:
+        first = times[-1]
+        count = round((last - first) / step)
+        times += [first + step * (i + 1) for i in range(count)]
+    data = {
+        "model": model,
+        "times": times,
+        "materials": materials,
+        "initial": {"temperature": pc.NodeField(plate, ["T"]) + T_START},
+        "heat_scheme": "dupont",
+    }
+    pc.stepping.step_by_step(data)
+
+    values = {}
+    for t in READ_AT:
+        record = min(data["results"], key=lambda r, t=t: abs(r["time"] - t))
+        values[f"phi_{t}"] = record["temperature"].value(b, "T") / T_START
+
+    if out:
+        plate.plot(
+            title="rayo-2D-4 — T at t = 10 (K)",
+            field=data["results"][-1]["temperature"],
+            component="T",
+            cmap="viridis",
+            save=os.path.join(out, "T.svg"),
+        )
+    return values
 
 
 if __name__ == "__main__":

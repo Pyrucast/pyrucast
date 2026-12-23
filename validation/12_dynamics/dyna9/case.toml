@@ -1,0 +1,56 @@
+name = "dyna9"
+calculation_type = "MODAL ANALYSIS, SHELLS"
+castem_element = "COQ4"
+source = "M. V. Barton, Vibrations of rectangular and skew cantilever plates, Journal of Applied Mechanics, vol. 18, 1951."
+dgibi = "dyna9.dgibi"
+pyrucast = "`model.shell(fes, \"thick\")`, QUA4, `solver.eigen`"
+tolerance = 0.01
+tolerance_note = "criterion of the `.dgibi` file, each relative gap < 1 %."
+
+topic = """
+Eigenfrequencies of a thin rectangular plate clamped along one short side.
+"""
+
+goal = """
+Find the first four eigenfrequencies.
+"""
+
+model = """
+Length 2, width 1, thickness 0.01; 16 × 8 COQ4.
+
+| Data | Value |
+|---|---|
+| E | 30e6 |
+| ν | 0.3 |
+| ρ | 7.32e-4 |
+
+- Boundary condition: a side of length 1 clamped.
+"""
+
+[[quantity]]
+key = "f1"
+label = "frequency 1"
+unit = "Hz"
+reference = 84.6
+castem_probe = "AUTO . MODES . 1 . FREQUENCE"
+
+[[quantity]]
+key = "f2"
+label = "frequency 2"
+unit = "Hz"
+reference = 363.8
+castem_probe = "AUTO . MODES . 2 . FREQUENCE"
+
+[[quantity]]
+key = "f3"
+label = "frequency 3"
+unit = "Hz"
+reference = 526.6
+castem_probe = "AUTO . MODES . 3 . FREQUENCE"
+
+[[quantity]]
+key = "f4"
+label = "frequency 4"
+unit = "Hz"
+reference = 1187.0
+castem_probe = "AUTO . MODES . 4 . FREQUENCE"

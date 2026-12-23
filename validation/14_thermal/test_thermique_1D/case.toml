@@ -1,0 +1,51 @@
+name = "test_thermique_1D"
+calculation_type = "THERMAL STEADY STATE 1D"
+castem_element = "SEG2"
+source = "Analytical solution, in the `.dgibi` file."
+dgibi = "test_thermique_1D.dgibi"
+castem_anchor = 'list val;\s*'
+pyrucast = "`model.heat_conduction`, `model.flux`, SEG2 in 1-D"
+tolerance_note = "the `.dgibi` file sets no criterion; the values expected are those its comments give."
+
+topic = """
+A bar held at zero at both ends is heated by a uniform source, in a 1-D space.
+"""
+
+goal = """
+Check that linear elements are exact at the nodes, and read the temperature at the
+middle of the bar, inside an element.
+"""
+
+model = """
+Length 1, 5 SEG2.
+
+| Data | Value |
+|---|---|
+| k | 130 |
+| source | 25 per unit length |
+
+- T = 0 at both ends.
+"""
+
+notes = """
+At x = 0.5 the exact temperature is 2.4038e-2; the reference is the value the linear
+interpolation gives between the exact nodes x = 0.4 and 0.6. The end of the `.dgibi`
+file, on writing and reading a mesh file and on a problem without any imposed
+temperature, is left out.
+"""
+
+[[quantity]]
+key = "error"
+label = "gap to the analytical solution at the nodes, root mean square"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-12
+castem_probe = "NOR"
+
+[[quantity]]
+key = "T_middle"
+label = "T at x = 0.5"
+unit = ""
+reference = 0.0230769
+tolerance = 1e-05
+castem_probe = "MAXI val"

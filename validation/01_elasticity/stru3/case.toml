@@ -1,0 +1,52 @@
+name = "stru3"
+calculation_type = "MECHANICS ELASTICITY, ORTHOTROPIC SHELLS"
+castem_element = "DKT"
+source = "SSLS34/91 of the commission “Structures assemblées”. J.-L. Batoz, J. Chatelain, J.-P. Jameux, Étude d'une plaque raidie, Bulletin du club SAP, vol. VIII, n° 1. Comparison with CA.ST.OR, ASELF, ELFINI and PERMAS."
+dgibi = "stru3.dgibi"
+pyrucast = "`model.shell(fes, \"kirchhoff\", symmetry=\"orthotropic\")` (DKT), TRI3"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, both relative gaps ≤ 5 %."
+
+topic = """
+An orthotropic plate stiffened by ribs, simply supported on its four sides, carries a
+uniform pressure.
+"""
+
+goal = """
+Find the deflection at the centre of the plate and the largest one.
+"""
+
+model = """
+Plate of 2 × 1 m, 6 mm thick; ribs 0.1 m deep and 10 mm thick, parallel to y, every
+0.333 m. A quarter is meshed: 36 × 20 × 2 triangles on the plate, 20 × 4 × 2 on
+each of the three ribs; the central one, cut by the symmetry plane, counts for 5 mm.
+
+| Data | Value |
+|---|---|
+| E_1 (along y) | 2e11 Pa |
+| E_2 | 0.74e11 Pa |
+| ν_12 | 0.3 |
+| G_12 | 0.222e11 Pa |
+
+- Boundary conditions: symmetry about x = 0 and y = 0; u_z = r_y = 0 on the side
+  y = 0.5 and u_z = r_x = 0 on the side x = 1 of the plate.
+- Load: a pressure of 5e4 Pa on the plate, towards −z.
+"""
+
+notes = """
+The two codes may cut the quadrangles of the grid along different diagonals.
+"""
+
+[[quantity]]
+key = "uz_C"
+label = "u_z at the centre"
+unit = "m"
+reference = -0.000603
+castem_probe = "UZC"
+
+[[quantity]]
+key = "uz_min"
+label = "largest deflection"
+unit = "m"
+reference = -0.00319
+castem_probe = "ZMIN"

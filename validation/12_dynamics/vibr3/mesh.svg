@@ -1,0 +1,82 @@
+<svg fill="none" stroke-width="1" width="800" height="600" viewBox="0 0 800 600" xmlns="http://www.w3.org/2000/svg">
+<rect x="0" y="0" width="800" height="600" fill="#FFFFFF" stroke="none"/>
+<polygon fill="#B4C8E6" points="478,143 447,171 482,191 518,166 "/>
+<polyline stroke="#000000" points="478,143 447,171 482,191 518,166 478,143 "/>
+<polygon fill="#B4C8E6" points="518,166 482,191 518,212 558,189 "/>
+<polyline stroke="#000000" points="518,166 482,191 518,212 558,189 518,166 "/>
+<polygon fill="#B4C8E6" points="447,171 415,198 447,216 482,191 "/>
+<polyline stroke="#000000" points="447,171 415,198 447,216 482,191 447,171 "/>
+<polygon fill="#B4C8E6" points="558,189 518,212 554,232 597,212 "/>
+<polyline stroke="#000000" points="558,189 518,212 554,232 597,212 558,189 "/>
+<polygon fill="#B4C8E6" points="482,191 447,216 478,234 518,212 "/>
+<polyline stroke="#000000" points="482,191 447,216 478,234 518,212 482,191 "/>
+<polygon fill="#B4C8E6" points="415,198 383,225 411,241 447,216 "/>
+<polyline stroke="#000000" points="415,198 383,225 411,241 447,216 415,198 "/>
+<polygon fill="#B4C8E6" points="518,212 478,234 510,253 554,232 "/>
+<polyline stroke="#000000" points="518,212 478,234 510,253 554,232 518,212 "/>
+<polygon fill="#B4C8E6" points="597,212 554,232 590,253 637,234 "/>
+<polyline stroke="#000000" points="597,212 554,232 590,253 637,234 597,212 "/>
+<polygon fill="#B4C8E6" points="447,216 411,241 439,257 478,234 "/>
+<polyline stroke="#000000" points="447,216 411,241 439,257 478,234 447,216 "/>
+<polygon fill="#B4C8E6" points="383,225 351,253 375,266 411,241 "/>
+<polyline stroke="#000000" points="383,225 351,253 375,266 411,241 383,225 "/>
+<polygon fill="#B4C8E6" points="554,232 510,253 542,271 590,253 "/>
+<polyline stroke="#000000" points="554,232 510,253 542,271 590,253 554,232 "/>
+<polygon fill="#B4C8E6" points="478,234 439,257 466,273 510,253 "/>
+<polyline stroke="#000000" points="478,234 439,257 466,273 510,253 478,234 "/>
+<polygon fill="#B4C8E6" points="411,241 375,266 399,280 439,257 "/>
+<polyline stroke="#000000" points="411,241 375,266 399,280 439,257 411,241 "/>
+<polygon fill="#B4C8E6" points="510,253 466,273 494,289 542,271 "/>
+<polyline stroke="#000000" points="510,253 466,273 494,289 542,271 510,253 "/>
+<polygon fill="#B4C8E6" points="351,253 320,280 339,291 375,266 "/>
+<polyline stroke="#000000" points="351,253 320,280 339,291 375,266 351,253 "/>
+<polygon fill="#B4C8E6" points="439,257 399,280 423,294 466,273 "/>
+<polyline stroke="#000000" points="439,257 399,280 423,294 466,273 439,257 "/>
+<polygon fill="#B4C8E6" points="375,266 339,291 359,303 399,280 "/>
+<polyline stroke="#000000" points="375,266 339,291 359,303 399,280 375,266 "/>
+<polygon fill="#B4C8E6" points="466,273 423,294 447,307 494,289 "/>
+<polyline stroke="#000000" points="466,273 423,294 447,307 494,289 466,273 "/>
+<polygon fill="#B4C8E6" points="399,280 359,303 379,314 423,294 "/>
+<polyline stroke="#000000" points="399,280 359,303 379,314 423,294 399,280 "/>
+<polygon fill="#B4C8E6" points="320,280 288,307 304,316 339,291 "/>
+<polyline stroke="#000000" points="320,280 288,307 304,316 339,291 320,280 "/>
+<polygon fill="#B4C8E6" points="339,291 304,316 320,326 359,303 "/>
+<polyline stroke="#000000" points="339,291 304,316 320,326 359,303 339,291 "/>
+<polygon fill="#B4C8E6" points="423,294 379,314 399,326 447,307 "/>
+<polyline stroke="#000000" points="423,294 379,314 399,326 447,307 423,294 "/>
+<polygon fill="#B4C8E6" points="359,303 320,326 335,335 379,314 "/>
+<polyline stroke="#000000" points="359,303 320,326 335,335 379,314 359,303 "/>
+<polygon fill="#B4C8E6" points="288,307 256,335 268,342 304,316 "/>
+<polyline stroke="#000000" points="288,307 256,335 268,342 304,316 288,307 "/>
+<polygon fill="#B4C8E6" points="379,314 335,335 351,344 399,326 "/>
+<polyline stroke="#000000" points="379,314 335,335 351,344 399,326 379,314 "/>
+<polygon fill="#B4C8E6" points="304,316 268,342 280,348 320,326 "/>
+<polyline stroke="#000000" points="304,316 268,342 280,348 320,326 304,316 "/>
+<polygon fill="#B4C8E6" points="320,326 280,348 292,355 335,335 "/>
+<polyline stroke="#000000" points="320,326 280,348 292,355 335,335 320,326 "/>
+<polygon fill="#B4C8E6" points="335,335 292,355 304,362 351,344 "/>
+<polyline stroke="#000000" points="335,335 292,355 304,362 351,344 335,335 "/>
+<polygon fill="#B4C8E6" points="256,335 224,362 232,367 268,342 "/>
+<polyline stroke="#000000" points="256,335 224,362 232,367 268,342 256,335 "/>
+<polygon fill="#B4C8E6" points="268,342 232,367 240,371 280,348 "/>
+<polyline stroke="#000000" points="268,342 232,367 240,371 280,348 268,342 "/>
+<polygon fill="#B4C8E6" points="280,348 240,371 248,376 292,355 "/>
+<polyline stroke="#000000" points="280,348 240,371 248,376 292,355 280,348 "/>
+<polygon fill="#B4C8E6" points="292,355 248,376 256,380 304,362 "/>
+<polyline stroke="#000000" points="292,355 248,376 256,380 304,362 292,355 "/>
+<polyline stroke="#DC3C3C" stroke-width="2" points="56,503 32,517 "/>
+<text x="27" y="519" dy="0.76em" text-anchor="start" font-family="sans-serif" font-size="11.290322580645162" fill="#DC3C3C">
+X
+</text>
+<polyline stroke="#3CAA3C" stroke-width="2" points="56,503 80,517 "/>
+<text x="85" y="519" dy="0.76em" text-anchor="start" font-family="sans-serif" font-size="11.290322580645162" fill="#3CAA3C">
+Y
+</text>
+<polyline stroke="#3C5ADC" stroke-width="2" points="56,503 56,475 "/>
+<text x="56" y="470" dy="0.76em" text-anchor="start" font-family="sans-serif" font-size="11.290322580645162" fill="#3C5ADC">
+Z
+</text>
+<text x="400" y="580" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="14.516129032258064" fill="#141414">
+vibr3 — QUA8 mesh
+</text>
+</svg>

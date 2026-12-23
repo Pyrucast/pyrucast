@@ -1,0 +1,76 @@
+name = "vibr5"
+calculation_type = "MODAL ANALYSIS, AXISYMMETRIC"
+castem_element = "QUA8"
+source = "NAFEMS FV41."
+dgibi = "vibr5.dgibi"
+pyrucast = "`model.elasticity(fes, \"axisymmetric\")`, QUA8, `solver.eigen` with a negative shift"
+tolerance = 0.005
+tolerance_note = "criterion of the `.dgibi` file, relative gap of the frequencies 2 to 6 ≤ 0.5 %."
+
+topic = """
+Axisymmetric vibrations of a free thick cylinder.
+"""
+
+goal = """
+Find the first six eigenfrequencies; the first one, zero, is the translation along the
+axis.
+"""
+
+model = """
+Inner radius 1.8 m, outer radius 2.2 m, height 10 m; 1 × 8 QUA8.
+
+| Data | Value |
+|---|---|
+| E | 2e11 Pa |
+| ν | 0.3 |
+| ρ | 8000 kg/m³ |
+
+- Boundary condition: none.
+"""
+
+notes = """
+The zero frequency is a round-off: its size depends on the solver and carries no
+criterion.
+"""
+
+[[quantity]]
+key = "f1"
+label = "frequency 1"
+unit = "Hz"
+reference = 0.0
+castem_probe = "FRE2.1"
+
+[[quantity]]
+key = "f2"
+label = "frequency 2"
+unit = "Hz"
+reference = 243.53
+castem_probe = "FRE2.2"
+
+[[quantity]]
+key = "f3"
+label = "frequency 3"
+unit = "Hz"
+reference = 377.41
+castem_probe = "FRE2.3"
+
+[[quantity]]
+key = "f4"
+label = "frequency 4"
+unit = "Hz"
+reference = 394.11
+castem_probe = "FRE2.4"
+
+[[quantity]]
+key = "f5"
+label = "frequency 5"
+unit = "Hz"
+reference = 397.72
+castem_probe = "FRE2.5"
+
+[[quantity]]
+key = "f6"
+label = "frequency 6"
+unit = "Hz"
+reference = 405.28
+castem_probe = "FRE2.6"

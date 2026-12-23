@@ -1,0 +1,40 @@
+name = "ther1bis"
+calculation_type = "THERMAL STEADY STATE 2D"
+castem_element = "QUA4"
+source = "Analytical solution, in the `.dgibi` file."
+dgibi = "ther1bis.dgibi"
+pyrucast = "`model.heat_conduction`, `model.flux`, QUA4"
+tolerance = 0.01
+tolerance_note = "criterion of the `.dgibi` file, relative gap ≤ 1 %."
+
+topic = """
+The third case of [ther1](#ther1) on a fine mesh: a wall held at a temperature on one
+side, with a volume source in its upper third.
+"""
+
+goal = """
+Find the temperature of the upper side.
+"""
+
+model = """
+Wall of 3 × 6 m, 50 QUA4 across, 100 below y = 4 m and 50 above.
+
+| Data | Value |
+|---|---|
+| k | 100 W/m/K |
+
+- Lower side held at 10 °C, the other sides insulated.
+- A source of 1000 W/m³ above y = 4 m.
+"""
+
+notes = """
+Cast3M's gap comes from its source, which spills over the cells just below the heated
+part: see the notes of [ther1](#ther1).
+"""
+
+[[quantity]]
+key = "T_C2"
+label = "T at C2 (3, 6)"
+unit = "°C"
+reference_probe = "TREF"
+castem_probe = "T"

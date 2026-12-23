@@ -714,7 +714,7 @@ Below, the rules alone.
    | a complete Rust chain | `tests/<subject>.rs`, anchored | `{{#include ../../tests/<subject>.rs:anchor}}` |
    | a complete Python chain | `examples/<subject>.py` | `{{#include}}`, whole or anchored |
    | a teaching walkthrough | `tutoriel/<subject>.py`, anchored | `{{#include …:anchor}}` |
-   | a published benchmark (Cast3M's annotated testing files) | `validation/<chapter>/<case>/run.py` | nothing — `validation/README.md` gathers it |
+   | a published benchmark (Cast3M's annotated testing files, its other `.dgibi` test files) | `validation/<chapter>/<case>/run.py` | nothing — `validation/README.md` gathers it |
    | the use of an operator in Python | `tests/python/test_doc_<family>.py`, anchored | `{{#include …:anchor}}` |
    | what is **not code** | the page itself | ` ```text `, without highlighting |
 

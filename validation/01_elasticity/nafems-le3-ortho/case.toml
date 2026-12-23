@@ -1,0 +1,55 @@
+name = "nafems-le3-ortho"
+calculation_type = "MECHANICS ELASTICITY, ORTHOTROPIC SHELLS"
+castem_element = "COQ4"
+source = "NAFEMS LE3."
+dgibi = "nafems-le3-ortho.dgibi"
+pyrucast = "`model.shell(fes, \"thick\", symmetry=\"orthotropic\")`, QUA4"
+tolerance = 0.05
+tolerance_note = "the `.dgibi` file prints the gaps and sets no criterion; 5 %, that of most of its shell cases, is used here."
+
+topic = """
+The hemisphere of [nafems-le3](#nafems-le3), its material given as orthotropic with
+the constants of an isotropic one and an oblique fibre.
+"""
+
+goal = """
+Find the displacement of the loaded points along their force: that of the isotropic case.
+"""
+
+model = """
+Radius 10 m, thickness 0.04 m. The quarter is made of three patches bounded by
+great circles, of 2 × 2 elements each.
+
+| Data | Value |
+|---|---|
+| E_1 = E_2 | 6.825e7 Pa |
+| ν_12 | 0.3 |
+| G_12 = G_13 = G_23 | E_1 / 2.6 |
+| fibre | (1, −1, 1), projected on each element |
+
+- Boundary conditions: symmetry about the planes x = 0 and y = 0, u_z = 0 at the pole.
+- Loads: F_x = 1 at (10, 0, 0), F_y = −1 at (0, 10, 0).
+"""
+
+notes = """
+The two codes give the values of their isotropic case. The gap to the reference is that
+of [nafems-le3](#nafems-le3), described there.
+"""
+
+improvements = [
+    "QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26)",
+]
+
+[[quantity]]
+key = "ux_x"
+label = "u_x at (10, 0, 0)"
+unit = "m"
+reference = 0.0925
+castem_probe = "dx"
+
+[[quantity]]
+key = "uy_y"
+label = "−u_y at (0, 10, 0)"
+unit = "m"
+reference = 0.0925
+castem_probe = "dy"

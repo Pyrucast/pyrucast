@@ -1,0 +1,58 @@
+name = "ther1"
+calculation_type = "THERMAL STEADY STATE 2D"
+castem_element = "QUA4, TRI3"
+source = "Analytical solution, in the `.dgibi` file."
+dgibi = "ther1.dgibi"
+pyrucast = "`model.heat_conduction`, `model.boundary_transfer`, `model.flux`, QUA4 and TRI3"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, each relative gap ≤ 5 %."
+
+topic = """
+A wall held at a temperature on one side undergoes in turn a convection on the other
+side, a flux entering it, and a volume source in its upper third.
+"""
+
+goal = """
+Find the temperature of the upper side in the three cases.
+"""
+
+model = """
+Wall of 3 × 6 m, 4 QUA4 and 4 TRI3.
+
+| Data | Value |
+|---|---|
+| k | 100 W/m/K |
+
+- Lower side held at 10 °C, lateral sides insulated.
+- Case 1: convection on the upper side, h = 15 W/m²/K, 200 °C outside.
+- Case 2: a flux of 20 W/m² entering the upper side.
+- Case 3: a source of 10 W/m³ above y = 4 m.
+"""
+
+notes = """
+Cast3M's `SOURCE` puts the source on the nodes of the heated part: the cells just
+below share some of these nodes and receive a part of it. Its temperature is
+therefore above the exact one, by 3 % on this coarse mesh. pyrucast integrates the
+source over the heated cells only.
+"""
+
+[[quantity]]
+key = "T_convection"
+label = "T on the upper side, convection"
+unit = "°C"
+reference = 100.0
+castem_probe = "T1"
+
+[[quantity]]
+key = "T_flux"
+label = "T on the upper side, flux"
+unit = "°C"
+reference = 11.2
+castem_probe = "T2"
+
+[[quantity]]
+key = "T_source"
+label = "T on the upper side, source"
+unit = "°C"
+reference_probe = "TREF3"
+castem_probe = "T3"

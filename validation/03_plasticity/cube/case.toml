@@ -1,0 +1,119 @@
+name = "cube"
+calculation_type = "MECHANICS PLASTICITY 3D"
+castem_element = "CUB8"
+source = "E. Hinton, M. H. Ezatt, Fundamental tests for two and three dimensional, small strain, elastoplastic finite element analysis, NAFEMS, April 1987."
+dgibi = "cube.dgibi"
+pyrucast = "`model.plasticity_perfect(fes, \"full_3d\")`, HEX8, `stepping.step_by_step`"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, each relative gap < 5 %."
+
+topic = """
+A unit cube of an elastic, perfectly plastic material is strained in one direction, its
+lateral strains held at zero, then brought back to its initial shape.
+"""
+
+goal = """
+Find the three normal stresses at the end of each of the four steps.
+"""
+
+model = """
+Cube of side 1, two CUB8 along x.
+
+| Data | Value |
+|---|---|
+| E | 2.5e11 Pa |
+| ν | 0.25 |
+| σ_y | 5e6 Pa |
+
+- Boundary conditions: u_y = u_z = 0 everywhere, u_x = 0 on the face x = 0.
+- Imposed displacements: u_x = x·ε, with ε = 2.5e-5, 5e-5, 2.5e-5 and 0 at the times
+  1, 2, 3 and 4.
+"""
+
+notes = """
+The `.dgibi` file gives the references with their last digits cut: 11.66 for 35/3.
+"""
+
+[[quantity]]
+key = "sxx_1"
+label = "σ_xx at t = 1"
+unit = "MPa"
+reference = 7.5
+castem_probe = "SXX1 / 1.E6"
+
+[[quantity]]
+key = "syy_1"
+label = "σ_yy at t = 1"
+unit = "MPa"
+reference = 2.5
+castem_probe = "SYY1 / 1.E6"
+
+[[quantity]]
+key = "szz_1"
+label = "σ_zz at t = 1"
+unit = "MPa"
+reference = 2.5
+castem_probe = "SZZ1 / 1.E6"
+
+[[quantity]]
+key = "sxx_2"
+label = "σ_xx at t = 2"
+unit = "MPa"
+reference = 11.66
+castem_probe = "SXX2 / 1.E6"
+
+[[quantity]]
+key = "syy_2"
+label = "σ_yy at t = 2"
+unit = "MPa"
+reference = 6.66
+castem_probe = "SYY2 / 1.E6"
+
+[[quantity]]
+key = "szz_2"
+label = "σ_zz at t = 2"
+unit = "MPa"
+reference = 6.66
+castem_probe = "SZZ2 / 1.E6"
+
+[[quantity]]
+key = "sxx_3"
+label = "σ_xx at t = 3"
+unit = "MPa"
+reference = 4.16
+castem_probe = "SXX3 / 1.E6"
+
+[[quantity]]
+key = "syy_3"
+label = "σ_yy at t = 3"
+unit = "MPa"
+reference = 4.16
+castem_probe = "SYY3 / 1.E6"
+
+[[quantity]]
+key = "szz_3"
+label = "σ_zz at t = 3"
+unit = "MPa"
+reference = 4.16
+castem_probe = "SZZ3 / 1.E6"
+
+[[quantity]]
+key = "sxx_4"
+label = "σ_xx at t = 4"
+unit = "MPa"
+reference = -3.33
+castem_probe = "SXX4 / 1.E6"
+
+[[quantity]]
+key = "syy_4"
+label = "σ_yy at t = 4"
+unit = "MPa"
+reference = 1.66
+castem_probe = "SYY4 / 1.E6"
+
+[[quantity]]
+key = "szz_4"
+label = "σ_zz at t = 4"
+unit = "MPa"
+reference = 1.66
+castem_probe = "SZZ4 / 1.E6"

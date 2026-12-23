@@ -1,0 +1,57 @@
+name = "nafems-le3"
+calculation_type = "MECHANICS ELASTICITY, SHELLS"
+castem_element = "COQ4"
+source = "NAFEMS LE3."
+dgibi = "nafems-le3.dgibi"
+pyrucast = "`model.shell(fes, \"thick\")`, QUA4"
+tolerance = 0.05
+tolerance_note = "the `.dgibi` file prints the gaps and sets no criterion; 5 %, that of most of its shell cases, is used here."
+
+topic = """
+A hemispherical shell, free at its edge, is pulled along x and pushed along y by unit
+forces: it bends almost without stretching.
+"""
+
+goal = """
+Find the displacement of the loaded points along their force.
+"""
+
+model = """
+Radius 10 m, thickness 0.04 m. The quarter is made of three patches bounded by
+great circles, of 2 × 2 elements each.
+
+| Data | Value |
+|---|---|
+| E | 6.825e7 Pa |
+| ν | 0.3 |
+
+- Boundary conditions: symmetry about the planes x = 0 and y = 0, u_z = 0 at the pole.
+- Loads: F_x = 1 at (10, 0, 0), F_y = −1 at (0, 10, 0).
+"""
+
+notes = """
+pyrucast's QUA4 shell is about twenty times too stiff on this mesh. The gap closes
+only on very fine meshes: with 64 elements per side of patch instead of 2, the
+displacement reaches 0.0896 m. The Kirchhoff formulation behaves alike, so the
+cause is not the transverse shear. The middle node of each patch is pushed radially
+onto the sphere: it is 0.03 m away from Cast3M's (`DALL … SPHE`), far too little to
+explain the gap.
+"""
+
+improvements = [
+    "QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26)",
+]
+
+[[quantity]]
+key = "ux_x"
+label = "u_x at (10, 0, 0)"
+unit = "m"
+reference = 0.0925
+castem_probe = "dx"
+
+[[quantity]]
+key = "uy_y"
+label = "−u_y at (0, 10, 0)"
+unit = "m"
+reference = 0.0925
+castem_probe = "dy"

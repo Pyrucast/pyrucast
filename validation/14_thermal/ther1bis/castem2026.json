@@ -1,0 +1,10 @@
+{
+  "status": "ok",
+  "message": "",
+  "values": {
+    "T_C2": 110.7973333333367
+  },
+  "references": {
+    "T_C2": 110.0
+  }
+}

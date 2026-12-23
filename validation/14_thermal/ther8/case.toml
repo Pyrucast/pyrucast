@@ -1,0 +1,35 @@
+name = "ther8"
+calculation_type = "THERMAL STEADY STATE 2D"
+castem_element = "QUA8"
+source = "NAFEMS T4."
+dgibi = "ther8.dgibi"
+pyrucast = "`model.heat_conduction`, `model.boundary_transfer`, QUA8"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, relative gap ≤ 5 %."
+
+topic = """
+A plate held at a temperature on one side is cooled by convection on two others.
+"""
+
+goal = """
+Find the temperature at the point E (0.6, 0.2), on a cooled side.
+"""
+
+model = """
+Plate of 0.6 × 1.0 m, 3 × 5 QUA8.
+
+| Data | Value |
+|---|---|
+| k | 52 W/m/K |
+| h | 750 W/m²/K |
+
+- Lower side held at 100 °C, left side insulated.
+- Convection on the right and upper sides, 0 °C outside.
+"""
+
+[[quantity]]
+key = "T_E"
+label = "T at E"
+unit = "°C"
+reference = 18.3
+castem_probe = "THETPE2"

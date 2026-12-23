@@ -1,0 +1,66 @@
+name = "elas12"
+calculation_type = "MECHANICS ELASTICITY, BEAMS"
+castem_element = "POUT"
+source = "V.P.C.S. SSLL08/90. P. Dellus, Résistance des matériaux, Paris, Technique et Vulgarisation, 1958."
+dgibi = "elas12.dgibi"
+pyrucast = "`model.bernoulli`, SEG2 with the HERMITE3 interpolation"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, largest relative gap ≤ 5 %."
+
+topic = """
+A thin half-circular arch, pinned at one end and on a roller at the other, is loaded
+by a vertical force at its top.
+"""
+
+goal = """
+Find the rotations at the supports A and B, the vertical displacement of the top C
+and the horizontal displacement of B.
+"""
+
+model = """
+Radius 1 m, tubular section of diameters 0.016 and 0.02 m; 6 straight beam
+elements on each quarter of circle.
+
+| Data | Value |
+|---|---|
+| E | 2e11 Pa |
+| ν | 0.3 |
+| section | 1.131e-4 m² |
+| bending inertias | 4.637e-9 m⁴ |
+
+- Boundary conditions: u_x = u_y = 0 at A (−1, 0), u_y = 0 at B (1, 0), u_z = 0 and
+  r_x = 0 on the whole arch.
+- Load: F_y = −100 N at C (0, 1).
+"""
+
+notes = """
+The gap to the reference is that of a circle replaced by 12 straight elements.
+"""
+
+[[quantity]]
+key = "rz_A"
+label = "rotation at A"
+unit = "rad"
+reference = -0.030774
+castem_probe = "RZA2"
+
+[[quantity]]
+key = "rz_B"
+label = "rotation at B"
+unit = "rad"
+reference = 0.030774
+castem_probe = "RZB2"
+
+[[quantity]]
+key = "uy_C"
+label = "u_y at C"
+unit = "m"
+reference = -0.019206
+castem_probe = "UYC2"
+
+[[quantity]]
+key = "ux_B"
+label = "u_x at B"
+unit = "m"
+reference = 0.053912
+castem_probe = "UXB2"
