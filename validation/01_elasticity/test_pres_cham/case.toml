@@ -1,0 +1,85 @@
+name = "test_pres_cham"
+calculation_type = "MECHANICS ELASTICITY 3D"
+castem_element = "CUB8"
+source = "analytical (resultant of the pressure)."
+dgibi = "test_pres_cham.dgibi"
+pyrucast = "`model.flux(face, elasticity, \"n\")` with `phi_n` varying on the face, `step_by_step`, HEX8"
+tolerance_note = """criterion of the `.dgibi` file, gap between the two deflections ≤ 1e-3 m, which is loose \
+(29 % of the deflection). The file does not check the resultant: a relative gap ≤ 1e-10 is \
+used, since a linear pressure is integrated exactly."""
+
+topic = """
+A cantilever beam of T section under a pressure that varies along its upper face, in solid
+elements. The pressure is given in two ways: by a field at the nodes, then by a field on
+the elements.
+"""
+
+goal = """
+Find the deflection at the free end: the two ways of giving the pressure must give the
+same.
+"""
+
+model = """
+Length 0.2 m along x, 50 layers of 32 CUB8. Section: a web 8 mm wide and 22 mm high under a
+flange 40 mm wide and 8 mm thick.
+
+| Data | Value |
+|---|---|
+| E | 200 GPa |
+| ν | 0.3 |
+
+- Boundary condition: the displacements blocked on the section x = 0.
+- Load: a pressure on the upper face, p = 2 MPa · x / 0.2 m, multiplied by a factor that
+  grows from 0 at t = 0 to 1 at t = 5 and 2 at t = 10. Two time steps, t = 5 and t = 10.
+- The values are those at t = 10. The deflection is read at the free end, on the upper face,
+  in the plane of symmetry. The resultant is −4 MPa / 2 × 0.04 m × 0.2 m = −16 000 N.
+"""
+
+notes = """
+In Cast3M the second field holds the pressure at the nodes of each element. pyrucast has no
+such field: a pressure is always read at the Gauss points of the face. The two ways are here
+(1) the pressure computed at the nodes, then interpolated to the Gauss points; (2) the
+pressure computed directly at the Gauss points of each element. For a pressure linear in x
+the two are equal up to rounding.
+
+Beam theory gives a deflection of −3.528e-3 m: −3.415e-3 m of bending, 11 q L⁴ / (120 E I)
+with q = 160 kN/m at the free end and I = 3.435e-8 m⁴, and −0.113e-3 m of shear. pyrucast
+gives −3.521e-3 m with HEX20 elements of half the size: the 1.4 % missing here come from the
+coarse mesh of linear elements, the same in both codes.
+"""
+
+[[quantity]]
+key = "force_nodes"
+label = "resultant along z, pressure at the nodes"
+unit = "N"
+reference = -16000.0
+tolerance = 1e-10
+castem_probe = "2.*(MINI (EXCO 'FZ' (RESU F1)))"
+
+[[quantity]]
+key = "force_elements"
+label = "resultant along z, pressure on the elements"
+unit = "N"
+reference = -16000.0
+tolerance = 1e-10
+castem_probe = "2.*(MINI (EXCO 'FZ' (RESU F2)))"
+
+[[quantity]]
+key = "uz_nodes"
+label = "u_z at the free end, pressure at the nodes"
+unit = "m"
+castem_probe = "DEP1_PT"
+
+[[quantity]]
+key = "uz_elements"
+label = "u_z at the free end, pressure on the elements"
+unit = "m"
+castem_probe = "DEP2_PT"
+
+[[quantity]]
+key = "difference"
+label = "gap between the two deflections"
+unit = "m"
+reference = 0.0
+abs_tolerance = 1e-3
+castem_probe = "ERRMAX"

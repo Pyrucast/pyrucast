@@ -1,0 +1,10 @@
+{
+  "pyrucast_version": "0.19.0",
+  "values": {
+    "force_nodes": -16000.000000000005,
+    "uz_nodes": -0.0034705412339697253,
+    "force_elements": -16000.000000000002,
+    "uz_elements": -0.0034705412339697253,
+    "difference": 0.0
+  }
+}
