@@ -1797,7 +1797,10 @@ where
         Self: Sized,
         Self::Sub: Clone,
     {
-        let (out, mixed) = merge_zones(self, other.items(), op)?;
+        let guards = ReadGuards::read(self.iter().chain(other.iter()));
+        let both: Vec<&Self::Sub> = guards.iter().collect();
+        let (lefts, rights) = both.split_at(self.len());
+        let (out, mixed) = merge_zones(lefts, rights, op)?;
         check_merged(&out, &mixed)?;
         Ok(out)
     }
@@ -1982,16 +1985,15 @@ where
         Self: Sized,
         Self::Sub: Clone,
     {
-        let support = sub.read().support();
-        if !self
-            .iter()
-            .any(|h| h.read().support().same_object(&support))
-        {
+        let guards = ReadGuards::read(self.iter().chain([sub]));
+        let both: Vec<&Self::Sub> = guards.iter().collect();
+        let (lefts, right) = both.split_at(self.len());
+        if !lefts.iter().any(|l| l.same_support(right[0])) {
             return Err(PyrucastError::Message(
                 "merge_subfield: no zone shares the sub-field's support".into(),
             ));
         }
-        let (out, mixed) = merge_zones(self, std::slice::from_ref(sub), op)?;
+        let (out, mixed) = merge_zones(lefts, right, op)?;
         check_merged(&out, &mixed)?;
         Ok(out)
     }
@@ -2665,22 +2667,19 @@ enum Taken {
     Right,
 }
 
-/// `left op right`, paired per (support, component) — the body of
+/// `lefts op rights`, paired per (support, component) — the body of
 /// [`Field::merge_field`] and [`Field::merge_subfield`]. Returns the result and
 /// the components obtained differently from one zone to the next (see
 /// [`Taken`]), which alone can break the second rule.
 fn merge_zones<A>(
-    left: &A,
-    right: &[Handle<A::Sub>],
+    lefts: &[&A::Sub],
+    rights: &[&A::Sub],
     op: fn(f64, f64) -> f64,
 ) -> Result<(A, Vec<String>)>
 where
     A: Aggregate,
     A::Sub: SubField + Clone,
 {
-    let guards = ReadGuards::read(left.iter().chain(right));
-    let both: Vec<&A::Sub> = guards.iter().collect();
-    let (lefts, rights) = both.split_at(left.len());
     let pairs = partners(lefts, rights);
     let mut used: Vec<Vec<bool>> = rights
         .iter()
@@ -2944,7 +2943,10 @@ where
     A: Aggregate,
     A::Sub: SubField + Clone,
 {
-    Ok(merge_zones(a, b.items(), |x, y| x + y)?.0)
+    let guards = ReadGuards::read(a.iter().chain(b.iter()));
+    let both: Vec<&A::Sub> = guards.iter().collect();
+    let (lefts, rights) = both.split_at(a.len());
+    Ok(merge_zones(lefts, rights, |x, y| x + y)?.0)
 }
 
 // ─── Unit tests ─────────────────────────────────────────────────────────────
