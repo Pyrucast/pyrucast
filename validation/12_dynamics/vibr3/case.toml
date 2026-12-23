@@ -1,0 +1,76 @@
+name = "vibr3"
+calculation_type = "MODAL ANALYSIS 2D"
+castem_element = "QUA8"
+source = "NAFEMS FV32."
+dgibi = "vibr3.dgibi"
+pyrucast = "`model.elasticity(fes, \"plane_strain\")`, QUA8, `solver.eigen`"
+tolerance = 0.055
+tolerance_note = "criterion of the `.dgibi` file, each relative gap ≤ 5.5 %."
+
+topic = """
+In-plane vibrations of a tapered cantilever beam.
+"""
+
+goal = """
+Find the first six eigenfrequencies.
+"""
+
+model = """
+Length 10 m, depth 5 m at the clamp and 1 m at the tip; 8 × 4 QUA8.
+
+| Data | Value |
+|---|---|
+| E | 2e11 Pa |
+| ν | 0.3 |
+| ρ | 8000 kg/m³ |
+
+- Boundary condition: the deep end clamped.
+"""
+
+notes = """
+The `.dgibi` file sets no 2-D mode, and Cast3M's default is plane strain, which pyrucast
+follows. The reference frequencies, 3 to 5 % lower, are those of plane stress: this is
+why the criterion is wide.
+"""
+
+[[quantity]]
+key = "f1"
+label = "frequency 1"
+unit = "Hz"
+reference = 44.623
+castem_probe = "FRE2.1"
+
+[[quantity]]
+key = "f2"
+label = "frequency 2"
+unit = "Hz"
+reference = 130.03
+castem_probe = "FRE2.2"
+
+[[quantity]]
+key = "f3"
+label = "frequency 3"
+unit = "Hz"
+reference = 162.7
+castem_probe = "FRE2.3"
+
+[[quantity]]
+key = "f4"
+label = "frequency 4"
+unit = "Hz"
+reference = 246.05
+castem_probe = "FRE2.4"
+
+[[quantity]]
+key = "f5"
+label = "frequency 5"
+unit = "Hz"
+reference = 379.9
+castem_probe = "FRE2.5"
+
+[[quantity]]
+key = "f6"
+label = "frequency 6"
+unit = "Hz"
+reference = 391.44
+castem_probe = "FRE2.6"

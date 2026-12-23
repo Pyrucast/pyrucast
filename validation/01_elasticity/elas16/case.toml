@@ -1,0 +1,83 @@
+name = "elas16"
+calculation_type = "MECHANICS ELASTICITY, BEAMS"
+castem_element = "TIMO"
+source = "The `.dgibi` file cites none."
+dgibi = "elas16.dgibi"
+castem_anchor = 'fin loopep;\s*'
+pyrucast = "`model.timoshenko`, SEG2"
+tolerance = 0.0005
+tolerance_note = "criterion of the `.dgibi` file, each relative gap ≤ 5e-4."
+
+topic = """
+A beam on two simple supports under a uniform load, for thickness-to-span ratios t/L
+from 1e-4 to 10: the shear, negligible at first, ends up carrying the whole
+deflection.
+"""
+
+goal = """
+Find the deflection at mid-span divided by q·L⁴/24EI. Theory:
+5/16 + (t/L)²·(1 + ν)/2.
+"""
+
+model = """
+Half of the beam, 50 elements from mid-span to the support.
+
+| Data | Value |
+|---|---|
+| E, ν | 1e10, 0.3 |
+| span L, width | 1, 1 |
+| load q | 1 per unit length |
+| shear section | the whole section |
+
+- Boundary conditions: u_x = r_y = 0 at mid-span, u_z = 0 at the support; u_y, r_x
+  and r_z are zero everywhere.
+- Load: q·l/2 on the two nodes of each element of length l.
+"""
+
+[[quantity]]
+key = "w_1"
+label = "deflection for t/L = 1e-4"
+unit = ""
+reference_probe = "theorie"
+castem_probe = "calcul"
+castem_pass = 1
+
+[[quantity]]
+key = "w_2"
+label = "deflection for t/L = 1e-3"
+unit = ""
+reference_probe = "theorie"
+castem_probe = "calcul"
+castem_pass = 2
+
+[[quantity]]
+key = "w_3"
+label = "deflection for t/L = 1e-2"
+unit = ""
+reference_probe = "theorie"
+castem_probe = "calcul"
+castem_pass = 3
+
+[[quantity]]
+key = "w_4"
+label = "deflection for t/L = 0.1"
+unit = ""
+reference_probe = "theorie"
+castem_probe = "calcul"
+castem_pass = 4
+
+[[quantity]]
+key = "w_5"
+label = "deflection for t/L = 1"
+unit = ""
+reference_probe = "theorie"
+castem_probe = "calcul"
+castem_pass = 5
+
+[[quantity]]
+key = "w_6"
+label = "deflection for t/L = 10"
+unit = ""
+reference_probe = "theorie"
+castem_probe = "calcul"
+castem_pass = 6

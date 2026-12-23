@@ -1,0 +1,92 @@
+name = "elas14"
+calculation_type = "MECHANICS ELASTICITY, SHELLS"
+castem_element = "DST, DKT"
+source = "I. Chahrour, thesis, INSA Lyon, September 1991."
+dgibi = "elas14.dgibi"
+pyrucast = "`model.shell(fes, \"thick\")` and `model.shell(fes, \"kirchhoff\")`, TRI3"
+tolerance_note = "criterion of the `.dgibi` file, mean gap of the element with transverse shear ≤ 2 %. The Kirchhoff element has none: without shear, it is meant to miss the thick plates."
+
+topic = """
+A cantilever plate under an end load, with a length-to-thickness ratio L/h from 1 to
+63: a shell element with transverse shear against a Kirchhoff element without.
+"""
+
+goal = """
+Find the deflection under the load divided by the one of beam theory, bending plus
+shear. It must be 1.
+"""
+
+model = """
+Length 10, width 1; 4 blocks along the length, each cut into 4 TRI3 around its
+centre. Ten thicknesses, L/h = 100^(i/10) for i = 0 to 9.
+
+| Data | Value |
+|---|---|
+| E | 1.2e6 |
+| ν | 0 |
+
+- Boundary condition: one end clamped.
+- Load: a force of 500 along z on each corner of the other end.
+- Theory: w = P·L³/3EI + 1.2·(P/bh)·L/G, with P = 1000.
+"""
+
+notes = """
+pyrucast's thick TRI3 shell is far too stiff on this mesh as soon as the plate is
+thin: its transverse shear locks, although it is integrated at one point per
+triangle. Cast3M's DST does not lock. The Kirchhoff elements of the two codes
+agree.
+"""
+
+improvements = [
+    "thick shell on TRI3: shear locking on thin plates, where Cast3M's DST has none",
+]
+
+[[quantity]]
+key = "mean_gap"
+label = "thick shell: mean of |1 − w/w_th| over the ten thicknesses"
+unit = ""
+reference = 0.0
+abs_tolerance = 0.02
+castem_probe = "RPP"
+
+[[quantity]]
+key = "thick_1"
+label = "w/w_th, thick shell, L/h = 1"
+unit = ""
+reference = 1.0
+castem_probe = "EXTR FONC1 1"
+
+[[quantity]]
+key = "thick_10"
+label = "w/w_th, thick shell, L/h = 10"
+unit = ""
+reference = 1.0
+castem_probe = "EXTR FONC1 6"
+
+[[quantity]]
+key = "thick_63"
+label = "w/w_th, thick shell, L/h = 63"
+unit = ""
+reference = 1.0
+castem_probe = "EXTR FONC1 10"
+
+[[quantity]]
+key = "thin_1"
+label = "w/w_th, Kirchhoff shell, L/h = 1"
+unit = ""
+reference = 1.0
+castem_probe = "EXTR FONC2 1"
+
+[[quantity]]
+key = "thin_10"
+label = "w/w_th, Kirchhoff shell, L/h = 10"
+unit = ""
+reference = 1.0
+castem_probe = "EXTR FONC2 6"
+
+[[quantity]]
+key = "thin_63"
+label = "w/w_th, Kirchhoff shell, L/h = 63"
+unit = ""
+reference = 1.0
+castem_probe = "EXTR FONC2 10"

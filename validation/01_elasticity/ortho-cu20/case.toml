@@ -1,0 +1,59 @@
+name = "ortho-cu20"
+calculation_type = "MECHANICS ELASTICITY 3D, ORTHOTROPIC"
+castem_element = "CU20"
+source = "M. Bulik, after a test by A. Moal (October 1996)."
+dgibi = "ortho-cu20.dgibi"
+pyrucast = "`model.elasticity(fes, \"full_3d\", symmetry=\"orthotropic\")`, HEX20"
+tolerance_note = "criterion of the `.dgibi` file, gap between the two deflections ≤ 1e-10 mm."
+
+topic = """
+A clamped square plate of an orthotropic material under a uniform pressure, in solid
+elements. The material is described in two ways, turned by 90°.
+"""
+
+goal = """
+Find the deflection at the centre: the two descriptions must give the same.
+"""
+
+model = """
+Side 2000 mm, thickness 50 mm, 4 × 4 × 1 CU20.
+
+| Data | Description 1 | Description 2 |
+|---|---|---|
+| axis 1 | x | y |
+| axis 2 | y | x |
+| E_1 | 2e5 MPa | 2e4 MPa |
+| E_2 | 2e4 MPa | 2e5 MPa |
+| E_3 | 2e3 MPa | 2e3 MPa |
+| ν_12 | 0.3 | 0.03 |
+| ν_13, ν_23 | 0.3 | 0.3 |
+| G_12 = G_13 = G_23 | (E_1 + E_2 + E_3) / 7.8 | the same |
+
+- Boundary condition: the displacements blocked on the four sides.
+- Load: a pressure of 0.5 MPa on the face z = 0.
+"""
+
+notes = """
+The axes of description 2 give ν_23 = 0.3 to the pair (x, z), which description 1 calls
+(1, 3): the two materials are the same because ν_13 = ν_23 and E_3 is common.
+"""
+
+[[quantity]]
+key = "uz_1"
+label = "u_z at the centre, description 1"
+unit = "mm"
+castem_probe = "fle1"
+
+[[quantity]]
+key = "uz_2"
+label = "u_z at the centre, description 2"
+unit = "mm"
+castem_probe = "fle2"
+
+[[quantity]]
+key = "difference"
+label = "gap between the two"
+unit = "mm"
+reference = 0.0
+abs_tolerance = 1e-10
+castem_probe = "ladiff"

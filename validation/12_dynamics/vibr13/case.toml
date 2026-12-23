@@ -1,0 +1,109 @@
+name = "vibr13"
+calculation_type = "MODAL ANALYSIS, PRESTRESSED BEAM"
+castem_element = "TIMO"
+source = "Frequencies computed with the VITAMINE code, quoted by the `.dgibi` file (X. Delaune)."
+dgibi = "vibr13.dgibi"
+pyrucast = "`model.timoshenko`, `matrix.geometric`, `solver.eigen`"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, each relative gap < 5 %."
+
+topic = """
+Bending vibrations of a cantilever tube pulled by an axial force: the tension adds a
+geometric stiffness.
+"""
+
+goal = """
+Find the first ten eigenfrequencies in one plane; the sixth is the axial mode.
+"""
+
+model = """
+Length 0.5 m along x, radii 4.18 and 4.75 mm; 50 elements.
+
+| Data | Value |
+|---|---|
+| E, ν | 9.8e10 Pa, 0.3 |
+| ρ | 6550 kg/m³ |
+| shear section | half the section |
+
+- Boundary conditions: one end clamped; u_z = r_x = 0 everywhere.
+- Prestress: F_x = 150 N at the free end.
+"""
+
+notes = """
+pyrucast's element is exact for a beam loaded at its ends; Cast3M's TIMO is linear
+and slightly too stiff on 50 elements. With 200 elements Cast3M's tenth frequency
+falls from 5272 to 5120 Hz and pyrucast's from 5118 to 5111 Hz: the two codes meet
+there, 3 % below the quoted reference. The `.dgibi` file also computes the
+frequencies with POUT elements, which it gives a shear section too: they add no
+other theory and are not repeated here.
+"""
+
+[[quantity]]
+key = "timoshenko_1"
+label = "frequency 1"
+unit = "Hz"
+reference = 37.24
+castem_probe = "Bast . 'MODES' . 1 . 'FREQUENCE'"
+
+[[quantity]]
+key = "timoshenko_2"
+label = "frequency 2"
+unit = "Hz"
+reference = 184.35
+castem_probe = "Bast . 'MODES' . 2 . 'FREQUENCE'"
+
+[[quantity]]
+key = "timoshenko_3"
+label = "frequency 3"
+unit = "Hz"
+reference = 489.36
+castem_probe = "Bast . 'MODES' . 3 . 'FREQUENCE'"
+
+[[quantity]]
+key = "timoshenko_4"
+label = "frequency 4"
+unit = "Hz"
+reference = 942.76
+castem_probe = "Bast . 'MODES' . 4 . 'FREQUENCE'"
+
+[[quantity]]
+key = "timoshenko_5"
+label = "frequency 5"
+unit = "Hz"
+reference = 1541.4
+castem_probe = "Bast . 'MODES' . 5 . 'FREQUENCE'"
+
+[[quantity]]
+key = "timoshenko_6"
+label = "frequency 6"
+unit = "Hz"
+reference = 1934.2
+castem_probe = "Bast . 'MODES' . 6 . 'FREQUENCE'"
+
+[[quantity]]
+key = "timoshenko_7"
+label = "frequency 7"
+unit = "Hz"
+reference = 2280.0
+castem_probe = "Bast . 'MODES' . 7 . 'FREQUENCE'"
+
+[[quantity]]
+key = "timoshenko_8"
+label = "frequency 8"
+unit = "Hz"
+reference = 3152.7
+castem_probe = "Bast . 'MODES' . 8 . 'FREQUENCE'"
+
+[[quantity]]
+key = "timoshenko_9"
+label = "frequency 9"
+unit = "Hz"
+reference = 4153.3
+castem_probe = "Bast . 'MODES' . 9 . 'FREQUENCE'"
+
+[[quantity]]
+key = "timoshenko_10"
+label = "frequency 10"
+unit = "Hz"
+reference = 5275.0
+castem_probe = "Bast . 'MODES' . 10 . 'FREQUENCE'"

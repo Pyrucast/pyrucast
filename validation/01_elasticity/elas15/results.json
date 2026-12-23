@@ -1,0 +1,29 @@
+{
+  "pyrucast_version": "0.19.0",
+  "values": {
+    "bend_z_u_a": 0.5,
+    "bend_z_r_a": 1.0,
+    "bend_z_f_a": 1.0,
+    "bend_y_u_a": -0.5,
+    "bend_y_r_a": 1.0,
+    "bend_y_f_a": 1.0,
+    "shear_y_u_a": 1.0833333333333333,
+    "shear_y_r_a": -6.158409296133417e-17,
+    "shear_y_f_a": 1.0,
+    "shear_z_u_a": 1.0833333333333333,
+    "shear_z_r_a": 6.158409296133417e-17,
+    "shear_z_f_a": 1.0,
+    "bend_z_u_b": 0.5,
+    "bend_z_r_b": 1.0,
+    "bend_z_f_b": 1.0,
+    "bend_y_u_b": -0.5,
+    "bend_y_r_b": 1.0,
+    "bend_y_f_b": 1.0,
+    "shear_y_u_b": 1.0833333333333333,
+    "shear_y_r_b": -6.158409296133417e-17,
+    "shear_y_f_b": 1.0,
+    "shear_z_u_b": 1.0833333333333333,
+    "shear_z_r_b": 6.158409296133417e-17,
+    "shear_z_f_b": 1.0
+  }
+}

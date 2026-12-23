@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "message": "",
+  "values": {
+    "timoshenko_1": 37.23049033134756,
+    "timoshenko_2": 184.2579387010793,
+    "timoshenko_3": 488.9847211113235,
+    "timoshenko_4": 941.8178925932772,
+    "timoshenko_5": 1539.62781283334,
+    "timoshenko_6": 1934.198469787244,
+    "timoshenko_7": 2277.305444452566,
+    "timoshenko_8": 3149.286206129358,
+    "timoshenko_9": 4149.620488019294,
+    "timoshenko_10": 5272.184458402415
+  }
+}

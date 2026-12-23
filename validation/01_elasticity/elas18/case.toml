@@ -1,0 +1,35 @@
+name = "elas18"
+calculation_type = "MECHANICS ELASTICITY, BEAMS"
+castem_element = "POUT"
+source = "The `.dgibi` file cites none."
+dgibi = "elas18.dgibi"
+pyrucast = "`model.bernoulli`, SEG2 with the HERMITE3 interpolation"
+tolerance = 0.0005
+tolerance_note = "criterion of the `.dgibi` file, relative gap ≤ 5e-4."
+
+topic = """
+A cantilever beam under a force at its free end, in bending only.
+"""
+
+goal = """
+Find the deflection of the free end. Theory: P·L³/3EI.
+"""
+
+model = """
+Length 10 m along x, 5 elements.
+
+| Data | Value |
+|---|---|
+| E, ν | 1e10 Pa, 0.3 |
+| section | 1 m along y, 0.5 m along z |
+
+- Boundary condition: one end clamped.
+- Load: F_y = 50 kN at the other end.
+"""
+
+[[quantity]]
+key = "uy_tip"
+label = "u_y at the free end"
+unit = "m"
+reference_probe = "theorie"
+castem_probe = "calcul"

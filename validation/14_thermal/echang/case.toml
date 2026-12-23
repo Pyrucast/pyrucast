@@ -1,0 +1,41 @@
+name = "echang"
+calculation_type = "THERMAL STEADY STATE 3D, EXCHANGE BETWEEN SURFACES"
+castem_element = "CUB8, LIA4"
+source = "The `.dgibi` file cites none."
+dgibi = "echang.dgibi"
+pyrucast = "`model.heat_conduction`, `model.interface_transfer`, HEX8"
+tolerance = 1e-08
+tolerance_note = "criterion of the `.dgibi` file, relative gap ≤ 1e-8."
+
+topic = """
+Three parallel plates exchange heat face to face by convection; the two outer ones are
+held at their temperature.
+"""
+
+goal = """
+Find the temperature of the middle plate.
+"""
+
+model = """
+Plates of 1 × 1 m, 1 mm thick and 0.1 m apart; 3 cells per side, one through the
+thickness.
+
+| Data | Value |
+|---|---|
+| k | 2000 W/m/K |
+| exchange between two neighbours | 200 W/m²/K |
+
+- Lower plate held at 1000 K, upper plate at 2000 K.
+"""
+
+notes = """
+The solution is uniform in the plate, so the mesh plays no part: pyrucast's faces are
+regular grids where the `.dgibi` file's are meshed freely.
+"""
+
+[[quantity]]
+key = "T_2"
+label = "mean T of the middle plate"
+unit = "K"
+reference = 1500.0
+castem_probe = "rra"

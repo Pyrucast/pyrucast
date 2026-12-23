@@ -1,0 +1,12 @@
+{
+  "status": "ok",
+  "message": "",
+  "values": {
+    "T_convection": 99.99999999999999,
+    "T_flux": 11.2,
+    "T_source": 11.33201195708955
+  },
+  "references": {
+    "T_source": 11.0
+  }
+}
