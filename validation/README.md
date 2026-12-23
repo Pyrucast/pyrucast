@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-160 cases: 98 computed by pyrucast, 62 not computable yet, 0 pending.
+161 cases: 99 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -197,6 +197,7 @@ python validation/make_document.py    # this document
 | Thermo-mechanics | [thgdep1](#thgdep1) | run, OUTSIDE tolerance | Δ = 0.11 | 6.8e-02 |
 | Thermo-mechanics | [vari-youn-4](#vari-youn-4) | run, within tolerance | 4.6e-14 %; Δ = 1.8e-15 | 3.1e-16 |
 | Thermo-mechanics | [char_constant](#char_constant) | run, within tolerance | 0.0118 %; Δ = 7.1e+03 | 1.3e-03 |
+| Thermo-mechanics | [th_non_boucle](#th_non_boucle) | run, within tolerance | 4.8e-11 %; Δ = 6.8e-13 | 3.0e-14 |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
 | Magneto-static | [Ac3d93](#ac3d93) | gap | missing: magnetostatics | |
 
@@ -20430,6 +20431,266 @@ def main(out: str | None = None) -> dict[str, float]:
         "stress_min_1s": 1e-6 * lowest["constant"][1],
         "stress_max_1s": 1e-6 * highest["constant"][1],
     }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### th_non_boucle
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | th_non_boucle |
+| Calculation type | THERMO-ELASTICITY 2D PLANE STRAIN, STEADY CONDUCTION |
+| Finite element type (Cast3M) | QUA8 |
+| pyrucast model | `model.heat_conduction`, `model.elasticity(fes, "plane_strain")`, a conductivity k(t) in `material_laws` on the layer alone, `stepping.step_by_step` with `heat_scheme` `"linear"`, then `"nonlinear"` and `coherence`, QUA8 |
+| Reference | None cited: the `.dgibi` file holds the expected temperatures, which are those of three thermal resistances in series. |
+| Cast3M 2026 `.dgibi` file | `dgibi/th_non_boucle.dgibi` |
+| Folder | [`15_thermo_mechanics/th_non_boucle/`](15_thermo_mechanics/th_non_boucle/) |
+
+**Topic.** Heat goes from one bar to another through a conducting layer that fills the gap between them.
+The conductivity of the layer grows with time, and the first bar expands. Each step computes
+the heat, then the mechanics, without going back: the layer has the conductivity of the start
+of the step.
+
+**Goal.** Check the temperatures of the two faces of the gap at the end of each of the three steps, and
+the effect of the instant when the conductivity is read.
+
+**Model description.**
+
+Two bars in line, 1 m high, in plane strain; steady conduction (ρc = 0); three steps of 4 s.
+
+| Data | First bar | Layer | Second bar |
+|---|---|---|---|
+| x (m) | 0 to 1 | 1 to 1.3 | 1.3 to 1.6 |
+| QUA8 along x and y | 20 × 4 | 7 × 4 | 7 × 4 |
+| k (W/m/K) | 0.1 | 0.02 t + 0.1 up to t = 10 s, then 0.3 | 0.1 |
+| E (Pa) | 1e10 | no stiffness | 1e10 |
+| ν | 0 | | 0 |
+| α (1/K), no expansion at 300 K | 1e-4 | | 0 |
+
+- T = 300 K at x = 0. At x = 1.6 m, T = 1500 K times a factor that grows from 0.2 at t = 0 to 1
+  at t = 10 s: 780, 1260 and 1500 K at the end of the steps.
+- u_y = 0 on the lower side of the bars. u_x = 0 on the two faces of the gap, and at the lower
+  corner of the other end of each bar.
+- Expected temperatures: the flux is q = (T_hot − 300)/(1/0.1 + 0.3/k + 0.3/0.1), and the faces
+  are at 300 + q/0.1 and T_hot − 0.3 q/0.1.
+
+**Notes.** The `.dgibi` file gives no unit; SI units are assumed.
+
+**The instant when k is read.** In Cast3M the user procedure `REEV_MEC` updates k after the
+mechanics of each step, so the heat of a step uses the k of the step before: 0.1, 0.18 and
+0.26 W/m/K. pyrucast needs no user procedure: k(t) is a law of the material, and the scheme
+`"linear"` reads the materials at the start of the step.
+
+**The second computation** is that of the file `th_boucle.dgibi`: the same problem, where heat
+and mechanics are repeated at each step until the temperature no longer changes. The second
+pass then reads the k of the end of the step: 0.18, 0.26 and 0.3 W/m/K. pyrucast reads it there
+with the scheme `"nonlinear"`, from the first pass on. `th_boucle.dgibi`, run apart in Cast3M
+2026, meets its own criterion too. The exact temperatures of the two computations, in K:
+
+| t (s) | k of the start of the step: left face | right face | k of the end of the step: left face | right face |
+|---|---|---|---|---|
+| 4 | 600 | 690 | 627.273 | 681.818 |
+| 8 | 954.545 | 1063.636 | 978.261 | 1056.522 |
+| 12 | 1147.826 | 1245.652 | 1157.143 | 1242.857 |
+
+**The gap keeps its width.** Its two faces are held along x, and both codes compute in small
+displacements: the first bar expands towards the left, and the expected temperatures are those
+of a layer 0.3 m thick. The mechanics has thus no effect on the temperature, in either file.
+`REEV_MEC` moves the mesh to its deformed shape while it sets k, but k does not depend on the
+shape: without this line Cast3M gives the same temperatures.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T of the left face of the gap, t = 4 s (K) | 600 | — | 600 (+3.87e-12 %) | 600 | +1.84e-12 % |
+| T of the right face of the gap, t = 4 s (K) | 690 | — | 690 (+2.04e-12 %) | 690 | +1.33e-12 % |
+| T of the left face of the gap, t = 8 s (K) | 954.545 | — | 954.545 (+4.72e-11 %) | 954.545 | +4.8e-11 % |
+| T of the right face of the gap, t = 8 s (K) | 1063.64 | — | 1063.64 (+3.28e-11 %) | 1063.64 | +3.47e-11 % |
+| T of the left face of the gap, t = 12 s (K) | 1147.83 | — | 1147.83 (-3.91e-11 %) | 1147.83 | -4.14e-11 % |
+| T of the right face of the gap, t = 12 s (K) | 1245.65 | — | 1245.65 (+4.33e-12 %) | 1245.65 | +3.71e-12 % |
+| k read at the end of the step: largest difference from the expected temperatures (K) | 0 | — | — | 6.82121e-13 | Δ = 6.8e-13 |
+| u_x at the upper corner x = 0 of the first bar, t = 12 s (m) | — | — | -0.0600729 | -0.0600729 |  |
+| u_y at the top of the left face of the gap, t = 12 s (m) | — | — | 0.0689814 | 0.0689814 |  |
+
+Acceptance: criterion of the `.dgibi` file on the temperatures, difference ≤ 1e-2 K at t = 4 s and ≤ 1e-1 K at
+t = 8 and 12 s. The file compares with values rounded to 0.01 K; the exact ones are used here.
+The second computation has the criterion of the file `th_boucle.dgibi`, difference ≤ 1e-2 K. The
+displacements are checked by neither file: they have no tolerance.
+
+pyrucast: the 7 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](15_thermo_mechanics/th_non_boucle/T.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""th_non_boucle — heat through two bars and a layer whose conductivity grows with time, QUA8.
+
+Problem: two bars in line, 1 m and 0.3 m long, are separated by a gap of 0.3 m filled
+with a conducting layer. The left end is held at 300, the right end is brought to 1500 in
+10 s, in steady conduction. The conductivity of the layer grows with time. The first bar
+expands, but the two faces of the gap are held along x and the gap keeps its width. Each
+step computes the heat, then the mechanics, with the conductivity the layer has at the
+start of the step. A second computation reads it at the end of the step.
+Reference: three resistances in series, 1/0.1 + 0.3/k + 0.3/0.1, where k is the
+conductivity of the layer at the instant it is read.
+
+Compared: the temperatures of the two faces of the gap at t = 4, 8 and 12 s; the largest
+difference between those of the second computation and their own reference; two displacements
+of the first bar.
+
+Mesh and times: the `.dgibi` file's — 20, 7 and 7 QUA8 along x, 4 along y, three steps
+of 4 s.
+
+Running::
+
+    python validation/15_thermo_mechanics/th_non_boucle/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+L_1, L_GAP, L_2, HEIGHT = 1.0, 0.3, 0.3, 1.0  # m
+N_1, N_GAP, N_2, N_Y = 20, 7, 7, 4  # cells along x, then along y
+K_BAR = 0.1  # W/m/K, both bars
+K_LAYER = [(0.0, 0.1), (10.0, 0.3), (100.0, 0.3)]  # (s, W/m/K): 0.02 t + 0.1, then 0.3
+E, NU = 1e10, 0.0  # Pa, -
+ALPHA_1, ALPHA_2 = 1e-4, 0.0  # 1/K, first and second bar
+T_COLD, T_HOT = 300.0, 1500.0  # K
+HOT_FACTOR = [(0.0, 0.2), (10.0, 1.0), (100.0, 1.0)]  # (s, factor of T_HOT)
+TIMES = [0.0, 4.0, 8.0, 12.0]  # s
+
+
+def series(k, t_hot):
+    """The temperatures of the two faces of the gap: three resistances in series."""
+    flux = (t_hot - T_COLD) / (L_1 / K_BAR + L_GAP / k + L_2 / K_BAR)
+    return T_COLD + flux * L_1 / K_BAR, t_hot - flux * L_2 / K_BAR
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    # Three zones along x, each extruded from the end face of the one before.
+    coords = pc.Coords(2)
+    x_left, x_right, x_end = L_1, L_1 + L_GAP, L_1 + L_GAP + L_2
+
+    def face(zone, x):
+        """The side of ``zone`` on the vertical line at ``x``."""
+        nodes = pc.mesh.points_on_line(zone, [x, 0.0], [x, HEIGHT])
+        return pc.mesh.elements_on(pc.mesh.border(zone), nodes)
+
+    origin = coords.add_node([0.0, 0.0])
+    cold_end = pc.mesh.line(origin, coords.add_node([0.0, HEIGHT]), N_Y, "SEG3")
+    bar_1 = pc.mesh.extrude(cold_end, [L_1, 0.0], N_1)
+    left_face = face(bar_1, x_left)
+    layer = pc.mesh.extrude(left_face, [L_GAP, 0.0], N_GAP)
+    right_face = face(layer, x_right)
+    bar_2 = pc.mesh.extrude(right_face, [L_2, 0.0], N_2)
+    hot_end = face(bar_2, x_end)
+    whole = bar_1 | layer | bar_2
+
+    # The layer conducts heat and has no stiffness.
+    space_1, space_layer, space_2 = (
+        pc.FiniteElementSpace(zone) for zone in (bar_1, layer, bar_2)
+    )
+    heat_1, heat_layer, heat_2 = (
+        pc.model.heat_conduction(space) for space in (space_1, space_layer, space_2)
+    )
+    solid_1 = pc.model.elasticity(space_1, "plane_strain")
+    solid_2 = pc.model.elasticity(space_2, "plane_strain")
+    cold = pc.model.dirichlet(cold_end, heat_1, "T")
+    hot = pc.model.dirichlet(hot_end, heat_2, "T")
+    model = heat_1 | heat_layer | heat_2 | solid_1 | solid_2 | cold | hot
+    # Each bar: u_y = 0 on its lower side, u_x = 0 on its face of the gap and at the
+    # lower corner of its other end.
+    for bar, solid, gap_face, x_corner in (
+        (bar_1, solid_1, left_face, 0.0),
+        (bar_2, solid_2, right_face, x_end),
+    ):
+        corner = pc.mesh.poi1_from_nodes([bar.nearest_node([x_corner, 0.0])])
+        lower_side = pc.mesh.points_on_line(bar, [0.0, 0.0], [x_end, 0.0])
+        model = (
+            model
+            | pc.model.dirichlet(lower_side, solid, "u_y")
+            | pc.model.dirichlet(gap_face, solid, "u_x")
+            | pc.model.dirichlet(corner, solid, "u_x")
+        )
+
+    # All but the conductivity of the layer.
+    materials = pc.element_field.material_field(
+        heat_1 | solid_1, [("k", K_BAR), ("E", E), ("nu", NU), ("alpha", ALPHA_1)]
+    ) | pc.element_field.material_field(
+        heat_2 | solid_2, [("k", K_BAR), ("E", E), ("nu", NU), ("alpha", ALPHA_2)]
+    )
+    k_layer = pc.Evolution(
+        K_LAYER, abscissa_type="t", ordinate_type="k", support=space_layer
+    )
+    cold_value = pc.NodeField(cold.multiplier_mesh(), ["imposed"]) + T_COLD
+    hot_value = pc.NodeField(hot.multiplier_mesh(), ["imposed"]) + T_HOT
+    settings = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "material_laws": k_layer,
+        "loads": pc.Evolution(
+            [(t, cold_value | hot_value * factor) for t, factor in HOT_FACTOR],
+            abscissa_type="t",
+        ),
+        "initial": {"temperature": pc.NodeField(whole, ["T"]) + T_COLD},
+        "t_ref": T_COLD,
+    }
+
+    # The scheme "linear" reads the conductivity at the start of the step.
+    before = settings | {"heat_scheme": "linear"}
+    pc.stepping.step_by_step(before)
+    # The scheme "nonlinear" reads it at the end of the step.
+    now = settings | {"heat_scheme": "nonlinear", "coherence": True}
+    pc.stepping.step_by_step(now)
+
+    left, right = (whole.nearest_node([x, 0.0]) for x in (x_left, x_right))
+    values, differences = {}, []
+    for i, t in enumerate(TIMES[1:], start=1):
+        temperature = before["results"][i]["temperature"]
+        values[f"T_left_{t:.0f}"] = temperature.value(left, "T")
+        values[f"T_right_{t:.0f}"] = temperature.value(right, "T")
+        temperature = now["results"][i]["temperature"]
+        (k,) = k_layer.interpolate_scalars([("t", t)])
+        expected = series(k, temperature.max("T"))
+        for node, exact in zip((left, right), expected, strict=True):
+            differences.append(abs(temperature.value(node, "T") - exact))
+    values["difference_now"] = max(differences)
+    displacement = before["results"][-1]["displacement"]
+    values["ux_12"] = displacement.value(whole.nearest_node([0.0, HEIGHT]), "u_x")
+    values["uy_12"] = displacement.value(whole.nearest_node([x_left, HEIGHT]), "u_y")
+
+    if out:
+        lower_side = pc.mesh.points_on_line(whole, [0.0, 0.0], [x_end, 0.0])
+        nodes = [node for zone in lower_side for cell in zone for node in cell]
+        curves = pc.Evolution.empty()
+        for record in before["results"][1:] + now["results"][1:2]:
+            field = record["temperature"]
+            # The zones share the nodes of the faces: one point per abscissa.
+            profile = {n.position()[0]: field.value(n, "T") for n in nodes}
+            curves = curves | pc.SubEvolution(sorted(profile.items()))
+        curves.plot(
+            x_label="x (m)",
+            y_label="T (K)",
+            title="th_non_boucle — T at t = 4, 8 and 12 s (zones 0 to 2); "
+            "at t = 4 s with k read at the end of the step (3)",
+            save=os.path.join(out, "T.svg"),
+        )
+    return values
 
 
 if __name__ == "__main__":

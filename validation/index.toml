@@ -76,7 +76,7 @@ cases = ["ther2", "ther7or", "ther-perm", "ther1", "ther1bis", "ther3", "ther8",
 [[chapter]]
 folder = "15_thermo_mechanics"
 title = "Thermo-mechanics"
-cases = ["thme1", "thpl1", "thpl4", "thpl3", "thpl5", "thgdep1", "vari-youn-4", "char_constant"]
+cases = ["thme1", "thpl1", "thpl4", "thpl3", "thpl5", "thgdep1", "vari-youn-4", "char_constant", "th_non_boucle"]
 
 [[chapter]]
 folder = "16_magnetostatics"
