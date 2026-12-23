@@ -3,9 +3,12 @@
 The `.dgibi` file named by `dgibi` in `case.toml` is copied from the Cast3M installation
 into a temporary folder. Before its first line holding `FIN;` (or `'FIN';`)
 alone, where Cast3M stops, or before the first line matching `castem_anchor`
-(a regular expression), one line per quantity prints the Gibiane expression `castem_probe` with 16 digits, and
-`reference_probe` when the reference is a formula the `.dgibi` file evaluates. The
-printed values are stored in `castem2026.json` (`values` and `references`).
+(a regular expression, given for the case or for one quantity), one line per
+quantity prints the Gibiane expression `castem_probe` with 16 digits, and
+`reference_probe` when the reference is a formula the `.dgibi` file evaluates. A
+line placed in a loop of the file prints at every pass: `castem_pass` tells which
+one to keep, the last by default. The printed values are stored in
+`castem2026.json` (`values` and `references`).
 
 Needs Cast3M 2026: the launcher is `$CASTEM26`, or
 `/opt/CASTEM2026/bin/castem26` by default.
@@ -39,22 +42,25 @@ def probed_dgibi(case):
     text = (DGIBI / case["dgibi"]).read_bytes().decode("latin-1")
     # Not `splitlines`: it would also cut at the byte 0x85 (U+0085 in latin-1).
     lines = text.split("\n")
-    pattern = re.compile(case.get("castem_anchor", r"\s*'?FIN'?\s*;\s*"), re.IGNORECASE)
-    matches = [i for i, line in enumerate(lines) if pattern.fullmatch(line)]
-    if not matches:
-        raise ValueError(f"{case['dgibi']}: no line matches the anchor")
-    at = matches[0]
-    probes = []
+    default = case.get("castem_anchor", r"\s*'?FIN'?\s*;\s*")
+    probes = {}  # line number -> the lines inserted before it
     for q in case["quantity"]:
+        pattern = re.compile(q.get("castem_anchor", default), re.IGNORECASE)
+        at = next((i for i, line in enumerate(lines) if pattern.fullmatch(line)), None)
+        if at is None:
+            raise ValueError(f"{case['dgibi']}: no line matches {pattern.pattern}")
         for field, key in (
             ("castem_probe", q["key"]),
             ("reference_probe", REF + q["key"]),
         ):
             if field in q:
-                probes.append(
+                probes.setdefault(at, []).append(
                     f"MESS (CHAI 'FORMAT' '(1PE23.15)' '@@PROBE {key}=' ({q[field]}));"
                 )
-    return "\n".join(lines[:at] + probes + lines[at:]) + "\n"
+    probed = []
+    for i, line in enumerate(lines):
+        probed += probes.get(i, []) + [line]
+    return "\n".join(probed) + "\n"
 
 
 def run(case):
@@ -76,18 +82,22 @@ def run(case):
         except subprocess.TimeoutExpired:
             return {"status": "timeout", "message": f"over {TIMEOUT} s", "values": {}}
     out = proc.stdout.decode("latin-1")
-    values = {}
-    references = {}
+    printed = {}
     for key, value in PROBE.findall(out):
         try:
             number = float(value.replace("D", "E"))
         except ValueError:
             # An undefined Gibiane name prints as a word: no value.
             continue
-        if key.startswith(REF):
-            references[key.removeprefix(REF)] = number
-        else:
-            values[key] = number
+        printed.setdefault(key, []).append(number)
+    values = {}
+    references = {}
+    for q in case["quantity"]:
+        for store, key in ((values, q["key"]), (references, REF + q["key"])):
+            passes = printed.get(key, [])
+            kept = q.get("castem_pass", len(passes))
+            if 0 < kept <= len(passes):
+                store[q["key"]] = passes[kept - 1]
     expected = [q["key"] for q in case["quantity"] if "castem_probe" in q]
     expected += [REF + q["key"] for q in case["quantity"] if "reference_probe" in q]
     found = set(values) | {REF + key for key in references}
