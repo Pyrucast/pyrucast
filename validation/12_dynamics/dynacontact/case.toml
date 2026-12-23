@@ -1,0 +1,112 @@
+name = "dynacontact"
+calculation_type = "DYNAMICS, SHOCK ON UNILATERAL SUPPORTS, PLANE STRAIN"
+castem_element = "QUA4, TRI3"
+source = "no source cited in the `.dgibi` file, which compares two procedures of Cast3M."
+dgibi = "dynacontact.dgibi"
+castem_replace = [["complet = faux", "complet = vrai"]]
+pyrucast = "`model.elasticity(fes, \"plane_strain\")`, QUA4 and TRI3; `model.dirichlet(nodes, target, \"u_y\", sense=\">=\")`, `stepping.step_by_step` with `dynamics`"
+tolerance_note = """the `.dgibi` file has no criterion that applies to another code: it checks that two \
+procedures of Cast3M, `DYNAMIC` and `PASAPAS`, end on the same displacements to 1e-5. The energy is checked here instead, \
+within 0.1 %, at 1 ms, where Cast3M keeps it to rounding. The crossing of the floor must stay below 1e-12 m, above \
+rounding."""
+
+topic = """
+A steel body standing on two feet falls on a rigid floor at 1 m/s, without gravity. The
+left foot touches the floor first and the body turns; the right foot touches it later.
+The floor pushes the feet back but does not hold them.
+"""
+
+goal = """
+Find the motion of the body, and check that the shocks keep its energy: nothing else than
+the floor acts on it, and a floor that does not move does no work.
+"""
+
+model = """
+Plane strain, per metre of thickness. The `.dgibi` file gives no unit; SI units are assumed.
+
+| Part | Geometry (m) |
+|---|---|
+| left leg | x from 0 to 1, y from 1.5e-5 to 1.1 |
+| beam | x from 1 to 4, y from 1 to 1.1 |
+| right leg | x from 4 to 5, y from 2e-3 to 1.1 |
+
+| Data | Value |
+|---|---|
+| E | 2e11 Pa |
+| ν | 0.3 |
+| ρ | 7800 kg/m³ |
+
+- Unilateral supports, at the three nodes under each foot: u_y ≥ −1.5e-5 m on the left,
+  u_y ≥ −2e-3 m on the right. The floor is at y = 0.
+- Initial velocity: 1 m/s downwards, the same everywhere.
+- Time: 500 steps of 0.01 ms, average acceleration.
+- The energy is the sum of the kinetic and elastic energies. At the start it is
+  ½ × 7800 × 2.497985 × 1² = 9742.14 J/m, 2.497985 m² being the area of the body.
+- P1 is the left corner of the left foot, (0, 1.5e-5).
+"""
+
+notes = """
+As shipped, the `.dgibi` file stops at 1 ms (`complet = faux`), before the right foot
+touches the floor. The complete computation (`complet = vrai`, 5 ms) is run here with both
+codes, on the same mesh, that of Cast3M. Cast3M's values are those of `PASAPAS`.
+
+The two codes agree up to the first step in contact, the force of the floor included. Then
+the energy of pyrucast grows at the shocks: 1.2 times the exact one at 1 ms, 5 times at
+5 ms. The average acceleration scheme takes the mean of the forces at the two ends of a
+step. In a step where a foot arrives or leaves, the floor thus pushes on a foot that moves,
+and does work: this work is all the energy gained. Cast3M corrects the velocities after
+each shock (procedure `VITEUNIL`, called by `DYNAMIC` and `PASAPAS`), pyrucast does not.
+With this correction turned off in `DYNAMIC`, Cast3M gives pyrucast's values, to 2e-5 of the
+initial energy at each of the 500 steps.
+
+Smaller steps do not help pyrucast: the energy at 1 ms is 5.0, 1.9 and 5.1 times the exact
+one with steps of 5, 2 and 1 µs. Cast3M loses 3.9 % of the energy when the right foot
+touches the floor, and nothing with steps of 5 or 2 µs; the mean velocity at 5 ms is then
+0.682 and 0.686 m/s.
+"""
+
+[[quantity]]
+key = "energy_1"
+label = "energy at 1 ms, after the shocks of the left foot"
+unit = "J/m"
+reference = 9742.1415
+tolerance = 0.001
+castem_probe = "0.5*((XTMX M TT.VITESSES.100) + (XTMX RI (ENLE TT.DEPLACEMENTS.100 'LX')))"
+
+[[quantity]]
+key = "energy_5"
+label = "energy at 5 ms, after the shocks of both feet"
+unit = "J/m"
+reference = 9742.1415
+castem_probe = "0.5*((XTMX M TT.VITESSES.500) + (XTMX RI (ENLE TT.DEPLACEMENTS.500 'LX')))"
+
+[[quantity]]
+key = "crossing"
+label = "largest crossing of the floor by a foot, over all the steps"
+unit = "m"
+reference = 0.0
+abs_tolerance = 1e-12
+
+[[quantity]]
+key = "force_first"
+label = "force of the floor on the left foot at 0.02 ms, the first step in contact"
+unit = "N/m"
+castem_probe = "MAXI (RESU (EXCO (REDU TT.REACTIONS.2 L1) 'FY'))"
+
+[[quantity]]
+key = "v_mean_1"
+label = "mean vertical velocity of the body at 1 ms"
+unit = "m/s"
+castem_probe = "-1.*((MAXI (RESU (EXCO (M*TT.VITESSES.100) 'FY')))/(MAXI (RESU (EXCO (M*VI) 'FY'))))"
+
+[[quantity]]
+key = "v_mean_5"
+label = "mean vertical velocity of the body at 5 ms"
+unit = "m/s"
+castem_probe = "-1.*((MAXI (RESU (EXCO (M*TT.VITESSES.500) 'FY')))/(MAXI (RESU (EXCO (M*VI) 'FY'))))"
+
+[[quantity]]
+key = "uy_P1"
+label = "u_y at P1 at 5 ms"
+unit = "m"
+castem_probe = "EXTR TT.DEPLACEMENTS.500 'UY' P1"

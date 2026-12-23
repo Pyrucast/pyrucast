@@ -9,8 +9,10 @@ quantity prints the Gibiane expression `castem_probe` with 16 digits, and
 line placed in a loop of the file prints at every pass: `castem_pass` tells which
 one to keep, the last by default. `castem_replace` lists pairs [old, new] of texts
 replaced in the file first, for a file that computes only its first steps unless
-told otherwise (`["complet = faux", "complet = vrai"]`). The printed values are
-stored in `castem2026.json` (`values` and `references`).
+told otherwise (`["complet = faux", "complet = vrai"]`). `castem_before` lists the
+files to run first, as they are, in the same folder, for a file that restores what
+another one saves. The printed values are stored in `castem2026.json` (`values`
+and `references`).
 
 Needs Cast3M 2026: the launcher is `$CASTEM26`, or
 `/opt/CASTEM2026/bin/castem26` by default.
@@ -25,6 +27,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -69,25 +72,33 @@ def probed_dgibi(case):
     return "\n".join(probed) + "\n"
 
 
+def launch(name, folder):
+    """What Cast3M prints when it runs the file `name` of `folder`."""
+    proc = subprocess.run(
+        [str(CASTEM), name],
+        cwd=folder,
+        # After an error Cast3M reads its next data from the terminal: an
+        # empty input ends the run instead of waiting.
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=TIMEOUT,
+        check=False,
+    )
+    return proc.stdout.decode("latin-1")
+
+
 def run(case):
     """Run the probed `.dgibi` file; returns the record stored in `castem2026.json`."""
     with tempfile.TemporaryDirectory() as tmp:
-        dgibi = pathlib.Path(tmp) / case["dgibi"]
-        dgibi.write_bytes(probed_dgibi(case).encode("latin-1"))
+        folder = pathlib.Path(tmp)
         try:
-            proc = subprocess.run(
-                [str(CASTEM), dgibi.name],
-                cwd=tmp,
-                # After an error Cast3M reads its next data from the terminal:
-                # an empty input ends the run instead of waiting.
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=TIMEOUT,
-                check=False,
-            )
+            for name in case.get("castem_before", []):
+                shutil.copy(DGIBI / name, folder)
+                launch(name, folder)
+            (folder / case["dgibi"]).write_bytes(probed_dgibi(case).encode("latin-1"))
+            out = launch(case["dgibi"], folder)
         except subprocess.TimeoutExpired:
             return {"status": "timeout", "message": f"over {TIMEOUT} s", "values": {}}
-    out = proc.stdout.decode("latin-1")
     printed = {}
     for key, value in PROBE.findall(out):
         try:
