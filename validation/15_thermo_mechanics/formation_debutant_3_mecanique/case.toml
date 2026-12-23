@@ -1,0 +1,190 @@
+name = "formation_debutant_3_mecanique"
+calculation_type = "THERMO-MECHANICAL 3D, ELASTIC THEN PERFECTLY PLASTIC, PROPERTIES VARYING IN SPACE AND WITH TEMPERATURE"
+castem_element = "CU20"
+source = "None cited: the `.dgibi` file is the mechanical part of Cast3M's training for beginners and checks no value. The reactions of the clamp in computation 6 are exact (see the notes)."
+dgibi = "formation_debutant_3_mecanique.dgibi"
+# 5 steps instead of 20 in 9.1 and 9.2 (see the notes).
+castem_replace = [["PROG 0. 'PAS' 5. 100.", "PROG 0. 'PAS' 20. 100."]]
+castem_before = ["formation_debutant_1_maillage.dgibi", "formation_debutant_2_thermique.dgibi"]
+pyrucast = """`model.elasticity(fes, "full_3d")`, `model.flux` (surface force and pressure), \
+`element_field.thermal_strain`, `node_field.internal_forces`, `solver.solve`, \
+`model.plasticity_perfect` in `stepping.step_by_step` with a prescribed temperature and a \
+yield stress σ_y(T); the temperature by `model.heat_conduction`, `model.boundary_transfer` \
+and `model.radiation`; HEX20"""
+tolerance = 1e-6
+tolerance_note = """
+the `.dgibi` file has no criterion. The reactions of the clamp are known exactly; 1e-6,
+relative, leaves room for the area of the half-hole, 5.4e-7 too small because the sides of the
+elements are not exactly arcs of a circle. The other quantities have no reference: they are
+compared with Cast3M only.
+"""
+
+topic = """
+A steel plate with a hole, clamped at one end, carries a mass hung in the hole and is
+heated. The file is the mechanical part of Cast3M's training for beginners; it reads the
+mesh and the temperature computed by the first two parts.
+"""
+
+goal = """
+Compute the plate five times, adding one difficulty after the other: a weight given in three
+ways, thermal expansion, an expansion coefficient that varies in space, plasticity, a yield
+stress that depends on the temperature. Check that the clamp balances the load and
+compare the deflections, the stresses and the plastic strains with Cast3M's.
+"""
+
+model = """
+Plate 0.3 m long up to the centre of the hole, 0.1 m high (z) and 20 mm thick (y), ended by
+a half-circle around the hole, of radius r = 35 mm. 640 HEX20: 20 × 10 in the rectangle
+x ≤ 0.25 m and 3 rings of 40 around the hole, two layers through the thickness.
+
+| Data | Value |
+|---|---|
+| E | 200 GPa |
+| ν | 0.3 |
+| α | 1e-5 /°C; in 8 and 9, 1e-5 (1 + 3 exp(−((x − 0.15) / 0.06)²)) /°C, x in m |
+| σ_y | 250 MPa; in 9.2, 250 MPa up to 0 °C, 94 % of it at 200 °C, 80 % at 230 °C, 28 % at 250 °C |
+| reference temperature | 0 °C |
+| mass | 2500 kg, weight P = 24525 N |
+
+| Computation | Behaviour | Load |
+|---|---|---|
+| 6 | elastic | the weight, as a force at the lowest point of the hole; or a pressure P / (π r e) on the lower half of the hole, e being the thickness; or a vertical traction of the same value on the same surface |
+| 7 | elastic | the vertical traction and the temperature |
+| 8 | elastic, α(x) | the same |
+| 9.1 | perfectly plastic, α(x) | the same, growing together from zero in 5 equal steps |
+| 9.2 | the same with σ_y(T) | the same |
+
+- The end x = 0 is clamped.
+- The temperature is the one of `formation_debutant_2_thermique`, computation 4, at 15000 s: from
+  22 °C at the bottom of the clamped end to 250 °C on the wall of the hole.
+- The deflection is read at the node (350, 10, 50), in mm, on the rounded end.
+"""
+
+notes = """
+**References.** The vertical force of the clamp balances the load. The traction gives
+the weight P. The pressure does not: it is normal to the wall, its horizontal parts on the
+two sides of the hole cancel, and it gives P / (π r e) × 2 r e = 2 P / π = 15613 N, 64 % of
+the weight. The file presents it as one of three ways to represent the same mass; this is why
+the plate goes down less with it.
+
+**Temperature.** The file reads the temperature reached in 100 steps of 150 s. The sheet
+computes it in 13 steps (0 to 1500, 4500 and 7500 s, then steps of 750 s) to keep pyrucast's run
+short: the largest difference with Cast3M's 100 steps is 0.019 °C, and 0.0002 °C when
+pyrucast takes the 100 steps too. Taking 13 steps changes the deflections by 0.004 % at
+most and the largest plastic strains by 0.02 % at most.
+
+**Thermal strain in 7 and 8.** The operator `EPTH`, which the file calls, first replaces the
+temperature of each node in the middle of a side by the mean of the two corners (`LINEAT` in
+its source). pyrucast keeps the temperature of the node, up to 1.3 °C away. This gives the
+gaps of these two computations: with the 100 steps, the largest difference between the two
+displacement fields is 3.0e-4 of the largest displacement in 7 and 9.0e-4 in 8; it falls to
+3e-7 and 5e-7 when pyrucast is given the temperature changed in the same way, and the largest
+stress of 8 becomes 531.070 MPa, for 531.071 in Cast3M. The step-by-step procedure `PASAPAS`
+does not make this change: while the plate is elastic, 9.1 and 9.2 follow pyrucast's
+computation 8 to 2e-7, not Cast3M's.
+
+**Plasticity.** The file takes 20 steps; both codes take 5 here, to keep the run short. In
+pyrucast this changes the deflections by 0.02 % at most and the largest plastic strains by
+0.6 % at most. All the steps converge in both codes, with their common default precision of
+1e-4. The gaps in 9.1 and 9.2, up to 1.1 % on the plastic strain, come from where the iterations
+stop. With 1e-8 in both codes, the largest plastic strains are 0.28418 % in pyrucast and
+0.28421 % in Cast3M in 9.1, 0.32508 and 0.32514 % in 9.2. With the 20 steps of the file and the
+100 steps of the heating too, they agree to 2e-6, and the displacement fields to 5e-7.
+
+**Accuracy.** With cells half as large in the three directions, the deflections change by 0.25 %
+at most. The largest values change more: they are read at the integration points, which come
+closer to the surface. The stress goes from 535 to 563 MPa in 8, the plastic strain from 0.283
+to 0.301 % in 9.1 and from 0.323 to 0.338 % in 9.2. In 6 the largest stress goes from 227 MPa,
+11 mm from the clamp, to 277 MPa, on the very edge of the clamp: this value belongs to the mesh and
+only serves to compare the two codes. From 20 to 100 steps in 9.1 and 9.2, the deflections
+change by 0.03 % at most and the largest plastic strains by 0.2 % at most.
+"""
+
+[[quantity]]
+key = "rz_6_force"
+label = "6, force at a point: vertical reaction of the clamp"
+unit = "N"
+reference = 24525.0
+castem_probe = "MAXI (RESU (EXCO (REAC u61 blm) 'FZ'))"
+
+[[quantity]]
+key = "rz_6_pressure"
+label = "6, pressure: vertical reaction of the clamp"
+unit = "N"
+reference = 15613.099917314934
+castem_probe = "MAXI (RESU (EXCO (REAC u62 blm) 'FZ'))"
+
+[[quantity]]
+key = "rz_6_traction"
+label = "6, vertical traction: vertical reaction of the clamp"
+unit = "N"
+reference = 24525.0
+castem_probe = "MAXI (RESU (EXCO (REAC u63 blm) 'FZ'))"
+
+[[quantity]]
+key = "uz_6_force"
+label = "6, force at a point: u_z at the rounded end"
+unit = "mm"
+castem_probe = "1000. * (EXTR u61 'UZ' pd)"
+
+[[quantity]]
+key = "uz_6_pressure"
+label = "6, pressure: u_z at the rounded end"
+unit = "mm"
+castem_probe = "1000. * (EXTR u62 'UZ' pd)"
+
+[[quantity]]
+key = "uz_6_traction"
+label = "6, vertical traction: u_z at the rounded end"
+unit = "mm"
+castem_probe = "1000. * (EXTR u63 'UZ' pd)"
+
+[[quantity]]
+key = "vm_6"
+label = "6, vertical traction: largest von Mises stress"
+unit = "MPa"
+castem_probe = "1.E-6 * (MAXI vm63)"
+
+[[quantity]]
+key = "uz_7"
+label = "7, u_z at the rounded end"
+unit = "mm"
+castem_probe = "1000. * (EXTR u7 'UZ' pd)"
+
+[[quantity]]
+key = "uz_8"
+label = "8, u_z at the rounded end"
+unit = "mm"
+castem_probe = "1000. * (EXTR u8 'UZ' pd)"
+
+[[quantity]]
+key = "vm_8"
+label = "8, largest von Mises stress"
+unit = "MPa"
+castem_probe = "1.E-6 * (MAXI (VMIS mom1 sig8))"
+
+[[quantity]]
+key = "uz_9_1"
+label = "9.1, u_z at the rounded end"
+unit = "mm"
+castem_anchor = '''evsigy = EVOL .*'''
+castem_probe = "1000. * (EXTR (tab2 . 'DEPLACEMENTS' . (n2 - 1)) 'UZ' pd)"
+
+[[quantity]]
+key = "p_9_1"
+label = "9.1, largest cumulated plastic strain"
+unit = "%"
+castem_anchor = '''evsigy = EVOL .*'''
+castem_probe = "100. * emax"
+
+[[quantity]]
+key = "uz_9_2"
+label = "9.2, u_z at the rounded end"
+unit = "mm"
+castem_probe = "1000. * (EXTR (tab2 . 'DEPLACEMENTS' . (n2 - 1)) 'UZ' pd)"
+
+[[quantity]]
+key = "p_9_2"
+label = "9.2, largest cumulated plastic strain"
+unit = "%"
+castem_probe = "100. * emax"

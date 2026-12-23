@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-163 cases: 101 computed by pyrucast, 62 not computable yet, 0 pending.
+165 cases: 103 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -200,6 +200,8 @@ python validation/make_document.py    # this document
 | Thermo-mechanics | [vari-youn-4](#vari-youn-4) | run, within tolerance | 4.6e-14 %; Δ = 1.8e-15 | 3.1e-16 |
 | Thermo-mechanics | [char_constant](#char_constant) | run, within tolerance | 0.0118 %; Δ = 7.1e+03 | 1.3e-03 |
 | Thermo-mechanics | [th_non_boucle](#th_non_boucle) | run, within tolerance | 4.8e-11 %; Δ = 6.8e-13 | 3.0e-14 |
+| Thermo-mechanics | [formation_debutant_3_mecanique](#formation_debutant_3_mecanique) | run, within tolerance | 5.44e-05 % | 1.1e-02 |
+| Thermo-mechanics | [formation_pasapas_4_initial](#formation_pasapas_4_initial) | run, within tolerance | 11.4 %; Δ = 0 | 1.8e-14 |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
 | Magneto-static | [Ac3d93](#ac3d93) | gap | missing: magnetostatics | |
 
@@ -21231,6 +21233,697 @@ def main(out: str | None = None) -> dict[str, float]:
             save=os.path.join(out, "T.svg"),
         )
     return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### formation_debutant_3_mecanique
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | formation_debutant_3_mecanique |
+| Calculation type | THERMO-MECHANICAL 3D, ELASTIC THEN PERFECTLY PLASTIC, PROPERTIES VARYING IN SPACE AND WITH TEMPERATURE |
+| Finite element type (Cast3M) | CU20 |
+| pyrucast model | `model.elasticity(fes, "full_3d")`, `model.flux` (surface force and pressure), `element_field.thermal_strain`, `node_field.internal_forces`, `solver.solve`, `model.plasticity_perfect` in `stepping.step_by_step` with a prescribed temperature and a yield stress σ_y(T); the temperature by `model.heat_conduction`, `model.boundary_transfer` and `model.radiation`; HEX20 |
+| Reference | None cited: the `.dgibi` file is the mechanical part of Cast3M's training for beginners and checks no value. The reactions of the clamp in computation 6 are exact (see the notes). |
+| Cast3M 2026 `.dgibi` file | `dgibi/formation_debutant_3_mecanique.dgibi` |
+| Folder | [`15_thermo_mechanics/formation_debutant_3_mecanique/`](15_thermo_mechanics/formation_debutant_3_mecanique/) |
+
+**Topic.** A steel plate with a hole, clamped at one end, carries a mass hung in the hole and is
+heated. The file is the mechanical part of Cast3M's training for beginners; it reads the
+mesh and the temperature computed by the first two parts.
+
+**Goal.** Compute the plate five times, adding one difficulty after the other: a weight given in three
+ways, thermal expansion, an expansion coefficient that varies in space, plasticity, a yield
+stress that depends on the temperature. Check that the clamp balances the load and
+compare the deflections, the stresses and the plastic strains with Cast3M's.
+
+**Model description.**
+
+Plate 0.3 m long up to the centre of the hole, 0.1 m high (z) and 20 mm thick (y), ended by
+a half-circle around the hole, of radius r = 35 mm. 640 HEX20: 20 × 10 in the rectangle
+x ≤ 0.25 m and 3 rings of 40 around the hole, two layers through the thickness.
+
+| Data | Value |
+|---|---|
+| E | 200 GPa |
+| ν | 0.3 |
+| α | 1e-5 /°C; in 8 and 9, 1e-5 (1 + 3 exp(−((x − 0.15) / 0.06)²)) /°C, x in m |
+| σ_y | 250 MPa; in 9.2, 250 MPa up to 0 °C, 94 % of it at 200 °C, 80 % at 230 °C, 28 % at 250 °C |
+| reference temperature | 0 °C |
+| mass | 2500 kg, weight P = 24525 N |
+
+| Computation | Behaviour | Load |
+|---|---|---|
+| 6 | elastic | the weight, as a force at the lowest point of the hole; or a pressure P / (π r e) on the lower half of the hole, e being the thickness; or a vertical traction of the same value on the same surface |
+| 7 | elastic | the vertical traction and the temperature |
+| 8 | elastic, α(x) | the same |
+| 9.1 | perfectly plastic, α(x) | the same, growing together from zero in 5 equal steps |
+| 9.2 | the same with σ_y(T) | the same |
+
+- The end x = 0 is clamped.
+- The temperature is the one of `formation_debutant_2_thermique`, computation 4, at 15000 s: from
+  22 °C at the bottom of the clamped end to 250 °C on the wall of the hole.
+- The deflection is read at the node (350, 10, 50), in mm, on the rounded end.
+
+**Notes.** **References.** The vertical force of the clamp balances the load. The traction gives
+the weight P. The pressure does not: it is normal to the wall, its horizontal parts on the
+two sides of the hole cancel, and it gives P / (π r e) × 2 r e = 2 P / π = 15613 N, 64 % of
+the weight. The file presents it as one of three ways to represent the same mass; this is why
+the plate goes down less with it.
+
+**Temperature.** The file reads the temperature reached in 100 steps of 150 s. The sheet
+computes it in 13 steps (0 to 1500, 4500 and 7500 s, then steps of 750 s) to keep pyrucast's run
+short: the largest difference with Cast3M's 100 steps is 0.019 °C, and 0.0002 °C when
+pyrucast takes the 100 steps too. Taking 13 steps changes the deflections by 0.004 % at
+most and the largest plastic strains by 0.02 % at most.
+
+**Thermal strain in 7 and 8.** The operator `EPTH`, which the file calls, first replaces the
+temperature of each node in the middle of a side by the mean of the two corners (`LINEAT` in
+its source). pyrucast keeps the temperature of the node, up to 1.3 °C away. This gives the
+gaps of these two computations: with the 100 steps, the largest difference between the two
+displacement fields is 3.0e-4 of the largest displacement in 7 and 9.0e-4 in 8; it falls to
+3e-7 and 5e-7 when pyrucast is given the temperature changed in the same way, and the largest
+stress of 8 becomes 531.070 MPa, for 531.071 in Cast3M. The step-by-step procedure `PASAPAS`
+does not make this change: while the plate is elastic, 9.1 and 9.2 follow pyrucast's
+computation 8 to 2e-7, not Cast3M's.
+
+**Plasticity.** The file takes 20 steps; both codes take 5 here, to keep the run short. In
+pyrucast this changes the deflections by 0.02 % at most and the largest plastic strains by
+0.6 % at most. All the steps converge in both codes, with their common default precision of
+1e-4. The gaps in 9.1 and 9.2, up to 1.1 % on the plastic strain, come from where the iterations
+stop. With 1e-8 in both codes, the largest plastic strains are 0.28418 % in pyrucast and
+0.28421 % in Cast3M in 9.1, 0.32508 and 0.32514 % in 9.2. With the 20 steps of the file and the
+100 steps of the heating too, they agree to 2e-6, and the displacement fields to 5e-7.
+
+**Accuracy.** With cells half as large in the three directions, the deflections change by 0.25 %
+at most. The largest values change more: they are read at the integration points, which come
+closer to the surface. The stress goes from 535 to 563 MPa in 8, the plastic strain from 0.283
+to 0.301 % in 9.1 and from 0.323 to 0.338 % in 9.2. In 6 the largest stress goes from 227 MPa,
+11 mm from the clamp, to 277 MPa, on the very edge of the clamp: this value belongs to the mesh and
+only serves to compare the two codes. From 20 to 100 steps in 9.1 and 9.2, the deflections
+change by 0.03 % at most and the largest plastic strains by 0.2 % at most.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| 6, force at a point: vertical reaction of the clamp (N) | 24525 | — | 24525 (+7.59e-10 %) | 24525 | +9.38e-10 % |
+| 6, pressure: vertical reaction of the clamp (N) | 15613.1 | — | 15613.1 (+7.58e-10 %) | 15613.1 | +9.4e-10 % |
+| 6, vertical traction: vertical reaction of the clamp (N) | 24525 | — | 24525 (-5.44e-05 %) | 24525 | -5.44e-05 % |
+| 6, force at a point: u_z at the rounded end (mm) | — | — | -0.969355 | -0.969355 |  |
+| 6, pressure: u_z at the rounded end (mm) | — | — | -0.622524 | -0.622524 |  |
+| 6, vertical traction: u_z at the rounded end (mm) | — | — | -0.977161 | -0.977161 |  |
+| 6, vertical traction: largest von Mises stress (MPa) | — | — | 226.688 | 226.688 |  |
+| 7, u_z at the rounded end (mm) | — | — | -1.23817 | -1.23818 |  |
+| 8, u_z at the rounded end (mm) | — | — | -1.55467 | -1.55474 |  |
+| 8, largest von Mises stress (MPa) | — | — | 531.071 | 534.823 |  |
+| 9.1, u_z at the rounded end (mm) | — | — | -1.64335 | -1.64359 |  |
+| 9.1, largest cumulated plastic strain (%) | — | — | 0.280398 | 0.28361 |  |
+| 9.2, u_z at the rounded end (mm) | — | — | -1.72701 | -1.7294 |  |
+| 9.2, largest cumulated plastic strain (%) | — | — | 0.325596 | 0.324937 |  |
+
+Acceptance: the `.dgibi` file has no criterion. The reactions of the clamp are known exactly; 1e-6,
+relative, leaves room for the area of the half-hole, 5.4e-7 too small because the sides of the
+elements are not exactly arcs of a circle. The other quantities have no reference: they are
+compared with Cast3M only.
+
+pyrucast: the 3 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![p_end](15_thermo_mechanics/formation_debutant_3_mecanique/p_end.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""formation_debutant_3_mecanique — a holed plate, from elasticity to plasticity, HEX20.
+
+Problem: a steel plate 20 mm thick, clamped at its straight end, carries a mass of
+2500 kg hung in its hole, near the other end. Five computations:
+
+6. elastic, the weight being given in three ways: a force at the lowest point of the
+   hole, a pressure on the lower half of the hole, a vertical traction on this half;
+7. elastic, the vertical traction and the expansion of the plate, heated as in
+   `formation_debutant_2_thermique` (its computation 4, with radiation, at 15000 s);
+8. the same, with an expansion coefficient that varies along the plate;
+9.1 perfectly plastic, the traction and the temperature of 8 growing together from zero;
+9.2 the same, with a yield stress that falls with the temperature.
+
+Compared: the vertical reaction of the clamp in 6, whose exact value is known; the
+deflection of the rounded end; the largest stress and plastic strain.
+
+Mesh: the `.dgibi` file's — 640 HEX20, two layers through the thickness. The 20 steps of
+the file in 9.1 and 9.2. The temperature is computed first, in 13 steps where the file of
+the thermal part takes 100, to keep the run short.
+
+Running::
+
+    python validation/15_thermo_mechanics/formation_debutant_3_mecanique/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH, HEIGHT, THICKNESS = 0.3, 0.1, 0.02  # m, along x (up to the hole), z, y
+RADIUS = 0.035  # m, of the hole
+X_RING = LENGTH - HEIGHT / 2  # m, where the cells around the hole begin
+N_LENGTH, N_HEIGHT, N_RING, N_LAYERS = 20, 10, 3, 2  # cells
+
+# The heating, as in formation_debutant_2_thermique.
+K, RHO, CP = 50.0, 7800.0, 420.0  # W/m/K, kg/m³, J/kg/K
+T_HOLE = 250.0  # °C
+FLUX = -40e3  # W/m², entering by the straight end
+SOURCE = 2.6e6  # W/m³
+SOURCE_BAND = (0.33 * LENGTH, 0.51 * LENGTH)  # m, the cells between these two x
+H, T_AIR = 240.0, -80.0  # W/m²/K, °C
+EMISSIVITY, T_FAR = 0.9, -140.0  # -, °C
+SIGMA = 5.673e-8  # W/m²/K⁴, Cast3M's Stefan-Boltzmann constant
+ZERO = 273.15  # K, 0 °C: the radiation needs absolute temperatures
+# (time in s, part of the hole's temperature, part of the flux and of the source)
+HISTORY = [
+    (0.0, 0.0, 0.0),
+    (1500.0, 1.0, 0.0),
+    (4500.0, 1.0, 0.0),
+    (7500.0, 1.0, 1.0),
+    (15000.0, 1.0, 1.0),
+]
+HEATING_TIMES = [0.0, 1500.0, 4500.0, *(7500.0 + 750.0 * i for i in range(11))]  # s
+
+E, NU, ALPHA = 200e9, 0.3, 1e-5  # Pa, -, 1/°C
+T_REF = 0.0  # °C
+SIGMA_Y = 250e6  # Pa
+WEIGHT = 2500.0 * 9.81  # N
+PRESSURE = WEIGHT / (math.pi * RADIUS * THICKNESS)  # Pa, on the lower half of the hole
+# (°C, part of the yield stress left at this temperature)
+SOFTENING = [
+    (0.0, 1.0),
+    (100.0, 0.99),
+    (150.0, 0.98),
+    (200.0, 0.94),
+    (215.0, 0.9),
+    (230.0, 0.8),
+    (235.0, 0.4),
+    (240.0, 0.33),
+    (250.0, 0.28),
+    (275.0, 0.23),
+    (300.0, 0.2),
+]
+TIMES = [20.0 * i for i in range(6)]  # of 9.1 and 9.2, the loads growing up to the last
+MAGNIFICATION = 20.0  # of the displacement, on the figure
+
+
+def plate_mesh(coords: pc.Coords) -> pc.Mesh:
+    """A rectangle, then a ring of cells between the hole and the contour around it."""
+    centre = coords.add_node([LENGTH, 0.0, HEIGHT / 2])
+    ring_top = coords.add_node([X_RING, 0.0, HEIGHT])
+    ring_low = coords.add_node([X_RING, 0.0, 0.0])
+    low = coords.add_node([LENGTH, 0.0, 0.0])
+    tip = coords.add_node([LENGTH + HEIGHT / 2, 0.0, HEIGHT / 2])
+    top = coords.add_node([LENGTH, 0.0, HEIGHT])
+    joint = pc.mesh.line(ring_top, ring_low, N_HEIGHT, "SEG3")
+    rectangle = pc.mesh.extrude(joint, [-X_RING, 0.0, 0.0], N_LENGTH)
+    contour = pc.mesh.consolidate(
+        joint
+        | pc.mesh.line(ring_low, low, N_HEIGHT // 2, "SEG3")
+        | pc.mesh.arc(low, centre, tip, N_HEIGHT, "SEG3")
+        | pc.mesh.arc(tip, centre, top, N_HEIGHT, "SEG3")
+        | pc.mesh.line(top, ring_top, N_HEIGHT // 2, "SEG3")
+    )
+    hole = pc.mesh.project_on_sphere(contour, [LENGTH, 0.0, HEIGHT / 2], RADIUS)
+    ring = pc.mesh.sweep(hole, contour, N_RING)
+    section = pc.mesh.consolidate(rectangle | ring)
+    return pc.mesh.extrude(section, [0.0, THICKNESS, 0.0], N_LAYERS)
+
+
+def heated_plate(
+    plate: pc.Mesh, end: pc.Mesh, underside: pc.Mesh, side: pc.Mesh, wall: pc.Mesh
+) -> pc.NodeField:
+    """The temperature (°C) at 15000 s, computed in kelvins because of the radiation."""
+    in_band = pc.mesh.select(
+        pc.node_field.positions(plate),
+        ge=SOURCE_BAND[0],
+        le=SOURCE_BAND[1],
+        components=["X"],
+    )
+    band = pc.mesh.elements_on(plate, in_band)
+    conduction = pc.model.heat_conduction(pc.FiniteElementSpace(plate))
+    held = pc.model.dirichlet(wall, conduction, "T")
+    model = (
+        conduction
+        | pc.model.boundary_transfer(
+            pc.FiniteElementSpace(underside), conduction, ["T"]
+        )
+        | pc.model.radiation(pc.FiniteElementSpace(side), conduction)
+        | held
+    )
+    flux = pc.model.flux(pc.FiniteElementSpace(end), conduction, "q")
+    source = pc.model.flux(pc.FiniteElementSpace(band), conduction, "q")
+    heat = pc.node_field.external_forces(
+        flux | source,
+        pc.element_field.material_field(flux, [("phi_q", FLUX)])
+        | pc.element_field.material_field(source, [("phi_q", SOURCE)]),
+    )
+    unit = pc.NodeField(held.multiplier_mesh(), ["imposed"]) + 1.0
+    data = {
+        "model": model,
+        "times": HEATING_TIMES,
+        "materials": pc.element_field.material_field(
+            model,
+            [
+                ("k", K),
+                ("rho", RHO),
+                ("cp", CP),
+                ("h_T", H),
+                ("a_ext_T", T_AIR + ZERO),
+                ("emis", EMISSIVITY),
+                ("T_inf", T_FAR + ZERO),
+                ("sigma", SIGMA),
+            ],
+        ),
+        "loads": pc.Evolution(
+            [
+                (t, (unit * (ZERO + part * T_HOLE)) | (heat * heat_part))
+                for t, part, heat_part in HISTORY
+            ],
+            abscissa_type="t",
+        ),
+        "initial": {"temperature": pc.NodeField(plate, ["T"]) + ZERO},
+    }
+    pc.stepping.step_by_step(data)
+    return data["results"][-1]["temperature"]["T"] + -ZERO
+
+
+def clamped(law: pc.Model, end_nodes: pc.Mesh) -> pc.Model:
+    """``law`` with the three displacements held at zero on ``end_nodes``."""
+    return (
+        law
+        | pc.model.dirichlet(end_nodes, law, "u_x")
+        | pc.model.dirichlet(end_nodes, law, "u_y")
+        | pc.model.dirichlet(end_nodes, law, "u_z")
+    )
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    plate = plate_mesh(coords)
+    origin = [0.0, 0.0, 0.0]
+    skin = pc.mesh.consolidate(pc.mesh.skin(plate))
+    end_nodes = pc.mesh.points_on_plane(plate, origin, [1.0, 0.0, 0.0])
+    end = pc.mesh.elements_on(skin, end_nodes)
+    underside = pc.mesh.elements_on(
+        skin, pc.mesh.points_on_plane(plate, origin, [0.0, 0.0, 1.0])
+    )
+    side = pc.mesh.elements_on(
+        skin, pc.mesh.points_on_plane(plate, [0.0, THICKNESS, 0.0], [0.0, 1.0, 0.0])
+    )
+    wall = pc.mesh.points_on_cylinder(
+        plate,
+        [LENGTH, 0.0, HEIGHT / 2],
+        [LENGTH, THICKNESS, HEIGHT / 2],
+        RADIUS,
+    )
+    lower_nodes = pc.mesh.select(
+        pc.node_field.positions(wall), le=HEIGHT / 2 + 1e-9, components=["Z"]
+    )
+    lower_half = pc.mesh.elements_on(skin, lower_nodes)
+    lowest = plate.nearest_node([LENGTH, THICKNESS / 2, HEIGHT / 2 - RADIUS])
+    tip = plate.nearest_node([LENGTH + HEIGHT / 2, THICKNESS / 2, HEIGHT / 2])
+
+    fes = pc.FiniteElementSpace(plate)
+    temperature = pc.element_field.interp_to_gauss(
+        heated_plate(plate, end, underside, side, wall), fes
+    )
+    values = {}
+
+    # 6. Elastic, the weight given in three ways.
+    solid = pc.model.elasticity(fes, "full_3d")
+    model = clamped(solid, end_nodes)
+    materials = pc.element_field.material_field(
+        solid, [("E", E), ("nu", NU), ("alpha", ALPHA)]
+    )
+    stiffness = pc.matrix.stiffness(model, materials)
+    held_z = model[-1:].multiplier_mesh()  # the last condition of the clamp, on u_z
+    half_space = pc.FiniteElementSpace(lower_half)
+    pressure = pc.model.flux(half_space, solid, "n")
+    traction = pc.model.flux(half_space, solid, "f_z")
+    # The normal of the skin points into the hole: the pressure acts against it.
+    pushed = pc.element_field.material_field(pressure, [("phi_n", -PRESSURE)])
+    pulled = pc.element_field.material_field(traction, [("phi_f_z", -PRESSURE)])
+    weight = pc.node_field.external_forces(traction, pulled)
+    loads = {
+        "force": pc.NodeField(pc.mesh.poi1_from_nodes([lowest]), ["f_z"]) + -WEIGHT,
+        "pressure": pc.node_field.external_forces(pressure, pushed),
+        "traction": weight,
+    }
+    for name, forces in loads.items():
+        u = pc.solver.solve(stiffness, forces)
+        values[f"rz_6_{name}"] = -u.restrict(held_z).sum("lambda")
+        values[f"uz_6_{name}"] = u.value(tip, "u_z") * 1e3
+    stress = pc.element_field.elastic_stress(
+        solid, pc.element_field.strain(solid, u, materials), materials
+    )
+    values["vm_6"] = pc.element_field.von_mises(solid, stress).max() * 1e-6
+
+    # 7 and 8. The same with the thermal expansion, then with α(x), given at the nodes.
+    x = pc.node_field.positions(plate, ["X"]).rename_component("X", "alpha")
+    bump = (((x + -LENGTH / 2) * (5.0 / LENGTH)) ** 2 * -1.0).exp()
+    expansion = pc.element_field.interp_to_gauss((bump * 3.0 + 1.0) * ALPHA, fes)
+    elastic = pc.element_field.material_field(solid, [("E", E), ("nu", NU)])
+    varying = pc.element_field.consolidate(elastic | expansion)
+    for number, data in ((7, materials), (8, varying)):
+        dilation = pc.element_field.thermal_strain(solid, temperature, data, T_REF)
+        # The forces that would stretch the plate as much as the heating does.
+        blocked = pc.element_field.elastic_stress(solid, dilation, data)
+        heating = pc.node_field.internal_forces(solid, blocked, u, data)
+        u = pc.solver.solve(
+            stiffness, heating + pc.node_field.restrict_like(weight, heating)
+        )
+        values[f"uz_{number}"] = u.value(tip, "u_z") * 1e3
+    stress = pc.element_field.elastic_stress(
+        solid, pc.element_field.strain(solid, u, varying) - dilation, varying
+    )
+    values["vm_8"] = pc.element_field.von_mises(solid, stress).max() * 1e-6
+
+    # 9.1 and 9.2. Perfectly plastic, with a constant yield stress, then σ_y(T).
+    plastic = pc.model.plasticity_perfect(fes, "full_3d")
+    softening = pc.Evolution(
+        [(t, part * SIGMA_Y) for t, part in SOFTENING],
+        abscissa_type="T",
+        ordinate_type="sigma_y",
+        support=fes,
+    )
+    constant = pc.element_field.material_field(
+        plastic, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y)]
+    )
+    common = {
+        "model": clamped(plastic, end_nodes),
+        "times": TIMES,
+        "loads": pc.Evolution(
+            [(TIMES[0], weight * 0.0), (TIMES[-1], weight)], abscissa_type="t"
+        ),
+        "variables": pc.Evolution(
+            [(TIMES[0], temperature * 0.0), (TIMES[-1], temperature)],
+            abscissa_type="t",
+        ),
+        "t_ref": T_REF,
+    }
+    for number, material in (
+        ("9_1", {"materials": pc.element_field.consolidate(constant | expansion)}),
+        ("9_2", {"materials": varying, "material_laws": softening}),
+    ):
+        data = common | material
+        pc.stepping.step_by_step(data)
+        last = data["results"][-1]
+        values[f"uz_{number}"] = last["displacement"].value(tip, "u_z") * 1e3
+        values[f"p_{number}"] = last["behaviour"].max("p") * 100.0
+
+    if out:
+        deformed = coords.add_config("deformed")
+        pc.coords.displace_from(
+            last["displacement"] * MAGNIFICATION, coords.active, deformed
+        )
+        plastic_strain = pc.node_field.to_nodes(
+            last["behaviour"].filter_components("p")
+        )
+        with coords.in_config(deformed):
+            side.plot(
+                title="formation_debutant_3_mecanique — 9.2, plastic strain p (%) on the "
+                f"deformed plate (displacements × {MAGNIFICATION:.0f})",
+                field=plastic_strain * 100.0,
+                component="p",
+                cmap="viridis",
+                smooth=2,
+                view=(90.0, 0.0, 1.0),  # facing the plate
+                save=os.path.join(out, "p_end.svg"),
+            )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### formation_pasapas_4_initial
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | formation_pasapas_4_initial |
+| Calculation type | THERMO-ELASTICITY 2D PLANE STRAIN, TRANSIENT CONDUCTION, UNILATERAL RELATION WITH A GAP |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.heat_conduction`, `model.elasticity(fes, "plane_strain")`, `model.mpc(terms, target, sense="<=")` with its gap in the loads, `stepping.step_by_step`, QUA4 |
+| Reference | None cited: the `.dgibi` file belongs to Cast3M's advanced training on `PASAPAS` and checks no value. The references are exact: Fourier series, then bars in series. |
+| Cast3M 2026 `.dgibi` file | `dgibi/formation_pasapas_4_initial.dgibi` |
+| Folder | [`15_thermo_mechanics/formation_pasapas_4_initial/`](15_thermo_mechanics/formation_pasapas_4_initial/) |
+
+**Topic.** Two bars in line are separated by a gap. The first one is heated from its outer end, expands and
+ends up touching the second one, which stays cold. The contact is a one-sided relation between
+the two faces; it acts on the mechanics only, and no heat crosses the gap, even closed.
+
+**Goal.** Follow the width of the gap, find the instant when it closes, then the force between the two bars.
+
+**Model description.**
+
+Two bars 1 m long and 0.1 m high, in plane strain, 10 × 1 QUA4 each, separated by a gap of 10 mm.
+100 implicit steps of 5000 s.
+
+| Data | First bar | Second bar |
+|---|---|---|
+| k (W/m/K) | 60 | 80 |
+| c (J/kg/K) | 800 | 100 |
+| ρ (kg/m³) | 7800 | 7800 |
+| E (GPa) | 200 | 200 |
+| ν | 0.3 | 0.3 |
+| α (1/°C), no expansion at 20 °C | 12e-6 | 12e-6 |
+
+- Both bars start at 20 °C. The outer end of the first one is at 500 °C from the first step on, that
+  of the second one stays at 20 °C.
+- u_y = 0 on both bars; u_x = 0 on their two outer ends.
+- At each of the two heights of the faces, u_x(first bar) − u_x(second bar) ≤ 10 mm.
+
+Everything depends on x alone. With a = k/(ρc) and L = 1 m, the exact temperature of the face of the
+first bar on the gap and the mean temperature of this bar are, for n = 1, 3, 5…
+
+- T = 500 − 480 Σ ± 4/(nπ) exp(−a (nπ/2L)² t), with + for n = 1, 5, 9… and − for n = 3, 7, 11…
+- T_mean = 500 − 480 Σ 8/(nπ)² exp(−a (nπ/2L)² t)
+
+With nothing in front of it, the bar would grow by g = (1 + ν)/(1 − ν) α (T_mean − 20) L. The gap is
+10 mm − g while this is positive. Afterwards the two bars share the excess, and the force per metre of
+thickness is 0.1 m × M (g − 10 mm)/(2L), with M = E (1 − ν)/((1 + ν)(1 − 2ν)) = 269.2 GPa. For a very
+long time g = 10.697 mm and the force is 9.385 MN/m.
+
+**Notes.** **Both codes solve the same discrete problem.** They agree to 13 digits on every quantity, and on
+the temperature, the gap and the force at each of the 100 steps to the 9 digits compared.
+
+**The difference with the exact solution comes from the length of the steps.** An implicit step of 5000 s
+makes the temperature follow the exact one with a delay: the slowest term of the series, the only one that
+counts after the first steps, takes 5.6 % more time to die out. The bars should touch at 106248 s; with
+the delay they do at about 112200 s, hence in the step that ends at 115000 s. Shorter steps bring all the
+quantities to the exact values, in proportion to their length; more cells with the same steps
+change almost nothing:
+
+| Cells per bar | Step (s) | T, 50000 s (°C) | T, 100000 s (°C) | Gap, 25000 s (mm) | Gap, 50000 s (mm) | Closed at (s) | Force, 150000 s (MN/m) |
+|---|---|---|---|---|---|---|---|
+| 10 | 5000 | 300.95 | 435.22 | 4.272 | 2.124 | 115000 | 5.369 |
+| 40 | 5000 | 300.94 | 435.08 | 4.279 | 2.129 | 115000 | 5.344 |
+| 10 | 2500 | 307.03 | 439.18 | 4.183 | 2.036 | 110000 | 5.731 |
+| 40 | 500 | 312.08 | 442.22 | 4.117 | 1.969 | 107000 | 5.992 |
+| exact | | 313.38 | 443.01 | 4.099 | 1.951 | 106248 | 6.061 |
+
+**The mechanics has no error of its own.** With the computed temperatures in place of the exact ones, the
+formulas above give the width of the gap at each of the 100 steps to 1e-17 m, and the force to 1e-7 N/m. The
+two outer ends carry the same force as the contact.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T of the first bar at the gap, t = 50000 s (°C) | 313.38 | — | 300.95 (-3.97 %) | 300.95 | -3.97 % |
+| T of the first bar at the gap, t = 100000 s (°C) | 443.011 | — | 435.218 (-1.76 %) | 435.218 | -1.76 % |
+| width of the gap, t = 25000 s (mm) | 4.09894 | — | 4.27236 (+4.23 %) | 4.27236 | +4.23 % |
+| width of the gap, t = 50000 s (mm) | 1.95062 | — | 2.12356 (+8.87 %) | 2.12356 | +8.87 % |
+| end of the first step where the gap is closed (s) | 106248 | — | 115000 (+8.24 %) | 115000 | +8.24 % |
+| force between the bars, per metre of thickness, t = 150000 s (MN/m) | 6.06103 | — | 5.36883 (-11.4 %) | 5.36883 | -11.4 % |
+| force between the bars, per metre of thickness, t = 500000 s (MN/m) | 9.38379 | — | 9.38307 (-0.00771 %) | 9.38307 | -0.00771 % |
+| width of the gap, t = 500000 s (mm) | 0 | — | -3.46945e-15 (Δ = -3.5e-15) | 0 | Δ = 0 |
+
+Acceptance: the `.dgibi` file checks nothing. The tolerances are chosen just above the error measured with the
+mesh and the steps of the file, which comes from the length of the steps (see the notes): 15 °C on the
+temperatures, 0.2 mm on the open gap, two steps on the instant of closing, 0.8 MN/m on the force
+at 150000 s. At the end the temperature is almost uniform and this error is gone: 1e-3 MN/m on
+the force, 1e-9 mm on the closed gap.
+
+pyrucast: the 8 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![gap](15_thermo_mechanics/formation_pasapas_4_initial/gap.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""formation_pasapas_4_initial — a heated bar expands until it touches another one, QUA4.
+
+Problem: two bars in line, 1 m long, are separated by a gap of 0.01 m and held along x at
+their outer ends. The outer end of the first one is brought to 500 °C at t = 0, that of the
+second one stays at 20 °C, the temperature of both bars at the start. No heat crosses the
+gap: the first bar heats up to 500 °C, expands, and closes the gap; it then presses on the
+second one. A one-sided relation between the two faces keeps the gap from becoming negative.
+Reference: with u_y = 0 everywhere, in plane strain, the problem depends on x alone. The
+temperature is the Fourier series of a bar held at one end and insulated at the other. While
+the gap is open, the first bar grows by (1 + ν)/(1 − ν)·α·(mean of T − 20 °C) × 1 m; then the
+force is that of two bars in series, which share the growth in excess of the gap.
+
+Compared: T at the face of the first bar on the gap, the width of the gap, the instant when
+it closes, the force between the two bars.
+
+Mesh and times: the `.dgibi` file's — 10 × 1 QUA4 for each bar, 100 steps of 5000 s.
+
+Running::
+
+    python validation/15_thermo_mechanics/formation_pasapas_4_initial/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH, HEIGHT = 1.0, 0.1  # m, of each bar
+GAP = 0.01  # m
+N_X = 10  # cells along each bar
+E, NU, ALPHA = 200e9, 0.3, 12e-6  # Pa, -, 1/°C
+RHO = 7800.0  # kg/m³
+K_1, CP_1 = 60.0, 800.0  # W/m/K, J/kg/K, first bar
+K_2, CP_2 = 80.0, 100.0  # second bar
+T_HOT, T_COLD = 500.0, 20.0  # °C; no expansion at T_COLD
+STEP, N_STEPS = 5e3, 100  # s, -
+
+
+def growth(t: float) -> float:
+    """What the first bar would grow by at the time ``t`` with nothing in front of it (m)."""
+    decay = K_1 / (RHO * CP_1) * (math.pi / (2.0 * LENGTH)) ** 2 * t
+    odd = range(1, 200, 2)
+    missing = sum(8.0 / (math.pi * n) ** 2 * math.exp(-(n**2) * decay) for n in odd)
+    mean = (T_HOT - T_COLD) * (1.0 - missing)
+    return (1.0 + NU) / (1.0 - NU) * ALPHA * mean * LENGTH
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+
+    def bar_from(x: float) -> pc.Mesh:
+        """A bar whose left end is at ``x``."""
+        left_end = pc.mesh.line(
+            coords.add_node([x, 0.0]), coords.add_node([x, HEIGHT]), 1
+        )
+        return pc.mesh.extrude(left_end, [LENGTH, 0.0], N_X)
+
+    def end_nodes(bar: pc.Mesh, x: float) -> pc.Mesh:
+        """The two nodes of ``bar`` at ``x``, the lower one first."""
+        return pc.mesh.poi1_from_nodes(
+            [bar.nearest_node([x, 0.0]), bar.nearest_node([x, HEIGHT])]
+        )
+
+    bar_1, bar_2 = bar_from(0.0), bar_from(LENGTH + GAP)
+    hot_end, face_1 = end_nodes(bar_1, 0.0), end_nodes(bar_1, LENGTH)
+    face_2 = end_nodes(bar_2, LENGTH + GAP)
+    cold_end = end_nodes(bar_2, 2.0 * LENGTH + GAP)
+
+    space_1, space_2 = pc.FiniteElementSpace(bar_1), pc.FiniteElementSpace(bar_2)
+    heat_1 = pc.model.heat_conduction(space_1)
+    heat_2 = pc.model.heat_conduction(space_2)
+    solid_1 = pc.model.elasticity(space_1, "plane_strain")
+    solid_2 = pc.model.elasticity(space_2, "plane_strain")
+    solids = solid_1 | solid_2
+    hot = pc.model.dirichlet(hot_end, heat_1, "T")
+    cold = pc.model.dirichlet(cold_end, heat_2, "T")
+    # At each of the two heights: u_x(face 1) − u_x(face 2) ≤ GAP.
+    contact = pc.model.mpc(
+        [(face_1, "u_x", 1.0), (face_2, "u_x", -1.0)], solids, sense="<="
+    )
+    model = (
+        heat_1
+        | heat_2
+        | solids
+        | hot
+        | cold
+        | pc.model.dirichlet(bar_1, solid_1, "u_y")
+        | pc.model.dirichlet(bar_2, solid_2, "u_y")
+        | pc.model.dirichlet(hot_end, solid_1, "u_x")
+        | pc.model.dirichlet(cold_end, solid_2, "u_x")
+        | contact
+    )
+    common = [("rho", RHO), ("E", E), ("nu", NU), ("alpha", ALPHA)]
+    data = {
+        "model": model,
+        "times": [STEP * i for i in range(N_STEPS + 1)],
+        "materials": pc.element_field.material_field(
+            heat_1 | solid_1, [("k", K_1), ("cp", CP_1), *common]
+        )
+        | pc.element_field.material_field(
+            heat_2 | solid_2, [("k", K_2), ("cp", CP_2), *common]
+        ),
+        "loads": (pc.NodeField(hot.multiplier_mesh(), ["imposed"]) + T_HOT)
+        | (pc.NodeField(cold.multiplier_mesh(), ["imposed"]) + T_COLD)
+        | (pc.NodeField(contact.multiplier_mesh(), ["imposed"]) + GAP),
+        "initial": {"temperature": pc.NodeField(bar_1 | bar_2, ["T"]) + T_COLD},
+        "t_ref": T_COLD,
+    }
+    pc.stepping.step_by_step(data)
+
+    p2 = bar_1.nearest_node([LENGTH, 0.0])
+    p3 = bar_2.nearest_node([LENGTH + GAP, 0.0])
+    # From the first step on: the results begin with the state at t = 0.
+    times, temperatures, gaps, forces = [], [], [], []
+    for record in data["results"][1:]:
+        u = record["displacement"]
+        times.append(record["time"])
+        temperatures.append(record["temperature"].value(p2, "T"))
+        gaps.append(1e3 * (GAP + u.value(p3, "u_x") - u.value(p2, "u_x")))
+        # The force the first bar exerts on the second one, per metre of thickness.
+        forces.append(1e-6 * record["reactions"].restrict(face_2).sum("f_x"))
+
+    if out:
+        # Up to 150000 s: the gap stays closed afterwards.
+        shown = range(times.index(150e3) + 1)
+        computed = pc.SubEvolution([(1e-3 * times[i], gaps[i]) for i in shown])
+        exact = pc.SubEvolution(
+            [(1e-3 * times[i], 1e3 * max(GAP - growth(times[i]), 0.0)) for i in shown]
+        )
+        (computed | exact).plot(
+            x_label="t (1000 s)",
+            title="formation_pasapas_4_initial — width of the gap (mm): "
+            "computed (zone 0), exact (zone 1)",
+            save=os.path.join(out, "gap.svg"),
+        )
+    at = times.index
+    return {
+        "T_50": temperatures[at(50e3)],
+        "T_100": temperatures[at(100e3)],
+        "gap_25": gaps[at(25e3)],
+        "gap_50": gaps[at(50e3)],
+        "t_closed": next(t for t, force in zip(times, forces) if force > 0.0),
+        "force_150": forces[at(150e3)],
+        "force_end": forces[-1],
+        "gap_end": gaps[-1],
+    }
 
 
 if __name__ == "__main__":
