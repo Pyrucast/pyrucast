@@ -1,0 +1,138 @@
+name = "palier_stationnaire_coq4"
+calculation_type = "THERMAL STEADY STATE, 2D (REYNOLDS' EQUATION OF A FLUID FILM)"
+castem_element = "COQ4"
+source = "Frene, p. 139, table of the Sommerfeld number and of the angle for L/D = 1, as given in the `.dgibi` file."
+dgibi = "palier_stationnaire_coq4.dgibi"
+pyrucast = """`model.heat_conduction` with a conductivity varying in space, `model.flux` on the \
+surface, `model.mpc` (periodicity), `field.cos` and `field.sin`, `measure.integral`, QUA4"""
+tolerance_note = """
+criteria of the `.dgibi` file: at e/C = 0.5, |F|/F* within 15 % of Frene's; gap between
+the two sources ≤ 1e-10. The file checks neither the other eccentricities nor the
+angles: Frene's values are given next to them, without tolerance. The relative gap
+between the two sources is added here (see the notes); its limit is Δθ²/8 = 4.93e-4, the
+largest error of a straight line drawn between two values of a sine Δθ = 2π/100 apart.
+"""
+
+topic = """
+A shaft turns in a journal bearing full of oil. The pressure of the film follows
+Reynolds' equation, which is solved as a steady heat conduction on the unrolled film: the
+pressure is the temperature.
+"""
+
+goal = """
+Find the force the film can carry and its angle, for 12 eccentricities of the shaft, and
+compare them with the table published by Frene.
+"""
+
+model = """
+Film unrolled into a rectangle, x = R·θ around the shaft and y along it; half of the
+length, 100 × 40 QUA4. e is the distance between the centres of the shaft and of the
+bearing; the film is thinnest at θ = 0.
+
+| Data | Value |
+|---|---|
+| length L, radius R | 10 mm, 5 mm (L/D = 1) |
+| clearance C | 0.5 mm |
+| viscosity µ | 0.15 Pa·s |
+| rotation Ω | 100 turns/s |
+| e/C | 0.01, 0.1 to 0.9 by 0.1, 0.95, 0.99 |
+| thickness h | C − e·cos θ |
+| conductivity | h³, computed at the Gauss points |
+| heat source | −6 µ Ω e·sin θ |
+
+- p = 0 at the end of the bearing; p(θ = 0) = p(θ = 2π); no flux through the middle of
+  the bearing, by symmetry.
+- F is the integral of p·(cos θ, sin θ) where p > 0 (Gumbel's hypothesis): the oil does
+  not hold the negative pressures the equation gives. Its angle is measured from θ = 0.
+- F* = µ Ω L R (R/C)² / π, and |F|/F* = 1/S, S being the Sommerfeld number.
+- The source is computed in two ways: from its values at the nodes, or from its values
+  at the Gauss points. The solution uses the second. Their gap is the norm of the
+  difference of the nodal vectors divided by the number of nodes, the largest of the 12
+  eccentricities.
+"""
+
+notes = """
+The `.dgibi` file solves this plane problem with thermal shells in a 3-D space, 5e-8 m
+thick, their conductivity divided by the thickness, and relations that give the three
+temperatures of the thickness the same value. In pyrucast it is plain 2-D conduction. The
+file also ties the two nodes at θ = 0 and θ = 2π where p = 0 is already imposed; pyrucast
+refuses such a repeated condition, so these two nodes are left out of the periodicity.
+
+A comment of the file announces Frene's table for L/D = 1/2, but its data give L/D = 1,
+and it does read the table for L/D = 1.
+
+The gap to Frene comes from the hypothesis on the negative pressures, not from the mesh.
+Frene's table corresponds to a film that starts, with p = 0, where it is thickest
+(θ = π), and stops where p and its slope vanish. This was checked apart with pyrucast,
+by imposing p = 0 at θ = π and p ≥ 0 everywhere: with 192 × 16 cells, F and its angle are
+then within 0.9 % of the table for e/C from 0.1 to 0.8, and within 2.5 % at 0.9 and 0.95.
+With Gumbel's hypothesis, the gap on F grows with e/C, from 5 % at 0.1 to 20 % at 0.95.
+The mesh counts for little: with 400 × 160 cells, |F|/F* changes by 0.05 % at e/C = 0.5 and by 0.5 % at
+0.9.
+
+The file's limit on the gap between the two sources, 1e-10, is not relative. The source
+itself, measured in the same way, is 1.2e-10 at e/C = 0.99 and less at the others: an
+error of 80 % would pass. This is why the relative gap is given too. pyrucast
+interpolates the nodal values of the source at the Gauss points; Cast3M gives each Gauss
+point the value of the nearest node, and its gap is larger, mostly at θ = 0 and
+θ = 2π.
+"""
+
+[[quantity]]
+key = "load_05"
+label = "|F|/F* at e/C = 0.5"
+unit = ""
+reference = 5.617977528089888
+tolerance = 0.15
+castem_probe = "FG"
+
+[[quantity]]
+key = "source_gap"
+label = "gap between the two sources"
+unit = "Pa·m³"
+reference = 0.0
+abs_tolerance = 1e-10
+castem_probe = "ecartQ"
+
+[[quantity]]
+key = "source_gap_rel"
+label = "gap between the two sources, relative to the source"
+unit = ""
+reference = 0.0
+abs_tolerance = 4.93e-4
+castem_probe = "deltaQ * nbno_Sfilm / (MAXI 'ABS' ((RESU (Qtot2**2))**0.5))"
+
+[[quantity]]
+key = "load_01"
+label = "|F|/F* at e/C = 0.1"
+unit = ""
+reference = 0.7518796992481203
+castem_probe = "IPOL 0.1 (evFAMPG/INTGr)"
+
+[[quantity]]
+key = "load_09"
+label = "|F|/F* at e/C = 0.9"
+unit = ""
+reference = 54.054054054054056
+castem_probe = "IPOL 0.9 (evFAMPG/INTGr)"
+
+[[quantity]]
+key = "angle_01"
+label = "angle of F at e/C = 0.1"
+unit = "°"
+reference = -79.5
+castem_probe = "IPOL 0.1 evbetaG"
+
+[[quantity]]
+key = "angle_05"
+label = "angle of F at e/C = 0.5"
+unit = "°"
+reference = -56.5
+castem_probe = "IPOL 0.5 evbetaG"
+
+[[quantity]]
+key = "angle_09"
+label = "angle of F at e/C = 0.9"
+unit = "°"
+reference = -26.0
+castem_probe = "IPOL 0.9 evbetaG"
