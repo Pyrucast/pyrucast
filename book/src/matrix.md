@@ -27,10 +27,11 @@ de la matrice, chaque nœud par son identifiant.
 
 Les lignes et les colonnes sont rangées dans l'ordre où les blocs les
 présentent, ou selon la [permutation](coords.md) du `Coords` s'il en porte une.
-Dans une matrice symétrique, la ligne i et la colonne i se répondent : même
-nœud, la duale en ligne et son inconnue en colonne (`q` et `T`, `imposed` et
-`lambda`). Une matrice peut aussi être rectangulaire : un bloc de contrainte a
-une ligne par relation et une colonne par nœud que les relations relient.
+Dans la matrice d'un modèle, symétrique ou non, la ligne i et la colonne i se
+répondent : même nœud, la duale en ligne et son inconnue en colonne (`q` et `T`,
+`imposed` et `lambda`). Une matrice peut aussi être rectangulaire : un bloc de
+contrainte a une ligne par relation et une colonne par nœud que les relations
+relient.
 
 `get` rend 0 pour une case que la matrice ne contient pas. `entries()` rend
 toutes les valeurs, ligne par ligne, chacune en tuple (nœud, duale, nœud,
@@ -375,11 +376,17 @@ rejetées, jamais acceptées à tort. `Matrix::symmetric()` est vrai si chaque b
 est `Full`, ou `Half` avec ses deux membres présents en nombres égaux : une
 contrainte déclarée deux fois reste symétrique.
 
-Dans une matrice symétrique, lignes et colonnes sont numérotées en un seul
-parcours, pour que la ligne i et la colonne i se répondent : la ligne k d'un
-bloc `Full` fait face à sa colonne k, et une paire `Half` se croise. Deux
-incohérences y sont refusées : un même degré de liberté dual associé à deux
-primaux différents, et une paire dont les membres n'ont pas la même taille.
+Dès que les blocs disent quelle ligne répond à quelle colonne, lignes et
+colonnes sont numérotées en un seul parcours, que la matrice soit symétrique ou
+non : la ligne i et la colonne i se répondent. La ligne k d'un bloc `Full` fait
+face à sa colonne k, celle d'un bloc `None` aussi si ses lignes et ses colonnes
+ont le même support, et une paire `Half` se croise. Deux incohérences peuvent
+l'empêcher : un même degré de liberté dual associé à deux primaux différents, et
+des tailles qui diffèrent, entre les deux membres d'une paire ou entre les
+lignes et les colonnes d'un bloc. Une matrice symétrique les refuse. Dans une
+autre, lignes et colonnes sont alors numérotées séparément, comme en présence
+d'un bloc `None` entre deux supports ou d'une moitié de paire seule.
+
 Deux blocs rectangulaires qui sont chacun une tranche de lignes d'une matrice
 symétrique ne peuvent rien déclarer : la matrice répond `false`, et le solveur
 prend le chemin général.
