@@ -1,0 +1,89 @@
+name = "vari-youn-2-auto"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRAIN, YOUNG'S MODULUS VARYING IN TIME, ADAPTIVE STEPS"
+castem_element = "QUA4"
+source = "analytical, u = F L / (E S) at each instant."
+dgibi = "vari-youn-2-auto.dgibi"
+pyrucast = """`model.elasticity(fes, "plane_strain")`, `model.flux`, \
+`stepping.step_by_step` with `adaptive_step`, E(LDPL) in `material_laws` and LDPL in \
+`variables`, QUA4"""
+tolerance_note = """
+largest gap to the exact displacement over the steps ≤ 1e-13 m, as for `vari-youn-2`,
+also asked at each instant shown. The `.dgibi` file asks 1e-14 m, which both codes meet.
+The number of steps has no reference: it is compared with Cast3M only.
+"""
+
+topic = """
+The bar of `vari-youn-2` is pulled while its Young's modulus falls. Here the solver
+chooses the time steps itself, between the instants where a result is asked.
+"""
+
+goal = """
+Check that the solver stops at the instants asked, and that the modulus and the force
+are both read at the instant each step reaches.
+"""
+
+model = """
+Bar, mesh, supports and force of `vari-youn-2`. What differs:
+
+| Data | Value |
+|---|---|
+| E(LDPL) | 2e11 − 1.8e10·LDPL (Pa), given by its values at LDPL = −9 and 9 |
+| LDPL | 8 t, in the whole bar |
+
+- E goes from 2e11 Pa at t = 0 to 5.6e10 Pa at t = 1.
+- Results asked every 0.2, up to t = 1; the steps in between are left to the solver.
+"""
+
+notes = """
+The heading of the `.dgibi` file says that E falls to 10 % of its initial value, as in
+`vari-youn-2`; its data make it fall to 28 %.
+
+The solver makes the next step √2 times longer when the last one took few iterations, but
+never goes past an instant where a result is asked. Each step takes two iterations here,
+so it goes straight from one instant to the next: five steps, in both codes. To see the
+step grow, results were asked apart at t = 0.2 and 1 only: both codes then pass through
+t = 0.2, 0.4828, 0.8828 and 1, and the displacement stays exact.
+
+Load control (`automatic`), which limits the strain added by each step, is another
+option, which this file does not use: Cast3M refuses it when the material varies.
+pyrucast accepts it. This was tried apart, with at most 0.05 of strain per step: one more
+step is taken, and the largest gap to the exact displacement is 8e-5 m with the default
+`precision` (1e-4), 2e-8 m with 1e-8.
+"""
+
+[[quantity]]
+key = "gap_max"
+label = "largest gap to the exact displacement, over the steps"
+unit = "m"
+reference = 0.0
+abs_tolerance = 1e-13
+castem_probe = "precis"
+
+[[quantity]]
+key = "steps"
+label = "number of steps taken"
+castem_probe = "tabnl . WTABLE . PAS"
+
+[[quantity]]
+key = "u_1"
+label = "u_x of the end, t = 0.2 (LDPL = 1.6)"
+unit = "m"
+reference = 0.11565420560747663
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 2"
+
+[[quantity]]
+key = "u_3"
+label = "u_x of the end, t = 0.6 (LDPL = 4.8)"
+unit = "m"
+reference = 0.522887323943662
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 4"
+
+[[quantity]]
+key = "u_5"
+label = "u_x of the end, t = 1 (LDPL = 8)"
+unit = "m"
+reference = 1.7678571428571428
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 6"

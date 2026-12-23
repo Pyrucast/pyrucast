@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-166 cases: 104 computed by pyrucast, 62 not computable yet, 0 pending.
+167 cases: 105 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -78,6 +78,7 @@ python validation/make_document.py    # this document
 | Elasticity | [supore](#supore) | run, within tolerance | 8.09e-11 %; Δ = 8e-09 | 1.8e-02 |
 | Elasticity | [Hertz-cylindre-plan-2D](#hertz-cylindre-plan-2d) | run, within tolerance | 20 % | 2.9e-02 |
 | Elasticity | [vari-youn-2](#vari-youn-2) | run, within tolerance | 1.08e-13 %; Δ = 5.3e-15 | 9.0e-16 |
+| Elasticity | [vari-youn-2-auto](#vari-youn-2-auto) | run, within tolerance | 4.25e-14 %; Δ = 2.2e-16 | 4.2e-16 |
 | Buckling | [flam1](#flam1) | gap | missing: axisymmetric shell element (COQ2) | |
 | Buckling | [four1](#four1) | gap | missing: Fourier harmonic analysis; axisymmetric shell element (COQ2) | |
 | Buckling | [snap](#snap) | run, within tolerance | 0.463 % | 9.8e-03 |
@@ -6165,6 +6166,175 @@ def main(out: str | None = None) -> dict[str, float]:
             title="vari-youn-2 — exact (zone 0), the steps joined by lines (zone 1)",
             save=os.path.join(out, "u.svg"),
         )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### vari-youn-2-auto
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | vari-youn-2-auto |
+| Calculation type | MECHANICS ELASTICITY 2D, PLANE STRAIN, YOUNG'S MODULUS VARYING IN TIME, ADAPTIVE STEPS |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.elasticity(fes, "plane_strain")`, `model.flux`, `stepping.step_by_step` with `adaptive_step`, E(LDPL) in `material_laws` and LDPL in `variables`, QUA4 |
+| Reference | analytical, u = F L / (E S) at each instant. |
+| Cast3M 2026 `.dgibi` file | `dgibi/vari-youn-2-auto.dgibi` |
+| Folder | [`01_elasticity/vari-youn-2-auto/`](01_elasticity/vari-youn-2-auto/) |
+
+**Topic.** The bar of `vari-youn-2` is pulled while its Young's modulus falls. Here the solver
+chooses the time steps itself, between the instants where a result is asked.
+
+**Goal.** Check that the solver stops at the instants asked, and that the modulus and the force
+are both read at the instant each step reaches.
+
+**Model description.**
+
+Bar, mesh, supports and force of `vari-youn-2`. What differs:
+
+| Data | Value |
+|---|---|
+| E(LDPL) | 2e11 − 1.8e10·LDPL (Pa), given by its values at LDPL = −9 and 9 |
+| LDPL | 8 t, in the whole bar |
+
+- E goes from 2e11 Pa at t = 0 to 5.6e10 Pa at t = 1.
+- Results asked every 0.2, up to t = 1; the steps in between are left to the solver.
+
+**Notes.** The heading of the `.dgibi` file says that E falls to 10 % of its initial value, as in
+`vari-youn-2`; its data make it fall to 28 %.
+
+The solver makes the next step √2 times longer when the last one took few iterations, but
+never goes past an instant where a result is asked. Each step takes two iterations here,
+so it goes straight from one instant to the next: five steps, in both codes. To see the
+step grow, results were asked apart at t = 0.2 and 1 only: both codes then pass through
+t = 0.2, 0.4828, 0.8828 and 1, and the displacement stays exact.
+
+Load control (`automatic`), which limits the strain added by each step, is another
+option, which this file does not use: Cast3M refuses it when the material varies.
+pyrucast accepts it. This was tried apart, with at most 0.05 of strain per step: one more
+step is taken, and the largest gap to the exact displacement is 8e-5 m with the default
+`precision` (1e-4), 2e-8 m with 1e-8.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap to the exact displacement, over the steps (m) | 0 | — | 1.11022e-16 (Δ = 1.1e-16) | 2.22045e-16 | Δ = 2.2e-16 |
+| number of steps taken | — | — | 5 | 5 |  |
+| u_x of the end, t = 0.2 (LDPL = 1.6) (m) | 0.115654 | — | 0.115654 (-2.4e-14 %) | 0.115654 | +0 % |
+| u_x of the end, t = 0.6 (LDPL = 4.8) (m) | 0.522887 | — | 0.522887 (+0 %) | 0.522887 | +4.25e-14 % |
+| u_x of the end, t = 1 (LDPL = 8) (m) | 1.76786 | — | 1.76786 (+1.26e-14 %) | 1.76786 | +1.26e-14 % |
+
+Acceptance: largest gap to the exact displacement over the steps ≤ 1e-13 m, as for `vari-youn-2`,
+also asked at each instant shown. The `.dgibi` file asks 1e-14 m, which both codes meet.
+The number of steps has no reference: it is compared with Cast3M only.
+
+pyrucast: the 4 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""vari-youn-2-auto — the bar of vari-youn-2, the time steps chosen by the solver, QUA4.
+
+Problem: the bar of `vari-youn-2`, 10 m long, of section 1 m², pulled by a force that
+grows linearly from 0 to F = 9.9e9 N at t = 1 while its Young's modulus falls. The
+modulus is a law E(LDPL) of a loading parameter LDPL, prescribed in the whole bar, which
+grows linearly from 0 to 8. Only the instants where a result is wanted are given: the
+solver chooses its own steps between them, from the number of iterations of the step
+before (`adaptive_step`).
+
+Reference: in small displacements, with ν = 0,
+
+    u(t) = F(t) L / (E(t) S),   F(t) = F t,   E(t) = E0 (1 − 0.72 t)
+
+Compared: the number of steps taken, the displacement of the end at t = 0.2, 0.6 and 1,
+and its largest gap to the formula over the steps (the `.dgibi` file's test).
+
+Mesh and times: the `.dgibi` file's — one QUA4, results every 0.2.
+
+Running::
+
+    python validation/01_elasticity/vari-youn-2-auto/run.py
+"""
+
+import pyrucast as pc
+
+LENGTH, HEIGHT = 10.0, 1.0  # m, for a thickness of 1 m
+NU = 0.0
+YOUNG = [(-9.0, 3.62e11), (9.0, 3.8e10)]  # (LDPL, Pa), linear in between
+LDPL_END = 8.0  # at t = 1
+FORCE = 9.9e9  # N, at t = 1
+TIMES = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+SHOWN = (1, 3, 5)  # the instants read
+
+
+def exact(t: float) -> float:
+    """The displacement of the end at time ``t``."""
+    young = 2e11 - 1.8e10 * LDPL_END * t
+    return FORCE * t * LENGTH / (young * HEIGHT)
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    a = coords.add_node([0.0, 0.0])
+    b = coords.add_node([0.0, HEIGHT])
+    held = pc.mesh.line(a, b, 1)
+    bar = pc.mesh.extrude(held, [LENGTH, 0.0], 1)
+    end = bar.nearest_node([LENGTH, 0.0])
+    pulled = pc.mesh.line(end, bar.nearest_node([LENGTH, HEIGHT]), 1)
+
+    fes = pc.FiniteElementSpace(bar)
+    elasticity = pc.model.elasticity(fes, "plane_strain")
+    model = (
+        elasticity
+        | pc.model.dirichlet(held, elasticity, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([a]), elasticity, "u_y")
+    )
+    traction = pc.model.flux(pc.FiniteElementSpace(pulled), elasticity, "f_x")
+    density = pc.element_field.material_field(traction, [("phi_f_x", FORCE / HEIGHT)])
+    force = pc.node_field.external_forces(traction, density)
+
+    steps = []  # (t, u_x of the end) at every step taken
+
+    def after_step(_data, state):
+        steps.append((state.time, state.solution.value(end, "u_x")))
+
+    data = {
+        "model": model,
+        "times": TIMES,
+        "adaptive_step": True,
+        # All but the Young's modulus.
+        "materials": pc.element_field.material_field(model, [("nu", NU)]),
+        "material_laws": pc.Evolution(
+            YOUNG, abscissa_type="LDPL", ordinate_type="E", support=fes
+        ),
+        "variables": pc.Evolution(
+            [
+                (0.0, pc.ElementField(fes, [("LDPL", 0.0)])),
+                (1.0, pc.ElementField(fes, [("LDPL", LDPL_END)])),
+            ],
+            abscissa_type="t",
+        ),
+        "loads": pc.Evolution([(0.0, force * 0.0), (1.0, force)], abscissa_type="t"),
+        "hooks": {"after_step": after_step},
+    }
+    pc.stepping.step_by_step(data)
+
+    values = {
+        "steps": float(len(steps)),
+        "gap_max": max(abs(u - exact(t)) for t, u in steps),
+    }
+    for i in SHOWN:
+        values[f"u_{i}"] = data["results"][i]["displacement"].value(end, "u_x")
     return values
 
 
