@@ -1,0 +1,56 @@
+<svg fill="none" stroke-width="2" width="800" height="600" viewBox="0 0 800 600" xmlns="http://www.w3.org/2000/svg">
+<rect x="0" y="0" width="800" height="600" fill="#FFFFFF" stroke="none"/>
+<polyline stroke="#1E3C78" points="424,308 352,286 "/>
+<polyline stroke="#1E3C78" points="352,286 424,308 "/>
+<polyline stroke="#1E3C78" points="352,88 352,286 "/>
+<polyline stroke="#1E3C78" points="371,340 424,308 "/>
+<polyline stroke="#1E3C78" points="424,308 371,340 "/>
+<polyline stroke="#1E3C78" points="424,308 371,340 "/>
+<polyline stroke="#1E3C78" points="424,109 424,308 "/>
+<polyline stroke="#1E3C78" points="424,308 424,109 "/>
+<polyline stroke="#1E3C78" points="424,109 424,308 "/>
+<polyline stroke="#1E3C78" points="622,366 424,308 "/>
+<polyline stroke="#1E3C78" points="424,308 622,366 "/>
+<polyline stroke="#1E3C78" points="352,286 176,392 "/>
+<polyline stroke="#1E3C78" points="424,109 352,88 "/>
+<polyline stroke="#1E3C78" points="424,109 352,88 "/>
+<polyline stroke="#1E3C78" points="352,88 299,120 "/>
+<polyline stroke="#1E3C78" points="460,120 424,109 "/>
+<polyline stroke="#1E3C78" points="460,120 424,109 "/>
+<polyline stroke="#1E3C78" points="371,340 371,141 "/>
+<polyline stroke="#1E3C78" points="371,141 371,340 "/>
+<polyline stroke="#1E3C78" points="371,141 371,340 "/>
+<polyline stroke="#1E3C78" points="622,366 460,120 "/>
+<polyline stroke="#1E3C78" points="371,141 424,109 "/>
+<polyline stroke="#1E3C78" points="424,109 371,141 "/>
+<polyline stroke="#1E3C78" points="371,141 424,109 "/>
+<polyline stroke="#1E3C78" points="299,120 371,141 "/>
+<polyline stroke="#1E3C78" points="248,414 371,340 "/>
+<polyline stroke="#1E3C78" points="371,340 248,414 "/>
+<polyline stroke="#1E3C78" points="371,340 248,414 "/>
+<polyline stroke="#1E3C78" points="407,152 460,120 "/>
+<polyline stroke="#1E3C78" points="371,141 407,152 "/>
+<polyline stroke="#1E3C78" points="248,414 371,141 "/>
+<polyline stroke="#1E3C78" points="176,392 248,414 "/>
+<polyline stroke="#1E3C78" points="446,472 371,340 "/>
+<polyline stroke="#1E3C78" points="371,340 446,472 "/>
+<polyline stroke="#1E3C78" points="371,340 446,472 "/>
+<polyline stroke="#1E3C78" points="446,472 622,366 "/>
+<polyline stroke="#1E3C78" points="446,472 371,141 "/>
+<polyline stroke="#1E3C78" points="248,414 446,472 "/>
+<polyline stroke="#DC3C3C" points="56,503 36,515 "/>
+<text x="33" y="517" dy="0.76em" text-anchor="start" font-family="sans-serif" font-size="11.290322580645162" fill="#DC3C3C">
+X
+</text>
+<polyline stroke="#3CAA3C" points="56,503 84,511 "/>
+<text x="89" y="513" dy="0.76em" text-anchor="start" font-family="sans-serif" font-size="11.290322580645162" fill="#3CAA3C">
+Y
+</text>
+<polyline stroke="#3C5ADC" points="56,503 56,472 "/>
+<text x="56" y="466" dy="0.76em" text-anchor="start" font-family="sans-serif" font-size="11.290322580645162" fill="#3C5ADC">
+Z
+</text>
+<text x="400" y="580" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="14.516129032258064" fill="#141414">
+supore — outline of the faces of the quarter
+</text>
+</svg>

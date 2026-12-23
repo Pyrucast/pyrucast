@@ -1,0 +1,110 @@
+name = "supore"
+calculation_type = "MECHANICS ELASTICITY, SHELLS, UNILATERAL SUPPORTS"
+castem_element = "DKT"
+source = "no source cited in the `.dgibi` file, which checks the balance of the forces."
+dgibi = "supore.dgibi"
+pyrucast = "`model.shell(fes, \"kirchhoff\")` (DKT), TRI3; `model.dirichlet(nodes, target, \"u_z\", sense=\"<=\")`, `solver.solve`"
+tolerance_note = """criterion of the `.dgibi` file on the balance of the forces: largest residual ≤ 1e-5. The \
+file does not check the rest: 1e-8 is used on the reaction of the plane, which the balance gives exactly, and 1e-9 mm \
+on the crossing of the plane, both above rounding."""
+
+topic = """
+A bracket made of two plates joined by vertical ribs, in thin shells of three thicknesses.
+It is pushed up against a rigid plane that can push it back but not hold it.
+"""
+
+goal = """
+Find which part of the small plate stays against the plane and which part leaves it, the
+force the plane carries, and the deflections of the bracket.
+"""
+
+model = """
+A quarter of the bracket, with two planes of symmetry, x = 0 and y = 0. The `.dgibi` file
+gives no unit; millimetres, newtons and megapascals are assumed.
+
+| Part | Geometry (mm) | Thickness |
+|---|---|---|
+| large plate | z = 0, 700 × 750 | 20 |
+| small plate | z = 500, 212 × 300 | 20 |
+| rib of the plane y = 200 | from x = 0 to 212 over the whole height, then a triangle down to x = 700 | 15 |
+| oblique rib | triangle (212, 200, 0), (700, 750, 0), (212, 200, 500) | 15 |
+| rib of the plane x = 0 | from y = 0 to 200 over the whole height, then sloping from y = 300 at the top to 750 at the bottom | 7.5, half of 15 |
+
+| Data | Value |
+|---|---|
+| E | 2e4 MPa |
+| ν | 0.3 |
+
+- Boundary conditions: symmetry about x = 0 on the rib of this plane (u_x = r_y = r_z = 0)
+  and about y = 0 (u_y = r_x = r_z = 0).
+- Unilateral supports: u_z ≤ 0 at every node of the small plate.
+- Load: a pressure of 0.0619 MPa on the large plate, upwards. Its resultant is
+  0.0619 × 700 × 750 = 32 497.5 N, and the plane pushes back by as much.
+- P4 is the corner (700, 750, 0) of the large plate, P11 the corner (212, 300, 500) of the
+  small one.
+"""
+
+notes = """
+Nothing but the plane holds the bracket along z. It pushes along the top of the ribs, on 39
+nodes of the 241 of the small plate, more than a quarter of the force being on the node where
+the inner ribs meet, (212, 200, 500).
+
+Mesh: both codes cut the sides of the faces into the same elements, 19.13 mm long, and fill
+the faces with their own free mesh: 7868 triangles in Cast3M, 8510 in pyrucast. Load: Cast3M
+adds small moments at the nodes to the forces of the pressure, pyrucast gives the forces
+only; the moments change the values below by less than 0.1 %. The gaps between the two codes
+come from these two differences. Run on the mesh of Cast3M, with the forces only in both
+codes, pyrucast gives the same deflections to 2e-5, and 37 nodes touch the plane in both.
+
+The deflection of P11 depends much on the mesh: with elements of 10 mm Cast3M gives
+−0.0256 mm and pyrucast −0.0254 mm, with elements of 5 mm Cast3M gives −0.0238 mm. The
+other values change by less than 2 %.
+"""
+
+[[quantity]]
+key = "residual"
+label = "largest residual of the balance, over all the forces and moments of the nodes"
+unit = "N, N·mm"
+reference = 0.0
+abs_tolerance = 1e-5
+castem_probe = "crit"
+
+[[quantity]]
+key = "reaction"
+label = "force of the plane on the small plate, along z"
+unit = "N"
+reference = -32497.5
+tolerance = 1e-8
+castem_probe = "MINI (RESU (EXCO 'FZ' (REAC APLAQ CHDE)))"
+
+[[quantity]]
+key = "uz_plate_max"
+label = "largest u_z of the small plate (positive, it would cross the plane)"
+unit = "mm"
+reference = 0.0
+abs_tolerance = 1e-9
+castem_probe = "MAXI (EXCO 'UZ' (REDU CHDE PPLAQ))"
+
+[[quantity]]
+key = "uz_P11"
+label = "u_z at P11, the corner of the small plate that leaves the plane"
+unit = "mm"
+castem_probe = "EXTR CHDE 'UZ' P11"
+
+[[quantity]]
+key = "uz_P4"
+label = "u_z at P4, the corner of the large plate"
+unit = "mm"
+castem_probe = "EXTR CHDE 'UZ' P4"
+
+[[quantity]]
+key = "uz_max"
+label = "largest u_z, on the free side y = 750 of the large plate"
+unit = "mm"
+castem_probe = "MAXI (EXCO 'UZ' CHDE)"
+
+[[quantity]]
+key = "energy"
+label = "elastic energy, half the work of the load"
+unit = "N·mm"
+castem_probe = "0.5*(XTY EFOR CHDE (MOTS 'FZ' 'MX' 'MY') (MOTS 'UZ' 'RX' 'RY'))"

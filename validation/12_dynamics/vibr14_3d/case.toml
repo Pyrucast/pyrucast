@@ -1,0 +1,106 @@
+name = "vibr14_3d"
+calculation_type = "MODAL ANALYSIS, ORTHOTROPIC SHELLS"
+castem_element = "DKT"
+source = "intercomparison with a Cast3M model in Fourier harmonics (`vibr14_fourier.dgibi`): waves around the tube."
+dgibi = "vibr14_3d.dgibi"
+pyrucast = "`model.shell(fes, \"kirchhoff\", symmetry=\"orthotropic\")` (DKT), TRI3, `solver.eigen`"
+tolerance_note = """criterion of the `.dgibi` file, each number of waves equal to the reference \
+(gap < 1, on whole numbers). The file has no reference for the frequencies: they are \
+compared with Cast3M's."""
+
+topic = """
+Eigenfrequencies of a thin orthotropic tube held at both ends. The stiff direction of the
+material winds around the tube at 30° from its axis.
+"""
+
+goal = """
+Find the first four pairs of modes: their number of waves around the tube, counted on the
+circle at mid-height, and their frequencies. Each frequency is double, a mode turned about
+the axis being a mode too.
+"""
+
+model = """
+Length 0.3048 m, outer radius 76.2 mm, thickness 0.254 mm; the mid-surface is meshed with
+256 divisions around and 20 along, each quadrangle cut into two triangles.
+
+| Data | Value |
+|---|---|
+| E_1 (at 30° from the axis) | 206e9 Pa |
+| E_2 | 20.6e9 Pa |
+| ν_12 | 0.3 |
+| G_12 | 7.92e9 Pa |
+| ρ | 7850 kg/m³ |
+
+- Boundary conditions: no displacement at both ends, the rotations are free.
+"""
+
+notes = """
+pyrucast's frequencies are 0.4 to 0.6 % above Cast3M's on the same mesh, and the mode shapes
+are the same. The bending and membrane stiffnesses of the element are the same in both codes;
+the mass is not. Cast3M's DKT mass also involves the rotations of the nodes, pyrucast's only
+their displacements: with Cast3M's mass, the gap falls below 0.04 %. The rest is the tie between
+the rotation about the normal and the membrane, which Cast3M does not have.
+
+The frequencies are not converged on this mesh. With 512 × 80 divisions, Cast3M finds 229.7,
+246.5, 253.5 and 287.1 Hz, 4 to 9 % lower, and pyrucast is within 0.1 % of it.
+
+The `.dgibi` file asks for the eight modes nearest 300 Hz, which are the first eight on this
+mesh. `solver.eigen` fails with this shift, because the frequencies are double (issue #31):
+the script asks for the first eight modes.
+"""
+
+[[quantity]]
+key = "waves_1"
+label = "waves around the tube, pair 1"
+unit = ""
+reference = 6
+abs_tolerance = 0.5
+castem_probe = "FLOT (EXTR nHjj 1)"
+
+[[quantity]]
+key = "waves_2"
+label = "waves around the tube, pair 2"
+unit = ""
+reference = 7
+abs_tolerance = 0.5
+castem_probe = "FLOT (EXTR nHjj 2)"
+
+[[quantity]]
+key = "waves_3"
+label = "waves around the tube, pair 3"
+unit = ""
+reference = 5
+abs_tolerance = 0.5
+castem_probe = "FLOT (EXTR nHjj 3)"
+
+[[quantity]]
+key = "waves_4"
+label = "waves around the tube, pair 4"
+unit = ""
+reference = 8
+abs_tolerance = 0.5
+castem_probe = "FLOT (EXTR nHjj 4)"
+
+[[quantity]]
+key = "f_1"
+label = "frequency, pair 1"
+unit = "Hz"
+castem_probe = "TMOD_3 . 'MODES' . 1 . 'FREQUENCE'"
+
+[[quantity]]
+key = "f_2"
+label = "frequency, pair 2"
+unit = "Hz"
+castem_probe = "TMOD_3 . 'MODES' . 3 . 'FREQUENCE'"
+
+[[quantity]]
+key = "f_3"
+label = "frequency, pair 3"
+unit = "Hz"
+castem_probe = "TMOD_3 . 'MODES' . 5 . 'FREQUENCE'"
+
+[[quantity]]
+key = "f_4"
+label = "frequency, pair 4"
+unit = "Hz"
+castem_probe = "TMOD_3 . 'MODES' . 7 . 'FREQUENCE'"
