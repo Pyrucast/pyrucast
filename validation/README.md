@@ -6039,6 +6039,10 @@ steps, instead of 4.95 m. This was also checked apart, with the force kept const
 while E falls to a tenth: in both codes the displacement is multiplied by ten and
 the stress does not change, then both return to zero when the force is removed.
 
+`vari-youn-3.dgibi` is the same bar with the parameter named T, which both codes then take for a
+temperature. The displacements do not change by a digit in pyrucast: without a coefficient of
+expansion α, or with α = 0 as in the file, T gives no strain.
+
 #### Results
 
 | Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
