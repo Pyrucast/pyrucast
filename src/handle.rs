@@ -41,7 +41,7 @@
 //! (`'static`): they can be returned from functions and stored in structs, so
 //! operators read the data **in place** instead of copying it out.
 //!
-//! Three usage rules apply, and the compiler checks neither:
+//! Three usage rules apply, and the compiler checks none of them:
 //!
 //! - **Do not take a second guard on an object the same thread already holds,
 //!   even for reading.** The lock is not reentrant, and it is task-fair: a
@@ -486,6 +486,49 @@ impl<T> fmt::Debug for Handle<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self, f)
     }
+}
+
+/// Run each operation in a loop on a thread of its own, while one writer per
+/// object of `written` keeps taking its lock: fails when they have not all made
+/// their turns in a minute. An operation goes on until the last one has made
+/// its own, so that they overlap to the end.
+#[cfg(test)]
+pub(crate) fn finish_among_writers<T: Send + Sync + 'static>(
+    written: Vec<Handle<T>>,
+    ops: Vec<Box<dyn Fn() + Send>>,
+) {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+    let (done, finished) = std::sync::mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    for object in written {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                drop(object.write());
+            }
+        });
+    }
+    let count = ops.len();
+    for op in ops {
+        let (done, stop) = (done.clone(), stop.clone());
+        std::thread::spawn(move || {
+            for _ in 0..2_000 {
+                op();
+            }
+            done.send(()).unwrap();
+            while !stop.load(Ordering::Relaxed) {
+                op();
+            }
+        });
+    }
+    let limit = Instant::now() + Duration::from_secs(60);
+    let all = (0..count).all(|_| {
+        let left = limit.saturating_duration_since(Instant::now());
+        finished.recv_timeout(left).is_ok()
+    });
+    stop.store(true, Ordering::Relaxed);
+    assert!(all, "the operations wait for one another forever");
 }
 
 #[cfg(test)]

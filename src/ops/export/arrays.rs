@@ -47,7 +47,7 @@ use crate::containers::field::{Field, SubField};
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::NodeField;
 use crate::error::{err, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::ops::mesh::arrays::NodeOrder;
 use std::collections::HashMap;
 
@@ -576,7 +576,7 @@ fn element_field(
             ElementLayout::Cell => nc,
             ElementLayout::Gauss => ng * nc,
         };
-        let guards: Vec<_> = zones.iter().map(|(z, cols)| (z.read(), cols)).collect();
+        let guards = ReadGuards::read(zones.iter().map(|(z, _)| z));
         for (k, &e) in outs[s].cells.iter().enumerate() {
             if std::mem::replace(&mut done[e as usize], true) {
                 continue;
@@ -585,7 +585,7 @@ fn element_field(
             let at = values.len();
             values.resize(at + per_cell, 0.0);
             let dst = &mut values[at..];
-            for (z, cols) in &guards {
+            for (z, (_, cols)) in guards.iter().zip(zones) {
                 let zc = cols.len();
                 let src = &z.values()[k * ng * zc..(k + 1) * ng * zc];
                 match layout {

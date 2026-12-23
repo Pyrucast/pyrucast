@@ -71,14 +71,17 @@ pub fn project_on_basis(field: &NodeField, modes: &[Mode]) -> Result<NodeField> 
     // A zone of `field` that carries a dual on the support of a shape's zone.
     let meets = |mode: &Mode| {
         field.iter().any(|f| {
-            let f = f.read();
-            mode.shape
-                .iter()
-                .any(|s| s.read().support().same_object(&f.support()))
+            // Released before the shape is read: they may share a zone.
+            let (support, carries) = {
+                let f = f.read();
+                let carries = |(_, dual): &(String, String)| f.components().contains(dual);
+                (f.support(), mode.pairs.iter().any(carries))
+            };
+            carries
                 && mode
-                    .pairs
+                    .shape
                     .iter()
-                    .any(|(_, dual)| f.components().contains(dual))
+                    .any(|s| s.read().support().same_object(&support))
         })
     };
     if !modes.iter().any(meets) {
@@ -190,7 +193,7 @@ mod tests {
     use crate::containers::matrix::{DofOrdering, Matrix, SubMatrix, Symmetry};
     use crate::containers::mesh::{Mesh, SubMesh};
     use crate::coords::Coords;
-    use crate::handle::Handle;
+    use crate::handle::{finish_among_writers, Handle};
     use crate::models::symmetry::MaterialSymmetry;
     use crate::models::RelationSense;
     use crate::ops::solver::{eigen, quadratic_eigen, Normalization};
@@ -247,6 +250,22 @@ mod tests {
             pairs: mode.pairs.clone(),
             generalized_mass: mode.generalized_mass,
         }
+    }
+
+    #[test]
+    fn a_shape_projected_on_its_own_mode_survives_a_waiting_writer() {
+        // The field is the shape itself: its zone is on both sides.
+        let (_, _, _, modes) = chain();
+        let own = SubMesh::poi1_from_nodes(std::slice::from_ref(&modes[0].node)).unwrap();
+        let mut mode = moved(&modes[0], &Handle::new(own));
+        mode.pairs = vec![("T".into(), "T".into())];
+        let field = mode.shape.union(&NodeField::default()).unwrap();
+        let zones = field.iter().cloned().collect();
+        let mode = [mode];
+        let op = move || {
+            project_on_basis(&field, &mode).unwrap();
+        };
+        finish_among_writers(zones, vec![Box::new(op)]);
     }
 
     #[test]
