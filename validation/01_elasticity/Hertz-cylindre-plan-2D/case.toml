@@ -1,0 +1,139 @@
+name = "Hertz-cylindre-plan-2D"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRAIN, CONTACT OF CURVED BODIES (HERTZ)"
+castem_element = "QUA4"
+source = "Hertz's theory of a cylinder on a half-plane, in the `.dgibi` file."
+dgibi = "Hertz-cylindre-plan-2D.dgibi"
+pyrucast = "`model.elasticity(fes, \"plane_strain\")`, `model.contact` in one direction and in both, `model.mpc`, `mesh.pave_surface`, QUA4"
+castem_anchor = "\\s*'FIN' BFORMU ;\\s*"
+tolerance_note = "the `.dgibi` file checks one value, the highest pressure on the cylinder in the weak formulation of the contact (`'FAIB'`, 3 %), which pyrucast does not have. Neither code meets these 3 % with the two formulations below, so their pressures are shown without a criterion. 3 % is asked here on the half-width, which the file does not check."
+
+topic = """
+A steel half cylinder is pressed on an aluminium block, without friction. The two bodies
+touch at one point at first, then over a strip that widens with the force.
+"""
+
+goal = """
+Find the pressure along the contact, and compare its highest value and the width of the
+strip with Hertz's theory.
+"""
+
+model = """
+Half cylinder of radius R = 50 mm, its flat side on top; block 150 mm wide and 37.5 mm deep.
+QUA4, in segments of 1 mm on the cylinder and 0.7 mm on the block where they touch, about
+twice as long far from there: 108 segments on the cylinder, 148 on the face of the block.
+
+| Data | Cylinder | Block |
+|---|---|---|
+| E | 210 GPa | 70 GPa |
+| ν | 0.3 | 0.3 |
+
+- Boundary conditions: u_y = 0 at the bottom of the block, u_x = 0 on its two sides; the top
+  of the cylinder stays horizontal.
+- Load: a uniform pressure on the top of the cylinder, F = 70 MN/m in all.
+- Exact solution, with 1/E* = (1 − ν²)/E_cylinder + (1 − ν²)/E_block: p_max = √(F·E* / (πR)),
+  half-width of the strip b = √(4·F·R / (πE*)), p(x) = p_max·√(1 − (x/b)²).
+
+The pressure at a node is, as in the file, its contact force divided by half the length of the
+segments around it. The half-width is read on the contact forces f of the nodes of the block:
+the mean of x² under Hertz's pressure is b²/4, so b = 2·√(Σ f·x² / Σ f).
+"""
+
+notes = """
+The `.dgibi` file computes the contact with four formulations. pyrucast has two of them. Its
+`contact(slave, master, ...)` keeps the nodes of one side out of the segments of the other: it is
+the master - slave formulation (`'MESC'`), here with the nodes of the cylinder as slaves. Two such
+contacts, one in each direction, make the symmetric formulation (`'SYME'`). The weak formulation
+(`'FAIB'`) and the mortar one (`'MORT'`), which impose the contact in the mean over the segments,
+are not in pyrucast.
+
+The highest pressure is 10 to 20 % above Hertz's, in Cast3M as in pyrucast. With a relation at each
+node, the force is unevenly shared when the nodes of the two sides do not face each other: from one
+node of the cylinder to the next, the pressure goes from 3.9 to 6.1 GPa. Halving all the segments
+changes nothing in the master - slave formulation (20 % above p_max); with segments of 1 mm on both
+sides, the gap falls to 0.6 %. The file checks only its weak formulation, which gives 5.076 GPa, 0.1 %
+from p_max. The half-width, a mean over the whole strip, is hardly touched by this.
+
+Cast3M always computes a contact in large displacements, here in ten steps; pyrucast computes it in
+small ones, as Hertz's theory does, in one solve. This makes the differences between the two codes:
+up to 3 % on the pressures and the half-widths, up to 0.9 % on the displacements. A small-displacement
+solve of the same contacts in Cast3M gives the values of pyrucast within 0.3 %:
+
+| | p on the cylinder | p on the block | b | u_y |
+|---|---|---|---|---|
+| master - slave, Cast3M | 6.080 GPa | 5.694 GPa | 8.703 mm | −1.8074 mm |
+| master - slave, pyrucast | 6.085 GPa | 5.685 GPa | 8.703 mm | −1.8075 mm |
+| symmetric, Cast3M | 5.858 GPa | 5.597 GPa | 8.651 mm | −1.8019 mm |
+| symmetric, pyrucast | 5.871 GPa | 5.594 GPa | 8.653 mm | −1.8019 mm |
+
+Nothing holds the cylinder along x in the file; its centre is held here. The inside of the
+cylinder is meshed by pyrucast's paver: 3156 cells, two of them triangles, instead of 1943, 88 of
+them triangles.
+"""
+
+improvements = [
+    "Contact in its weak form (`'FAIB'`) or mortar form (`'MORT'`): with a relation at each node, the pressure is up to 20 % too high when the nodes of the two sides do not face each other",
+]
+
+[[quantity]]
+key = "p_cylinder_mesc"
+label = "highest pressure on the cylinder, master - slave"
+unit = "Pa"
+reference = 5070467892.937117
+castem_probe = "MAXI 'ABS' (EXTR EPRECY 'ORDO')"
+castem_pass = 1
+
+[[quantity]]
+key = "p_block_mesc"
+label = "highest pressure on the block, master - slave"
+unit = "Pa"
+reference = 5070467892.937117
+castem_probe = "MAXI 'ABS' (EXTR EPREPL 'ORDO')"
+castem_pass = 1
+
+[[quantity]]
+key = "b_mesc"
+label = "half-width of the contact strip, master - slave"
+unit = "mm"
+reference = 8.788811014424338
+tolerance = 0.03
+castem_probe = "2.E3*(((SOMT (((COOR 1 PlaCont)**2)*(EXCO (REDU REAZ PlaCont) 'FY' 'SCAL')))/(-1.*FNOR))**0.5)"
+castem_pass = 1
+
+[[quantity]]
+key = "uy_mesc"
+label = "u_y at the centre of the cylinder, master - slave"
+unit = "mm"
+castem_probe = "1.E3*(EXTR (TAB1.'DEPLACEMENTS'.NPAS) 'UY' PC0)"
+castem_pass = 1
+
+[[quantity]]
+key = "p_cylinder_syme"
+label = "highest pressure on the cylinder, symmetric"
+unit = "Pa"
+reference = 5070467892.937117
+castem_probe = "MAXI 'ABS' (EXTR EPRECY 'ORDO')"
+castem_pass = 2
+
+[[quantity]]
+key = "p_block_syme"
+label = "highest pressure on the block, symmetric"
+unit = "Pa"
+reference = 5070467892.937117
+castem_probe = "MAXI 'ABS' (EXTR EPREPL 'ORDO')"
+castem_pass = 2
+
+[[quantity]]
+key = "b_syme"
+label = "half-width of the contact strip, symmetric"
+unit = "mm"
+reference = 8.788811014424338
+tolerance = 0.03
+castem_probe = "2.E3*(((SOMT (((COOR 1 PlaCont)**2)*(EXCO (REDU REAZ PlaCont) 'FY' 'SCAL')))/(-1.*FNOR))**0.5)"
+castem_pass = 2
+
+[[quantity]]
+key = "uy_syme"
+label = "u_y at the centre of the cylinder, symmetric"
+unit = "mm"
+castem_probe = "1.E3*(EXTR (TAB1.'DEPLACEMENTS'.NPAS) 'UY' PC0)"
+castem_pass = 2

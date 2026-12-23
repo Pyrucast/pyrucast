@@ -1,0 +1,133 @@
+name = "gdef2"
+calculation_type = "MECHANICS PLASTICITY 2D, LARGE STRAINS"
+castem_element = "QUA4"
+source = "analytical solution of the plastic flow in simple shear, elastic strains left out, computed by the `.dgibi` file; no source cited."
+dgibi = "gdef2.dgibi"
+pyrucast = "`model.plasticity_isotropic(fes, \"plane_strain\", strain_measure=\"hencky\")`, QUA4, `stepping.step_by_step`, `element_field.stress_measure`"
+tolerance_note = "criterion of the `.dgibi` file on the error, ≤ 5e-2. The file does not check the stresses one by one, nor the plastic strain: they have no tolerance."
+
+topic = """
+A single elastic-plastic element is sheared by displacements imposed at its four nodes: its
+upper side slides by up to 5 times its height. The material hardens.
+"""
+
+goal = """
+Compare the shear stress with the analytical solution, 1/√3 + γ.
+"""
+
+model = """
+Unit square, one QUA4.
+
+| Data | Value |
+|---|---|
+| E | 1000 |
+| ν | 0.3 |
+| yield stress | σ_y(p) = 1 + 3 p, where p is the accumulated plastic strain |
+
+- Lower side y = 0: u_x = u_y = 0. Upper side y = 1: u_x = γ = t, u_y = 0.
+- 50 steps of 0.1 up to γ = 5.
+- Reference: the elastic strains, below 1 %, are left out. In simple shear the plastic strain of a
+  von Mises material grows by dp = dγ/√3, so p = γ/√3, and its shear stress is σ_y(p)/√3 =
+  (1 + 3 γ/√3)/√3 = 1/√3 + γ.
+- The error is the largest gap over the 50 steps, divided by the largest reference, 5.577.
+"""
+
+notes = """
+The `.dgibi` file gives no unit; none is written here. It gives the hardening by a tension curve of
+two points after the origin, (0.001, 1) and (10.001, 30.91026920), which is exactly the yield
+stress 1 + 3 p.
+
+**The reference does not depend on how large strains are written.** The file chooses Jaumann's
+stress rate (`HYPOTHESE_DEFORMATIONS = 'JAUMANN'`), but as long as the elastic strains are small
+the shear stress is the one above for other choices too. Cast3M was run with other options, and
+the laws were integrated separately at one point, in plane strain, with the steps of the file:
+
+| Large strains written with | Computed by | Error | σ_xy at γ = 5 |
+|---|---|---|---|
+| Jaumann's rate | Cast3M, the file | 0.28 % | 5.562 |
+| Jaumann's rate | one point | 0.27 % | 5.562 |
+| Truesdell's rate, Cast3M's default in large displacements | Cast3M | 0.27 % | 5.563 |
+| Truesdell's rate | one point | 0.55 % | 5.608 |
+| the motion split into an elastic and a plastic part, F = Fe·Fp, with Hooke's law on the logarithmic strain of the elastic part | one point | 0.54 % | 5.547 |
+| the plastic strain subtracted from the Hencky strain ½ ln C | one point | 66 % | 1.870 |
+| the same | pyrucast | 66 % | 1.870 |
+
+In Cast3M, `LAGRANGIEN = 'FIN_PAS'` or `'TOTAL'` instead of the default gives the same stress as
+the file.
+
+**Why the stress of pyrucast is too low.** The law reads the strain ½ ln C, measured from the
+initial shape, and takes the plastic strain as a part subtracted from it. This holds when the axes
+of the strain do not turn in the material, as in tension (see `gdep5`). In shear they turn, and
+½ ln C grows much more slowly than the material really flows: about as ln γ, not as γ. With the
+elastic strains left out, the work of the shear stress is spent in the plastic flow, so
+σ_xy = σ_y(p) dp/dγ. Two things then go wrong:
+
+| γ | dp/dγ, Hencky | dp/dγ, exact | p, Hencky | p, exact |
+|---|---|---|---|---|
+| 1 | 0.562 | 0.577 | 0.574 | 0.577 |
+| 2 | 0.481 | 0.577 | 1.100 | 1.155 |
+| 3 | 0.384 | 0.577 | 1.532 | 1.732 |
+| 5 | 0.251 | 0.577 | 2.153 | 2.887 |
+
+The plastic strain is too small, so the material hardens too little; and it grows ever more slowly,
+which lowers the shear stress itself. Beyond γ = 2.8 this second effect wins: the shear stress falls
+although the yield stress still rises. At γ = 5 these columns give σ_xy = (1 + 3 × 2.153) × 0.251 =
+1.87.
+
+This comes from the way the law is written, not from its programming: the same law integrated
+separately at one point gives the stress of pyrucast to 12 digits. Neither 10 times more steps
+(66.5 % in both cases) nor a precision of 1e-8 instead of the default 1e-4 changes the result.
+
+The error, counted as in the file, stays below 5 % up to γ = 1.6. Compared with the reference at the
+same instant, the gap is 3.3 % at γ = 1, 12 % at γ = 1.6 and 20 % at γ = 2.
+
+The other measures do not help. With `"green_lagrange"` the elastic law itself is far off, and the
+criterion is lost before γ = 0.5. The small-strain law (`"linear"`) gives 0.26 %, but only because
+in this very motion its strain, γ/2, adds up exactly as the material flows; it would create stresses
+in a mere rotation.
+
+The file is in plane stress. pyrucast refuses the Hencky strain in plane stress, so the case is in
+plane strain. This changes nothing here: the shear keeps the area and creates no stress along z.
+Cast3M gives the same error in plane strain.
+"""
+
+improvements = [
+    "Large plastic strains: the plastic strain is subtracted from the Hencky strain ½ ln C, which is right only when the axes of the strain do not turn in the material; in simple shear the stress is 20 % too low at γ = 2 and falls beyond γ = 2.8 although the material hardens. Splitting the motion, F = Fe·Fp, with Hooke's law on the logarithmic strain of the elastic part, or a stress rate as Cast3M does, gives the expected stress",
+]
+
+[[quantity]]
+key = "err_xy"
+label = "largest error on σ_xy over the 50 steps, relative"
+reference = 0.0
+abs_tolerance = 0.05
+castem_probe = "ER12"
+
+[[quantity]]
+key = "sxy_1"
+label = "σ_xy at γ = 1"
+reference = 1.5773502691896257
+castem_probe = "EXTR SP12 10"
+
+[[quantity]]
+key = "sxy_2"
+label = "σ_xy at γ = 2"
+reference = 2.5773502691896257
+castem_probe = "EXTR SP12 20"
+
+[[quantity]]
+key = "sxy_3"
+label = "σ_xy at γ = 3"
+reference = 3.5773502691896257
+castem_probe = "EXTR SP12 30"
+
+[[quantity]]
+key = "sxy_5"
+label = "σ_xy at γ = 5"
+reference = 5.577350269189626
+castem_probe = "EXTR SP12 50"
+
+[[quantity]]
+key = "p_5"
+label = "accumulated plastic strain at γ = 5"
+reference = 2.886751345948129
+castem_probe = "MAXI (EXCO 'EPSE' (TAB1.'VARIABLES_INTERNES'.(50)))"
