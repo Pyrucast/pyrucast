@@ -1,0 +1,137 @@
+name = "thpl5"
+calculation_type = "THERMOPLASTICITY, 2D PLANE STRAIN"
+castem_element = "QUA8"
+source = "Test SSNP05 of the Commission V.P.C.S., thermoplasticity: mean of the computations by Framasoft and by the CETIM."
+dgibi = "thpl5.dgibi"
+castem_replace = [["complet = faux", "complet = vrai"]]
+pyrucast = "`model.plasticity_perfect(fes, \"plane_strain\")`, temperature given by `variables` in `stepping.step_by_step`, QUA8"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, each relative gap ≤ 5 %."
+
+topic = """
+A thick hollow cylinder, free of load, cannot stretch along its axis. Its outer face
+is heated up to 200 °C while its inner face stays at 0 °C. Two zones yield, one from
+each face. It is the problem of `thpl3`, here on a quarter of the cross-section in
+plane strain, with other temperature steps.
+"""
+
+goal = """
+Find the radial displacements of the two faces, and the stresses at the two faces and
+inside the wall, when the outer face is at 200 °C.
+"""
+
+model = """
+Plane strain, a quarter of the cross-section: inner radius 1 mm (point A), outer
+radius 2 mm (point B), and a point M inside the wall, at r = 1.497 mm; A, M and B are
+on the edge y = 0. 10 QUA8 through the wall (7 from A to M, 3 from M to B, of growing
+size), 20 over the 90°.
+
+| Data | Value |
+|---|---|
+| E | 200e3 MPa |
+| ν | 0.3 |
+| α | 12e-6 /°C |
+| σ_y (perfect plasticity) | 300 MPa |
+| reference temperature | 0 °C |
+
+- Temperature: T(r) = T_out·ln(r)/ln(2), r in mm.
+- Boundary conditions: symmetry, u_y = 0 on the edge y = 0 and u_x = 0 on the edge x = 0.
+- 10 steps: T_out = 120, 130, 140, 150, 160, 170, 175, 180, 195 and 200 °C. The cylinder
+  is still elastic at 120 °C.
+- σ_rr is the radial stress, σ_θθ the hoop stress and σ_zz the axial stress,
+  averaged at the nodes.
+"""
+
+notes = """
+As shipped, the `.dgibi` file stops at T_out = 130 °C, on a coarser mesh (`complet = faux`).
+The complete computation (`complet = vrai`) is run here with both codes.
+
+The references are themselves the mean of two computations. The same problem was solved
+again for this case, by a separate one-dimensional computation along the radius, with
+400 elements and 1600 steps. pyrucast tends to the same values with a finer mesh and
+shorter steps:
+
+| Quantity | Reference | Separate computation | pyrucast, 80 elements through the wall, 400 steps |
+|---|---|---|---|
+| u_r at A (µm) | 1.804 | 1.8114 | 1.8113 |
+| u_r at B (µm) | 3.86 | 3.8607 | 3.8607 |
+| σ_θθ at A (MPa) | 340.6 | 340.34 | 340.35 |
+| σ_θθ at B (MPa) | -191.75 | -191.98 | -191.93 |
+| σ_θθ at M (MPa) | -50.63 | -49.70 | -49.70 |
+| σ_zz at A (MPa) | 114.1 | 114.24 | 114.23 |
+| σ_zz at B (MPa) | -345.95 | -345.71 | -345.67 |
+| σ_zz at M (MPa) | -284 | -280.35 | -280.35 |
+| σ_rr at M (MPa) | 47.04 | 46.51 | 46.53 |
+
+The references at M are thus 1.1 to 1.9 % off, inside the criterion of 5 %. M is close to
+the edge of the outer plastic zone (r = 1.518 mm).
+
+The file also prints σ_rr at A and B, as not significant: the exact value is zero.
+
+The file gives the time 8 to two temperature fields, and none to the time 7. The
+temperatures used here are those Cast3M then applies: T_out = 175 °C at t = 7 and 180 °C
+at t = 8, instead of 180 and 190 °C. This changes the results by less than 0.1 %.
+"""
+
+[[quantity]]
+key = "ur_A"
+label = "u_r at A"
+unit = "µm"
+reference = 1.804
+castem_probe = "1.E3 * UR1"
+
+[[quantity]]
+key = "ur_B"
+label = "u_r at B"
+unit = "µm"
+reference = 3.86
+castem_probe = "1.E3 * UR2"
+
+[[quantity]]
+key = "stt_A"
+label = "σ_θθ at A"
+unit = "MPa"
+reference = 340.6
+castem_probe = "SMTT1"
+
+[[quantity]]
+key = "stt_B"
+label = "σ_θθ at B"
+unit = "MPa"
+reference = -191.75
+castem_probe = "SMTT3"
+
+[[quantity]]
+key = "stt_M"
+label = "σ_θθ at M"
+unit = "MPa"
+reference = -50.63
+castem_probe = "SMTT2"
+
+[[quantity]]
+key = "szz_A"
+label = "σ_zz at A"
+unit = "MPa"
+reference = 114.1
+castem_probe = "SMZZ1"
+
+[[quantity]]
+key = "szz_B"
+label = "σ_zz at B"
+unit = "MPa"
+reference = -345.95
+castem_probe = "SMZZ3"
+
+[[quantity]]
+key = "szz_M"
+label = "σ_zz at M"
+unit = "MPa"
+reference = -284.0
+castem_probe = "SMZZ2"
+
+[[quantity]]
+key = "srr_M"
+label = "σ_rr at M"
+unit = "MPa"
+reference = 47.04
+castem_probe = "SMRR2"
