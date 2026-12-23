@@ -287,10 +287,12 @@ def test_an_elastoplastic_bar_pulled_by_its_end_yields_at_sigma_y():
         assert held == pytest.approx(-stress * H, rel=1e-4)
 
 
-def test_a_non_associated_tangent_is_solved_without_the_lu(monkeypatch):
+@pytest.mark.parametrize("solid_first", [True, False])
+def test_a_non_associated_tangent_is_solved_without_the_lu(solid_first, monkeypatch):
     """Drucker-Prager with a dilatancy below its friction: the consistent
     tangent is not symmetric. Pushed past its limit, the strip settles on the
-    answer of the elastic stiffness, and no solve is left to the LU."""
+    answer of the elastic stiffness, and no solve is left to the LU — whichever
+    of the solid and its supports the model holds first."""
     solve, asked = pc.solver.solve, []
 
     def recording(matrix, rhs, method="lu", **options):
@@ -305,13 +307,13 @@ def test_a_non_associated_tangent_is_solved_without_the_lu(monkeypatch):
         left = [node(0, j) for j in range(NY + 1)]
         corner = [node(0, 0)]
         push, support = _fix(solid, [node(NX, j) for j in range(NY + 1)], "u_x")
-        model = (
-            solid
-            | _fix(solid, left, "u_x")[0]
+        held = (
+            _fix(solid, left, "u_x")[0]
             | _fix(solid, corner, "u_y")[0]
             | _fix(solid, [node(NX, 0)], "u_y")[0]
             | push
         )
+        model = solid | held if solid_first else held | solid
         data = {
             "model": model,
             "times": [0.0, 0.5, 1.0],
