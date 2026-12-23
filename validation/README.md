@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-154 cases: 92 computed by pyrucast, 62 not computable yet, 0 pending.
+155 cases: 93 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -159,6 +159,7 @@ python validation/make_document.py    # this document
 | Dynamics | [dyna8](#dyna8) | run, within tolerance | 14.2 % | 1.6e-12 |
 | Dynamics | [dyna9](#dyna9) | run, within tolerance | 0.845 % | 1.1e-03 |
 | Dynamics | [vibr14_3d](#vibr14_3d) | run, within tolerance | 0 % | 5.6e-03 |
+| Dynamics | [dynacontact](#dynacontact) | run, OUTSIDE tolerance | 397 %; Δ = 3.4e-21 | 4.2e+00 |
 | Non linear dynamics | [dyna_nl1](#dyna_nl1) | gap | missing: constant added mass in `step_by_step` (Cast3M `MASSE_CONSTANTE`) | |
 | Non linear dynamics | [dyna_nl3](#dyna_nl3) | gap | missing: large-displacement beam and shell dynamics | |
 | Thermal analysis | [ther2](#ther2) | run, within tolerance | 0.267 % | 1.1e-03 |
@@ -13778,6 +13779,228 @@ def main(out: str | None = None) -> dict[str, float]:
             save=os.path.join(out, "modes.svg"),
         )
     return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### dynacontact
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | dynacontact |
+| Calculation type | DYNAMICS, SHOCK ON UNILATERAL SUPPORTS, PLANE STRAIN |
+| Finite element type (Cast3M) | QUA4, TRI3 |
+| pyrucast model | `model.elasticity(fes, "plane_strain")`, QUA4 and TRI3; `model.dirichlet(nodes, target, "u_y", sense=">=")`, `stepping.step_by_step` with `dynamics` |
+| Reference | no source cited in the `.dgibi` file, which compares two procedures of Cast3M. |
+| Cast3M 2026 `.dgibi` file | `dgibi/dynacontact.dgibi` |
+| Folder | [`12_dynamics/dynacontact/`](12_dynamics/dynacontact/) |
+
+**Topic.** A steel body standing on two feet falls on a rigid floor at 1 m/s, without gravity. The
+left foot touches the floor first and the body turns; the right foot touches it later.
+The floor pushes the feet back but does not hold them.
+
+**Goal.** Find the motion of the body, and check that the shocks keep its energy: nothing else than
+the floor acts on it, and a floor that does not move does no work.
+
+**Model description.**
+
+Plane strain, per metre of thickness. The `.dgibi` file gives no unit; SI units are assumed.
+
+| Part | Geometry (m) |
+|---|---|
+| left leg | x from 0 to 1, y from 1.5e-5 to 1.1 |
+| beam | x from 1 to 4, y from 1 to 1.1 |
+| right leg | x from 4 to 5, y from 2e-3 to 1.1 |
+
+| Data | Value |
+|---|---|
+| E | 2e11 Pa |
+| ν | 0.3 |
+| ρ | 7800 kg/m³ |
+
+- Unilateral supports, at the three nodes under each foot: u_y ≥ −1.5e-5 m on the left,
+  u_y ≥ −2e-3 m on the right. The floor is at y = 0.
+- Initial velocity: 1 m/s downwards, the same everywhere.
+- Time: 500 steps of 0.01 ms, average acceleration.
+- The energy is the sum of the kinetic and elastic energies. At the start it is
+  ½ × 7800 × 2.497985 × 1² = 9742.14 J/m, 2.497985 m² being the area of the body.
+- P1 is the left corner of the left foot, (0, 1.5e-5).
+
+**Notes.** As shipped, the `.dgibi` file stops at 1 ms (`complet = faux`), before the right foot
+touches the floor. The complete computation (`complet = vrai`, 5 ms) is run here with both
+codes, on the same mesh, that of Cast3M. Cast3M's values are those of `PASAPAS`.
+
+The two codes agree up to the first step in contact, the force of the floor included. Then
+the energy of pyrucast grows at the shocks: 1.2 times the exact one at 1 ms, 5 times at
+5 ms. The average acceleration scheme takes the mean of the forces at the two ends of a
+step. In a step where a foot arrives or leaves, the floor thus pushes on a foot that moves,
+and does work: this work is all the energy gained. Cast3M corrects the velocities after
+each shock (procedure `VITEUNIL`, called by `DYNAMIC` and `PASAPAS`), pyrucast does not.
+With this correction turned off in `DYNAMIC`, Cast3M gives pyrucast's values, to 2e-5 of the
+initial energy at each of the 500 steps.
+
+Smaller steps do not help pyrucast: the energy at 1 ms is 5.0, 1.9 and 5.1 times the exact
+one with steps of 5, 2 and 1 µs. Cast3M loses 3.9 % of the energy when the right foot
+touches the floor, and nothing with steps of 5 or 2 µs; the mean velocity at 5 ms is then
+0.682 and 0.686 m/s.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| energy at 1 ms, after the shocks of the left foot (J/m) | 9742.14 | — | 9742.14 (-5.21e-12 %) | 11847.2 | +21.6 % |
+| energy at 5 ms, after the shocks of both feet (J/m) | 9742.14 | — | 9359.75 (-3.93 %) | 48383.6 | +397 % |
+| largest crossing of the floor by a foot, over all the steps (m) | 0 | — | — | 3.38813e-21 | Δ = 3.4e-21 |
+| force of the floor on the left foot at 0.02 ms, the first step in contact (N/m) | — | — | 2.52023e+08 | 2.52023e+08 |  |
+| mean vertical velocity of the body at 1 ms (m/s) | — | — | -0.187592 | -0.113325 |  |
+| mean vertical velocity of the body at 5 ms (m/s) | — | — | 0.699306 | 1.01807 |  |
+| u_y at P1 at 5 ms (m) | — | — | 0.00422291 | 0.00530352 |  |
+
+Acceptance: the `.dgibi` file has no criterion that applies to another code: it checks that two procedures of Cast3M, `DYNAMIC` and `PASAPAS`, end on the same displacements to 1e-5. The energy is checked here instead, within 0.1 %, at 1 ms, where Cast3M keeps it to rounding. The crossing of the floor must stay below 1e-12 m, above rounding.
+
+pyrucast OUTSIDE tolerance: energy_1: 11847.202020453668 vs 9742.1415, beyond 0.001
+
+#### pyrucast figures
+
+![energy](12_dynamics/dynacontact/energy.svg)
+
+![mesh](12_dynamics/dynacontact/mesh.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""dynacontact — elastic body thrown on two rigid supports.
+
+Problem: a steel body on two feet falls at 1 m/s towards a rigid floor, without gravity.
+The left foot, 0.015 mm above the floor, touches it first; the right one, 2 mm above,
+touches it later. The floor pushes the feet back but does not hold them.
+Reference: the mechanical energy, kinetic and elastic, which the rigid supports leave
+equal to the kinetic energy given at the start.
+
+Mesh: the one Cast3M draws, copied node by node — 14 QUA4 and 2 TRI3, 30 nodes.
+
+Running::
+
+    python validation/12_dynamics/dynacontact/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+E, NU, RHO = 2e11, 0.3, 7800.0
+SPEED = 1.0  # downwards
+GAP_LEFT, GAP_RIGHT = 1.5e-5, 2e-3  # height of each foot above the floor
+STEP, STEPS = 1e-5, 500
+# The sides of the body, counterclockwise: first corner and number of elements.
+SIDES = [
+    ((0.0, GAP_LEFT), 2),
+    ((1.0, GAP_LEFT), 2),
+    ((1.0, 1.0), 6),
+    ((4.0, 1.0), 2),
+    ((4.0, GAP_RIGHT), 2),
+    ((5.0, GAP_RIGHT), 2),
+    ((5.0, 1.1), 10),
+    ((0.0, 1.1), 2),
+]
+# The two nodes inside, one in each leg; they come after the 28 of the sides.
+INSIDE = [(5.0 / 9.0, 0.594451111111111), (4.5, 0.53225)]
+LEFT_FOOT, RIGHT_FOOT = (0, 1, 2), (12, 13, 14)
+LEFT_LEG = [(27, 0, 1, 28), (28, 1, 2, 3), (28, 4, 24, 25), (26, 27, 28, 25)]
+RIGHT_LEG = [(11, 12, 13, 29), (29, 13, 14, 15), (29, 15, 16, 17), (10, 11, 29, 17)]
+BEAM = [(23 - i, 24 - i, 4 + i, 5 + i) for i in range(6)]
+TRIANGLES = [(28, 3, 4), (10, 17, 18)]
+WORK = [("u_x", "f_x"), ("u_y", "f_y")]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    points = []
+    for i, ((x, y), n) in enumerate(SIDES):
+        x_next, y_next = SIDES[(i + 1) % len(SIDES)][0]
+        for k in range(n):
+            points.append((x + (x_next - x) * k / n, y + (y_next - y) * k / n))
+    nodes = [coords.add_node([x, y]) for x, y in points + INSIDE]
+    quadrangles = pc.Mesh(coords, "QUA4")
+    for cell in LEFT_LEG + RIGHT_LEG + BEAM:
+        quadrangles.unit().add_cell([nodes[i] for i in cell])
+    triangles = pc.Mesh(coords, "TRI3")
+    for cell in TRIANGLES:
+        triangles.unit().add_cell([nodes[i] for i in cell])
+    body = quadrangles | triangles
+    left_foot = pc.mesh.poi1_from_nodes([nodes[i] for i in LEFT_FOOT])
+    right_foot = pc.mesh.poi1_from_nodes([nodes[i] for i in RIGHT_FOOT])
+
+    solid = pc.model.elasticity(pc.FiniteElementSpace(body), "plane_strain")
+    left_support = pc.model.dirichlet(left_foot, solid, "u_y", sense=">=")
+    right_support = pc.model.dirichlet(right_foot, solid, "u_y", sense=">=")
+    model = solid | left_support | right_support
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("rho", RHO)]
+    )
+    floor = left_support.constraint_rhs(
+        [(nodes[i], -GAP_LEFT) for i in LEFT_FOOT]
+    ) | right_support.constraint_rhs([(nodes[i], -GAP_RIGHT) for i in RIGHT_FOOT])
+    data = {
+        "model": model,
+        "times": [k * STEP for k in range(STEPS + 1)],
+        "materials": materials,
+        "loads": floor,
+        "dynamics": True,
+        "initial": {
+            "velocity": pc.NodeField(body.to_poi1(), [("u_x", 0.0), ("u_y", -SPEED)])
+        },
+    }
+    pc.stepping.step_by_step(data)
+
+    stiffness = pc.matrix.stiffness(solid, materials)
+    mass = pc.matrix.mass(solid, materials)
+    energy, momentum, crossing = [], [], []
+    for record in data["results"]:
+        u, v = record["displacement"], record["velocity"]
+        kinetic = 0.5 * pc.measure.xty(v, mass * v, WORK)
+        elastic = 0.5 * pc.measure.xty(u, stiffness * u, WORK)
+        energy.append(kinetic + elastic)
+        momentum.append((mass * v).sum("f_y"))
+        crossing.append(-GAP_LEFT - u.restrict(left_foot).min("u_y"))
+        crossing.append(-GAP_RIGHT - u.restrict(right_foot).min("u_y"))
+    body_mass = -momentum[0] / SPEED
+    after_left = round(1e-3 / STEP)  # t = 1 ms: the left foot has left the floor
+    first_contact = data["results"][2]  # t = 0.02 ms
+    last = data["results"][-1]
+
+    if out:
+        body.plot(
+            view=(0.0, 90.0, 1.0),  # facing the plane of the body
+            title="dynacontact — the body, its left foot 0.015 mm above the floor, "
+            "its right foot 2 mm above",
+            save=os.path.join(out, "mesh.svg"),
+        )
+        times = [1e3 * record["time"] for record in data["results"]]
+        computed = pc.SubEvolution(list(zip(times, energy, strict=True)))
+        exact = pc.SubEvolution([(time, energy[0]) for time in times])
+        (computed | exact).plot(
+            x_label="t (ms)",
+            title="dynacontact — energy of the body (J/m): computed (zone 0), exact (zone 1)",
+            save=os.path.join(out, "energy.svg"),
+        )
+    return {
+        "energy_1": energy[after_left],
+        "energy_5": energy[-1],
+        "crossing": max(crossing),
+        "force_first": first_contact["reactions"].restrict(left_foot).sum("f_y"),
+        "v_mean_1": momentum[after_left] / body_mass,
+        "v_mean_5": momentum[-1] / body_mass,
+        "uy_P1": last["displacement"].value(nodes[0], "u_y"),
+    }
 
 
 if __name__ == "__main__":

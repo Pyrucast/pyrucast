@@ -49,6 +49,8 @@ EXPECTED_FAILURES = {
     "axes turn in shear: the stress is 20 % too low at a shear of 2 and falls beyond 2.8",
     "chaboche3": "the Chaboche laws keep the stresses X and R when the temperature "
     "changes, instead of computing them again: 16 % off, and smaller steps do not help",
+    "dynacontact": "the time scheme does not correct the velocities after a shock on a "
+    "unilateral support: the energy grows, and smaller steps do not help",
 }
 
 
