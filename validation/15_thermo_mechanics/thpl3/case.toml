@@ -1,0 +1,131 @@
+name = "thpl3"
+calculation_type = "THERMOPLASTICITY, 2D AXISYMMETRIC"
+castem_element = "QUA8"
+source = "Test SSNA04/90 of the Commission V.P.C.S., thermoplasticity: mean of the computations by Framasoft and by the CETIM."
+dgibi = "thpl3.dgibi"
+pyrucast = "`Coords.axisymmetric`, `model.plasticity_perfect(fes, \"axisymmetric\")`, temperature given by `variables` in `stepping.step_by_step`, QUA8"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, each relative gap ≤ 5 %."
+
+topic = """
+A thick hollow cylinder, free of load, cannot stretch along its axis. Its outer face
+is heated up to 200 °C while its inner face stays at 0 °C. Two zones yield, one from
+each face.
+"""
+
+goal = """
+Find the radial displacements of the two faces, and the stresses at the two faces and
+inside the wall, when the outer face is at 200 °C.
+"""
+
+model = """
+Axisymmetric, a slice 0.1 mm high: inner radius 1 mm (point A), outer radius 2 mm
+(point B), and a point M inside the wall, at r = 1.497 mm. 10 QUA8 through the wall
+(7 from A to M, 3 from M to B, of growing size), 1 over the height.
+
+| Data | Value |
+|---|---|
+| E | 200e3 MPa |
+| ν | 0.3 |
+| α | 12e-6 /°C |
+| σ_y (perfect plasticity) | 300 MPa |
+| reference temperature | 0 °C |
+
+- Temperature: T(r) = T_out·ln(r)/ln(2), r in mm.
+- Boundary conditions: u_z = 0 on the two faces z = 0 and z = 0.1 mm.
+- 10 steps: T_out = 20, 40, 60, 80, 100, 120, 130, 140, 180 and 200 °C.
+- σ_rr is the radial stress, σ_θθ the hoop stress and σ_zz the axial stress,
+  averaged at the nodes.
+"""
+
+notes = """
+The references are themselves the mean of two computations. The same problem was solved
+again for this case, by a separate one-dimensional computation along the radius, with
+400 elements and 1600 steps. pyrucast tends to the same values with a finer mesh and
+shorter steps:
+
+| Quantity | Reference | Separate computation | pyrucast, 80 elements, 400 steps |
+|---|---|---|---|
+| u_r at A (µm) | 1.808 | 1.8114 | 1.8113 |
+| u_r at B (µm) | 3.859 | 3.8607 | 3.8607 |
+| σ_θθ at A (MPa) | 340.8 | 340.34 | 340.35 |
+| σ_θθ at B (MPa) | -191 | -191.98 | -191.91 |
+| σ_θθ at M (MPa) | -51.52 | -49.70 | -49.71 |
+| σ_zz at A (MPa) | 114.2 | 114.24 | 114.22 |
+| σ_zz at B (MPa) | -345.9 | -345.71 | -345.68 |
+| σ_zz at M (MPa) | -285.1 | -280.36 | -280.35 |
+| σ_rr at M (MPa) | 47.09 | 46.51 | 46.53 |
+
+The references at M are thus 1.2 to 3.7 % off, inside the criterion of 5 %. M is close to
+the edge of the outer plastic zone (r = 1.518 mm), where σ_θθ and σ_zz change by about
+600 MPa per mm.
+
+The file also prints σ_rr at A and B, as not significant: the exact value is zero.
+
+The file gives the time 8 to two temperature fields, and none to the time 7. The
+temperatures used here are those Cast3M then applies: T_out = 130 °C at t = 7 and 140 °C
+at t = 8, instead of 140 and 160 °C. This changes the results by less than 0.5 %.
+"""
+
+[[quantity]]
+key = "ur_A"
+label = "u_r at A"
+unit = "µm"
+reference = 1.808
+castem_probe = "1.E3 * URA"
+
+[[quantity]]
+key = "ur_B"
+label = "u_r at B"
+unit = "µm"
+reference = 3.859
+castem_probe = "1.E3 * URB"
+
+[[quantity]]
+key = "stt_A"
+label = "σ_θθ at A"
+unit = "MPa"
+reference = 340.8
+castem_probe = "SMTTA"
+
+[[quantity]]
+key = "stt_B"
+label = "σ_θθ at B"
+unit = "MPa"
+reference = -191.0
+castem_probe = "SMTTB"
+
+[[quantity]]
+key = "stt_M"
+label = "σ_θθ at M"
+unit = "MPa"
+reference = -51.52
+castem_probe = "SMTTM"
+
+[[quantity]]
+key = "szz_A"
+label = "σ_zz at A"
+unit = "MPa"
+reference = 114.2
+castem_probe = "SMZZA"
+
+[[quantity]]
+key = "szz_B"
+label = "σ_zz at B"
+unit = "MPa"
+reference = -345.9
+castem_probe = "SMZZB"
+
+[[quantity]]
+key = "szz_M"
+label = "σ_zz at M"
+unit = "MPa"
+reference = -285.1
+castem_probe = "SMZZM"
+
+[[quantity]]
+key = "srr_M"
+label = "σ_rr at M"
+unit = "MPa"
+reference = 47.09
+castem_probe = "SMRRM"

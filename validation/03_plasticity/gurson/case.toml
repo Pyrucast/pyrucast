@@ -1,0 +1,158 @@
+name = "gurson"
+calculation_type = "MECHANICS PLASTICITY 3D"
+castem_element = "CUB8"
+source = "exact solution; the `.dgibi` file cites the report DMT/94-108."
+dgibi = "gurson.dgibi"
+pyrucast = "`model.gurson(fes, \"full_3d\")`, HEX8, `stepping.step_by_step`"
+tolerance = 0.01
+tolerance_note = "on the two gaps, criterion of the `.dgibi` file, 1e-6. The file does not check the porosity and the stress themselves: 1 % is chosen for them, since the exact solution of the law is known."
+
+topic = """
+A brick of porous metal is stretched by the same amount in the three directions. The material
+follows Gurson's law: the voids grow with the plastic strain and lower the stress the metal
+can carry.
+"""
+
+goal = """
+Check that the stress stays on the yield surface while the voids grow, and find the porosity
+and the mean stress.
+"""
+
+model = """
+Brick 1 × 1 × 0.5, one CUB8.
+
+| Data | Value |
+|---|---|
+| K, bulk modulus | 139.7e9 Pa |
+| G, shear modulus | 46.6e9 Pa |
+| SIGY, yield stress of the metal without voids | 2.6e8 Pa |
+| SBAR, yield stress in the pressure term | 3e8 Pa |
+| f₀, initial porosity | 3e-4 |
+
+- Imposed displacements: u_x = u_y = 0 and u_z = 0 on the faces x = 0, y = 0 and z = 0;
+  u_x = t, u_y = t and u_z = 0.5 t on the opposite faces. The strain is t in the three
+  directions, so tr ε = 3 t.
+- t = 1, 2, …, 10, in small displacements.
+
+Gurson's law, with q the von Mises stress, σ_m the mean stress and f the porosity:
+
+- yield surface: (q / SIGY)² + 2 f cosh(1.5 σ_m / SBAR) − 1 − f² = 0;
+- growth of the voids: df = (1 − f) d(tr ε_p), where ε_p is the plastic strain;
+- elasticity: σ_m = K tr(ε − ε_p).
+
+Here the stress is the same in all directions: q = 0, and the surface becomes
+1.5 σ_m / SBAR = −ln f. The growth gives 1 − f = (1 − f₀) exp(−tr ε_p). The exact porosity
+is therefore the solution of 1 − f = (1 − f₀) exp(−3 t + σ_m / K). The metal yields at
+σ_m = 1622 MPa, for tr ε = 0.0116; the stress then falls as the voids grow.
+
+The file checks two gaps at each instant, P = −σ_m being the pressure: 1.5 P / SBAR − ln f with
+the computed stress, then the same with the pressure found again from the elastic change of
+volume.
+"""
+
+notes = """
+**The two codes do not solve the same equations**, and the strains of the file are huge (100 %
+per step), so their porosities and stresses differ. The reference is the exact solution of the
+law above, the one pyrucast solves. Cast3M follows the density ρ of the material, with
+ρ₀ / ρ = 1 + tr ε, and writes the elasticity as
+σ_m = (1 − f) K [(1 − f)(1 + tr ε) / (1 − f₀) − 1]. Apart from the elastic part, this gives
+1 − f = (1 − f₀) / (1 + tr ε) instead of (1 − f₀) exp(−tr ε): at t = 1, 0.25 instead of 0.05.
+Both are right to first order for a small tr ε. Three checks:
+
+- Cast3M's values are the exact solution of its own equations, to ten digits (t = 1 and 2).
+- With displacements 1000 then 100 times smaller, the codes come together: at tr ε = 0.03,
+  pyrucast gives 740.2 MPa and Cast3M 745.0 MPa; at tr ε = 0.3, 270.9 and 294.9 MPa.
+- With `strain_measure="hencky"` and a stretch chosen so that the volume of the brick is really
+  1 + 3 t, pyrucast gives f = 0.7502 and 57.48 MPa at t = 1, Cast3M 0.7497 and 57.63 MPa.
+
+Cast3M's surface has a hardening, SIGY + H p instead of SIGY, with H = 2.5e8 Pa and p the
+cumulated plastic strain of the metal. `model.gurson` has none. It plays no part here: q = 0
+and Cast3M's p stays at zero.
+
+Material of pyrucast: `q_1` = `q_3` = 1, `q_2` = SIGY / SBAR to have SBAR in the pressure term,
+`f_c` = `f_f` = 1 to remove the coalescence of the voids, which Cast3M's law does not have.
+
+**Steps.** Cast3M computes each of the ten steps in one go. pyrucast stops with an error on
+them: its return to the yield surface is limited to 100 iterations, and each one lowers
+1.5 σ_m / SBAR by at most 1. A step of tr ε = 0.125 passes, one of 0.130 does not. The first
+step of the file is cut here into 1000 and the others into 50.
+
+**Remaining gaps of pyrucast.** Its porosity is slightly too high, and its stress too low by
+0.13 % at t = 1 and 0.34 % at t = 2: each iteration of the return multiplies 1 − f by 1 − Δ
+instead of exp(−Δ), where Δ is the plastic change of volume of the iteration. With 3000 steps
+per unit of time, the gaps on the stress become 0.07 % and 0.12 %. At t = 10 the metal is
+almost all void, and the exact stress is 2e-5 Pa. pyrucast keeps 146 Pa, because the return
+stops as soon as the yield function is below 1e-12: this is the gap of 7e-7.
+
+The figure shows Cast3M's law by its exact curve, from the moment the voids grow.
+"""
+
+[[quantity]]
+key = "gap_1"
+label = "1.5 P / SBAR − ln f, computed stress, t = 1"
+reference = 0.0
+abs_tolerance = 1e-6
+castem_probe = "conv1"
+castem_anchor = '\s*i = i \+ 1 ;\s*'
+castem_pass = 1
+
+[[quantity]]
+key = "gap_elastic_1"
+label = "1.5 P / SBAR − ln f, stress from the elastic change of volume, t = 1"
+reference = 0.0
+abs_tolerance = 1e-6
+castem_probe = "conv2"
+castem_anchor = '\s*i = i \+ 1 ;\s*'
+castem_pass = 1
+
+[[quantity]]
+key = "gap_10"
+label = "1.5 P / SBAR − ln f, computed stress, t = 10"
+reference = 0.0
+abs_tolerance = 1e-6
+castem_probe = "conv1"
+castem_anchor = '\s*i = i \+ 1 ;\s*'
+castem_pass = 10
+
+[[quantity]]
+key = "gap_elastic_10"
+label = "1.5 P / SBAR − ln f, stress from the elastic change of volume, t = 10"
+reference = 0.0
+abs_tolerance = 1e-6
+castem_probe = "conv2"
+castem_anchor = '\s*i = i \+ 1 ;\s*'
+castem_pass = 10
+
+[[quantity]]
+key = "porosity_1"
+label = "porosity f, t = 1"
+reference = 0.950224229494768
+castem_probe = "phi"
+castem_anchor = '\s*i = i \+ 1 ;\s*'
+castem_pass = 1
+
+[[quantity]]
+key = "sigma_m_1"
+label = "mean stress σ_m, t = 1"
+unit = "MPa"
+reference = 10.211458238274293
+castem_probe = "(0. - p) / 1.E6"
+castem_anchor = '\s*i = i \+ 1 ;\s*'
+castem_pass = 1
+
+[[quantity]]
+key = "porosity_2"
+label = "porosity f, t = 2"
+reference = 0.9975219826470111
+castem_probe = "phi"
+castem_anchor = '\s*i = i \+ 1 ;\s*'
+castem_pass = 2
+
+[[quantity]]
+key = "sigma_m_2"
+label = "mean stress σ_m, t = 2"
+unit = "MPa"
+reference = 0.4962185439162868
+castem_probe = "(0. - p) / 1.E6"
+castem_anchor = '\s*i = i \+ 1 ;\s*'
+castem_pass = 2

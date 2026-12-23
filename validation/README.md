@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-137 cases: 75 computed by pyrucast, 62 not computable yet, 0 pending.
+140 cases: 78 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -95,6 +95,7 @@ python validation/make_document.py    # this document
 | Plasticity | [grot1](#grot1) | run, OUTSIDE tolerance | 13.2 %; Δ = 3e-11 | 1.3e-01 |
 | Plasticity | [gdep5](#gdep5) | run, within tolerance | 0.133 %; Δ = 0.0014 | 5.5e-03 |
 | Plasticity | [plas_incomp](#plas_incomp) | run, within tolerance | 0.00158 %; Δ = 6.9e-08 | 3.3e-02 |
+| Plasticity | [gurson](#gurson) | run, within tolerance | 0.34 %; Δ = 7.3e-07 | 9.8e-01 |
 | Behaviour laws | [norton_cis1](#norton_cis1) | gap | missing: Norton creep with a time-hardening exponent (Cast3M AF3) | |
 | Behaviour laws | [chaboche2](#chaboche2) | run, OUTSIDE tolerance | 1.07 % | 1.1e-02 |
 | Behaviour laws | [ohno2](#ohno2) | gap | missing: Ohno viscoplastic law | |
@@ -106,6 +107,7 @@ python validation/make_document.py    # this document
 | Damage elastoplastic models | [endoaxi2](#endoaxi2) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
 | Damage elastoplastic models | [endoaxi3](#endoaxi3) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
 | Damage elastoplastic models | [ddi](#ddi) | gap | missing: two-inelastic-strain damage law (DDI) | |
+| Damage elastoplastic models | [mazars](#mazars) | run, within tolerance | 5.48e-13 %; Δ = 1.1e-15 | 7.2e-16 |
 | Fracture mechanics | [rupt1](#rupt1) | gap | missing: stress intensity factors (G-theta) | |
 | Fracture mechanics | [rupt2](#rupt2) | gap | missing: stress intensity factors (G-theta) | |
 | Fracture mechanics | [rupt3](#rupt3) | gap | missing: stress intensity factors (G-theta) | |
@@ -174,6 +176,7 @@ python validation/make_document.py    # this document
 | Thermo-mechanics | [thme1](#thme1) | run, within tolerance | 1.79 % | 2.5e-15 |
 | Thermo-mechanics | [thpl1](#thpl1) | gap | missing: rate-independent kinematic hardening | |
 | Thermo-mechanics | [thpl4](#thpl4) | run, within tolerance | 2.84 % | 2.3e-05 |
+| Thermo-mechanics | [thpl3](#thpl3) | run, within tolerance | 2.28 % | 4.1e-06 |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
 | Magneto-static | [Ac3d93](#ac3d93) | gap | missing: magnetostatics | |
 
@@ -238,6 +241,9 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 10 % of elastic stretch the forces differ by 13 to 16 % | [grot1](#grot1) | 1 |
 | Logarithmic strain in a bar: `truss` in large displacements only has the Green–Lagrange strain, Cast3M's bar follows the logarithmic one | [snap](#snap) | 1 |
 | Recording the steps of `automatic` control: `data["results"]` only keeps the instants of `save_times`, which these steps do not fall on, so the path is collected by the hook `after_step` | [snap](#snap) | 1 |
+| `mazars`: D decreases when tension is followed by compression; Cast3M keeps its largest value | [mazars](#mazars) | 1 |
+| `mazars`: no reduction of the equivalent strain in biaxial and triaxial compression (Cast3M's factor γ), so more damage than Cast3M there | [mazars](#mazars) | 1 |
+| `mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use) | [mazars](#mazars) | 1 |
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
 | an ellipse, or the projection of a line onto a plane (Cast3M `PROJ`) | [elas8](#elas8) | 1 |
 | an integration rule of its own for the mass, richer in axisymmetry (issue #28) | [vibr2](#vibr2) | 1 |
@@ -7902,6 +7908,256 @@ if __name__ == "__main__":
 
 </details>
 
+### gurson
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | gurson |
+| Calculation type | MECHANICS PLASTICITY 3D |
+| Finite element type (Cast3M) | CUB8 |
+| pyrucast model | `model.gurson(fes, "full_3d")`, HEX8, `stepping.step_by_step` |
+| Reference | exact solution; the `.dgibi` file cites the report DMT/94-108. |
+| Cast3M 2026 `.dgibi` file | `dgibi/gurson.dgibi` |
+| Folder | [`03_plasticity/gurson/`](03_plasticity/gurson/) |
+
+**Topic.** A brick of porous metal is stretched by the same amount in the three directions. The material
+follows Gurson's law: the voids grow with the plastic strain and lower the stress the metal
+can carry.
+
+**Goal.** Check that the stress stays on the yield surface while the voids grow, and find the porosity
+and the mean stress.
+
+**Model description.**
+
+Brick 1 × 1 × 0.5, one CUB8.
+
+| Data | Value |
+|---|---|
+| K, bulk modulus | 139.7e9 Pa |
+| G, shear modulus | 46.6e9 Pa |
+| SIGY, yield stress of the metal without voids | 2.6e8 Pa |
+| SBAR, yield stress in the pressure term | 3e8 Pa |
+| f₀, initial porosity | 3e-4 |
+
+- Imposed displacements: u_x = u_y = 0 and u_z = 0 on the faces x = 0, y = 0 and z = 0;
+  u_x = t, u_y = t and u_z = 0.5 t on the opposite faces. The strain is t in the three
+  directions, so tr ε = 3 t.
+- t = 1, 2, …, 10, in small displacements.
+
+Gurson's law, with q the von Mises stress, σ_m the mean stress and f the porosity:
+
+- yield surface: (q / SIGY)² + 2 f cosh(1.5 σ_m / SBAR) − 1 − f² = 0;
+- growth of the voids: df = (1 − f) d(tr ε_p), where ε_p is the plastic strain;
+- elasticity: σ_m = K tr(ε − ε_p).
+
+Here the stress is the same in all directions: q = 0, and the surface becomes
+1.5 σ_m / SBAR = −ln f. The growth gives 1 − f = (1 − f₀) exp(−tr ε_p). The exact porosity
+is therefore the solution of 1 − f = (1 − f₀) exp(−3 t + σ_m / K). The metal yields at
+σ_m = 1622 MPa, for tr ε = 0.0116; the stress then falls as the voids grow.
+
+The file checks two gaps at each instant, P = −σ_m being the pressure: 1.5 P / SBAR − ln f with
+the computed stress, then the same with the pressure found again from the elastic change of
+volume.
+
+**Notes.** **The two codes do not solve the same equations**, and the strains of the file are huge (100 %
+per step), so their porosities and stresses differ. The reference is the exact solution of the
+law above, the one pyrucast solves. Cast3M follows the density ρ of the material, with
+ρ₀ / ρ = 1 + tr ε, and writes the elasticity as
+σ_m = (1 − f) K [(1 − f)(1 + tr ε) / (1 − f₀) − 1]. Apart from the elastic part, this gives
+1 − f = (1 − f₀) / (1 + tr ε) instead of (1 − f₀) exp(−tr ε): at t = 1, 0.25 instead of 0.05.
+Both are right to first order for a small tr ε. Three checks:
+
+- Cast3M's values are the exact solution of its own equations, to ten digits (t = 1 and 2).
+- With displacements 1000 then 100 times smaller, the codes come together: at tr ε = 0.03,
+  pyrucast gives 740.2 MPa and Cast3M 745.0 MPa; at tr ε = 0.3, 270.9 and 294.9 MPa.
+- With `strain_measure="hencky"` and a stretch chosen so that the volume of the brick is really
+  1 + 3 t, pyrucast gives f = 0.7502 and 57.48 MPa at t = 1, Cast3M 0.7497 and 57.63 MPa.
+
+Cast3M's surface has a hardening, SIGY + H p instead of SIGY, with H = 2.5e8 Pa and p the
+cumulated plastic strain of the metal. `model.gurson` has none. It plays no part here: q = 0
+and Cast3M's p stays at zero.
+
+Material of pyrucast: `q_1` = `q_3` = 1, `q_2` = SIGY / SBAR to have SBAR in the pressure term,
+`f_c` = `f_f` = 1 to remove the coalescence of the voids, which Cast3M's law does not have.
+
+**Steps.** Cast3M computes each of the ten steps in one go. pyrucast stops with an error on
+them: its return to the yield surface is limited to 100 iterations, and each one lowers
+1.5 σ_m / SBAR by at most 1. A step of tr ε = 0.125 passes, one of 0.130 does not. The first
+step of the file is cut here into 1000 and the others into 50.
+
+**Remaining gaps of pyrucast.** Its porosity is slightly too high, and its stress too low by
+0.13 % at t = 1 and 0.34 % at t = 2: each iteration of the return multiplies 1 − f by 1 − Δ
+instead of exp(−Δ), where Δ is the plastic change of volume of the iteration. With 3000 steps
+per unit of time, the gaps on the stress become 0.07 % and 0.12 %. At t = 10 the metal is
+almost all void, and the exact stress is 2e-5 Pa. pyrucast keeps 146 Pa, because the return
+stops as soon as the yield function is below 1e-12: this is the gap of 7e-7.
+
+The figure shows Cast3M's law by its exact curve, from the moment the voids grow.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| 1.5 P / SBAR − ln f, computed stress, t = 1 | 0 | — | 3.814e-12 (Δ = 3.8e-12) | -1.05953e-12 | Δ = -1.1e-12 |
+| 1.5 P / SBAR − ln f, stress from the elastic change of volume, t = 1 | 0 | — | 3.81395e-12 (Δ = 3.8e-12) | -1.62882e-12 | Δ = -1.6e-12 |
+| 1.5 P / SBAR − ln f, computed stress, t = 10 | 0 | — | 1.05552e-10 (Δ = 1.1e-10) | -7.30321e-07 | Δ = -7.3e-07 |
+| 1.5 P / SBAR − ln f, stress from the elastic change of volume, t = 10 | 0 | — | 1.05547e-10 (Δ = 1.1e-10) | -7.30326e-07 | Δ = -7.3e-07 |
+| porosity f, t = 1 | 0.950224 | — | 0.749663 (-21.1 %) | 0.950289 | +0.00685 % |
+| mean stress σ_m, t = 1 (MPa) | 10.2115 | — | 57.6263 (+464 %) | 10.1978 | -0.134 % |
+| porosity f, t = 2 | 0.997522 | — | 0.856965 (-14.1 %) | 0.99753 | +0.000843 % |
+| mean stress σ_m, t = 2 (MPa) | 0.496219 | — | 30.8716 (+6.12e+03 %) | 0.494532 | -0.34 % |
+
+Acceptance: on the two gaps, criterion of the `.dgibi` file, 1e-6. The file does not check the porosity and the stress themselves: 1 % is chosen for them, since the exact solution of the law is known.
+
+pyrucast: the 8 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![curves](03_plasticity/gurson/curves.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""gurson — uniform dilation of a cube of porous metal, Gurson's law.
+
+Problem: a brick 1 × 1 × 0.5 of porous metal (porosity 3e-4) is stretched by the
+same strain t in the three directions, up to t = 10, in small displacements. The
+stress is the same in all directions, so the yield surface gives the mean stress
+from the porosity alone: 1.5 σ_m / SBAR = −ln f.
+Reference: the exact solution of the law. The porosity grows with the plastic change
+of volume θ_p, 1 − f = (1 − f_0) exp(−θ_p), and the total change of volume is
+3 t = θ_p + σ_m / K.
+
+Mesh: the `.dgibi` file's — one HEX8. Each of its ten steps is cut into smaller ones.
+
+Running::
+
+    python validation/03_plasticity/gurson/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+K = 139.7e9  # bulk modulus
+G = 46.6e9  # shear modulus
+SIGY = 2.6e8  # yield stress of the material without voids
+SBAR = 3.0e8  # yield stress in the pressure term of the surface
+F_0 = 3.0e-4  # initial porosity
+SIZES = {"x": 1.0, "y": 1.0, "z": 0.5}
+
+E = 9.0 * K * G / (3.0 * K + G)
+NU = (3.0 * K - 2.0 * G) / (6.0 * K + 2.0 * G)
+
+# The file's instants are 1, 2, …, 10. The first step holds the elastic part, the peak
+# and most of the fall of the stress: it is cut finer than the others.
+FIRST, OTHERS = 1000, 50
+TIMES = [i / FIRST for i in range(FIRST)]
+TIMES += [1.0 + i / OTHERS for i in range(9 * OTHERS + 1)]
+CHECKED = {1: FIRST, 2: FIRST + OTHERS, 10: FIRST + 9 * OTHERS}
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    a = coords.add_node([0.0, 0.0, 0.0])
+    b = coords.add_node([0.0, SIZES["y"], 0.0])
+    face = pc.mesh.extrude(pc.mesh.line(a, b, 1), [0.0, 0.0, SIZES["z"]], 1)
+    cube = pc.mesh.extrude(face, [SIZES["x"], 0.0, 0.0], 1)
+
+    law = pc.model.gurson(pc.FiniteElementSpace(cube), "full_3d")
+    normals = {"x": [1.0, 0.0, 0.0], "y": [0.0, 1.0, 0.0], "z": [0.0, 0.0, 1.0]}
+    model = law
+    pulls = []
+    for axis, normal in normals.items():
+        size = SIZES[axis]
+        held = pc.mesh.points_on_plane(cube, [0.0, 0.0, 0.0], normal)
+        pulled = pc.mesh.points_on_plane(cube, [size * n for n in normal], normal)
+        pull = pc.model.dirichlet(pulled, law, f"u_{axis}")
+        model = model | pc.model.dirichlet(held, law, f"u_{axis}") | pull
+        pulls.append(pc.NodeField(pull.multiplier_mesh(), ["imposed"]) + size)
+    unit = pulls[0] | pulls[1] | pulls[2]
+
+    # `q_2` puts SBAR in the pressure term, where the law has `sigma_y`; the critical
+    # and failure porosities at 1 remove the coalescence of the voids.
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("E", E),
+            ("nu", NU),
+            ("sigma_y", SIGY),
+            ("q_1", 1.0),
+            ("q_2", SIGY / SBAR),
+            ("q_3", 1.0),
+            ("f_0", F_0),
+            ("f_c", 1.0),
+            ("f_f", 1.0),
+        ],
+    )
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": pc.Evolution(
+            [(0.0, unit * 0.0), (10.0, unit * 10.0)], abscissa_type="t"
+        ),
+    }
+    pc.stepping.step_by_step(data)
+
+    states = [record["behaviour"][0] for record in data["results"]]
+    stresses = [
+        sum(state.value(0, 0, f"sigma_{ii}") for ii in ("xx", "yy", "zz")) / 3.0
+        for state in states
+    ]
+
+    values = {}
+    for t in (1, 10):
+        state = states[CHECKED[t]]
+        log_porosity = math.log(state.value(0, 0, "porosity"))
+        plastic = sum(state.value(0, 0, f"eps_p_{ii}") for ii in ("xx", "yy", "zz"))
+        elastic = K * (3.0 * t - plastic)
+        values[f"gap_{t}"] = -1.5 * stresses[CHECKED[t]] / SBAR - log_porosity
+        values[f"gap_elastic_{t}"] = -1.5 * elastic / SBAR - log_porosity
+    for t in (1, 2):
+        values[f"porosity_{t}"] = states[CHECKED[t]].value(0, 0, "porosity")
+        values[f"sigma_m_{t}"] = stresses[CHECKED[t]] * 1e-6
+
+    if out:
+        # The computed points, evenly spread along the logarithmic axis.
+        computed = []
+        for t, sigma in zip(TIMES[1:], stresses[1:], strict=True):
+            x = math.log10(3.0 * t)
+            if not computed or x > computed[-1][0] + 0.03:
+                computed.append((x, sigma * 1e-6))
+        # The exact curve of Cast3M's law once the voids grow, where 1 + 3 t is the
+        # volume: exp(θ_p) times a small elastic part.
+        castem = []
+        for i in range(110):
+            theta_p = 10.0 ** (-2.2 + 0.025 * i)
+            solid = (1.0 - F_0) * math.exp(-theta_p)
+            sigma = -SBAR / 1.5 * math.log1p(-solid)
+            volume = math.exp(theta_p) * (1.0 + sigma / (solid * K))
+            castem.append((math.log10(volume - 1.0), sigma * 1e-6))
+        curves = pc.SubEvolution(computed) | pc.SubEvolution(castem)
+        curves.plot(
+            x_label="log10 of the change of volume tr ε",
+            y_label="mean stress (MPa)",
+            title="gurson — pyrucast (zone 0) and exact curve of Cast3M's law (zone 1)",
+            save=os.path.join(out, "curves.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Behaviour laws
 
 ### norton_cis1
@@ -8568,6 +8824,222 @@ Axisymmetric test piece of QUA8 elements.
 | σ_zz at the last time (Pa) | 2.19491e+08 | — | 2.19496e+08 (+0.00212 %) | not available |  |
 
 Acceptance: criterion of the `.dgibi` file, every relative gap ≤ 0.1 %.
+
+### mazars
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | mazars |
+| Calculation type | DAMAGE MECHANICS - CONCRETE |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.mazars(fes, "plane_stress")`, QUA4, `stepping.step_by_step` |
+| Reference | Analytical solution, worked out in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/mazars.dgibi` |
+| Folder | [`05_damage/mazars/`](05_damage/mazars/) |
+
+**Topic.** A concrete test piece is pulled by an imposed displacement beyond its strength. The
+concrete follows the Mazars law: it cracks, which lowers its stiffness, and the stress
+falls while the piece is still being stretched.
+
+**Goal.** Find the stress and the damage D against the imposed strain. The law is
+
+- σ = (1 − D) C : ε, with C the stiffness of the sound material and D between 0 and 1;
+- D depends on the equivalent strain ε̃ = √(Σ⟨ε_I⟩₊²), which keeps only the principal
+  strains that are extensions, and starts once ε̃ exceeds the threshold ε_d0;
+- D = α_t D_t + α_c D_c, with D_t = 1 − ε_d0 (1 − A_t)/ε̃ − A_t exp(−B_t (ε̃ − ε_d0)),
+  and D_c alike with A_c and B_c; the weights α_t and α_c are the shares of tension and
+  compression.
+
+In simple tension along y, ε_xx = ε_zz = −ν ε_yy are contractions, so ε̃ = ε_yy, α_t = 1 and
+α_c = 0. Hence D = D_t(ε_yy) and σ_yy = (1 − D) E ε_yy. With A_t = 1 this is
+σ_yy = E ε_yy exp(−B_t (ε_yy − ε_d0)), whose maximum is E ε_d0 = 3.1 MPa, reached at
+the threshold because 1/B_t = ε_d0.
+
+**Model description.**
+
+Unit square, one QUA4, plane stress.
+
+| Data | Value |
+|---|---|
+| E | 31e9 Pa |
+| ν | 0.2 |
+| threshold ε_d0 (KTR0) | 1e-4 |
+| A_t, B_t (ATRA, BTRA) | 1, 10 000 |
+| A_c, B_c (ACOM, BCOM) | 1.2, 1500 |
+
+- Boundary conditions: u_y = 0 on the side y = 0, u_x = 0 at the corner (0, 0).
+- Load: u_y imposed on the side y = 1, equal to the time t; 17 steps, from t = 1e-4 to
+  5e-4 by 2.5e-5. The strain is uniform, so ε_yy = t.
+- The stress is the force on the pulled side, whose area is 1.
+
+**Notes.** The `.dgibi` file also gives Cast3M's exponent β = 1.06 (BETA), which raises α_t and α_c to
+the power β to correct the damage in shear. pyrucast's law has no β: it is the law with
+β = 1. This changes nothing here, where α_t = 1 and α_c = 0.
+
+The two laws also differ when all the principal stresses are compressions, two of them
+at least being nonzero: Cast3M then multiplies ε̃ by γ = √(Σσ_I²)/|Σσ_I|, which delays the
+damage, and pyrucast does not. They differ again when the load is reversed: Cast3M never lets
+D decrease, whereas pyrucast keeps the largest ε̃ and computes D again with the current weights
+α_t and α_c, so that D falls when tension is followed by compression. This test reaches
+neither state.
+
+The file takes the largest signed gap, without its absolute value: a stress too
+high at every step would pass. The gap compared here is the absolute value, for both
+codes.
+
+**Improvement points.**
+
+- `mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use)
+- `mazars`: no reduction of the equivalent strain in biaxial and triaxial compression (Cast3M's factor γ), so more damage than Cast3M there
+- `mazars`: D decreases when tension is followed by compression; Cast3M keeps its largest value
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap between the computed and the analytical stress over the 17 steps, relative | 0 | — | 5.53592e-15 (Δ = 5.5e-15) | 1.11022e-15 | Δ = 1.1e-15 |
+| σ_yy at ε_yy = 1e-4, the peak (MPa) ¹ | 3.1 | — | 3.1 (+2.87e-14 %) | 3.1 | -4.3e-14 % |
+| σ_yy at ε_yy = 2e-4 (MPa) ¹ | 2.28085 | — | 2.28085 (+0 %) | 2.28085 | +1.95e-14 % |
+| σ_yy at ε_yy = 3e-4 (MPa) ¹ | 1.25862 | — | 1.25862 (-1.59e-13 %) | 1.25862 | -8.82e-14 % |
+| σ_yy at ε_yy = 5e-4 (MPa) ¹ | 0.283892 | — | 0.283892 (+5.28e-13 %) | 0.283892 | +5.48e-13 % |
+| damage D at ε_yy = 1e-4, the threshold | 0 | — | 0 (Δ = 0) | 0 | Δ = 0 |
+| damage D at ε_yy = 2e-4 ¹ | 0.632121 | — | 0.632121 (-1.76e-14 %) | 0.632121 | -3.51e-14 % |
+| damage D at ε_yy = 3e-4 ¹ | 0.864665 | — | 0.864665 (+1.28e-14 %) | 0.864665 | +0 % |
+| damage D at ε_yy = 5e-4 ¹ | 0.981684 | — | 0.981684 (-1.13e-14 %) | 0.981684 | -1.13e-14 % |
+
+¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+
+Acceptance: criterion of the `.dgibi` file, relative gap on the stress < 1e-10 at every step; the same value is used here for the damage, which the file does not check.
+
+pyrucast: the 9 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![curves](05_damage/mazars/curves.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""mazars — a concrete test piece pulled beyond its strength, Mazars damage law.
+
+Problem: a unit square in plane stress (E = 31e9 Pa, ν = 0.2) is stretched along
+y by a displacement equal to the time t, from 0 to 5e-4; its sides are free. The
+strain is the same everywhere, so ε_yy = t and the only stress is σ_yy.
+Reference, analytical: in uniaxial tension the equivalent strain of the law is
+ε_yy itself, and beyond the threshold ε_d0
+
+    D = 1 − ε_d0 (1 − A_t) / ε − A_t exp(−B_t (ε − ε_d0)),   σ_yy = (1 − D) E ε.
+
+Mesh: the `.dgibi` file's — one QUA4.
+
+Running::
+
+    python validation/05_damage/mazars/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+E, NU = 31e9, 0.2
+EPS_D0 = 1e-4  # strain at which damage starts
+A_T, B_T = 1.0, 10000.0  # tension
+A_C, B_C = 1.2, 1500.0  # compression
+# The displacement imposed on the side y = 1 is the time.
+TIMES = [0.0, *(1e-4 + 25e-6 * i for i in range(17))]
+READ_AT = {1: 1, 5: 2, 9: 3, 17: 5}  # step -> imposed strain, in 1e-4
+
+
+def exact_damage(strain):
+    return (
+        1.0 - EPS_D0 * (1.0 - A_T) / strain - A_T * math.exp(-B_T * (strain - EPS_D0))
+    )
+
+
+def exact_stress(strain):
+    return (1.0 - exact_damage(strain)) * E * strain
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    p1 = coords.add_node([0.0, 0.0])
+    p2 = coords.add_node([1.0, 0.0])
+    bottom = pc.mesh.line(p1, p2, 1)
+    square = pc.mesh.extrude(bottom, [0.0, 1.0], 1)
+    top = pc.mesh.points_on_plane(square, [0.0, 1.0], [0.0, 1.0])
+
+    law = pc.model.mazars(pc.FiniteElementSpace(square), "plane_stress")
+    pull = pc.model.dirichlet(top, law, "u_y")
+    model = (
+        law
+        | pull
+        | pc.model.dirichlet(pc.mesh.to_poi1(bottom), law, "u_y")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([p1]), law, "u_x")
+    )
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("E", E),
+            ("nu", NU),
+            ("eps_d0", EPS_D0),
+            ("A_t", A_T),
+            ("B_t", B_T),
+            ("A_c", A_C),
+            ("B_c", B_C),
+        ],
+    )
+    unit = pc.NodeField(pull.multiplier_mesh(), ["imposed"]) + 1.0
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": pc.Evolution([(0.0, unit * 0.0), (1.0, unit)], abscissa_type="t"),
+    }
+    pc.stepping.step_by_step(data)
+
+    # The force on the pulled side, of area 1, is the mean stress.
+    values = {}
+    stresses = [0.0]
+    for i, record in enumerate(data["results"][1:], start=1):
+        reactions = record["reactions"]
+        stresses.append(
+            sum(reactions.value(top.node(0, k, 0), "f_y") for k in range(2))
+        )
+        if i in READ_AT:
+            values[f"syy_{READ_AT[i]}"] = stresses[i] * 1e-6
+            values[f"d_{READ_AT[i]}"] = record["behaviour"].max("damage")
+    values["err1"] = max(
+        abs(stress / exact_stress(strain) - 1.0)
+        for strain, stress in zip(TIMES[1:], stresses[1:], strict=True)
+    )
+
+    if out:
+        # The analytical curve is drawn halfway between the steps: both stay visible.
+        halfway = [EPS_D0, *(strain + 12.5e-6 for strain in TIMES[1:-1])]
+        exact = [exact_stress(strain) for strain in halfway]
+        curves = pc.Evolution.empty()
+        for xs, ys in ((halfway, exact), (TIMES, stresses)):
+            points = [(x * 1e4, y * 1e-6) for x, y in zip(xs, ys, strict=True)]
+            curves = curves | pc.SubEvolution(points)
+        curves.plot(
+            x_label="strain ε_yy (1e-4)",
+            y_label="stress σ_yy (MPa)",
+            title="mazars — analytical curve (zone 0) and computed curve (zone 1)",
+            save=os.path.join(out, "curves.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
 
 ## Fracture mechanics
 
@@ -15135,6 +15607,209 @@ def main(out: str | None = None) -> dict[str, float]:
         "r_196": r_196,
         "stt_r_196": stt_r_196,
         "r_265": r_265,
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### thpl3
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | thpl3 |
+| Calculation type | THERMOPLASTICITY, 2D AXISYMMETRIC |
+| Finite element type (Cast3M) | QUA8 |
+| pyrucast model | `Coords.axisymmetric`, `model.plasticity_perfect(fes, "axisymmetric")`, temperature given by `variables` in `stepping.step_by_step`, QUA8 |
+| Reference | Test SSNA04/90 of the Commission V.P.C.S., thermoplasticity: mean of the computations by Framasoft and by the CETIM. |
+| Cast3M 2026 `.dgibi` file | `dgibi/thpl3.dgibi` |
+| Folder | [`15_thermo_mechanics/thpl3/`](15_thermo_mechanics/thpl3/) |
+
+**Topic.** A thick hollow cylinder, free of load, cannot stretch along its axis. Its outer face
+is heated up to 200 °C while its inner face stays at 0 °C. Two zones yield, one from
+each face.
+
+**Goal.** Find the radial displacements of the two faces, and the stresses at the two faces and
+inside the wall, when the outer face is at 200 °C.
+
+**Model description.**
+
+Axisymmetric, a slice 0.1 mm high: inner radius 1 mm (point A), outer radius 2 mm
+(point B), and a point M inside the wall, at r = 1.497 mm. 10 QUA8 through the wall
+(7 from A to M, 3 from M to B, of growing size), 1 over the height.
+
+| Data | Value |
+|---|---|
+| E | 200e3 MPa |
+| ν | 0.3 |
+| α | 12e-6 /°C |
+| σ_y (perfect plasticity) | 300 MPa |
+| reference temperature | 0 °C |
+
+- Temperature: T(r) = T_out·ln(r)/ln(2), r in mm.
+- Boundary conditions: u_z = 0 on the two faces z = 0 and z = 0.1 mm.
+- 10 steps: T_out = 20, 40, 60, 80, 100, 120, 130, 140, 180 and 200 °C.
+- σ_rr is the radial stress, σ_θθ the hoop stress and σ_zz the axial stress,
+  averaged at the nodes.
+
+**Notes.** The references are themselves the mean of two computations. The same problem was solved
+again for this case, by a separate one-dimensional computation along the radius, with
+400 elements and 1600 steps. pyrucast tends to the same values with a finer mesh and
+shorter steps:
+
+| Quantity | Reference | Separate computation | pyrucast, 80 elements, 400 steps |
+|---|---|---|---|
+| u_r at A (µm) | 1.808 | 1.8114 | 1.8113 |
+| u_r at B (µm) | 3.859 | 3.8607 | 3.8607 |
+| σ_θθ at A (MPa) | 340.8 | 340.34 | 340.35 |
+| σ_θθ at B (MPa) | -191 | -191.98 | -191.91 |
+| σ_θθ at M (MPa) | -51.52 | -49.70 | -49.71 |
+| σ_zz at A (MPa) | 114.2 | 114.24 | 114.22 |
+| σ_zz at B (MPa) | -345.9 | -345.71 | -345.68 |
+| σ_zz at M (MPa) | -285.1 | -280.36 | -280.35 |
+| σ_rr at M (MPa) | 47.09 | 46.51 | 46.53 |
+
+The references at M are thus 1.2 to 3.7 % off, inside the criterion of 5 %. M is close to
+the edge of the outer plastic zone (r = 1.518 mm), where σ_θθ and σ_zz change by about
+600 MPa per mm.
+
+The file also prints σ_rr at A and B, as not significant: the exact value is zero.
+
+The file gives the time 8 to two temperature fields, and none to the time 7. The
+temperatures used here are those Cast3M then applies: T_out = 130 °C at t = 7 and 140 °C
+at t = 8, instead of 140 and 160 °C. This changes the results by less than 0.5 %.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| u_r at A (µm) | 1.808 | — | 1.80605 (-0.108 %) | 1.80605 | -0.108 % |
+| u_r at B (µm) | 3.859 | — | 3.85761 (-0.0359 %) | 3.85761 | -0.0359 % |
+| σ_θθ at A (MPa) | 340.8 | — | 341.22 (+0.123 %) | 341.22 | +0.123 % |
+| σ_θθ at B (MPa) | -191 | — | -188.721 (+1.19 %) | -188.721 | +1.19 % |
+| σ_θθ at M (MPa) | -51.52 | — | -50.3434 (+2.28 %) | -50.3436 | +2.28 % |
+| σ_zz at A (MPa) | 114.2 | — | 114.204 (+0.00371 %) | 114.204 | +0.00341 % |
+| σ_zz at B (MPa) | -345.9 | — | -344.073 (+0.528 %) | -344.073 | +0.528 % |
+| σ_zz at M (MPa) | -285.1 | — | -283.361 (+0.61 %) | -283.362 | +0.61 % |
+| σ_rr at M (MPa) | 47.09 | — | 47.2009 (+0.235 %) | 47.2007 | +0.235 % |
+
+Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 5 %.
+
+pyrucast: the 9 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![stresses](15_thermo_mechanics/thpl3/stresses.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""thpl3 — hollow cylinder heated on its outer face, perfect plasticity, axisymmetric, QUA8.
+
+Problem: a hollow cylinder of inner radius 1 mm and outer radius 2 mm, free of
+load and held between two fixed planes along its axis (u_z = 0), is heated:
+T(r) = T_out·ln(r)/ln(2), where the temperature T_out of the outer face grows from
+0 to 200 °C; the inner face stays at 0 °C. Both faces yield.
+Reference (mean of two computations, by Framasoft and by the CETIM, test SSNA04/90
+of the Commission V.P.C.S.): displacements and stresses at T_out = 200 °C.
+
+Mesh: the `.dgibi` file's slice 0.1 mm high, 10 QUA8 through the wall (7 from 1 to
+1.497 mm, 3 from 1.497 to 2 mm, of growing size). The 10 steps of the `.dgibi` file.
+
+Running::
+
+    python validation/15_thermo_mechanics/thpl3/run.py
+"""
+
+import itertools
+import math
+import os
+
+import pyrucast as pc
+
+E, NU, ALPHA, SIGMA_Y = 200e3, 0.3, 12e-6, 300.0  # MPa, —, /°C, MPa
+T_REF = 0.0  # °C
+R_IN, R_MID, R_OUT, HEIGHT = 1.0, 1.497, 2.0, 0.1  # mm
+# Through the wall: the number of elements and the ratio of each size to the one before.
+N_IN, GROWTH_IN = 7, 1.2224650756377167
+N_OUT, GROWTH_OUT = 3, 1.2195490993481357
+# T_out (°C) at the times 0, 1, ..., 10, as Cast3M reads them from the `.dgibi` file.
+T_OUT = [0.0, 20.0, 40.0, 60.0, 80.0, 100.0, 120.0, 130.0, 140.0, 180.0, 200.0]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords.axisymmetric()
+    # The edge z = 0, through the wall: one SEG3 after the other.
+    nodes = [coords.add_node([R_IN, 0.0])]
+    for start, end, n, growth in (
+        (R_IN, R_MID, N_IN, GROWTH_IN),
+        (R_MID, R_OUT, N_OUT, GROWTH_OUT),
+    ):
+        for i in range(1, n + 1):
+            r = start + (end - start) * (growth**i - 1.0) / (growth**n - 1.0)
+            nodes.append(coords.add_node([r, 0.0]))
+    a, m, b = nodes[0], nodes[N_IN], nodes[-1]
+    edge = pc.Mesh(coords, "SEG3")
+    for left, right in itertools.pairwise(nodes):
+        edge = edge | pc.mesh.line(left, right, 1, "SEG3")
+    wall = pc.mesh.extrude(pc.mesh.consolidate(edge), [0.0, HEIGHT], 1)
+
+    fes = pc.FiniteElementSpace(wall)
+    plasticity = pc.model.plasticity_perfect(fes, "axisymmetric")
+    bottom = pc.mesh.points_on_plane(wall, [0.0, 0.0], [0.0, 1.0])
+    top = pc.mesh.points_on_plane(wall, [0.0, HEIGHT], [0.0, 1.0])
+    model = (
+        plasticity
+        | pc.model.dirichlet(bottom, plasticity, "u_y")
+        | pc.model.dirichlet(top, plasticity, "u_y")
+    )
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("alpha", ALPHA), ("sigma_y", SIGMA_Y)]
+    )
+    # The temperature for T_out = 1, ln(r)/ln(2) at the nodes, carried to the Gauss points.
+    radius = pc.node_field.positions(wall, ["X"]).rename_component("X", "T")
+    unit = pc.element_field.interp_to_gauss(radius.log() * (1.0 / math.log(2.0)), fes)
+    data = {
+        "model": model,
+        "times": [float(i) for i in range(len(T_OUT))],
+        "materials": materials,
+        "variables": pc.Evolution(
+            [(float(i), unit * t) for i, t in enumerate(T_OUT)], abscissa_type="t"
+        ),
+        "t_ref": T_REF,
+    }
+    pc.stepping.step_by_step(data)
+    u = data["results"][-1]["displacement"]
+    stress = pc.node_field.to_nodes(data["results"][-1]["behaviour"])
+
+    if out:
+        curves = pc.Evolution.empty()
+        for component in ("sigma_xx", "sigma_zz", "sigma_yy"):
+            points = [(n.position()[0], stress.value(n, component)) for n in nodes]
+            curves = curves | pc.SubEvolution(points)
+        curves.plot(
+            x_label="r (mm)",
+            y_label="stress (MPa)",
+            title="thpl3 — σ_rr (zone 0), σ_θθ (zone 1), σ_zz (zone 2) at 200 °C",
+            save=os.path.join(out, "stresses.svg"),
+        )
+    return {
+        "ur_A": u.value(a, "u_x") * 1e3,
+        "ur_B": u.value(b, "u_x") * 1e3,
+        "stt_A": stress.value(a, "sigma_zz"),
+        "stt_B": stress.value(b, "sigma_zz"),
+        "stt_M": stress.value(m, "sigma_zz"),
+        "szz_A": stress.value(a, "sigma_yy"),
+        "szz_B": stress.value(b, "sigma_yy"),
+        "szz_M": stress.value(m, "sigma_yy"),
+        "srr_M": stress.value(m, "sigma_xx"),
     }
 
 
