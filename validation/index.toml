@@ -71,7 +71,7 @@ cases = ["dyna_nl1", "dyna_nl3"]
 [[chapter]]
 folder = "14_thermal"
 title = "Thermal analysis"
-cases = ["ther2", "ther7or", "ther-perm", "ther1", "ther1bis", "ther3", "ther8", "echang", "test_thermique_1D", "tran8", "tran10", "rayo-2D-4", "tran9", "tran11", "tran12", "tran13", "tran14", "rayo-axi-3", "exemple_parather", "test_vari_props", "tran2", "ajout1", "Test_celsius", "formation_debutant_2_thermique"]
+cases = ["ther2", "ther7or", "ther-perm", "ther1", "ther1bis", "ther3", "ther8", "echang", "test_thermique_1D", "tran8", "tran10", "rayo-2D-4", "tran9", "tran11", "tran12", "tran13", "tran14", "rayo-axi-3", "exemple_parather", "test_vari_props", "tran2", "ajout1", "Test_celsius", "formation_debutant_2_thermique", "palier_stationnaire_coq4"]
 
 [[chapter]]
 folder = "15_thermo_mechanics"

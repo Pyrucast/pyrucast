@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-158 cases: 96 computed by pyrucast, 62 not computable yet, 0 pending.
+159 cases: 97 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -187,6 +187,7 @@ python validation/make_document.py    # this document
 | Thermal analysis | [ajout1](#ajout1) | run, within tolerance | 7.79e-13 %; Δ = 6e-15 | 5.5e-15 |
 | Thermal analysis | [Test_celsius](#test_celsius) | run, within tolerance | 5.2e-05 %; Δ = 1.5e-12 | 1.4e-01 |
 | Thermal analysis | [formation_debutant_2_thermique](#formation_debutant_2_thermique) | run, within tolerance | 1.05e-11 % | 2.7e-05 |
+| Thermal analysis | [palier_stationnaire_coq4](#palier_stationnaire_coq4) | run, within tolerance | 19.1 %; Δ = 0.00033 | 1.6e-07 |
 | Thermo-mechanics | [thme1](#thme1) | run, within tolerance | 1.79 % | 2.5e-15 |
 | Thermo-mechanics | [thpl1](#thpl1) | gap | missing: rate-independent kinematic hardening | |
 | Thermo-mechanics | [thpl4](#thpl4) | run, within tolerance | 2.84 % | 2.3e-05 |
@@ -18504,6 +18505,262 @@ def main(out: str | None = None) -> dict[str, float]:
             save=os.path.join(out, "T_end.svg"),
         )
     return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### palier_stationnaire_coq4
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | palier_stationnaire_coq4 |
+| Calculation type | THERMAL STEADY STATE, 2D (REYNOLDS' EQUATION OF A FLUID FILM) |
+| Finite element type (Cast3M) | COQ4 |
+| pyrucast model | `model.heat_conduction` with a conductivity varying in space, `model.flux` on the surface, `model.mpc` (periodicity), `field.cos` and `field.sin`, `measure.integral`, QUA4 |
+| Reference | Frene, p. 139, table of the Sommerfeld number and of the angle for L/D = 1, as given in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/palier_stationnaire_coq4.dgibi` |
+| Folder | [`14_thermal/palier_stationnaire_coq4/`](14_thermal/palier_stationnaire_coq4/) |
+
+**Topic.** A shaft turns in a journal bearing full of oil. The pressure of the film follows
+Reynolds' equation, which is solved as a steady heat conduction on the unrolled film: the
+pressure is the temperature.
+
+**Goal.** Find the force the film can carry and its angle, for 12 eccentricities of the shaft, and
+compare them with the table published by Frene.
+
+**Model description.**
+
+Film unrolled into a rectangle, x = R·θ around the shaft and y along it; half of the
+length, 100 × 40 QUA4. e is the distance between the centres of the shaft and of the
+bearing; the film is thinnest at θ = 0.
+
+| Data | Value |
+|---|---|
+| length L, radius R | 10 mm, 5 mm (L/D = 1) |
+| clearance C | 0.5 mm |
+| viscosity µ | 0.15 Pa·s |
+| rotation Ω | 100 turns/s |
+| e/C | 0.01, 0.1 to 0.9 by 0.1, 0.95, 0.99 |
+| thickness h | C − e·cos θ |
+| conductivity | h³, computed at the Gauss points |
+| heat source | −6 µ Ω e·sin θ |
+
+- p = 0 at the end of the bearing; p(θ = 0) = p(θ = 2π); no flux through the middle of
+  the bearing, by symmetry.
+- F is the integral of p·(cos θ, sin θ) where p > 0 (Gumbel's hypothesis): the oil does
+  not hold the negative pressures the equation gives. Its angle is measured from θ = 0.
+- F* = µ Ω L R (R/C)² / π, and |F|/F* = 1/S, S being the Sommerfeld number.
+- The source is computed in two ways: from its values at the nodes, or from its values
+  at the Gauss points. The solution uses the second. Their gap is the norm of the
+  difference of the nodal vectors divided by the number of nodes, the largest of the 12
+  eccentricities.
+
+**Notes.** The `.dgibi` file solves this plane problem with thermal shells in a 3-D space, 5e-8 m
+thick, their conductivity divided by the thickness, and relations that give the three
+temperatures of the thickness the same value. In pyrucast it is plain 2-D conduction. The
+file also ties the two nodes at θ = 0 and θ = 2π where p = 0 is already imposed; pyrucast
+refuses such a repeated condition, so these two nodes are left out of the periodicity.
+
+A comment of the file announces Frene's table for L/D = 1/2, but its data give L/D = 1,
+and it does read the table for L/D = 1.
+
+The gap to Frene comes from the hypothesis on the negative pressures, not from the mesh.
+Frene's table corresponds to a film that starts, with p = 0, where it is thickest
+(θ = π), and stops where p and its slope vanish. This was checked apart with pyrucast,
+by imposing p = 0 at θ = π and p ≥ 0 everywhere: with 192 × 16 cells, F and its angle are
+then within 0.9 % of the table for e/C from 0.1 to 0.8, and within 2.5 % at 0.9 and 0.95.
+With Gumbel's hypothesis, the gap on F grows with e/C, from 5 % at 0.1 to 20 % at 0.95.
+The mesh counts for little: with 400 × 160 cells, |F|/F* changes by 0.05 % at e/C = 0.5 and by 0.5 % at
+0.9.
+
+The file's limit on the gap between the two sources, 1e-10, is not relative. The source
+itself, measured in the same way, is 1.2e-10 at e/C = 0.99 and less at the others: an
+error of 80 % would pass. This is why the relative gap is given too. pyrucast
+interpolates the nodal values of the source at the Gauss points; Cast3M gives each Gauss
+point the value of the nearest node, and its gap is larger, mostly at θ = 0 and
+θ = 2π.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| |F|/F* at e/C = 0.5 | 5.61798 | — | 4.99726 (-11 %) | 4.99726 | -11 % |
+| gap between the two sources (Pa·m³) | 0 | — | 9.10782e-14 (Δ = 9.1e-14) | 3.87911e-14 | Δ = 3.9e-14 |
+| gap between the two sources, relative to the source | 0 | — | 0.000772308 (Δ = 0.00077) | 0.000328933 | Δ = 0.00033 |
+| |F|/F* at e/C = 0.1 | 0.75188 | — | 0.71445 (-4.98 %) | 0.714449 | -4.98 % |
+| |F|/F* at e/C = 0.9 | 54.0541 | — | 43.8027 (-19 %) | 43.8027 | -19 % |
+| angle of F at e/C = 0.1 (°) | -79.5 | — | -84.9197 (-6.82 %) | -84.9197 | -6.82 % |
+| angle of F at e/C = 0.5 (°) | -56.5 | — | -63.2907 (-12 %) | -63.2907 | -12 % |
+| angle of F at e/C = 0.9 (°) | -26 | — | -30.9644 (-19.1 %) | -30.9644 | -19.1 % |
+
+Acceptance: criteria of the `.dgibi` file: at e/C = 0.5, |F|/F* within 15 % of Frene's; gap between
+the two sources ≤ 1e-10. The file checks neither the other eccentricities nor the
+angles: Frene's values are given next to them, without tolerance. The relative gap
+between the two sources is added here (see the notes); its limit is Δθ²/8 = 4.93e-4, the
+largest error of a straight line drawn between two values of a sine Δθ = 2π/100 apart.
+
+pyrucast: the 3 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![angle](14_thermal/palier_stationnaire_coq4/angle.svg)
+
+![pressure](14_thermal/palier_stationnaire_coq4/pressure.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""palier_stationnaire_coq4 — pressure in the oil film of a journal bearing, QUA4.
+
+Problem: a shaft turns in a bearing of length L = its diameter D, filled with oil. Its
+centre is moved by e from the centre of the bearing, so that the film has the thickness
+h(θ) = C − e·cos θ, C being the clearance. The pressure p follows Reynolds' equation on
+the unrolled film, x = R·θ around the shaft and y along it:
+
+    div(h³ grad p) = 6 µ Ω ∂h/∂θ = 6 µ Ω e sin θ
+
+This is a steady heat conduction, p being the temperature, h³ the conductivity and
+−6 µ Ω e sin θ the heat source. p = 0 at the end of the bearing, p(0) = p(2πR), and the
+middle of the bearing is a plane of symmetry: half of the length is meshed.
+
+The equation gives negative pressures, which the oil does not hold. The force F of the
+film is the integral of the positive ones only (Gumbel's hypothesis).
+
+Compared: |F|/F* = 1/S, S being the Sommerfeld number and F* = µ Ω L R (R/C)² / π, and
+the angle of F, with the table published by Frene; two ways of giving the source, by its
+values at the nodes or at the Gauss points.
+
+Mesh: the `.dgibi` file's — 100 QUA4 around the shaft, 40 along half of the bearing.
+
+Running::
+
+    python validation/14_thermal/palier_stationnaire_coq4/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH, RADIUS = 10e-3, 5e-3  # m
+CLEARANCE = 0.5e-3  # m
+PERIMETER = 2.0 * math.pi * RADIUS
+VISCOSITY = 1000.0 * 150e-6  # Pa·s
+OMEGA = 100.0 * 2.0 * math.pi  # rad/s
+FORCE_UNIT = VISCOSITY * OMEGA * LENGTH * RADIUS * (RADIUS / CLEARANCE) ** 2 / math.pi
+N_THETA, N_LENGTH = 100, 40  # cells
+RATIOS = [0.01, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99]  # e/C
+# (e/C, angle in degrees) for L = D
+FRENE_ANGLES = [
+    (0.1, -79.5),
+    (0.2, -74.0),
+    (0.3, -68.0),
+    (0.4, -62.5),
+    (0.5, -56.5),
+    (0.6, -50.5),
+    (0.7, -44.0),
+    (0.8, -36.0),
+    (0.9, -26.0),
+    (0.95, -19.0),
+]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    start = coords.add_node([0.0, 0.0])
+    end = coords.add_node([PERIMETER, 0.0])
+    middle = pc.mesh.line(start, end, N_THETA)
+    film = pc.mesh.extrude(middle, [0.0, LENGTH / 2], N_LENGTH)
+    edge = pc.mesh.points_on_plane(film, [0.0, LENGTH / 2], [0.0, 1.0])
+    # The two sides θ = 0 and θ = 2π, without their last node: p is held there.
+    heights = [LENGTH / 2 * j / N_LENGTH for j in range(N_LENGTH)]
+    side_0, side_2pi = (
+        pc.mesh.poi1_from_nodes([film.nearest_node([x, y]) for y in heights])
+        for x in (0.0, PERIMETER)
+    )
+
+    fes = pc.FiniteElementSpace(film)
+    conduction = pc.model.heat_conduction(fes)
+    held = pc.model.dirichlet(edge, conduction, "T")
+    periodic = pc.model.mpc([(side_0, "T", 1.0), (side_2pi, "T", -1.0)], conduction)
+    model = conduction | held | periodic
+    source = pc.model.flux(fes, conduction, "q")
+
+    # Fields are multiplied component by component: θ and what is computed from it
+    # keep the name "X" of the coordinate until the end.
+    theta = pc.node_field.positions(film, ["X"]) * (1.0 / RADIUS)
+    theta_gauss = theta.interp_to_gauss(fes)
+    cosine, sine = pc.field.cos(theta_gauss), pc.field.sin(theta_gauss)
+
+    pressures, loads, angles, source_gaps = {}, {}, {}, []
+    for ratio in RATIOS:
+        e = ratio * CLEARANCE
+        conductivity = (cosine * -e + CLEARANCE) ** 3
+        amplitude = -6.0 * VISCOSITY * OMEGA * e
+
+        # The source, by its values at the nodes, then at the Gauss points.
+        from_nodes = (pc.field.sin(theta) * amplitude).interp_to_gauss(fes)
+        from_gauss = sine * amplitude
+        heat_1, heat_2 = (
+            pc.node_field.external_forces(source, q.rename_component("X", "phi_q"))
+            for q in (from_nodes, from_gauss)
+        )
+        gap = (heat_1 - heat_2).norm()
+        source_gaps.append(gap / ((N_THETA + 1) * (N_LENGTH + 1)))
+
+        stiffness = pc.matrix.stiffness(model, conductivity.rename_component("X", "k"))
+        pressures[ratio] = pc.solver.solve(stiffness, heat_2)
+
+        # The force: the positive pressures, on the two halves of the bearing.
+        p = pressures[ratio]["T"].interp_to_gauss(fes).rename_component("T", "X")
+        positive = p * p.mask(ge=0.0)
+        force_x = 2.0 * pc.measure.integral(positive * cosine, "X")
+        force_y = 2.0 * pc.measure.integral(positive * sine, "X")
+        loads[ratio] = math.hypot(force_x, force_y) / FORCE_UNIT
+        angles[ratio] = math.degrees(math.atan2(force_y, force_x))
+
+    if out:
+        nodes = [
+            film.nearest_node([PERIMETER * i / N_THETA, 0.0])
+            for i in range(N_THETA + 1)
+        ]
+        pc.SubEvolution(
+            [
+                (360.0 * i / N_THETA, pressures[0.5].value(node, "T") * 1e-3)
+                for i, node in enumerate(nodes)
+            ]
+        ).plot(
+            x_label="θ (°)",
+            y_label="p (kPa)",
+            title="palier_stationnaire_coq4 — p at the middle of the bearing, e/C = 0.5",
+            save=os.path.join(out, "pressure.svg"),
+        )
+        (pc.SubEvolution(list(angles.items())) | pc.SubEvolution(FRENE_ANGLES)).plot(
+            x_label="e/C",
+            y_label="angle of the force (°)",
+            title="palier_stationnaire_coq4 — computed (zone 0), Frene (zone 1)",
+            save=os.path.join(out, "angle.svg"),
+        )
+    # Of the last eccentricity: both sources are proportional to e, so is their gap.
+    source_gap_rel = gap / heat_2.norm()
+    return {
+        "load_05": loads[0.5],
+        "source_gap": max(source_gaps),
+        "source_gap_rel": source_gap_rel,
+        "load_01": loads[0.1],
+        "load_09": loads[0.9],
+        "angle_01": angles[0.1],
+        "angle_05": angles[0.5],
+        "angle_09": angles[0.9],
+    }
 
 
 if __name__ == "__main__":
