@@ -1,0 +1,154 @@
+name = "damage_tc_3d"
+calculation_type = "DAMAGE MECHANICS - CONCRETE"
+castem_element = "CUB8"
+source = "Damage at the end of load case 1: the value given by the `.dgibi` file, which does not say where it comes from. Other values: exact formula of the law, worked out for this case."
+dgibi = "damage_tc_3d.dgibi"
+pyrucast = "`model.damage_tc(fes, \"full_3d\")`, HEX8, `stepping.step_by_step`"
+tolerance = 1e-6
+tolerance_note = "criterion of the `.dgibi` file for the damage at the end of load case 1, relative gap ≤ 1e-3. The file checks nothing else: the other values are compared with the exact formula, within 1e-6, because the law is integrated without approximation."
+
+topic = """
+A concrete cube is pulled beyond its strength by an imposed displacement. The concrete
+follows the law DAMAGE_TC, which has one damage variable for tension and another for
+compression. The `.dgibi` file offers five load cases; the two in tension are computed
+here: load case 1, one stretch, and load case 3, three stretches, each longer than the
+one before, with a partial release in between.
+"""
+
+goal = """
+Find the stress and the tensile damage d⁺ against the imposed strain. The law is
+
+- σ = (1 − d⁺) σ̃⁺ + (1 − d⁻) σ̃⁻, where σ̃⁺ and σ̃⁻ are the tensile and the compressive
+  parts of the stress the sound material would have;
+- d⁺ starts when the stress reaches the tensile strength f_t, and never decreases.
+
+Under simple tension, with ε_max the largest strain reached so far and x = E ε_max / f_t,
+
+d⁺ = 1 − exp(A_t (1 − x)) / x once x > 1, and σ_zz = (1 − d⁺) E ε_zz.
+
+The stress peaks at f_t = 3.3 MPa, for ε_zz = 9.17e-5. When the strain comes down, d⁺ keeps
+its value: the stress goes back to zero along a straight line, less steep than the first one,
+and climbs the same line at the next stretch.
+
+A_t sets how fast the stress falls. It follows from the fracture energy G_f and a
+characteristic length L: A_t = 1 / (G_f E / (L f_t²) − 1/2) = 0.674095.
+"""
+
+model = """
+Cube of side 1 m, one CUB8.
+
+| Data | Value |
+|---|---|
+| E (YOUN) | 36e9 Pa |
+| ν (NU) | 0.2 |
+| tensile strength f_t (FTUL) | 3.3e6 Pa |
+| fracture energy G_f (GVAL) | 300 J/m² |
+| characteristic length L (HLEN) | 0.5 m |
+
+- Boundary conditions: u_z = 0 on the face z = 0, u_x = u_y = 0 at the corner (0, 0, 0),
+  u_y = 0 at the corner (1, 0, 0).
+- Load: u_z imposed on the face z = 1, linear between the times 0, 1, 2…
+  Load case 1: 0, 4e-4. Load case 3: 0, 1.5e-4, 9.5e-6, 2e-4, 3e-5, 2.5e-4. Time step 0.02,
+  that is 50 and 250 steps.
+- The strain is uniform, so ε_zz = u_z. The stress is the force on the pulled face, whose
+  area is 1.
+"""
+
+notes = """
+The `.dgibi` file runs the load case numbered `ncas`, set to 1, and the damage it compares
+with (0.97626) is that of load case 1: Cast3M's column holds this load case.
+Load case 3 was run once by hand in Cast3M (`ncas = 3`): over its 250 steps, the stress is
+that of pyrucast within 1e-7 Pa.
+
+pyrucast's law takes A_t itself, not G_f and L. The `.dgibi` file calls L the element size,
+but computes it from the Jacobian, which compares the cell with the reference cube of
+side 2: it finds L = 0.5 m for a cube of side 1 m. The energy spent to break the cube is
+therefore 600 J/m², not 300. The same L is kept here.
+
+The other data of the file have no effect on these two load cases: the density serves only
+in dynamics, REDC only when the stress falls linearly (`NCRI = 2`), the others describe
+compression. pyrucast's law requires its two compression parameters f_c and A_c, which have
+no effect either.
+
+The load cases 2, 4 and 5 of the file compress the cube. They are not computed, because the
+two laws differ in compression:
+
+- Cast3M's damage d⁻ starts at the stress FC01 = 25 MPa. pyrucast's starts at 0.024 MPa when
+  f_c = 25 MPa: its threshold f_c/√E is not on the scale of the quantity compared with it,
+  √(√3 (K σ_oct + τ_oct)).
+- Cast3M's law leaves a permanent strain in compression; pyrucast's does not.
+- Cast3M's d⁻ has two parameters, fitted on two points of the measured curve; pyrucast's has
+  one, A_c.
+
+Under tension in several directions the laws also differ slightly: Cast3M reads
+√(Σσ̃_I² / E) over the tensile principal stresses, pyrucast √(σ̃⁺ : ε). With the data of this
+case and equal tension in two directions, the damage starts at 2.33 MPa in Cast3M and at
+2.61 MPa in pyrucast.
+"""
+
+improvements = [
+    "`damage_tc`: the damage in compression starts far below f_c (at 0.024 MPa for f_c = 25 MPa, E = 36 GPa), because the threshold f_c/√E is not on the scale of the equivalent stress",
+    "`damage_tc`: no permanent strain in compression, and one parameter for the compression curve where Cast3M's DAMAGE_TC fits two",
+    "`damage_tc`: pure hydrostatic pressure damages the material, where Cast3M's law keeps it sound (the equivalent stress takes an absolute value instead of the positive part)",
+    "`damage_tc`: no fracture energy nor characteristic length (Cast3M's GVAL and HLEN); A_t has to be worked out by hand",
+]
+
+[[quantity]]
+key = "d_end"
+label = "load case 1, damage d⁺ at the end, ε_zz = 4e-4"
+unit = ""
+reference = 0.97626
+tolerance = 1e-3
+castem_probe = "aa"
+
+[[quantity]]
+key = "s_peak"
+label = "load case 1, σ_zz at ε_zz = 9.6e-5, the largest of the 50 steps"
+unit = "MPa"
+reference = 3.196499079
+castem_probe = "(EXTR (TAB1.'CONTRAINTES'.(12)) 'SMZZ' 1 1 1) / 1.E6"
+
+[[quantity]]
+key = "s_2"
+label = "load case 1, σ_zz at ε_zz = 2e-4"
+unit = "MPa"
+reference = 1.487750261
+castem_probe = "(EXTR (TAB1.'CONTRAINTES'.(25)) 'SMZZ' 1 1 1) / 1.E6"
+
+[[quantity]]
+key = "d_2"
+label = "load case 1, damage d⁺ at ε_zz = 2e-4"
+unit = ""
+reference = 0.7933680193
+castem_probe = "EXTR (TAB1.'VARIABLES_INTERNES'.(25)) 'DAMT' 1 1 1"
+
+[[quantity]]
+key = "s_end"
+label = "load case 1, σ_zz at the end, ε_zz = 4e-4"
+unit = "MPa"
+reference = 0.3418145289
+castem_probe = "(EXTR (TAB1.'CONTRAINTES'.(50)) 'SMZZ' 1 1 1) / 1.E6"
+
+[[quantity]]
+key = "cyc_s_t2"
+label = "load case 3, σ_zz after the first release, ε_zz = 9.5e-6 (t = 2)"
+unit = "MPa"
+reference = 0.1360965952
+
+[[quantity]]
+key = "cyc_s_t4"
+label = "load case 3, σ_zz after the second release, ε_zz = 3e-5 (t = 4)"
+unit = "MPa"
+reference = 0.2231625391
+
+[[quantity]]
+key = "cyc_d_t4"
+label = "load case 3, damage d⁺ after the second release (t = 4)"
+unit = ""
+reference = 0.7933680193
+
+[[quantity]]
+key = "cyc_s_t5"
+label = "load case 3, σ_zz at the end, ε_zz = 2.5e-4 (t = 5)"
+unit = "MPa"
+reference = 1.030018810
