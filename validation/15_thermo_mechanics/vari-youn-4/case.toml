@@ -1,0 +1,96 @@
+name = "vari-youn-4"
+calculation_type = "THERMAL ANALYSIS AND ELASTICITY 2D, PLANE STRAIN, YOUNG'S MODULUS E(T)"
+castem_element = "QUA4"
+source = "analytical, u = F L / (E S) at each instant."
+dgibi = "vari-youn-4.dgibi"
+pyrucast = """`model.heat_conduction` and `model.elasticity(fes, "plane_strain")` in one \
+`stepping.step_by_step`, with E(T) in `material_laws`, QUA4"""
+tolerance_note = """
+largest gap to the exact displacement over the computed instants ≤ 1e-13 m, as for
+`vari-youn-2`, also asked at each instant shown. The `.dgibi` file asks 1e-8 m only. It
+does not check the temperature, which has no tolerance here.
+"""
+
+topic = """
+The bar of `vari-youn-2` is pulled while its Young's modulus falls to a tenth of its
+initial value. Here the modulus depends on the temperature, and the temperature is
+computed by a thermal model during the same run.
+"""
+
+goal = """
+Check that, at each step, the mechanics reads the modulus at the temperature the
+thermal model has just computed.
+"""
+
+model = """
+Bar, mesh, supports, force, steps and exact displacement of `vari-youn-2`. What differs:
+
+| Data | Value |
+|---|---|
+| E(T) | 2e11 − 1e11·T (Pa), given by its values at T = −2 and 2 |
+| α | 0 |
+| k, ρ, c | 1000 W/m/K, 1000 kg/m³, 1000 J/kg/K |
+
+- Temperature imposed at every node: T = 1.8 t, from an initial temperature of 0.
+"""
+
+notes = """
+As the temperature is imposed at every node, k, ρ and c have no influence. A temperature
+that conduction decides was checked apart, in both codes: ten QUA4, 1.8 t imposed at
+x = 0 only, 0 at x = L, and k = 1e7 W/m/K so that the heat has the time to enter the
+bar. The temperature at mid-length and the displacement of the end are the same in both
+codes, to 14 digits, at the five instants (at t = 1, 0.24329 and 0.77488 m).
+"""
+
+[[quantity]]
+key = "gap_max"
+label = "largest gap to the exact displacement, over the instants"
+unit = "m"
+reference = 0.0
+abs_tolerance = 1e-13
+castem_probe = "precis"
+
+[[quantity]]
+key = "T_1"
+label = "T of the end, t = 0.2"
+unit = "°C"
+reference = 0.36
+castem_probe = "EXTR (tabnl . TEMPERATURES . 1) T pu"
+
+[[quantity]]
+key = "u_1"
+label = "u_x of the end, t = 0.2"
+unit = "m"
+reference = 0.12073170731707317
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 2"
+
+[[quantity]]
+key = "T_3"
+label = "T of the end, t = 0.6"
+unit = "°C"
+reference = 1.08
+castem_probe = "EXTR (tabnl . TEMPERATURES . 3) T pu"
+
+[[quantity]]
+key = "u_3"
+label = "u_x of the end, t = 0.6"
+unit = "m"
+reference = 0.6456521739130435
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 4"
+
+[[quantity]]
+key = "T_5"
+label = "T of the end, t = 1"
+unit = "°C"
+reference = 1.8
+castem_probe = "EXTR (tabnl . TEMPERATURES . 5) T pu"
+
+[[quantity]]
+key = "u_5"
+label = "u_x of the end, t = 1"
+unit = "m"
+reference = 4.95
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 6"
