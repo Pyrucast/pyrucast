@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-144 cases: 82 computed by pyrucast, 62 not computable yet, 0 pending.
+146 cases: 84 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -75,6 +75,7 @@ python validation/make_document.py    # this document
 | Elasticity | [test_pres_cham](#test_pres_cham) | run, within tolerance | 3.41e-14 %; Δ = 0 | 2.4e-15 |
 | Elasticity | [relamili](#relamili) | run, within tolerance | 8.49e-14 %; Δ = 1.1e-15 | 1.9e-15 |
 | Elasticity | [gdep2ma](#gdep2ma) | run, within tolerance | 9.22e-11 %; Δ = 1.6e-08 | 6.4e-11 |
+| Elasticity | [supore](#supore) | run, within tolerance | 8.09e-11 %; Δ = 8e-09 | 1.8e-02 |
 | Buckling | [flam1](#flam1) | gap | missing: axisymmetric shell element (COQ2) | |
 | Buckling | [four1](#four1) | gap | missing: Fourier harmonic analysis; axisymmetric shell element (COQ2) | |
 | Buckling | [snap](#snap) | run, within tolerance | 0.463 % | 9.8e-03 |
@@ -152,6 +153,7 @@ python validation/make_document.py    # this document
 | Dynamics | [vibr13](#vibr13) | run, within tolerance | 2.98 % | 2.9e-02 |
 | Dynamics | [dyna8](#dyna8) | run, within tolerance | 14.2 % | 1.6e-12 |
 | Dynamics | [dyna9](#dyna9) | run, within tolerance | 0.845 % | 1.1e-03 |
+| Dynamics | [vibr14_3d](#vibr14_3d) | run, within tolerance | 0 % | 5.6e-03 |
 | Non linear dynamics | [dyna_nl1](#dyna_nl1) | gap | missing: constant added mass in `step_by_step` (Cast3M `MASSE_CONSTANTE`) | |
 | Non linear dynamics | [dyna_nl3](#dyna_nl3) | gap | missing: large-displacement beam and shell dynamics | |
 | Thermal analysis | [ther2](#ther2) | run, within tolerance | 0.267 % | 1.1e-03 |
@@ -5412,6 +5414,232 @@ def main(out: str | None = None) -> dict[str, float]:
         "stress_abs": stress.abs().max(),
         "uy_corner": displacement.value(corner, "u_y"),
         "uz_corner": displacement.value(corner, "u_z"),
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### supore
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | supore |
+| Calculation type | MECHANICS ELASTICITY, SHELLS, UNILATERAL SUPPORTS |
+| Finite element type (Cast3M) | DKT |
+| pyrucast model | `model.shell(fes, "kirchhoff")` (DKT), TRI3; `model.dirichlet(nodes, target, "u_z", sense="<=")`, `solver.solve` |
+| Reference | no source cited in the `.dgibi` file, which checks the balance of the forces. |
+| Cast3M 2026 `.dgibi` file | `dgibi/supore.dgibi` |
+| Folder | [`01_elasticity/supore/`](01_elasticity/supore/) |
+
+**Topic.** A bracket made of two plates joined by vertical ribs, in thin shells of three thicknesses.
+It is pushed up against a rigid plane that can push it back but not hold it.
+
+**Goal.** Find which part of the small plate stays against the plane and which part leaves it, the
+force the plane carries, and the deflections of the bracket.
+
+**Model description.**
+
+A quarter of the bracket, with two planes of symmetry, x = 0 and y = 0. The `.dgibi` file
+gives no unit; millimetres, newtons and megapascals are assumed.
+
+| Part | Geometry (mm) | Thickness |
+|---|---|---|
+| large plate | z = 0, 700 × 750 | 20 |
+| small plate | z = 500, 212 × 300 | 20 |
+| rib of the plane y = 200 | from x = 0 to 212 over the whole height, then a triangle down to x = 700 | 15 |
+| oblique rib | triangle (212, 200, 0), (700, 750, 0), (212, 200, 500) | 15 |
+| rib of the plane x = 0 | from y = 0 to 200 over the whole height, then sloping from y = 300 at the top to 750 at the bottom | 7.5, half of 15 |
+
+| Data | Value |
+|---|---|
+| E | 2e4 MPa |
+| ν | 0.3 |
+
+- Boundary conditions: symmetry about x = 0 on the rib of this plane (u_x = r_y = r_z = 0)
+  and about y = 0 (u_y = r_x = r_z = 0).
+- Unilateral supports: u_z ≤ 0 at every node of the small plate.
+- Load: a pressure of 0.0619 MPa on the large plate, upwards. Its resultant is
+  0.0619 × 700 × 750 = 32 497.5 N, and the plane pushes back by as much.
+- P4 is the corner (700, 750, 0) of the large plate, P11 the corner (212, 300, 500) of the
+  small one.
+
+**Notes.** Nothing but the plane holds the bracket along z. It pushes along the top of the ribs, on 39
+nodes of the 241 of the small plate, more than a quarter of the force being on the node where
+the inner ribs meet, (212, 200, 500).
+
+Mesh: both codes cut the sides of the faces into the same elements, 19.13 mm long, and fill
+the faces with their own free mesh: 7868 triangles in Cast3M, 8510 in pyrucast. Load: Cast3M
+adds small moments at the nodes to the forces of the pressure, pyrucast gives the forces
+only; the moments change the values below by less than 0.1 %. The gaps between the two codes
+come from these two differences. Run on the mesh of Cast3M, with the forces only in both
+codes, pyrucast gives the same deflections to 2e-5, and 37 nodes touch the plane in both.
+
+The deflection of P11 depends much on the mesh: with elements of 10 mm Cast3M gives
+−0.0256 mm and pyrucast −0.0254 mm, with elements of 5 mm Cast3M gives −0.0238 mm. The
+other values change by less than 2 %.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest residual of the balance, over all the forces and moments of the nodes (N, N·mm) | 0 | — | 3.15507e-08 (Δ = 3.2e-08) | 8.01964e-09 | Δ = 8e-09 |
+| force of the plane on the small plate, along z (N) | -32497.5 | — | -32497.5 (+3.82e-11 %) | -32497.5 | +8.09e-11 % |
+| largest u_z of the small plate (positive, it would cross the plane) (mm) | 0 | — | 0 (Δ = 0) | 4.9308e-19 | Δ = 4.9e-19 |
+| u_z at P11, the corner of the small plate that leaves the plane (mm) | — | — | -0.0419761 | -0.0412167 |  |
+| u_z at P4, the corner of the large plate (mm) | — | — | 0.733103 | 0.734111 |  |
+| largest u_z, on the free side y = 750 of the large plate (mm) | — | — | 2.29717 | 2.3001 |  |
+| elastic energy, half the work of the load (N·mm) | — | — | 7876.39 | 7886.37 |  |
+
+Acceptance: criterion of the `.dgibi` file on the balance of the forces: largest residual ≤ 1e-5. The file does not check the rest: 1e-8 is used on the reaction of the plane, which the balance gives exactly, and 1e-9 mm on the crossing of the plane, both above rounding.
+
+pyrucast: the 3 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![outline](01_elasticity/supore/outline.svg)
+
+![small_plate](01_elasticity/supore/small_plate.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""supore — ribbed bracket pushed up against a plane that can only push back.
+
+Problem: a large plate at z = 0 and a small one at z = 500 mm are joined by vertical
+ribs. A pressure pushes the large plate up. The small plate comes against a rigid plane
+it cannot cross, u_z ≤ 0, but may leave: nothing else holds the bracket vertically. A
+quarter is meshed, with two planes of symmetry, x = 0 and y = 0.
+Reference: the balance of the forces, node by node (the criterion of the `.dgibi` file)
+and as a whole, the plane carrying the resultant of the pressure.
+
+Mesh: TRI3 thin shells (DKT), the divisions of the `.dgibi` file along the sides of each
+face, about as many triangles inside.
+
+Running::
+
+    python validation/01_elasticity/supore/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+E, NU = 2e4, 0.3
+PRESSURE = 0.0619  # upwards, on the large plate
+DENSITY = 19.13  # length of the elements along the sides of the faces
+# Size asked inside the faces: it gives about as many triangles as Cast3M.
+SIZE = 1.4 * DENSITY
+P1, P2, P3 = (0.0, 0.0, 0.0), (700.0, 0.0, 0.0), (700.0, 200.0, 0.0)
+P4, P5, P6 = (700.0, 750.0, 0.0), (0.0, 750.0, 0.0), (0.0, 200.0, 0.0)
+P7, P8, P9 = (212.0, 200.0, 0.0), (0.0, 0.0, 500.0), (212.0, 0.0, 500.0)
+P10, P11 = (212.0, 200.0, 500.0), (212.0, 300.0, 500.0)
+P12, P13 = (0.0, 300.0, 500.0), (0.0, 200.0, 500.0)
+# Each part: its thickness and its faces, given by their corners.
+PARTS = [
+    # The large plate.
+    (20.0, [(P1, P2, P3, P7, P6), (P3, P4, P7), (P7, P4, P5, P6)]),
+    # The small plate.
+    (20.0, [(P8, P9, P10, P13), (P13, P10, P11, P12)]),
+    # The ribs inside the quarter.
+    (15.0, [(P6, P7, P10, P13), (P7, P3, P10), (P7, P4, P10)]),
+    # The rib cut by the plane x = 0: half its thickness.
+    (7.5, [(P1, P6, P13, P8), (P6, P5, P12, P13)]),
+]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+
+    def face(corners):
+        nodes = [coords.add_node(list(corner)) for corner in corners]
+        contour = pc.Mesh.empty()
+        for i, a in enumerate(corners):
+            j = (i + 1) % len(corners)
+            n = round(math.dist(a, corners[j]) / DENSITY)
+            contour = contour | pc.mesh.line(nodes[i], nodes[j], n)
+        return pc.mesh.triangulate_surface(pc.mesh.consolidate(contour), "TRI3", SIZE)
+
+    # One zone per part, in the order of PARTS.
+    bracket = pc.Mesh.empty()
+    for _, faces in PARTS:
+        part = pc.Mesh.empty()
+        for corners in faces:
+            part = part | face(corners)
+        bracket = bracket | pc.mesh.consolidate(part)
+    bracket = pc.mesh.merge_nodes(bracket, 1e-3)
+    small_plate = bracket[1:2].to_poi1()
+    on_x0 = bracket[3:4].to_poi1()  # the nodes of the rib of the plane x = 0
+    on_y0 = pc.mesh.points_on_plane(bracket, list(P1), [0.0, 1.0, 0.0])
+
+    fes = pc.FiniteElementSpace(bracket)
+    shell = pc.model.shell(fes, "kirchhoff")
+    pressure = pc.model.flux(fes[0:1], shell, "f_z")
+    plane = pc.model.dirichlet(small_plate, shell, "u_z", sense="<=")
+    both = pc.mesh.consolidate(on_x0 | on_y0)
+    model = (
+        shell
+        | pressure
+        | plane
+        | pc.model.dirichlet(on_x0, shell, "u_x")
+        | pc.model.dirichlet(on_x0, shell, "r_y")
+        | pc.model.dirichlet(on_y0, shell, "u_y")
+        | pc.model.dirichlet(on_y0, shell, "r_x")
+        | pc.model.dirichlet(both, shell, "r_z")
+    )
+    materials = pc.element_field.material_field(pressure, [("phi_f_z", PRESSURE)])
+    for i, (thickness, _) in enumerate(PARTS):
+        materials = materials | pc.element_field.material_field(
+            shell[i : i + 1], [("E", E), ("nu", NU), ("h", thickness)]
+        )
+
+    load = pc.node_field.external_forces(model, materials)
+    stiffness = pc.matrix.stiffness(model, materials)
+    u = pc.solver.solve(stiffness, load, method="ldlt")
+
+    # What the bracket and its supports carry, minus the load, at every node.
+    carried = (stiffness * u).filter_components(shell.dual_vars())
+    residual = carried - load.restrict_like(carried)
+    u_plate = u.restrict(small_plate)
+    corner, free_corner = (bracket.nearest_node(list(p)) for p in (P4, P11))
+
+    if out:
+        outline = pc.Mesh(coords, "SEG2")
+        for _, faces in PARTS:
+            for corners in faces:
+                nodes = [bracket.nearest_node(list(corner)) for corner in corners]
+                for a, b in zip(nodes, nodes[1:] + nodes[:1], strict=True):
+                    outline.unit().add_cell([a, b])
+        outline.set_face_color((30, 60, 120)).plot(
+            view=(35.0, 25.0, 1.0),
+            title="supore — outline of the faces of the quarter",
+            save=os.path.join(out, "outline.svg"),
+        )
+        bracket[1:2].plot(
+            field=u,
+            component="u_z",
+            view=(0.0, 90.0, 1.0),  # from above
+            title="supore — u_z of the small plate: zero where it touches the plane",
+            smooth=1,
+            save=os.path.join(out, "small_plate.svg"),
+        )
+    return {
+        "residual": residual.abs().max(),
+        # The multiplier is the push of the bracket on the plane.
+        "reaction": -u.restrict(plane.multiplier_mesh()).sum("lambda"),
+        "uz_plate_max": u_plate.max("u_z"),
+        "uz_max": u.max("u_z"),
+        "uz_P4": u.value(corner, "u_z"),
+        "uz_P11": u.value(free_corner, "u_z"),
+        "energy": 0.5 * pc.measure.xty(load, u, [("f_z", "u_z")]),
     }
 
 
@@ -12099,6 +12327,204 @@ def main(out: str | None = None) -> dict[str, float]:
         f"f{i + 1}": math.sqrt(m["eigenvalue"]) / (2.0 * math.pi)
         for i, m in enumerate(modes)
     }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### vibr14_3d
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | vibr14_3d |
+| Calculation type | MODAL ANALYSIS, ORTHOTROPIC SHELLS |
+| Finite element type (Cast3M) | DKT |
+| pyrucast model | `model.shell(fes, "kirchhoff", symmetry="orthotropic")` (DKT), TRI3, `solver.eigen` |
+| Reference | intercomparison with a Cast3M model in Fourier harmonics (`vibr14_fourier.dgibi`): waves around the tube. |
+| Cast3M 2026 `.dgibi` file | `dgibi/vibr14_3d.dgibi` |
+| Folder | [`12_dynamics/vibr14_3d/`](12_dynamics/vibr14_3d/) |
+
+**Topic.** Eigenfrequencies of a thin orthotropic tube held at both ends. The stiff direction of the
+material winds around the tube at 30° from its axis.
+
+**Goal.** Find the first four pairs of modes: their number of waves around the tube, counted on the
+circle at mid-height, and their frequencies. Each frequency is double, a mode turned about
+the axis being a mode too.
+
+**Model description.**
+
+Length 0.3048 m, outer radius 76.2 mm, thickness 0.254 mm; the mid-surface is meshed with
+256 divisions around and 20 along, each quadrangle cut into two triangles.
+
+| Data | Value |
+|---|---|
+| E_1 (at 30° from the axis) | 206e9 Pa |
+| E_2 | 20.6e9 Pa |
+| ν_12 | 0.3 |
+| G_12 | 7.92e9 Pa |
+| ρ | 7850 kg/m³ |
+
+- Boundary conditions: no displacement at both ends, the rotations are free.
+
+**Notes.** pyrucast's frequencies are 0.4 to 0.6 % above Cast3M's on the same mesh, and the mode shapes
+are the same. The bending and membrane stiffnesses of the element are the same in both codes;
+the mass is not. Cast3M's DKT mass also involves the rotations of the nodes, pyrucast's only
+their displacements: with Cast3M's mass, the gap falls below 0.04 %. The rest is the tie between
+the rotation about the normal and the membrane, which Cast3M does not have.
+
+The frequencies are not converged on this mesh. With 512 × 80 divisions, Cast3M finds 229.7,
+246.5, 253.5 and 287.1 Hz, 4 to 9 % lower, and pyrucast is within 0.1 % of it.
+
+The `.dgibi` file asks for the eight modes nearest 300 Hz, which are the first eight on this
+mesh. `solver.eigen` fails with this shift, because the frequencies are double (issue #31):
+the script asks for the first eight modes.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| waves around the tube, pair 1 | 6 | — | 6 (+0 %) | 6 | +0 % |
+| waves around the tube, pair 2 | 7 | — | 7 (+0 %) | 7 | +0 % |
+| waves around the tube, pair 3 | 5 | — | 5 (+0 %) | 5 | +0 % |
+| waves around the tube, pair 4 | 8 | — | 8 (+0 %) | 8 | +0 % |
+| frequency, pair 1 (Hz) | — | — | 250.773 | 251.912 |  |
+| frequency, pair 2 (Hz) | — | — | 262.754 | 264.063 |  |
+| frequency, pair 3 (Hz) | — | — | 278.864 | 280.011 |  |
+| frequency, pair 4 (Hz) | — | — | 300.408 | 302.085 |  |
+
+Acceptance: criterion of the `.dgibi` file, each number of waves equal to the reference (gap < 1, on whole numbers). The file has no reference for the frequencies: they are compared with Cast3M's.
+
+pyrucast: the 4 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![modes](12_dynamics/vibr14_3d/modes.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""vibr14_3d — eigenfrequencies of a thin orthotropic tube clamped at both ends.
+
+Problem: a tube 0.3048 m long, of outer radius 76.2 mm and 0.254 mm thick, is
+held at both ends (no displacement, free rotations). Its material is
+orthotropic, ten times stiffer along a fibre that winds around the tube at 30°
+from the axis. Each eigenfrequency is double: the tube has no preferred
+diameter, so a mode turned about the axis is a mode too. Reference: the number
+of waves around the tube of the first four pairs of modes, 6, 7, 5 and 8, found
+by the `.dgibi` file and by an axisymmetric model with Fourier harmonics.
+
+Mesh: the `.dgibi` file's — 256 divisions around the tube and 20 along it, each
+quadrangle cut into two TRI3.
+
+Running::
+
+    python validation/12_dynamics/vibr14_3d/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH, THICKNESS, OUTER_RADIUS = 0.3048, 0.254e-3, 0.0762  # m
+RADIUS = OUTER_RADIUS - THICKNESS / 2.0  # of the mid-surface
+E_1, NU_12, RHO = 206e9, 0.3, 7850.0
+E_2 = E_1 / 10.0
+G_12 = E_2 / (2.0 * (1.0 + NU_12))
+FIBRE_ANGLE = math.radians(30.0)  # from the axis of the tube
+N_AROUND, N_ALONG = 256, 20
+N_PAIRS = 4
+ORIGIN, AXIS = [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    bottom = coords.add_node([RADIUS, 0.0, 0.0])
+    top = coords.add_node([RADIUS, LENGTH, 0.0])
+    tube = pc.mesh.revolve(
+        pc.mesh.line(bottom, top, N_ALONG),
+        2.0 * math.pi,
+        N_AROUND,
+        ORIGIN,
+        AXIS,
+        element_type="TRI3",
+    )
+    ends = pc.mesh.points_on_plane(tube, ORIGIN, AXIS) | pc.mesh.points_on_plane(
+        tube, [0.0, LENGTH, 0.0], AXIS
+    )
+    ends = pc.mesh.consolidate(ends)
+
+    fes = pc.FiniteElementSpace(tube)
+    shell = pc.model.shell(fes, "kirchhoff", symmetry="orthotropic")
+    model = shell
+    for variable in ("u_x", "u_y", "u_z"):
+        model = model | pc.model.dirichlet(ends, shell, variable)
+
+    # The fibre: cos(30°) along the axis y, sin(30°) along the hoop direction
+    # (z, 0, −x) / RADIUS.
+    x = pc.node_field.positions(tube, ["X"])
+    z = pc.node_field.positions(tube, ["Z"])
+    hoop = math.sin(FIBRE_ANGLE) / RADIUS
+    fibre = (hoop * z).rename_component("Z", "V1X") | (-hoop * x).rename_component(
+        "X", "V1Z"
+    )
+    constants = pc.element_field.material_field(
+        shell,
+        [
+            ("E_1", E_1),
+            ("E_2", E_2),
+            ("nu_12", NU_12),
+            ("G_12", G_12),
+            ("h", THICKNESS),
+            ("rho", RHO),
+            ("V1Y", math.cos(FIBRE_ANGLE)),
+        ],
+    )
+    materials = pc.element_field.consolidate(constants | fibre.interp_to_gauss(fes))
+
+    stiffness = pc.matrix.stiffness(model, materials)
+    mass = pc.matrix.mass(shell, materials)
+    modes = pc.solver.eigen(stiffness, mass, 2 * N_PAIRS)
+
+    # The nodes of the circle at mid-height, by increasing angle.
+    circle = pc.mesh.points_on_plane(tube, [0.0, LENGTH / 2.0, 0.0], AXIS)
+    points = []
+    for i in range(circle.cell_count):
+        node = circle.node(0, i, 0)
+        px, _, pz = node.position()
+        points.append((math.degrees(math.atan2(-pz, px)) % 360.0, node, px, pz))
+    points.sort(key=lambda point: point[0])
+
+    values, curves = {}, []
+    for pair in range(N_PAIRS):
+        mode = modes[2 * pair]
+        shape = mode["shape"]
+        radial = [
+            (shape.value(node, "u_x") * px + shape.value(node, "u_z") * pz) / RADIUS
+            for _, node, px, pz in points
+        ]
+        # Two changes of sign per wave.
+        changes = sum(a * b < 0.0 for a, b in zip(radial, radial[1:] + radial[:1]))
+        values[f"waves_{pair + 1}"] = changes / 2
+        values[f"f_{pair + 1}"] = math.sqrt(mode["eigenvalue"]) / (2.0 * math.pi)
+        largest = max(abs(u) for u in radial)
+        curves.append([(p[0], u / largest) for p, u in zip(points, radial)])
+
+    if out:
+        (pc.SubEvolution(curves[0]) | pc.SubEvolution(curves[2])).plot(
+            x_label="angle around the tube (°)",
+            y_label="radial displacement (largest = 1)",
+            title="vibr14_3d — mid-height circle, pairs 1 (zone 0) and 3 (zone 1)",
+            save=os.path.join(out, "modes.svg"),
+        )
+    return values
 
 
 if __name__ == "__main__":
