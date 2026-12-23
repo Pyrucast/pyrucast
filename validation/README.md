@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-151 cases: 89 computed by pyrucast, 62 not computable yet, 0 pending.
+153 cases: 91 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -114,6 +114,7 @@ python validation/make_document.py    # this document
 | Damage elastoplastic models | [ddi](#ddi) | gap | missing: two-inelastic-strain damage law (DDI) | |
 | Damage elastoplastic models | [mazars](#mazars) | run, within tolerance | 5.48e-13 %; Δ = 1.1e-15 | 7.2e-16 |
 | Damage elastoplastic models | [damage_tc_3d](#damage_tc_3d) | run, within tolerance | 0.000295 % | 2.0e-14 |
+| Damage elastoplastic models | [pilotage_indirect_1](#pilotage_indirect_1) | run, within tolerance | 1.12e-08 %; Δ = 1.4e-12 | 2.2e-07 |
 | Fracture mechanics | [rupt1](#rupt1) | gap | missing: stress intensity factors (G-theta) | |
 | Fracture mechanics | [rupt2](#rupt2) | gap | missing: stress intensity factors (G-theta) | |
 | Fracture mechanics | [rupt3](#rupt3) | gap | missing: stress intensity factors (G-theta) | |
@@ -188,6 +189,7 @@ python validation/make_document.py    # this document
 | Thermo-mechanics | [thpl5](#thpl5) | run, within tolerance | 1.58 % | 1.2e-04 |
 | Thermo-mechanics | [thgdep1](#thgdep1) | run, OUTSIDE tolerance | Δ = 0.11 | 6.8e-02 |
 | Thermo-mechanics | [vari-youn-4](#vari-youn-4) | run, within tolerance | 4.6e-14 %; Δ = 1.8e-15 | 3.1e-16 |
+| Thermo-mechanics | [char_constant](#char_constant) | run, within tolerance | 0.0118 %; Δ = 7.1e+03 | 1.3e-03 |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
 | Magneto-static | [Ac3d93](#ac3d93) | gap | missing: magnetostatics | |
 
@@ -261,6 +263,7 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | `damage_tc`: no permanent strain in compression, and one parameter for the compression curve where Cast3M's DAMAGE_TC fits two | [damage_tc_3d](#damage_tc_3d) | 1 |
 | `damage_tc`: pure hydrostatic pressure damages the material, where Cast3M's law keeps it sound (the equivalent stress takes an absolute value instead of the positive part) | [damage_tc_3d](#damage_tc_3d) | 1 |
 | `damage_tc`: the damage in compression starts far below f_c (at 0.024 MPa for f_c = 25 MPa, E = 36 GPa), because the threshold f_c/√E is not on the scale of the equivalent stress | [damage_tc_3d](#damage_tc_3d) | 1 |
+| `indirect_control`: one path condition only, on the largest strain; Cast3M lets the user write another one, such as the opening between two nodes or the damage criterion (files `pilotage_indirect_1_cndi` and `pilotage_indirect_1_cmep`) | [pilotage_indirect_1](#pilotage_indirect_1) | 1 |
 | `mazars`: D decreases when tension is followed by compression; Cast3M keeps its largest value | [mazars](#mazars) | 1 |
 | `mazars`: no reduction of the equivalent strain in biaxial and triaxial compression (Cast3M's factor γ), so more damage than Cast3M there | [mazars](#mazars) | 1 |
 | `mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use) | [mazars](#mazars) | 1 |
@@ -10533,6 +10536,250 @@ if __name__ == "__main__":
 
 </details>
 
+### pilotage_indirect_1
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | pilotage_indirect_1 |
+| Calculation type | DAMAGE MECHANICS - CONCRETE, SNAP-BACK |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.mazars(fes, "plane_stress")`, `model.elasticity`, QUA4, `stepping.step_by_step` with `indirect_control` |
+| Reference | closed form of the force - displacement curve, worked out for this case; the `.dgibi` file holds the same 24 points, rounded to six digits, without saying where they come from. |
+| Cast3M 2026 `.dgibi` file | `dgibi/pilotage_indirect_1.dgibi` |
+| Folder | [`05_damage/pilotage_indirect_1/`](05_damage/pilotage_indirect_1/) |
+
+**Topic.** A bar is pulled until one short part of it, at mid-length, cracks. The damage grows in
+this part only. As the force falls, the rest of the bar shortens, by more than the cracked
+part opens: the pulled end moves back while the bar breaks.
+
+**Goal.** Follow the force F against the displacement u of the pulled edge, past the peak and along
+the branch where both decrease (snap-back).
+
+An imposed displacement that grows cannot follow this branch. The displacement is therefore an
+unknown, found at each step from a condition on the strain: the largest growth of the strain
+over the bar, measured along the strain already reached, is Δτ = 5e-5. This is the condition
+Cast3M applies by default when `PILOTAGE_INDIRECT` is on (called CMSI in the file), and that of
+`indirect_control` in pyrucast.
+
+The stress σ is the same all along the bar. With ε the strain of the damaged column, L_d = L / 29
+its length, and the Mazars law with A_t = 1:
+
+- σ = E ε up to the threshold ε_d0, then σ = E ε exp(−B_t (ε − ε_d0));
+- F = σ H (thickness 1 m) and u = (σ / E) (L − L_d) + ε L_d.
+
+The largest strain is that of the column, so ε = 5e-5 n at step n. The peak, F = E ε_d0 H = 10 kN,
+is step 2. Then u falls from 100 µm to 24.6 µm (step 12) and rises again, while F goes to zero.
+
+**Model description.**
+
+Bar of length L = 1 m and height H = 0.1 m, plane stress, 29 x 3 QUA4. The 15th column of cells
+follows the Mazars law, the others are elastic.
+
+| Data | Value |
+|---|---|
+| E | 1e9 Pa |
+| ν | 0 |
+| threshold ε_d0 (KTR0) | 1e-4 |
+| A_t, B_t (ATRA, BTRA) | 1, 10 000 |
+| A_c, B_c (ACOM, BCOM) | 1.2, 1500 |
+
+- Boundary conditions: u_x = 0 on the left edge, u_y = 0 at the corner (0, 0).
+- Load: the same u_x on all the right edge, of unknown size; 24 steps.
+- The force is the sum of the reactions on the right edge.
+
+**Notes.** The path condition is the same in the two codes, so their steps are the same too, and the
+values can be compared step by step.
+
+ν = 0, so the column does not tend to shrink sideways and its neighbours do not hold it: it is in
+simple tension (σ_yy and σ_xy stay below 1e-4 Pa in both codes, for a peak stress of 1e5 Pa).
+Cast3M's exponent β = 1.06 (BETA), which pyrucast's law does not have, plays no part then: Cast3M
+gives the same 24 points with β = 1.
+
+The first line of the table compares pyrucast with the closed form, and Cast3M with the list of
+points written in the file. This list is rounded to six digits, which explains Cast3M's gap;
+against the closed form it is 2.2e-7.
+
+The curve depends on the mesh: the damage fills one column of cells, whatever its width. With
+more cells along the bar, the column is shorter and the end moves back further.
+
+**Improvement points.**
+
+- `indirect_control`: one path condition only, on the largest strain; Cast3M lets the user write another one, such as the opening between two nodes or the damage criterion (files `pilotage_indirect_1_cndi` and `pilotage_indirect_1_cmep`)
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap on the displacement and on the force over the 24 steps, relative | 0 | — | 2.72794e-06 (Δ = 2.7e-06) | 1.42819e-12 | Δ = 1.4e-12 |
+| displacement of the pulled edge at step 2, the peak (µm) | 100 | — | 100 (-8.14e-12 %) | 100 | -7.82e-13 % |
+| force at step 2 (N) | 10000 | — | 10000 (-7.66e-12 %) | 10000 | -9.09e-13 % |
+| displacement of the pulled edge at step 5, on the way back (µm) | 62.4797 | — | 62.4797 (-1.71e-09 %) | 62.4797 | -1.71e-09 % |
+| force at step 5 (N) | 5578.25 | — | 5578.25 (-5.18e-09 %) | 5578.25 | -5.18e-09 % |
+| displacement of the pulled edge at step 12, the smallest after the peak (µm) | 24.593 | — | 24.593 (+1.17e-07 %) | 24.593 | +7.66e-09 % |
+| force at step 12 (N) | 404.277 | — | 404.277 (+1.05e-05 %) | 404.277 | +1.12e-08 % |
+| displacement of the pulled edge at step 24, the end (µm) | 41.3987 | — | 41.3987 (-1.97e-06 %) | 41.3987 | +2.21e-09 % |
+| force at step 24 (N) | 2.0042 | — | 2.0042 (+2.18e-05 %) | 2.0042 | -8.62e-09 % |
+| damage D of the column at step 12 | 0.993262 | — | 0.993262 (+9.2e-11 %) | 0.993262 | +9.21e-11 % |
+
+Acceptance: criterion of the `.dgibi` file, relative gap ≤ 1e-3 on the displacement and on the force at each of the 24 steps (first line of the table). The values read at a few steps are compared within 1e-6, because the solution is exact with these elements.
+
+pyrucast: the 10 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![path](05_damage/pilotage_indirect_1/path.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""pilotage_indirect_1 — a bar in tension breaks in one place and springs back.
+
+Problem: a bar 1 m long and 0.1 m high, in plane stress, is pulled by its right
+edge. It is elastic (E = 1e9 Pa, ν = 0) but for one column of cells out of 29,
+at mid-length, which follows the Mazars damage law. The damage grows in this
+column only; the rest of the bar unloads and shortens more than the column
+opens, so the displacement of the right edge goes back while the force falls. No
+imposed displacement can follow this branch: the displacement is found at each
+step from a condition on the strain (indirect control).
+
+Reference, in closed form: the stress σ is the same all along the bar. With ε
+the strain of the column, beyond the threshold ε_d0 (A_t = 1),
+
+    σ = E ε exp(−B_t (ε − ε_d0)),   F = σ H,   u = (σ / E) (L − L_d) + ε L_d,
+
+L_d = L / 29 being the length of the column. Each step adds 5e-5 to the largest
+strain, so ε = 5e-5 n at step n.
+
+Mesh: the `.dgibi` file's — 29 x 3 QUA4.
+
+Running::
+
+    python validation/05_damage/pilotage_indirect_1/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH, HEIGHT = 1.0, 0.1
+NX, NY = 29, 3
+MIDDLE = NX // 2  # number of the damaged column, counted from 0
+E, NU = 1e9, 0.0
+EPS_D0 = 1e-4  # strain at which damage starts
+A_T, B_T = 1.0, 1e4  # tension
+A_C, B_C = 1.2, 1.5e3  # compression
+STRAIN_STEP = 5e-5  # growth of the strain in one step
+N_STEPS = 24
+READ_AT = (2, 5, 12, 24)  # steps whose displacement and force are returned
+
+
+def exact_point(strain):
+    """Displacement and force when the strain of the damaged column is ``strain``."""
+    stress = E * strain * math.exp(-B_T * max(strain - EPS_D0, 0.0))
+    column = LENGTH / NX
+    return stress / E * (LENGTH - column) + strain * column, stress * HEIGHT
+
+
+def branch(points):
+    """A curve of the figure, in µm and kN."""
+    return pc.SubEvolution([(u * 1e6, f * 1e-3) for u, f in points])
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    corner = coords.add_node([0.0, 0.0])
+    left = pc.mesh.line(corner, coords.add_node([0.0, HEIGHT]), NY)
+    bar = pc.mesh.extrude(left, [LENGTH, 0.0], NX)
+    right = pc.mesh.points_on_plane(bar, [LENGTH, 0.0], [1.0, 0.0])
+    # The two lines of nodes that bound the damaged column.
+    size = LENGTH / NX
+    x = pc.node_field.positions(bar, ["X"])
+    bounds = pc.mesh.select(x, gt=(MIDDLE - 0.5) * size, lt=(MIDDLE + 1.5) * size)
+    column = pc.mesh.elements_on(bar, bounds)
+    sound = pc.mesh.difference(bar, column)
+
+    solid = pc.model.elasticity(
+        pc.FiniteElementSpace(sound), "plane_stress"
+    ) | pc.model.mazars(pc.FiniteElementSpace(column), "plane_stress")
+    pull = pc.model.dirichlet(right, solid, "u_x")
+    model = (
+        solid
+        | pull
+        | pc.model.dirichlet(pc.mesh.to_poi1(left), solid, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([corner]), solid, "u_y")
+    )
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("E", E),
+            ("nu", NU),
+            ("eps_d0", EPS_D0),
+            ("A_t", A_T),
+            ("B_t", B_T),
+            ("A_c", A_C),
+            ("B_c", B_C),
+        ],
+    )
+    data = {
+        "model": model,
+        "times": [float(n) for n in range(N_STEPS + 1)],
+        "materials": materials,
+        # The load is the displacement of the right edge; its size is found
+        # at each step so that the largest strain grows by `increment`.
+        "indirect_control": {
+            "load": pc.NodeField(pull.multiplier_mesh(), [("imposed", 1.0)]),
+            "increment": STRAIN_STEP,
+        },
+    }
+    pc.stepping.step_by_step(data)
+
+    path = [(0.0, 0.0)]
+    for record in data["results"][1:]:
+        reactions = record["reactions"]
+        force = sum(reactions.value(right.node(0, k, 0), "f_x") for k in range(NY + 1))
+        path.append((record["displacement"].value(right.node(0, 0, 0), "u_x"), force))
+
+    exact = [exact_point(STRAIN_STEP * n) for n in range(N_STEPS + 1)]
+    values = {
+        "err": max(
+            abs(computed / expected - 1.0)
+            for point, exact_one in zip(path[1:], exact[1:], strict=True)
+            for computed, expected in zip(point, exact_one, strict=True)
+        )
+    }
+    for n in READ_AT:
+        values[f"u_{n}"] = path[n][0] * 1e6
+        values[f"f_{n}"] = path[n][1]
+    values["d_12"] = data["results"][12]["behaviour"].max("damage")
+
+    if out:
+        # A curve is drawn from left to right, so each one stops where the
+        # displacement turns back: at the peak, step 2, and at step 12. The closed
+        # form is drawn halfway between the steps: both stay visible.
+        halfway = [exact_point(STRAIN_STEP * (n + 0.5)) for n in range(N_STEPS)]
+        curves = branch(path[:3]) | branch(path[2:13]) | branch(path[12:])
+        curves = curves | branch(halfway[2:12]) | branch(halfway[12:])
+        curves.plot(
+            x_label="displacement of the right edge (µm)",
+            y_label="force (kN)",
+            title="pilotage_indirect_1 — steps 0-2, 2-12, 12-24 (zones 0, 1, 2) "
+            "and closed form (zones 3, 4)",
+            save=os.path.join(out, "path.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Fracture mechanics
 
 ### rupt1
@@ -18302,6 +18549,241 @@ def main(out: str | None = None) -> dict[str, float]:
         values[f"T_{i}"] = records[i]["temperature"].value(end, "T")
         values[f"u_{i}"] = computed[i]
     return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### char_constant
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | char_constant |
+| Calculation type | THERMO-ELASTICITY AXISYMMETRIC, LARGE DISPLACEMENTS |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.heat_conduction` and `model.elasticity(fes, "axisymmetric", strain_measure="hencky")` in `stepping.step_by_step`, `loads` given as a `NodeField`, then as an `Evolution`, `element_field.stress_measure`, QUA4 |
+| Reference | None cited: the `.dgibi` file compares two computations with each other, and the final stress with zero. The displacements are those of a free uniform expansion. |
+| Cast3M 2026 `.dgibi` file | `dgibi/char_constant.dgibi` |
+| Folder | [`15_thermo_mechanics/char_constant/`](15_thermo_mechanics/char_constant/) |
+
+**Topic.** A hollow cylinder, free to expand, is heated by its lower edge up to a uniform temperature. The
+thermal and mechanical computations are chained step by step, in large displacements. The
+imposed temperature does not vary with time.
+
+**Goal.** Give the constant imposed temperature in two ways, as a mere field and as an evolution, and
+check that the results are the same. Check also that the cylinder has no stress left once its
+temperature is uniform.
+
+**Model description.**
+
+Section r from 1 to 1.5 m, z from 0 to 2 m, in axisymmetry: 5 QUA4 along r, 20 along z.
+
+| Data | Value |
+|---|---|
+| E | 200e9 Pa |
+| ν | 0.3 |
+| α | 1e-5 /°C, no expansion at 25 °C |
+| k | 50 W/m/K |
+| ρ | 7500 kg/m³ |
+| c | 400 J/kg/K |
+
+- Initial temperature: 25 °C.
+- Lower edge z = 0: T = 100 °C from the first step on, and u_z = 0. The other faces are insulated and free.
+- Times: 0, 1 s, then every 2e4 s up to 1e6 s; implicit scheme.
+- The two computations: the imposed temperature given as a field, then as an evolution that holds
+  the same field at t = 0 and at t = 1e6 s.
+- Compared, for the first gap: the smallest and the largest of all the stress components, at every
+  instant.
+- Expected at the end: no stress, u_r = α·75·r and u_z = α·75·z.
+
+**Notes.** The `.dgibi` file gives no unit; SI units and °C are assumed.
+
+**The final stress.** At t = 1e6 s the temperature is not quite uniform: the upper edge is still
+0.008 °C below the lower one. This alone gives the 7e3 Pa of pyrucast: with steps of 500 s, the
+difference falls to 0.0033 °C and the stress to 2.9e3 Pa, in the same ratio. Cast3M finds 1.0e5 Pa,
+because of the way it follows the stress in large displacements, not because of the steps:
+
+| Computation | Largest final stress (Pa) |
+|---|---|
+| Cast3M, as in the file (same value with Truesdell's rate) | 1.03e5 |
+| Cast3M, steps of 2000 s instead of 2e4 s | 1.27e5 |
+| Cast3M, Jaumann's rate | 7.24e3 |
+| Cast3M, small displacements | 7.16e3 |
+| pyrucast, small displacements | 7.16e3 |
+| pyrucast, Green-Lagrange strain | 7.12e3 |
+| pyrucast, Hencky strain, used here | 7.10e3 |
+
+**The displacements.** pyrucast multiplies the lengths by 1 + αΔT, which is the exact answer
+for a coefficient α measured from 25 °C. Cast3M adds up the expansion of each step on the shape
+already expanded, and tends to exp(αΔT): its displacements are larger by αΔT/2 = 0.0375 %. In both codes
+the missing 0.008 °C takes off about 0.01 %.
+
+**The temperature.** In small displacements the two codes give the same temperatures and the same
+extreme stresses at every instant, within 4e-8 of their value. In large displacements both conduct
+the heat through the expanded cylinder, but pyrucast keeps its mass, while Cast3M applies ρ = 7500
+to the expanded volume. At
+t = 1e5 s this makes a gap of 0.018 °C at the upper edge. A separate one-dimensional computation of
+the heat along z, made with each of the two assumptions, gives this temperature within 4e-4 °C for
+each code.
+
+**The stresses at t = 1 s.** Cast3M is 0.06 % and 0.13 % away from pyrucast. This is the effect of the
+strain that Hooke's law reads: with the Green-Lagrange strain, pyrucast gives -198.07 and 148.26 MPa,
+and Cast3M's values lie between those of the two strains.
+
+**The steps.** They are long: at t = 1e5 s, the exact temperature of the upper edge is 65.85 °C, and
+both codes give 62.7 °C. pyrucast gives 64.99 °C with steps of 5000 s and 65.77 °C with steps of 500 s.
+
+**The precision.** The file gives none, so both codes use their default, 1e-4. With 1e-8, pyrucast
+changes the extreme stresses by less than 200 Pa at every instant, and the final displacements by
+less than 1e-7 of their value.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap between the two computations, on the extreme stresses (Pa) | 0 | — | 0 (Δ = 0) | 8.49977e-05 | Δ = 8.5e-05 |
+| largest stress component, in absolute value, t = 1e6 s (Pa) | 0 | — | 102712 (Δ = 1e+05) | 7098.4 | Δ = 7.1e+03 |
+| u_r at r = 1.5, z = 2, t = 1e6 s (m) | 0.001125 | — | 0.00112529 (+0.0257 %) | 0.00112487 | -0.0118 % |
+| u_z at r = 1.5, z = 2, t = 1e6 s (m) | 0.0015 | — | 0.00150047 (+0.0311 %) | 0.00149991 | -0.00631 % |
+| T at the upper edge (r = 1.3, z = 2), t = 1e5 s (°C) | — | — | 62.6637 | 62.6822 |  |
+| T at mid-height (r = 1.2, z = 1), t = 1e5 s (°C) | — | — | 73.3654 | 73.3805 |  |
+| smallest stress component, t = 1 s (MPa) | — | — | -198.068 | -197.952 |  |
+| largest stress component, t = 1 s (MPa) | — | — | 148.155 | 147.963 |  |
+
+Acceptance: criteria of the `.dgibi` file: gap between the two computations ≤ 1 Pa at every instant, largest final
+stress ≤ 2e5 Pa. The file does not check the displacements: 1e-3 is chosen for them, a little more
+than twice the gap between the two ways of writing the expansion, 1 + αΔT and exp(αΔT) (see
+the notes). The temperatures and the stresses at t = 1 s are only compared with Cast3M.
+
+pyrucast: the 4 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![stresses](15_thermo_mechanics/char_constant/stresses.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""char_constant — a hollow cylinder expands under an imposed temperature given in two ways, QUA4.
+
+Problem: a hollow cylinder at 25 °C, free to expand, has its lower edge brought to 100 °C.
+The heat climbs through it, and the thermal and mechanical computations are chained step
+by step, in large displacements. The imposed temperature is constant in time. It is given
+first as a mere field, then as an evolution that holds the same field at both ends.
+Reference: both computations give the same stresses; once the cylinder is at 100 °C
+throughout, it has no stress and has grown by 1 + α·75 in every direction.
+
+Mesh and times: the `.dgibi` file's — 5 × 20 QUA4 in axisymmetry, one step of 1 s, then
+steps of 2e4 s up to 1e6 s.
+
+Running::
+
+    python validation/15_thermo_mechanics/char_constant/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+R_IN, R_OUT, HEIGHT = 1.0, 1.5, 2.0  # m
+NR, NZ = 5, 20  # cells along r and z
+K, RHO, CP = 50.0, 7500.0, 400.0  # W/m/K, kg/m³, J/kg/K
+E, NU, ALPHA = 200e9, 0.3, 1e-5  # Pa, -, 1/K
+T_START, T_HOT = 25.0, 100.0  # °C
+T_END, STEP = 1e6, 2e4  # s
+TIMES = [0.0, 1.0] + [STEP * i for i in range(1, 51)]
+T_READ = 1e5  # s, an instant when the heat is still climbing
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    # x is the radius r, y the axis z.
+    coords = pc.Coords.axisymmetric()
+    bottom = pc.mesh.line(
+        coords.add_node([R_IN, 0.0]), coords.add_node([R_OUT, 0.0]), NR
+    )
+    wall = pc.mesh.extrude(bottom, [0.0, HEIGHT], NZ)
+    corner = wall.nearest_node([R_OUT, HEIGHT])
+    top = wall.nearest_node([1.3, HEIGHT])
+    middle = wall.nearest_node([1.2, HEIGHT / 2.0])
+
+    fes = pc.FiniteElementSpace(wall)
+    conduction = pc.model.heat_conduction(fes)
+    solid = pc.model.elasticity(fes, "axisymmetric", strain_measure="hencky")
+    hot = pc.model.dirichlet(bottom, conduction, "T")
+    model = conduction | solid | hot | pc.model.dirichlet(bottom, solid, "u_y")
+    materials = pc.element_field.material_field(
+        model,
+        [("k", K), ("rho", RHO), ("cp", CP), ("E", E), ("nu", NU), ("alpha", ALPHA)],
+    )
+    imposed = pc.NodeField(hot.multiplier_mesh(), ["imposed"]) + T_HOT
+    loads = {
+        "constant": imposed,
+        "evolution": pc.Evolution(
+            [(0.0, imposed), (T_END, imposed)], abscissa_type="t"
+        ),
+    }
+
+    results = {}
+    lowest, highest = {}, {}  # of all the stress components, at each instant
+    for name, load in loads.items():
+        data = {
+            "model": model,
+            "times": TIMES,
+            "materials": materials,
+            "loads": load,
+            "initial": {"temperature": pc.NodeField(wall, ["T"]) + T_START},
+            "t_ref": T_START,
+        }
+        pc.stepping.step_by_step(data)
+        results[name] = data["results"]
+        lowest[name], highest[name] = [], []
+        for record in data["results"]:
+            gradient = pc.element_field.deformation(
+                record["displacement"], fes, "gradient"
+            )
+            stress = pc.element_field.stress_measure(
+                record["behaviour"], gradient, "cauchy"
+            )
+            lowest[name].append(stress.min())
+            highest[name].append(stress.max())
+
+    gaps = [
+        abs(a - b)
+        for extremes in (lowest, highest)
+        for a, b in zip(extremes["constant"], extremes["evolution"], strict=True)
+    ]
+    records = results["constant"]
+    climbing = records[TIMES.index(T_READ)]["temperature"]
+    displacement = records[-1]["displacement"]
+
+    if out:
+        curves = pc.Evolution.empty()
+        for extremes in (lowest, highest):
+            points = zip(TIMES, extremes["constant"], strict=True)
+            curves = curves | pc.SubEvolution([(1e-5 * t, 1e-6 * s) for t, s in points])
+        curves.plot(
+            x_label="t (1e5 s)",
+            y_label="stress (MPa)",
+            title="char_constant — smallest (zone 0) and largest (zone 1) stress component",
+            save=os.path.join(out, "stresses.svg"),
+        )
+    return {
+        "gap_loads": max(gaps),
+        "stress_end": max(abs(lowest["constant"][-1]), abs(highest["constant"][-1])),
+        "ur_end": displacement.value(corner, "u_x"),
+        "uz_end": displacement.value(corner, "u_y"),
+        "T_top": climbing.value(top, "T"),
+        "T_middle": climbing.value(middle, "T"),
+        "stress_min_1s": 1e-6 * lowest["constant"][1],
+        "stress_max_1s": 1e-6 * highest["constant"][1],
+    }
 
 
 if __name__ == "__main__":

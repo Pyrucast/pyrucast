@@ -1,0 +1,147 @@
+name = "char_constant"
+calculation_type = "THERMO-ELASTICITY AXISYMMETRIC, LARGE DISPLACEMENTS"
+castem_element = "QUA4"
+source = "None cited: the `.dgibi` file compares two computations with each other, and the final stress with zero. The displacements are those of a free uniform expansion."
+dgibi = "char_constant.dgibi"
+pyrucast = """`model.heat_conduction` and `model.elasticity(fes, "axisymmetric", strain_measure="hencky")` in \
+`stepping.step_by_step`, `loads` given as a `NodeField`, then as an `Evolution`, \
+`element_field.stress_measure`, QUA4"""
+tolerance_note = """
+criteria of the `.dgibi` file: gap between the two computations ≤ 1 Pa at every instant, largest final
+stress ≤ 2e5 Pa. The file does not check the displacements: 1e-3 is chosen for them, a little more
+than twice the gap between the two ways of writing the expansion, 1 + αΔT and exp(αΔT) (see
+the notes). The temperatures and the stresses at t = 1 s are only compared with Cast3M.
+"""
+
+topic = """
+A hollow cylinder, free to expand, is heated by its lower edge up to a uniform temperature. The
+thermal and mechanical computations are chained step by step, in large displacements. The
+imposed temperature does not vary with time.
+"""
+
+goal = """
+Give the constant imposed temperature in two ways, as a mere field and as an evolution, and
+check that the results are the same. Check also that the cylinder has no stress left once its
+temperature is uniform.
+"""
+
+model = """
+Section r from 1 to 1.5 m, z from 0 to 2 m, in axisymmetry: 5 QUA4 along r, 20 along z.
+
+| Data | Value |
+|---|---|
+| E | 200e9 Pa |
+| ν | 0.3 |
+| α | 1e-5 /°C, no expansion at 25 °C |
+| k | 50 W/m/K |
+| ρ | 7500 kg/m³ |
+| c | 400 J/kg/K |
+
+- Initial temperature: 25 °C.
+- Lower edge z = 0: T = 100 °C from the first step on, and u_z = 0. The other faces are insulated and free.
+- Times: 0, 1 s, then every 2e4 s up to 1e6 s; implicit scheme.
+- The two computations: the imposed temperature given as a field, then as an evolution that holds
+  the same field at t = 0 and at t = 1e6 s.
+- Compared, for the first gap: the smallest and the largest of all the stress components, at every
+  instant.
+- Expected at the end: no stress, u_r = α·75·r and u_z = α·75·z.
+"""
+
+notes = """
+The `.dgibi` file gives no unit; SI units and °C are assumed.
+
+**The final stress.** At t = 1e6 s the temperature is not quite uniform: the upper edge is still
+0.008 °C below the lower one. This alone gives the 7e3 Pa of pyrucast: with steps of 500 s, the
+difference falls to 0.0033 °C and the stress to 2.9e3 Pa, in the same ratio. Cast3M finds 1.0e5 Pa,
+because of the way it follows the stress in large displacements, not because of the steps:
+
+| Computation | Largest final stress (Pa) |
+|---|---|
+| Cast3M, as in the file (same value with Truesdell's rate) | 1.03e5 |
+| Cast3M, steps of 2000 s instead of 2e4 s | 1.27e5 |
+| Cast3M, Jaumann's rate | 7.24e3 |
+| Cast3M, small displacements | 7.16e3 |
+| pyrucast, small displacements | 7.16e3 |
+| pyrucast, Green-Lagrange strain | 7.12e3 |
+| pyrucast, Hencky strain, used here | 7.10e3 |
+
+**The displacements.** pyrucast multiplies the lengths by 1 + αΔT, which is the exact answer
+for a coefficient α measured from 25 °C. Cast3M adds up the expansion of each step on the shape
+already expanded, and tends to exp(αΔT): its displacements are larger by αΔT/2 = 0.0375 %. In both codes
+the missing 0.008 °C takes off about 0.01 %.
+
+**The temperature.** In small displacements the two codes give the same temperatures and the same
+extreme stresses at every instant, within 4e-8 of their value. In large displacements both conduct
+the heat through the expanded cylinder, but pyrucast keeps its mass, while Cast3M applies ρ = 7500
+to the expanded volume. At
+t = 1e5 s this makes a gap of 0.018 °C at the upper edge. A separate one-dimensional computation of
+the heat along z, made with each of the two assumptions, gives this temperature within 4e-4 °C for
+each code.
+
+**The stresses at t = 1 s.** Cast3M is 0.06 % and 0.13 % away from pyrucast. This is the effect of the
+strain that Hooke's law reads: with the Green-Lagrange strain, pyrucast gives -198.07 and 148.26 MPa,
+and Cast3M's values lie between those of the two strains.
+
+**The steps.** They are long: at t = 1e5 s, the exact temperature of the upper edge is 65.85 °C, and
+both codes give 62.7 °C. pyrucast gives 64.99 °C with steps of 5000 s and 65.77 °C with steps of 500 s.
+
+**The precision.** The file gives none, so both codes use their default, 1e-4. With 1e-8, pyrucast
+changes the extreme stresses by less than 200 Pa at every instant, and the final displacements by
+less than 1e-7 of their value.
+"""
+
+[[quantity]]
+key = "gap_loads"
+label = "largest gap between the two computations, on the extreme stresses"
+unit = "Pa"
+reference = 0.0
+abs_tolerance = 1.0
+castem_probe = "dsig"
+
+[[quantity]]
+key = "stress_end"
+label = "largest stress component, in absolute value, t = 1e6 s"
+unit = "Pa"
+reference = 0.0
+abs_tolerance = 2e5
+castem_probe = "sigf"
+
+[[quantity]]
+key = "ur_end"
+label = "u_r at r = 1.5, z = 2, t = 1e6 s"
+unit = "m"
+reference = 1.125e-3
+tolerance = 1e-3
+castem_probe = "EXTR (t2 . 'DEPLACEMENTS' . 51) 'UR' (s1 POIN 'PROC' (1.5 2.))"
+
+[[quantity]]
+key = "uz_end"
+label = "u_z at r = 1.5, z = 2, t = 1e6 s"
+unit = "m"
+reference = 1.5e-3
+tolerance = 1e-3
+castem_probe = "EXTR (t2 . 'DEPLACEMENTS' . 51) 'UZ' (s1 POIN 'PROC' (1.5 2.))"
+
+[[quantity]]
+key = "T_top"
+label = "T at the upper edge (r = 1.3, z = 2), t = 1e5 s"
+unit = "°C"
+castem_probe = "EXTR (t2 . 'TEMPERATURES' . 6) 'T' p2"
+
+[[quantity]]
+key = "T_middle"
+label = "T at mid-height (r = 1.2, z = 1), t = 1e5 s"
+unit = "°C"
+castem_probe = "EXTR (t2 . 'TEMPERATURES' . 6) 'T' p3"
+
+[[quantity]]
+key = "stress_min_1s"
+label = "smallest stress component, t = 1 s"
+unit = "MPa"
+castem_probe = "1.E-6 * (EXTR lis21 2)"
+
+[[quantity]]
+key = "stress_max_1s"
+label = "largest stress component, t = 1 s"
+unit = "MPa"
+castem_probe = "1.E-6 * (EXTR lis22 2)"
