@@ -1,0 +1,116 @@
+name = "gdep5"
+calculation_type = "MECHANICS PLASTICITY 3D, LARGE STRAINS"
+castem_element = "CUB8"
+source = "the tension curve given to the material; no source cited in the `.dgibi` file."
+dgibi = "gdep5.dgibi"
+pyrucast = "`model.plasticity_isotropic(fes, \"full_3d\", strain_measure=\"hencky\")`, HEX8, `stepping.step_by_step`, `element_field.stress_measure`, `element_field.von_mises`"
+tolerance = 0.01
+tolerance_note = "criterion of the `.dgibi` file, both errors below 1 %. The file does not check the stresses, the strain and the force one by one: the same 1 % is used."
+
+topic = """
+A bar is pulled up to 20 % of elongation by a displacement imposed on its end. The material is
+elastic, then plastic with an isotropic hardening given by its tension curve.
+"""
+
+goal = """
+Find again, from the computed stresses and strains, the true stress - logarithmic strain
+curve given to the material.
+"""
+
+model = """
+Bar of section 1 × 1 and length 3 along z, three CUB8 along z.
+
+The material is given by its conventional tension curve (force / initial area F/S₀ against
+elongation e = ΔL/L), from which the file computes the true curve, σ = (1 + e) F/S₀ against
+ε = ln(1 + e):
+
+| Point | e | F/S₀ (MPa) | ε | σ (MPa) |
+|---|---|---|---|---|
+| yield | 0.002 | 420 | 0.001998 | 420.84 |
+| end | 0.2 | 618 | 0.182322 | 741.6 |
+
+| Data | Value |
+|---|---|
+| E, first slope of the true curve | 210 630 MPa |
+| ν | 0.3 |
+| σ_y | 420.84 MPa |
+| H, slope of the hardening curve (σ against the plastic strain) | 1794.06 MPa |
+
+- z = 0: u_z = 0; z = 3: u_z = 3 t; u_x = u_y = 0 at (0, 0, 0), u_y = 0 at (1, 0, 0).
+- 100 steps of 0.002 up to t = 0.2: the elongation is e = t.
+- err1 = max |σ − σ_given(ε)| / max σ_given over the steps, where σ is the computed von Mises
+  stress and ε the sum of the axial elastic strain and of the accumulated plastic strain.
+- err2 = area between the two curves / area under the given curve.
+"""
+
+notes = """
+The hardening curve of the file has two points, so it is exactly the linear hardening of
+`plasticity_isotropic`.
+
+The references of the stresses are read on the given curve at ε = ln(1 + t), the strain that
+the imposed displacement sets. The two codes leave the curve for different reasons:
+
+- pyrucast, −0.13 % at the end: the law reads the Hencky strain and compares with the yield
+  stress its dual stress T, which is J σ in tension. J, the change of volume, is elastic and
+  reaches 1.0014. T itself is within 0.01 % of the given curve.
+- Cast3M 2026, +0.41 % at the end: Truesdell's stress rate, its default in large displacements,
+  adds about 2 σ/E dε to the plastic strain. With ever smaller steps its stress tends to
+  743.4 MPa (+0.24 %), the value found by integrating that rate for a bar in tension; the rest
+  comes from the step of 0.002. Its last strain, 0.18332, is past the end of the given curve,
+  which the file then extends by a constant: this is where its err1 is reached.
+
+The `.dgibi` file also draws a curve deduced from the force, σ = F/S₀ (1 + ln(1 + e)); the true
+stress is F/S₀ (1 + e). This curve is not checked, and it is left out here.
+"""
+
+improvements = [
+    "Isotropic hardening given by a curve σ_y(p) of several segments: `plasticity_isotropic` only has the linear one, enough here because the file's curve has two points",
+]
+
+[[quantity]]
+key = "err1"
+label = "largest gap between the computed stress and the given curve, relative"
+reference = 0.0
+abs_tolerance = 0.01
+castem_probe = "err1"
+
+[[quantity]]
+key = "err2"
+label = "gap on the area under the curve, relative"
+reference = 0.0
+abs_tolerance = 0.01
+castem_probe = "err2"
+
+[[quantity]]
+key = "szz_005"
+label = "true axial stress at t = 0.05"
+unit = "MPa"
+reference_probe = "(IPOL cr (LOG 1.05)) / 1.E6"
+castem_probe = "(MAXI (EXCO 'SMZZ' (t1.'CONTRAINTES'.(25)))) / 1.E6"
+
+[[quantity]]
+key = "szz_010"
+label = "true axial stress at t = 0.1"
+unit = "MPa"
+reference_probe = "(IPOL cr (LOG 1.1)) / 1.E6"
+castem_probe = "(MAXI (EXCO 'SMZZ' (t1.'CONTRAINTES'.(50)))) / 1.E6"
+
+[[quantity]]
+key = "szz_020"
+label = "true axial stress at t = 0.2"
+unit = "MPa"
+reference_probe = "(EXTR lsr 2) / 1.E6"
+castem_probe = "(MAXI (EXCO 'SMZZ' (t1.'CONTRAINTES'.(100)))) / 1.E6"
+
+[[quantity]]
+key = "strain_end"
+label = "elastic + plastic axial strain at t = 0.2, against ln 1.2"
+reference_probe = "LOG 1.2"
+castem_probe = "EXTR lepc1 101"
+
+[[quantity]]
+key = "force_end"
+label = "axial force at t = 0.2, against the conventional curve"
+unit = "MN"
+reference_probe = "(EXTR lsc 3) / 1.E6"
+castem_probe = "(MAXI 'ABS' (EXCO 'FZ' (RESU (REDU (t1.'REACTIONS'.(100)) s2)))) / 1.E6"

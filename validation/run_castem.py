@@ -7,8 +7,10 @@ alone, where Cast3M stops, or before the first line matching `castem_anchor`
 quantity prints the Gibiane expression `castem_probe` with 16 digits, and
 `reference_probe` when the reference is a formula the `.dgibi` file evaluates. A
 line placed in a loop of the file prints at every pass: `castem_pass` tells which
-one to keep, the last by default. The printed values are stored in
-`castem2026.json` (`values` and `references`).
+one to keep, the last by default. `castem_replace` lists pairs [old, new] of texts
+replaced in the file first, for a file that computes only its first steps unless
+told otherwise (`["complet = faux", "complet = vrai"]`). The printed values are
+stored in `castem2026.json` (`values` and `references`).
 
 Needs Cast3M 2026: the launcher is `$CASTEM26`, or
 `/opt/CASTEM2026/bin/castem26` by default.
@@ -40,6 +42,10 @@ REF = "ref:"
 def probed_dgibi(case):
     """The `.dgibi` file's text with the probe lines inserted."""
     text = (DGIBI / case["dgibi"]).read_bytes().decode("latin-1")
+    for old, new in case.get("castem_replace", []):
+        if old not in text:
+            raise ValueError(f"{case['dgibi']}: no text {old!r} to replace")
+        text = text.replace(old, new)
     # Not `splitlines`: it would also cut at the byte 0x85 (U+0085 in latin-1).
     lines = text.split("\n")
     default = case.get("castem_anchor", r"\s*'?FIN'?\s*;\s*")

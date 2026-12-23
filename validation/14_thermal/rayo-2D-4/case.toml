@@ -30,8 +30,14 @@ Half-thickness L = 1, insulated middle plane; steps from 2e-4 to 0.2 up to t = 1
 """
 
 notes = """
-The `.dgibi` file's cells shrink from 0.1 to 0.01 towards the surface; pyrucast's 20 are
-even.
+pyrucast and Cast3M 2026 have the same mesh, time steps and scheme, yet differ by up to
+0.9 %. The main cause is the one found in [tran9](#tran9): Cast3M's procedure `PASAPAS`
+gives Dupont's scheme the same temperature twice instead of those of the two previous
+instants. With the older temperature put there, in a copy of `PASAPAS`, the largest gap
+falls to 0.11 %. The rest comes from the radiation, which both write as an exchange
+proportional to the temperature: pyrucast takes the slope of σ·T⁴ (the tangent), Cast3M the
+line through T_ext (the secant). With the tangent also put in a copy of the procedure
+`PAS_RAYO`, the two codes give the same temperatures to 1e-12.
 """
 
 improvements = [

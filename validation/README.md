@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-131 cases: 69 computed by pyrucast, 62 not computable yet, 0 pending.
+134 cases: 72 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -91,6 +91,7 @@ python validation/make_document.py    # this document
 | Plasticity | [plas14](#plas14) | gap | missing: multi-fibre beam sections | |
 | Plasticity | [cube](#cube) | run, within tolerance | 0.402 % | 2.0e-15 |
 | Plasticity | [grot1](#grot1) | run, OUTSIDE tolerance | 13.2 %; Δ = 3e-11 | 1.3e-01 |
+| Plasticity | [gdep5](#gdep5) | run, within tolerance | 0.133 %; Δ = 0.0014 | 5.5e-03 |
 | Behaviour laws | [norton_cis1](#norton_cis1) | gap | missing: Norton creep with a time-hardening exponent (Cast3M AF3) | |
 | Behaviour laws | [chaboche2](#chaboche2) | run, OUTSIDE tolerance | 1.07 % | 1.1e-02 |
 | Behaviour laws | [ohno2](#ohno2) | gap | missing: Ohno viscoplastic law | |
@@ -158,7 +159,7 @@ python validation/make_document.py    # this document
 | Thermal analysis | [test_thermique_1D](#test_thermique_1d) | run, within tolerance | 0.0001 %; Δ = 2.7e-18 | 4.5e-16 |
 | Thermal analysis | [tran8](#tran8) | run, within tolerance | 0.801 % | 3.9e-16 |
 | Thermal analysis | [tran10](#tran10) | run, within tolerance | 0.801 % | 1.3e-15 |
-| Thermal analysis | [rayo-2D-4](#rayo-2d-4) | run, within tolerance | 0.256 % | 8.8e-03 |
+| Thermal analysis | [rayo-2D-4](#rayo-2d-4) | run, within tolerance | 0.256 % | 8.9e-03 |
 | Thermal analysis | [tran9](#tran9) | run, within tolerance | 0.381 %; Δ = 0.0019 | 1.5e-02 |
 | Thermal analysis | [tran11](#tran11) | run, within tolerance | 0.276 %; Δ = 0.0019 | 1.8e-04 |
 | Thermal analysis | [tran12](#tran12) | run, within tolerance | 0.1 % | 5.8e-16 |
@@ -166,8 +167,10 @@ python validation/make_document.py    # this document
 | Thermal analysis | [tran14](#tran14) | run, within tolerance | 0.289 % | 5.3e-02 |
 | Thermal analysis | [rayo-axi-3](#rayo-axi-3) | run, within tolerance | 1.18 %; Δ = 0.0091 | 6.0e-02 |
 | Thermal analysis | [exemple_parather](#exemple_parather) | run, within tolerance | 4.67 %; Δ = 2e-07 | 9.3e-07 |
+| Thermal analysis | [test_vari_props](#test_vari_props) | run, within tolerance | 4.67 %; Δ = 1.1e-13 | 7.2e-06 |
 | Thermo-mechanics | [thme1](#thme1) | run, within tolerance | 1.79 % | 2.5e-15 |
 | Thermo-mechanics | [thpl1](#thpl1) | gap | missing: rate-independent kinematic hardening | |
+| Thermo-mechanics | [thpl4](#thpl4) | run, within tolerance | 2.84 % | 2.3e-05 |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
 | Magneto-static | [Ac3d93](#ac3d93) | gap | missing: magnetostatics | |
 
@@ -227,6 +230,7 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26) | [nafems-le3](#nafems-le3), [nafems-le3-ortho](#nafems-le3-ortho) | 2 |
 | `dirichlet`: a node blocked twice for the same unknown (two supports meeting) makes the matrix singular, and the LU error does not name the cause | [elas2](#elas2), [elas3](#elas3) | 2 |
 | DKT shell: u_z(P3) 3.2e-4 away from Cast3M's DKT on the same mesh (issue #26) | [elas2](#elas2) | 1 |
+| Isotropic hardening given by a curve σ_y(p) of several segments: `plasticity_isotropic` only has the linear one, enough here because the file's curve has two points | [gdep5](#gdep5) | 1 |
 | Kirchhoff quadrangle shell (DKQ): 4 % stiffer than Cast3M's COQ4 on elas4, to look into (GitHub issue #26) | [elas4](#elas4) | 1 |
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 10 % of elastic stretch the forces differ by 13 to 16 % | [grot1](#grot1) | 1 |
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
@@ -7125,6 +7129,235 @@ if __name__ == "__main__":
 
 </details>
 
+### gdep5
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | gdep5 |
+| Calculation type | MECHANICS PLASTICITY 3D, LARGE STRAINS |
+| Finite element type (Cast3M) | CUB8 |
+| pyrucast model | `model.plasticity_isotropic(fes, "full_3d", strain_measure="hencky")`, HEX8, `stepping.step_by_step`, `element_field.stress_measure`, `element_field.von_mises` |
+| Reference | the tension curve given to the material; no source cited in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/gdep5.dgibi` |
+| Folder | [`03_plasticity/gdep5/`](03_plasticity/gdep5/) |
+
+**Topic.** A bar is pulled up to 20 % of elongation by a displacement imposed on its end. The material is
+elastic, then plastic with an isotropic hardening given by its tension curve.
+
+**Goal.** Find again, from the computed stresses and strains, the true stress - logarithmic strain
+curve given to the material.
+
+**Model description.**
+
+Bar of section 1 × 1 and length 3 along z, three CUB8 along z.
+
+The material is given by its conventional tension curve (force / initial area F/S₀ against
+elongation e = ΔL/L), from which the file computes the true curve, σ = (1 + e) F/S₀ against
+ε = ln(1 + e):
+
+| Point | e | F/S₀ (MPa) | ε | σ (MPa) |
+|---|---|---|---|---|
+| yield | 0.002 | 420 | 0.001998 | 420.84 |
+| end | 0.2 | 618 | 0.182322 | 741.6 |
+
+| Data | Value |
+|---|---|
+| E, first slope of the true curve | 210 630 MPa |
+| ν | 0.3 |
+| σ_y | 420.84 MPa |
+| H, slope of the hardening curve (σ against the plastic strain) | 1794.06 MPa |
+
+- z = 0: u_z = 0; z = 3: u_z = 3 t; u_x = u_y = 0 at (0, 0, 0), u_y = 0 at (1, 0, 0).
+- 100 steps of 0.002 up to t = 0.2: the elongation is e = t.
+- err1 = max |σ − σ_given(ε)| / max σ_given over the steps, where σ is the computed von Mises
+  stress and ε the sum of the axial elastic strain and of the accumulated plastic strain.
+- err2 = area between the two curves / area under the given curve.
+
+**Notes.** The hardening curve of the file has two points, so it is exactly the linear hardening of
+`plasticity_isotropic`.
+
+The references of the stresses are read on the given curve at ε = ln(1 + t), the strain that
+the imposed displacement sets. The two codes leave the curve for different reasons:
+
+- pyrucast, −0.13 % at the end: the law reads the Hencky strain and compares with the yield
+  stress its dual stress T, which is J σ in tension. J, the change of volume, is elastic and
+  reaches 1.0014. T itself is within 0.01 % of the given curve.
+- Cast3M 2026, +0.41 % at the end: Truesdell's stress rate, its default in large displacements,
+  adds about 2 σ/E dε to the plastic strain. With ever smaller steps its stress tends to
+  743.4 MPa (+0.24 %), the value found by integrating that rate for a bar in tension; the rest
+  comes from the step of 0.002. Its last strain, 0.18332, is past the end of the given curve,
+  which the file then extends by a constant: this is where its err1 is reached.
+
+The `.dgibi` file also draws a curve deduced from the force, σ = F/S₀ (1 + ln(1 + e)); the true
+stress is F/S₀ (1 + e). This curve is not checked, and it is left out here.
+
+**Improvement points.**
+
+- Isotropic hardening given by a curve σ_y(p) of several segments: `plasticity_isotropic` only has the linear one, enough here because the file's curve has two points
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap between the computed stress and the given curve, relative | 0 | — | 0.00408502 (Δ = 0.0041) | 0.00137084 | Δ = 0.0014 |
+| gap on the area under the curve, relative | 0 | — | 0.0018386 (Δ = 0.0018) | 0.0010984 | Δ = 0.0011 |
+| true axial stress at t = 0.05 (MPa) ¹ | 504.074 | — | 505.402 (+0.263 %) | 503.639 | -0.0864 % |
+| true axial stress at t = 0.1 (MPa) ¹ | 586.824 | — | 588.681 (+0.316 %) | 586.22 | -0.103 % |
+| true axial stress at t = 0.2 (MPa) ¹ | 741.6 | — | 744.617 (+0.407 %) | 740.612 | -0.133 % |
+| elastic + plastic axial strain at t = 0.2, against ln 1.2 ¹ | 0.182322 | — | 0.183322 (+0.549 %) | 0.182317 | -0.00266 % |
+| axial force at t = 0.2, against the conventional curve (MN) ¹ | 618 | — | 621.122 (+0.505 %) | 618.108 | +0.0175 % |
+
+¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+
+Acceptance: criterion of the `.dgibi` file, both errors below 1 %. The file does not check the stresses, the strain and the force one by one: the same 1 % is used.
+
+pyrucast: the 7 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![curves](03_plasticity/gdep5/curves.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""gdep5 — tension of a bar up to 20 % of elongation, in large strains.
+
+Problem: a bar of section 1 × 1 and length 3, elastic then plastic with an
+isotropic hardening, is pulled along z by the displacement 3·t imposed on its
+end, up to t = 0.2; its sides are free. The material is given by its
+conventional tension curve (force / initial area against elongation), from which
+come its true curve (stress against logarithmic strain) and its hardening curve.
+Reference: the computed true stress - strain curve must be the given one.
+
+The law reads the Hencky strain ½ ln C, whose axial component is the
+logarithmic strain ln(1 + ΔL/L) of the tension curve. The hardening curve of
+the file has two points: it is the linear hardening of `plasticity_isotropic`.
+
+Mesh: the `.dgibi` file's — three HEX8 along z.
+
+Running::
+
+    python validation/03_plasticity/gdep5/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH = 3.0
+NU = 0.3
+# The conventional curve: elongation ΔL/L and force / initial area (Pa).
+YOUNG = 210e9
+ELONGATION = [0.0, 2e-3, 0.2]
+NOMINAL = [0.0, YOUNG * 2e-3, YOUNG * 2e-3 + (0.2 - 2e-3) * 1e9]
+# The true curve: logarithmic strain and force / current area (Pa).
+STRAIN = [math.log(1.0 + e) for e in ELONGATION]
+STRESS = [s * (1.0 + e) for s, e in zip(NOMINAL, ELONGATION, strict=True)]
+# The material: Young's modulus is the first slope of the true curve.
+E = STRESS[1] / STRAIN[1]
+SIGMA_Y = STRESS[1]
+H = (STRESS[2] - STRESS[1]) / (STRAIN[2] - STRESS[2] / YOUNG)
+
+RATE = 3.0  # imposed displacement per unit time
+TIMES = [2e-3 * i for i in range(101)]
+READ_AT = {25: "szz_005", 50: "szz_010", 100: "szz_020"}  # step -> quantity
+
+
+def area(xs, ys):
+    """The area under a curve given by its points."""
+    return sum(
+        0.5 * (ys[i] + ys[i + 1]) * (xs[i + 1] - xs[i]) for i in range(len(xs) - 1)
+    )
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    p1 = coords.add_node([0.0, 0.0, 0.0])
+    p2 = coords.add_node([1.0, 0.0, 0.0])
+    bottom = pc.mesh.extrude(pc.mesh.line(p1, p2, 1), [0.0, 1.0, 0.0], 1)
+    bar = pc.mesh.extrude(bottom, [0.0, 0.0, LENGTH], 3)
+    start = pc.mesh.points_on_plane(bar, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+    end = pc.mesh.points_on_plane(bar, [0.0, 0.0, LENGTH], [0.0, 0.0, 1.0])
+
+    fes = pc.FiniteElementSpace(bar)
+    law = pc.model.plasticity_isotropic(fes, "full_3d", strain_measure="hencky")
+    pull = pc.model.dirichlet(end, law, "u_z")
+    model = (
+        law
+        | pull
+        | pc.model.dirichlet(start, law, "u_z")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([p1]), law, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([p1, p2]), law, "u_y")
+    )
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y), ("H", H)]
+    )
+    unit = pc.NodeField(pull.multiplier_mesh(), ["imposed"]) + RATE
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": pc.Evolution([(0.0, unit * 0.0), (1.0, unit)], abscissa_type="t"),
+    }
+    pc.stepping.step_by_step(data)
+
+    # The computed curve: true stress against elastic + plastic strain.
+    values = {}
+    strains, stresses = [0.0], [0.0]
+    for i, record in enumerate(data["results"][1:], start=1):
+        state = record["behaviour"]
+        gradient = pc.element_field.deformation(record["displacement"], fes, "gradient")
+        cauchy = pc.element_field.stress_measure(state, gradient, "cauchy")
+        axial = cauchy.max("sigma_zz")
+        strains.append(state.max("p") + axial / E)
+        stresses.append(pc.element_field.von_mises(law, cauchy).max())
+        if i in READ_AT:
+            values[READ_AT[i]] = axial * 1e-6
+
+    given = pc.SubEvolution(
+        list(zip(STRAIN, STRESS, strict=True)), out_of_range="clamp"
+    )
+    expected = [given.interpolate_scalar(strain) for strain in strains]
+    gaps = [a - b for a, b in zip(stresses, expected, strict=True)]
+    values["err1"] = max(abs(gap) for gap in gaps) / max(expected)
+    values["err2"] = abs(area(strains, gaps)) / area(STRAIN, STRESS)
+    values["strain_end"] = strains[-1]
+    reactions = data["results"][-1]["reactions"]
+    force = sum(
+        reactions.value(end.node(0, k, 0), "f_z") for k in range(end.cell_count)
+    )
+    values["force_end"] = force * 1e-6
+
+    if out:
+        # The yield point, then one computed point out of five.
+        shown = [0, 1, *range(5, len(TIMES), 5)]
+        curves = pc.Evolution.empty()
+        for xs, ys in (
+            ([strains[i] for i in shown], [stresses[i] for i in shown]),
+            (STRAIN, STRESS),
+        ):
+            points = [(x, y * 1e-6) for x, y in zip(xs, ys, strict=True)]
+            curves = curves | pc.SubEvolution(points)
+        curves.plot(
+            x_label="logarithmic strain",
+            y_label="true stress (MPa)",
+            title="gdep5 — computed curve (zone 0) and given curve (zone 1)",
+            save=os.path.join(out, "curves.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Behaviour laws
 
 ### norton_cis1
@@ -12190,8 +12423,14 @@ Half-thickness L = 1, insulated middle plane; steps from 2e-4 to 0.2 up to t = 1
 
 - Convection and radiation towards 0 K on the surface.
 
-**Notes.** The `.dgibi` file's cells shrink from 0.1 to 0.01 towards the surface; pyrucast's 20 are
-even.
+**Notes.** pyrucast and Cast3M 2026 have the same mesh, time steps and scheme, yet differ by up to
+0.9 %. The main cause is the one found in [tran9](#tran9): Cast3M's procedure `PASAPAS`
+gives Dupont's scheme the same temperature twice instead of those of the two previous
+instants. With the older temperature put there, in a copy of `PASAPAS`, the largest gap
+falls to 0.11 %. The rest comes from the radiation, which both write as an exchange
+proportional to the temperature: pyrucast takes the slope of σ·T⁴ (the tangent), Cast3M the
+line through T_ext (the secant). With the tangent also put in a copy of the procedure
+`PAS_RAYO`, the two codes give the same temperatures to 1e-12.
 
 **Improvement points.**
 
@@ -12201,16 +12440,16 @@ even.
 
 | Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
 |---|---|---|---|---|---|
-| T/T₀ at the surface, t = 1 | 0.566607 | — | 0.565003 (-0.283 %) | 0.566591 | -0.00275 % |
-| T/T₀ at the surface, t = 2 | 0.437195 | — | 0.436116 (-0.247 %) | 0.438313 | +0.256 % |
-| T/T₀ at the surface, t = 3 | 0.348971 | — | 0.348523 (-0.128 %) | 0.349588 | +0.177 % |
-| T/T₀ at the surface, t = 4 | 0.283422 | — | 0.28342 (-0.000684 %) | 0.283813 | +0.138 % |
-| T/T₀ at the surface, t = 5 | 0.232317 | — | 0.232641 (+0.139 %) | 0.232583 | +0.115 % |
-| T/T₀ at the surface, t = 6 | 0.19139 | — | 0.191943 (+0.289 %) | 0.191577 | +0.0975 % |
-| T/T₀ at the surface, t = 7 | 0.158117 | — | 0.158821 (+0.445 %) | 0.158248 | +0.083 % |
-| T/T₀ at the surface, t = 8 | 0.130835 | — | 0.131628 (+0.606 %) | 0.130926 | +0.0697 % |
-| T/T₀ at the surface, t = 9 | 0.108357 | — | 0.109192 (+0.77 %) | 0.108419 | +0.0571 % |
-| T/T₀ at the surface, t = 10 | 0.0897874 | — | 0.0906275 (+0.936 %) | 0.0898266 | +0.0437 % |
+| T/T₀ at the surface, t = 1 | 0.566607 | — | 0.565003 (-0.283 %) | 0.566606 | -0.000193 % |
+| T/T₀ at the surface, t = 2 | 0.437195 | — | 0.436116 (-0.247 %) | 0.438312 | +0.256 % |
+| T/T₀ at the surface, t = 3 | 0.348971 | — | 0.348523 (-0.128 %) | 0.349584 | +0.176 % |
+| T/T₀ at the surface, t = 4 | 0.283422 | — | 0.28342 (-0.000684 %) | 0.283807 | +0.136 % |
+| T/T₀ at the surface, t = 5 | 0.232317 | — | 0.232641 (+0.139 %) | 0.232577 | +0.112 % |
+| T/T₀ at the surface, t = 6 | 0.19139 | — | 0.191943 (+0.289 %) | 0.191571 | +0.0946 % |
+| T/T₀ at the surface, t = 7 | 0.158117 | — | 0.158821 (+0.445 %) | 0.158243 | +0.0796 % |
+| T/T₀ at the surface, t = 8 | 0.130835 | — | 0.131628 (+0.606 %) | 0.130921 | +0.0659 % |
+| T/T₀ at the surface, t = 9 | 0.108357 | — | 0.109192 (+0.77 %) | 0.108414 | +0.053 % |
+| T/T₀ at the surface, t = 10 | 0.0897874 | — | 0.0906275 (+0.936 %) | 0.0898226 | +0.0392 % |
 
 Acceptance: criterion of the `.dgibi` file, each gap ≤ 0.01.
 
@@ -12233,14 +12472,15 @@ medium at 0 K by convection (Biot number 0.2) and by radiation (black body,
 the surface temperature over the initial one at the reduced times 1 to 10, by a
 Monte-Carlo method.
 
-Mesh: 20 even QUA4 through the half-thickness; the `.dgibi` file's cells shrink
-from 0.1 to 0.01 towards the surface. The time steps are the `.dgibi` file's.
+Mesh and times: the `.dgibi` file's — 26 QUA4 through the half-thickness, whose
+widths shrink from 0.1 to 0.01 towards the surface in a constant ratio.
 
 Running::
 
     python validation/14_thermal/rayo-2D-4/run.py
 """
 
+import itertools
 import os
 
 import pyrucast as pc
@@ -12250,7 +12490,8 @@ SIGMA = 5.673e-8  # the `.dgibi` file's Stefan-Boltzmann constant
 T_START, T_EXT = 273.0, 0.0
 K = SIGMA * T_START**3 * LENGTH
 BIOT, EMISSIVITY = 0.2, 1.0
-N = 20
+N = 26
+RATIO = 0.9139589210853819  # width of a cell over that of the cell before it
 READ_AT = range(1, 11)
 
 # The `.dgibi` file's times: (step, last time) of each range.
@@ -12259,9 +12500,14 @@ RANGES = [(2e-4, 0.001), (5e-4, 0.01), (0.005, 0.1), (0.05, 1.0), (0.2, 10.0)]
 
 def main(out: str | None = None) -> dict[str, float]:
     coords = pc.Coords(2)
-    a = coords.add_node([0.0, 0.0])
-    b = coords.add_node([LENGTH, 0.0])
-    plate = pc.mesh.extrude(pc.mesh.line(a, b, N), [0.0, HEIGHT], 1)
+    nodes = [
+        coords.add_node([LENGTH * (1.0 - RATIO**i) / (1.0 - RATIO**N), 0.0])
+        for i in range(N + 1)
+    ]
+    width = pc.Mesh(coords, "SEG2")
+    for a, b in itertools.pairwise(nodes):
+        width.unit().add_cell([a, b])
+    plate = pc.mesh.extrude(width, [0.0, HEIGHT], 1)
     surface = pc.mesh.elements_on(
         pc.mesh.border(plate),
         pc.mesh.points_on_plane(plate, [LENGTH, 0.0], [1.0, 0.0]),
@@ -12304,7 +12550,7 @@ def main(out: str | None = None) -> dict[str, float]:
     values = {}
     for t in READ_AT:
         record = min(data["results"], key=lambda r, t=t: abs(r["time"] - t))
-        values[f"phi_{t}"] = record["temperature"].value(b, "T") / T_START
+        values[f"phi_{t}"] = record["temperature"].value(nodes[-1], "T") / T_START
 
     if out:
         plate.plot(
@@ -13707,6 +13953,207 @@ if __name__ == "__main__":
 
 </details>
 
+### test_vari_props
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | test_vari_props |
+| Calculation type | THERMAL TRANSIENT, 2D AXISYMMETRIC NON LINEAR |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `Coords.axisymmetric`, `model.heat_conduction` with k(T), then with a table k(T, ETAT) in `material_laws` and ETAT in `variables`, `model.boundary_transfer`, `stepping.step_by_step`, QUA4 |
+| Reference | None cited: the `.dgibi` file compares its two computations with each other. The temperatures are given next to a converged solution of the same equations (see the notes). |
+| Cast3M 2026 `.dgibi` file | `dgibi/test_vari_props.dgibi` |
+| Folder | [`14_thermal/test_vari_props/`](14_thermal/test_vari_props/) |
+
+**Topic.** A hot solid cylinder is quenched by convection on its lateral surface. Its
+conductivity is read in a table, as a function of the temperature alone, then of the
+temperature and of a second variable, ETAT.
+
+**Goal.** Compute the cooling twice, with a conductivity k(T), then with a table k(T, ETAT) in
+which ETAT has no influence, and check that both give the same temperatures.
+
+**Model description.**
+
+Radius 0.1 m, height 0.02 m; one row of 20 QUA4 along the radius, in axisymmetry;
+steps of 10 s up to 400 s, implicit scheme iterated at each step.
+
+| Data | Value |
+|---|---|
+| k | 10 W/m/K at 0 °C, 30 W/m/K at 2000 °C, linear in between |
+| table k(T, ETAT) | the values of k above, at ETAT = 0 and at ETAT = 10 |
+| ETAT | 2, in the whole cylinder and at all times |
+| ρ | 7800 kg/m³ |
+| c | 400 J/kg/K |
+| h | 1515 W/m²/K |
+| temperature of the fluid | 25 °C |
+| initial temperature | 800 °C |
+
+- Exchange with the fluid on the surface r = 0.1 m, the other faces insulated.
+- The gap between the two computations is the largest one over the 13 saved instants
+  (every 10 s up to 50 s, then every 50 s). The temperatures of the table are those of
+  the second computation.
+
+**Notes.** ETAT = 2 lies between the two values of the table, so k is interpolated between them;
+but both values give the same k, and the file does not show how. This was checked
+apart, with k twice as large at ETAT = 10: in both codes the temperatures are those of
+the conductivity 1.2 k(T), the linear interpolation, and the two codes are within
+3e-3 °C of each other, as they are in this case.
+
+The reference of the temperatures is the solution of the same equations along the
+radius by finite volumes, in a separate program: 1600 cells, extrapolated from 800
+and 1600, time steps controlled to 1e-10. pyrucast tends to it: with 160 cells and
+steps of 0.1 s it is within 0.05 % at the six values. The gap of the table, up to
+4.7 % near the surface at t = 50 s, comes from the steps of 10 s of the file: with
+its 20 cells and steps of 0.1 s it is 0.1 % at most.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap between the two computations, r = 50 mm (°C) | 0 | — | 0 (Δ = 0) | 1.13687e-13 | Δ = 1.1e-13 |
+| largest gap between the two computations, r = 95 mm (°C) | 0 | — | 0 (Δ = 0) | 5.68434e-14 | Δ = 5.7e-14 |
+| T at r = 50 mm, t = 50 s (°C) | 784.073 | — | 779.652 (-0.564 %) | 779.652 | -0.564 % |
+| T at r = 50 mm, t = 200 s (°C) | 590.527 | — | 593.592 (+0.519 %) | 593.592 | +0.519 % |
+| T at r = 50 mm, t = 400 s (°C) | 403.291 | — | 407.011 (+0.922 %) | 407.011 | +0.922 % |
+| T at r = 95 mm, t = 50 s (°C) | 364.722 | — | 381.744 (+4.67 %) | 381.741 | +4.67 % |
+| T at r = 95 mm, t = 200 s (°C) | 187.241 | — | 190.663 (+1.83 %) | 190.663 | +1.83 % |
+| T at r = 95 mm, t = 400 s (°C) | 119.71 | — | 121.102 (+1.16 %) | 121.102 | +1.16 % |
+
+Acceptance: criterion of the `.dgibi` file, largest gap between the two computations ≤ 1e-5 °C at
+each of the two points (the file prints 100 times this gap, calls it a percentage, and
+limits it to 1e-3). The file checks no temperature: those of the table have no
+tolerance.
+
+pyrucast: the 2 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](14_thermal/test_vari_props/T.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""test_vari_props — quenching of a cylinder, conductivity read in a table, QUA4.
+
+Problem: a solid cylinder of radius 0.1 m, at 800 °C, is cooled on its lateral
+surface by a fluid at 25 °C (h = 1515 W/m²/K). Its conductivity varies with the
+temperature, k = 10 + T/100 (W/m/K). The two faces normal to the axis are
+insulated. The temperature is computed twice up to t = 400 s: with a law k(T), then
+with a table k(T, ETAT) of the temperature and of a second variable ETAT. ETAT is
+prescribed at 2, between the two values 0 and 10 of the table, which give the same
+conductivity.
+
+Compared: the largest gap between the two computations over the saved instants, at
+mid-radius and 5 mm under the surface (the `.dgibi` file's test); and the
+temperatures at these two points at t = 50, 200 and 400 s, next to a converged
+solution of the same equations.
+
+Mesh and times: the `.dgibi` file's — one row of 20 QUA4 along the radius, 0.02 m
+high, in axisymmetry, steps of 10 s, implicit scheme iterated at each step.
+
+Running::
+
+    python validation/14_thermal/test_vari_props/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+RADIUS, HEIGHT = 0.1, 0.02  # m
+N = 20  # cells along the radius
+RHO, CP = 7800.0, 400.0  # kg/m³, J/kg/K
+CONDUCTIVITY = [(0.0, 10.0), (2000.0, 30.0)]  # (°C, W/m/K)
+STATES = [0.0, 10.0]  # the values of ETAT in the table
+STATE = 2.0  # the value of ETAT in the cylinder
+H, T_FLUID = 1515.0, 25.0  # W/m²/K, °C
+T_START = 800.0  # °C
+TIMES = [10.0 * i for i in range(41)]  # s
+SAVED = [0.0, 10.0, 20.0, 30.0, 40.0, *(50.0 * i for i in range(1, 9))]  # s
+SHOWN = [50.0, 200.0, 400.0]  # s
+R_MID, R_SKIN = 0.05, 0.095  # m, the two points read
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords.axisymmetric()
+    centre = coords.add_node([0.0, 0.0])
+    surface = coords.add_node([RADIUS, 0.0])
+    cylinder = pc.mesh.extrude(pc.mesh.line(centre, surface, N), [0.0, HEIGHT], 1)
+    side = pc.mesh.line(surface, cylinder.nearest_node([RADIUS, HEIGHT]), 1)
+    mid = cylinder.nearest_node([R_MID, 0.0])
+    skin = cylinder.nearest_node([R_SKIN, 0.0])
+
+    fes = pc.FiniteElementSpace(cylinder)
+    conduction = pc.model.heat_conduction(fes)
+    model = conduction | pc.model.boundary_transfer(
+        pc.FiniteElementSpace(side), conduction, ["T"]
+    )
+    settings = {
+        "model": model,
+        # All but the conductivity.
+        "materials": pc.element_field.material_field(
+            model, [("rho", RHO), ("cp", CP), ("h_T", H), ("a_ext_T", T_FLUID)]
+        ),
+        "times": TIMES,
+        "save_times": SAVED,
+        "initial": {"temperature": pc.NodeField(cylinder, ["T"]) + T_START},
+        "heat_scheme": "nonlinear",
+    }
+
+    # First computation: k(T).
+    law = pc.Evolution(CONDUCTIVITY, abscissa_type="T", ordinate_type="k", support=fes)
+    curve = settings | {"material_laws": law}
+    pc.stepping.step_by_step(curve)
+
+    # Second computation: k(T, ETAT), the same conductivity at each value of ETAT.
+    law = pc.Evolution(
+        [((t, state), k) for state in STATES for t, k in CONDUCTIVITY],
+        abscissa_type=("T", "ETAT"),
+        ordinate_type="k",
+        support=fes,
+    )
+    table = settings | {
+        "material_laws": law,
+        "variables": pc.ElementField(fes, [("ETAT", STATE)]),
+    }
+    pc.stepping.step_by_step(table)
+
+    def history(data, node):
+        """T at ``node`` at the saved instants."""
+        return [record["temperature"].value(node, "T") for record in data["results"]]
+
+    values = {}
+    for name, node in (("mid", mid), ("skin", skin)):
+        t_curve, t_table = history(curve, node), history(table, node)
+        values[f"gap_{name}"] = max(
+            abs(a - b) for a, b in zip(t_table, t_curve, strict=True)
+        )
+        for t in SHOWN:
+            values[f"T_{name}_{t:.0f}"] = t_table[SAVED.index(t)]
+
+    if out:
+        curves = pc.Evolution.empty()
+        for node in (centre, mid, skin, surface):
+            curves = curves | pc.SubEvolution(list(zip(SAVED, history(table, node))))
+        curves.plot(
+            x_label="t (s)",
+            y_label="T (°C)",
+            title="test_vari_props — T at r = 0, 50, 95 and 100 mm (zones 0 to 3)",
+            save=os.path.join(out, "T.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Thermo-mechanics
 
 ### thme1
@@ -13927,6 +14374,231 @@ Axisymmetric, QUA4 elements.
 | plastic strain ε_zz at A | -0.004455 | — | -0.00445545 (-0.01 %) | not available |  |
 
 Acceptance: criterion of the `.dgibi` file, both relative gaps ≤ 0.03 %.
+
+### thpl4
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | thpl4 |
+| Calculation type | THERMOPLASTICITY, 2D AXISYMMETRIC |
+| Finite element type (Cast3M) | QUA8 |
+| pyrucast model | `Coords.axisymmetric`, `model.plasticity_perfect(fes, "axisymmetric")`, temperature given by `variables` in `stepping.step_by_step`, QUA8 |
+| Reference | D. Durban, Thermo-elastic behaviour of strain-hardening thick-walled sphere (title as the `.dgibi` file gives it), International Journal of Solids and Structures, vol. 19, no. 7, pp. 643-652, 1983; test of the Commission V.P.C.S., thermoplasticity. |
+| Cast3M 2026 `.dgibi` file | `dgibi/thpl4.dgibi` |
+| Folder | [`15_thermo_mechanics/thpl4/`](15_thermo_mechanics/thpl4/) |
+
+**Topic.** A thick hollow sphere, free of load, is hotter inside than outside. The temperature
+difference ΔT between its two faces grows: the inner face yields first, the plastic
+zone grows outwards, and at the end the outer face yields too.
+
+**Goal.** Find the displacements and the stresses when the inner face starts to yield
+(ΔT = 98 °C), the stresses and the radius of the plastic zone at ΔT = 196 °C, and that
+radius when the outer face starts to yield (ΔT = 264.83 °C).
+
+**Model description.**
+
+Axisymmetric, a quarter of the meridian section: inner radius 1 mm (point A), outer
+radius 2 mm (point B). 11 QUA8 through the wall (7 from 1 to 1.5 mm, 4 from 1.5 to
+2 mm, of growing size), 10 over the 90°.
+
+| Data | Value |
+|---|---|
+| E | 200e3 MPa |
+| ν | 0.3 |
+| α | 1e-5 /°C |
+| σ_y (perfect plasticity) | 200 MPa |
+| reference temperature | 0 °C |
+
+- Temperature: T(r) = 2·ΔT/r, r in mm.
+- Boundary conditions: u_z = 0 on the radial edge z = 0, u_r = 0 on the axis.
+- 18 steps: ΔT = 98 °C at the first, then steps of 5 to 20 °C up to 264.83 °C.
+- σ_rr is the radial stress and σ_θθ the hoop stress, averaged at the nodes. The
+  radius of the plastic zone is that of the yielded Gauss point farthest from the
+  centre, in the row of elements along z = 0.
+
+**Notes.** As shipped, the `.dgibi` file stops after the first step (`complet = faux`), where the
+sphere is still elastic. The complete computation (`complet = vrai`) is run here with both
+codes.
+
+The references agree with the exact solution, computed again for this case: σ_rr =
+−2·σ_y·ln(r/a) in the plastic zone, whose radius is 1.13285 mm at ΔT = 196 °C and
+1.19682 mm at 264.83 °C.
+
+The largest gap, 2.8 % on σ_rr at r = 1.5 mm, comes from the mesh: it falls to 0.74 %
+with twice as many elements through the wall and to 0.19 % with four times as many. The
+radius of the plastic zone can only be that of a Gauss point: it is less than one
+spacing between Gauss points below the exact one. The `.dgibi` file recognises a yielded
+point by its stress, this script by its plastic strain; both find the same radii.
+
+The file gives the time 8 to two temperature fields, and none to the time 7. The
+temperatures used here are those Cast3M then applies: ΔT = 155 °C at t = 7 and 160 °C
+at t = 8, instead of 160 and 170 °C. The values compared are the same either way.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| u_r at A, ΔT = 98 °C (µm) | 1.26 | — | 1.26 (+0.000255 %) | 1.26 | +0.000255 % |
+| u_r at B, ΔT = 98 °C (µm) | 2.52 | — | 2.52 (-4.91e-05 %) | 2.52 | -4.91e-05 % |
+| σ_rr at r = 1.5 mm, ΔT = 98 °C (MPa) | -38.52 | — | -39.6158 (-2.84 %) | -39.6158 | -2.84 % |
+| σ_θθ at A, ΔT = 98 °C (MPa) | -200 | — | -200.268 (-0.134 %) | -200.268 | -0.134 % |
+| σ_θθ at B, ΔT = 98 °C (MPa) | 80 | — | 79.8524 (-0.185 %) | 79.8524 | -0.185 % |
+| σ_θθ at A, ΔT = 196 °C (MPa) | -200 | — | -201.346 (-0.673 %) | -201.341 | -0.671 % |
+| σ_θθ at B, ΔT = 196 °C (MPa) | 153.82 | — | 153.512 (-0.2 %) | 153.512 | -0.2 % |
+| radius of the plastic zone, ΔT = 196 °C (mm) | 1.1328 | — | 1.12857 (-0.374 %) | 1.12857 | -0.374 % |
+| σ_θθ at that radius, ΔT = 196 °C (MPa) | -249.88 | — | -249.126 (+0.302 %) | -249.122 | +0.303 % |
+| radius of the plastic zone, ΔT = 264.83 °C (mm) | 1.1968 | — | 1.19326 (-0.296 %) | 1.19326 | -0.296 % |
+
+Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 3 % (its comment says 5 %, its test 3 %).
+
+pyrucast: the 10 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![p](15_thermo_mechanics/thpl4/p.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""thpl4 — thick hollow sphere heated from the inside, perfect plasticity, axisymmetric, QUA8.
+
+Problem: a hollow sphere of inner radius 1 mm and outer radius 2 mm, free of
+load, is heated: T(r) = 2·ΔT/r, where ΔT, the temperature difference between
+the two faces, grows from 0 to 264.83 °C. The inner face yields at ΔT = 98 °C, the
+plastic zone then grows outwards, and the outer face yields at ΔT = 264.83 °C.
+Reference (Durban, 1983): displacements and stresses at the first yielding,
+stresses and radius of the plastic zone at ΔT = 196 °C, that radius at
+ΔT = 264.83 °C.
+
+Mesh: the `.dgibi` file's quarter of the meridian section, 11 × 10 QUA8: 11 elements
+through the wall (7 from 1 to 1.5 mm, 4 from 1.5 to 2 mm, of growing size), 10
+over the 90°. The 18 steps of the `.dgibi` file's complete computation.
+
+Running::
+
+    python validation/15_thermo_mechanics/thpl4/run.py
+"""
+
+import itertools
+import math
+import os
+
+import pyrucast as pc
+
+E, NU, ALPHA, SIGMA_Y = 200e3, 0.3, 1e-5, 200.0  # MPa, —, /°C, MPa
+T_REF = 0.0  # °C
+R_IN, R_MID, R_OUT = 1.0, 1.5, 2.0  # mm
+# Through the wall: the number of elements and the ratio of each size to the one before.
+N_IN, GROWTH_IN = 7, (0.1 + math.sqrt(1.01)) ** 2
+N_OUT, GROWTH_OUT = 4, (0.01 + math.sqrt(1.0001)) ** 2
+N_ARC = 10
+# ΔT (°C) at the times 0, 1, ..., 18.
+DELTA_T = [0.0, 98.0, 110.0, 120.0, 130.0, 140.0, 150.0, 155.0, 160.0, 180.0]
+DELTA_T += [188.0, 196.0, 210.0, 220.0, 230.0, 240.0, 250.0, 255.0, 264.83]
+STEP_98, STEP_196, STEP_265 = 1, 11, 18
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords.axisymmetric()
+    # The radial edge z = 0: one SEG3 after the other.
+    nodes = [coords.add_node([R_IN, 0.0])]
+    for start, end, n, growth in (
+        (R_IN, R_MID, N_IN, GROWTH_IN),
+        (R_MID, R_OUT, N_OUT, GROWTH_OUT),
+    ):
+        for i in range(1, n + 1):
+            r = start + (end - start) * (growth**i - 1.0) / (growth**n - 1.0)
+            nodes.append(coords.add_node([r, 0.0]))
+    a, m, b = nodes[0], nodes[N_IN], nodes[-1]
+    edge = pc.Mesh(coords, "SEG3")
+    for left, right in itertools.pairwise(nodes):
+        edge = edge | pc.mesh.line(left, right, 1, "SEG3")
+    edge = pc.mesh.consolidate(edge)
+    sphere = pc.mesh.revolve(edge, math.pi / 2.0, N_ARC, [0.0, 0.0])
+
+    fes = pc.FiniteElementSpace(sphere)
+    plasticity = pc.model.plasticity_perfect(fes, "axisymmetric")
+    axis = pc.mesh.points_on_line(sphere, [0.0, R_IN], [0.0, R_OUT])
+    model = (
+        plasticity
+        | pc.model.dirichlet(pc.mesh.consolidate(edge.to_poi1()), plasticity, "u_y")
+        | pc.model.dirichlet(axis, plasticity, "u_x")
+    )
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("alpha", ALPHA), ("sigma_y", SIGMA_Y)]
+    )
+    # The temperature for ΔT = 1, T = 2/r at the nodes, carried to the Gauss points.
+    x = pc.node_field.positions(sphere, ["X"]).rename_component("X", "T")
+    y = pc.node_field.positions(sphere, ["Y"]).rename_component("Y", "T")
+    unit = pc.element_field.interp_to_gauss((x * x + y * y) ** -0.5 * 2.0, fes)
+    data = {
+        "model": model,
+        "times": [float(i) for i in range(len(DELTA_T))],
+        "materials": materials,
+        "variables": pc.Evolution(
+            [(float(i), unit * dt) for i, dt in enumerate(DELTA_T)], abscissa_type="t"
+        ),
+        "t_ref": T_REF,
+    }
+    pc.stepping.step_by_step(data)
+
+    def nodal_stress(step):
+        return pc.node_field.to_nodes(data["results"][step]["behaviour"])
+
+    def yielded_limit(step):
+        """The yielded Gauss point farthest from the centre, in the row of elements
+        along z = 0: its radius and its hoop stress."""
+        state = data["results"][step]["behaviour"][0]
+        yielded = []
+        for cell in range(N_IN + N_OUT):
+            for g in range(state.gauss_count):
+                if state.value(cell, g, "p") > 0.0:
+                    r = math.hypot(
+                        points.value(cell, g, "X"), points.value(cell, g, "Y")
+                    )
+                    yielded.append((r, state.value(cell, g, "sigma_zz")))
+        return max(yielded)
+
+    points = pc.element_field.interp_to_gauss(
+        pc.node_field.positions(sphere, ["X", "Y"]), fes
+    )[0]
+    u_98 = data["results"][STEP_98]["displacement"]
+    stress_98, stress_196 = nodal_stress(STEP_98), nodal_stress(STEP_196)
+    r_196, stt_r_196 = yielded_limit(STEP_196)
+    r_265, _ = yielded_limit(STEP_265)
+
+    if out:
+        sphere.plot(
+            title="thpl4 — cumulated plastic strain p at ΔT = 264.83 °C",
+            field=data["results"][STEP_265]["behaviour"],
+            component="p",
+            cmap="viridis",
+            view=(0.0, 90.0, 1.0),  # facing the meridian plane
+            save=os.path.join(out, "p.svg"),
+        )
+    return {
+        "ur_A_98": u_98.value(a, "u_x") * 1e3,
+        "ur_B_98": u_98.value(b, "u_x") * 1e3,
+        "srr_M_98": stress_98.value(m, "sigma_xx"),
+        "stt_A_98": stress_98.value(a, "sigma_zz"),
+        "stt_B_98": stress_98.value(b, "sigma_zz"),
+        "stt_A_196": stress_196.value(a, "sigma_zz"),
+        "stt_B_196": stress_196.value(b, "sigma_zz"),
+        "r_196": r_196,
+        "stt_r_196": stt_r_196,
+        "r_265": r_265,
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
 
 ## Magneto-static
 
