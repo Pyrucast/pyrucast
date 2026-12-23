@@ -1,0 +1,140 @@
+name = "th_non_boucle"
+calculation_type = "THERMO-ELASTICITY 2D PLANE STRAIN, STEADY CONDUCTION"
+castem_element = "QUA8"
+source = "None cited: the `.dgibi` file holds the expected temperatures, which are those of three thermal resistances in series."
+dgibi = "th_non_boucle.dgibi"
+pyrucast = """`model.heat_conduction`, `model.elasticity(fes, "plane_strain")`, a conductivity k(t) in \
+`material_laws` on the layer alone, `stepping.step_by_step` with `heat_scheme` `"linear"`, then \
+`"nonlinear"` and `coherence`, QUA8"""
+tolerance_note = """
+criterion of the `.dgibi` file on the temperatures, difference ≤ 1e-2 K at t = 4 s and ≤ 1e-1 K at
+t = 8 and 12 s. The file compares with values rounded to 0.01 K; the exact ones are used here.
+The second computation has the criterion of the file `th_boucle.dgibi`, difference ≤ 1e-2 K. The
+displacements are checked by neither file: they have no tolerance.
+"""
+
+topic = """
+Heat goes from one bar to another through a conducting layer that fills the gap between them.
+The conductivity of the layer grows with time, and the first bar expands. Each step computes
+the heat, then the mechanics, without going back: the layer has the conductivity of the start
+of the step.
+"""
+
+goal = """
+Check the temperatures of the two faces of the gap at the end of each of the three steps, and
+the effect of the instant when the conductivity is read.
+"""
+
+model = """
+Two bars in line, 1 m high, in plane strain; steady conduction (ρc = 0); three steps of 4 s.
+
+| Data | First bar | Layer | Second bar |
+|---|---|---|---|
+| x (m) | 0 to 1 | 1 to 1.3 | 1.3 to 1.6 |
+| QUA8 along x and y | 20 × 4 | 7 × 4 | 7 × 4 |
+| k (W/m/K) | 0.1 | 0.02 t + 0.1 up to t = 10 s, then 0.3 | 0.1 |
+| E (Pa) | 1e10 | no stiffness | 1e10 |
+| ν | 0 | | 0 |
+| α (1/K), no expansion at 300 K | 1e-4 | | 0 |
+
+- T = 300 K at x = 0. At x = 1.6 m, T = 1500 K times a factor that grows from 0.2 at t = 0 to 1
+  at t = 10 s: 780, 1260 and 1500 K at the end of the steps.
+- u_y = 0 on the lower side of the bars. u_x = 0 on the two faces of the gap, and at the lower
+  corner of the other end of each bar.
+- Expected temperatures: the flux is q = (T_hot − 300)/(1/0.1 + 0.3/k + 0.3/0.1), and the faces
+  are at 300 + q/0.1 and T_hot − 0.3 q/0.1.
+"""
+
+notes = """
+The `.dgibi` file gives no unit; SI units are assumed.
+
+**The instant when k is read.** In Cast3M the user procedure `REEV_MEC` updates k after the
+mechanics of each step, so the heat of a step uses the k of the step before: 0.1, 0.18 and
+0.26 W/m/K. pyrucast needs no user procedure: k(t) is a law of the material, and the scheme
+`"linear"` reads the materials at the start of the step.
+
+**The second computation** is that of the file `th_boucle.dgibi`: the same problem, where heat
+and mechanics are repeated at each step until the temperature no longer changes. The second
+pass then reads the k of the end of the step: 0.18, 0.26 and 0.3 W/m/K. pyrucast reads it there
+with the scheme `"nonlinear"`, from the first pass on. `th_boucle.dgibi`, run apart in Cast3M
+2026, meets its own criterion too. The exact temperatures of the two computations, in K:
+
+| t (s) | k of the start of the step: left face | right face | k of the end of the step: left face | right face |
+|---|---|---|---|---|
+| 4 | 600 | 690 | 627.273 | 681.818 |
+| 8 | 954.545 | 1063.636 | 978.261 | 1056.522 |
+| 12 | 1147.826 | 1245.652 | 1157.143 | 1242.857 |
+
+**The gap keeps its width.** Its two faces are held along x, and both codes compute in small
+displacements: the first bar expands towards the left, and the expected temperatures are those
+of a layer 0.3 m thick. The mechanics has thus no effect on the temperature, in either file.
+`REEV_MEC` moves the mesh to its deformed shape while it sets k, but k does not depend on the
+shape: without this line Cast3M gives the same temperatures.
+"""
+
+[[quantity]]
+key = "T_left_4"
+label = "T of the left face of the gap, t = 4 s"
+unit = "K"
+reference = 600.0
+abs_tolerance = 1e-2
+castem_probe = "VAL1 . 1"
+
+[[quantity]]
+key = "T_right_4"
+label = "T of the right face of the gap, t = 4 s"
+unit = "K"
+reference = 690.0
+abs_tolerance = 1e-2
+castem_probe = "VAL2 . 1"
+
+[[quantity]]
+key = "T_left_8"
+label = "T of the left face of the gap, t = 8 s"
+unit = "K"
+reference = 954.545454545
+abs_tolerance = 1e-1
+castem_probe = "VAL1 . 2"
+
+[[quantity]]
+key = "T_right_8"
+label = "T of the right face of the gap, t = 8 s"
+unit = "K"
+reference = 1063.636363636
+abs_tolerance = 1e-1
+castem_probe = "VAL2 . 2"
+
+[[quantity]]
+key = "T_left_12"
+label = "T of the left face of the gap, t = 12 s"
+unit = "K"
+reference = 1147.826086957
+abs_tolerance = 1e-1
+castem_probe = "VAL1 . 3"
+
+[[quantity]]
+key = "T_right_12"
+label = "T of the right face of the gap, t = 12 s"
+unit = "K"
+reference = 1245.652173913
+abs_tolerance = 1e-1
+castem_probe = "VAL2 . 3"
+
+[[quantity]]
+key = "difference_now"
+label = "k read at the end of the step: largest difference from the expected temperatures"
+unit = "K"
+reference = 0.0
+abs_tolerance = 1e-2
+
+[[quantity]]
+key = "ux_12"
+label = "u_x at the upper corner x = 0 of the first bar, t = 12 s"
+unit = "m"
+castem_probe = "EXTR (TAB1.'DEPLACEMENTS' . 3) 'UX' (S1 'POIN' 'PROC' (0. 1.))"
+
+[[quantity]]
+key = "uy_12"
+label = "u_y at the top of the left face of the gap, t = 12 s"
+unit = "m"
+castem_probe = "EXTR (TAB1.'DEPLACEMENTS' . 3) 'UY' (S1 'POIN' 'PROC' (1. 1.))"
