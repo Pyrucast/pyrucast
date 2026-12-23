@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-155 cases: 93 computed by pyrucast, 62 not computable yet, 0 pending.
+156 cases: 94 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -100,6 +100,7 @@ python validation/make_document.py    # this document
 | Plasticity | [plas_incomp](#plas_incomp) | run, within tolerance | 0.00158 %; Δ = 6.9e-08 | 3.3e-02 |
 | Plasticity | [gurson](#gurson) | run, within tolerance | 0.34 %; Δ = 7.3e-07 | 9.8e-01 |
 | Plasticity | [gdef2](#gdef2) | run, OUTSIDE tolerance | 66.5 %; Δ = 0.66 | 6.6e-01 |
+| Plasticity | [statique1](#statique1) | run, within tolerance | 60.2 % | 1.0e-03 |
 | Behaviour laws | [norton_cis1](#norton_cis1) | gap | missing: Norton creep with a time-hardening exponent (Cast3M AF3) | |
 | Behaviour laws | [chaboche2](#chaboche2) | run, OUTSIDE tolerance | 1.07 % | 1.1e-02 |
 | Behaviour laws | [ohno2](#ohno2) | gap | missing: Ohno viscoplastic law | |
@@ -9111,6 +9112,241 @@ def main(out: str | None = None) -> dict[str, float]:
             y_label="σ_xy",
             title="gdef2 — pyrucast (zone 0) and reference 1/√3 + γ (zone 1)",
             save=os.path.join(out, "shear_stress.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### statique1
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | statique1 |
+| Calculation type | MECHANICS PLASTICITY 3D, SMALL DISPLACEMENTS |
+| Finite element type (Cast3M) | CUB8 |
+| pyrucast model | `model.plasticity_perfect(fes, "full_3d")`, HEX8, `model.flux` for the weight, `stepping.step_by_step` with one step, `solver.solve` |
+| Reference | beam theory for a rectangular section in perfect plasticity, worked out for this case; the `.dgibi` file gives no reference. |
+| Cast3M 2026 `.dgibi` file | `dgibi/statique1.dgibi` |
+| Folder | [`03_plasticity/statique1/`](03_plasticity/statique1/) |
+
+**Topic.** A clamped beam is bent by its weight and by a force on its end. The material is elastic,
+perfectly plastic, and the beam yields near its clamped end. The `.dgibi` file is written to
+show the method: the whole load is applied in one step, and the file writes out the iterations
+that bring the residual (the external forces minus the internal ones) below 1e-4 of the largest
+force.
+
+**Goal.** Find the deflection of the end, and the part of it that comes from plasticity.
+
+In `step_by_step` the iterations are those of pyrucast; the script does not write them.
+
+The reference is beam theory. At the distance s from the end, the moment is
+M(s) = q s²/2 + P s, with q = ρ g b h the weight per unit length and P the force on the end. The
+section yields from M_e = σ_y b h²/6 = 450 kN·m and carries at most 1.5 M_e. At the clamped
+section, M = 1.216 M_e. The curvature is
+
+- κ = M / (E I) where M ≤ M_e;
+- κ = κ_e / √(3 − 2 M / M_e) where M > M_e, with κ_e = 2 σ_y / (E h).
+
+The deflection is ∫ κ s ds over the length, 157.114 mm, of which 155.548 mm would be there
+without plasticity.
+
+**Model description.**
+
+Beam of length L = 15 m (x), width b = 0.3 m (y) and depth h = 0.6 m (z), 100 × 4 × 8 CUB8.
+
+| Data | Value |
+|---|---|
+| E | 40e9 Pa |
+| ν | 0.2 |
+| σ_y (perfect plasticity) | 25e6 Pa |
+| ρ | 2000 kg/m³ |
+| g | 9.81 m/s² |
+
+- x = 0: u_x = u_y = u_z = 0.
+- Weight on the volume; force P = 10 kN downwards on the face x = 15 m, shared equally between
+  its 45 nodes, as `FORC` does.
+- One step, precision 1e-4.
+- Deflection read at the centre of the end section. Its plastic part is the deflection minus that
+  of the same mesh with the same load, in elasticity.
+- Length of the plastic zone: largest x of a Gauss point with a plastic strain. The outermost
+  Gauss points are 15.8 mm below the faces; there, beam theory gives 1.186 m (1.619 m on the
+  faces).
+
+**Notes.** The two codes agree. With a precision of 1e-10 in both, the deflection, the plastic strain and
+the stress are the same to 1e-8. With 1e-4, Cast3M's largest plastic strain is 0.09 % too low and
+pyrucast's 0.01 %; the deflections move by less than 1e-5, which is 0.1 % of the plastic part.
+
+The gaps to beam theory come from the mesh and from the clamping:
+
+| Mesh | Clamped section | Deflection (mm) | Plastic part (mm) |
+|---|---|---|---|
+| 100 × 4 × 8 CUB8 (the file's) | all displacements held | 152.07 | 0.62 |
+| 400 × 4 × 8 CUB8 | all displacements held | 156.23 | 1.02 |
+| 200 × 4 × 8 CU20 | all displacements held | 156.95 | 1.33 |
+| 200 × 2 × 8 CU20 | free to deform in its plane | 157.36 | 1.58 |
+| beam theory | free to deform in its plane | 157.11 | 1.57 |
+
+- The elements of the file are too stiff in bending. This takes 3 % off the deflection, more than
+  plasticity adds to it (1 %), and more than half of the plastic part.
+- The clamping prevents the section from deforming in its plane. Plastic
+  strain keeps the volume, so it needs the section to shrink or swell: σ_yy and σ_zz appear, and
+  σ_xx goes above σ_y, 30 MPa for σ_y = 25 MPa (figure).
+- The shear, left out of beam theory, adds 0.22 mm.
+
+The largest plastic strain depends on the mesh as well: 8.4e-5 here, 1.7e-4 with CU20.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| deflection of the end (mm) | 157.114 | — | 152.071 (-3.21 %) | 152.072 | -3.21 % |
+| part of the deflection due to plasticity (mm) | 1.5658 | — | 0.622102 (-60.3 %) | 0.622745 | -60.2 % |
+| moment of the support forces at the clamped section, against q L²/2 + P L (kN·m) | 547.305 | — | 547.305 (-8.31e-14 %) | 547.305 | -1.45e-13 % |
+| length of the plastic zone at the outermost Gauss points (m) | 1.186 | — | 0.931699 (-21.4 %) | 0.931699 | -21.4 % |
+| largest cumulated plastic strain | — | — | 8.40239e-05 | 8.40895e-05 |  |
+| largest σ_xx (MPa) | — | — | 30.0439 | 30.0438 |  |
+
+Acceptance: the `.dgibi` file has no criterion. 5 % is chosen for the deflection: these linear elements are too stiff in bending, by about a² / (2 (1 + ν) h²) = 2.6 % in elasticity for elements of length a = 0.15 m in a beam of depth h = 0.6 m. 1e-4, the precision the file asks of its iterations, is chosen for the moment, whose exact value is known. The other quantities have no tolerance: beam theory leaves out what the clamping does to them, or gives no value.
+
+pyrucast: the 2 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![stress](03_plasticity/statique1/stress.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""statique1 — clamped beam bent past its elastic limit, perfect plasticity, HEX8.
+
+Problem: a beam of length 15 m, width 0.3 m (y) and depth 0.6 m (z), clamped at
+x = 0, is bent by its weight and by a force of 10 kN on its end. The material is
+elastic, perfectly plastic. The whole load is applied in one step. The moment at
+the clamped end is 1.22 times the moment at which the material yields, and 0.81
+times the largest moment the section can carry: the beam yields near its
+clamped end only. Reference: beam theory, whose curvature is known for a
+rectangular section in perfect plasticity, integrated along the beam.
+
+Mesh: the `.dgibi` file's — 100 × 4 × 8 HEX8 (length, width, depth).
+
+Running::
+
+    python validation/03_plasticity/statique1/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH, WIDTH, DEPTH = 15.0, 0.3, 0.6
+N_LENGTH, N_WIDTH, N_DEPTH = 100, 4, 8
+E, NU, SIGMA_Y = 40e9, 0.2, 25e6
+WEIGHT = 2e3 * 9.81  # N/m³
+END_FORCE = 1e4  # N, downwards
+PRECISION = 1e-4  # largest residual, relative to the largest force
+
+
+def beam_stress(x, z):
+    """σ_xx of beam theory in the yielded part of the beam, z from the bottom."""
+    s = LENGTH - x
+    moment = WEIGHT * WIDTH * DEPTH * s**2 / 2.0 + END_FORCE * s
+    elastic_moment = SIGMA_Y * WIDTH * DEPTH**2 / 6.0
+    # Half-depth of the core that stays elastic.
+    core = DEPTH / 2.0 * math.sqrt(3.0 - 2.0 * moment / elastic_moment)
+    return SIGMA_Y * max(-1.0, min(1.0, (z - DEPTH / 2.0) / core))
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    origin = coords.add_node([0.0, 0.0, 0.0])
+    side = coords.add_node([0.0, WIDTH, 0.0])
+    section = pc.mesh.extrude(
+        pc.mesh.line(origin, side, N_WIDTH), [0.0, 0.0, DEPTH], N_DEPTH
+    )
+    beam = pc.mesh.extrude(section, [LENGTH, 0.0, 0.0], N_LENGTH)
+    clamped = pc.mesh.points_on_plane(beam, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+    end = pc.mesh.points_on_plane(beam, [LENGTH, 0.0, 0.0], [1.0, 0.0, 0.0])
+    end_centre = beam.nearest_node([LENGTH, WIDTH / 2.0, DEPTH / 2.0])
+
+    fes = pc.FiniteElementSpace(beam)
+    plasticity = pc.model.plasticity_perfect(fes, "full_3d")
+    model = plasticity
+    for variable in plasticity.primal_vars():
+        model = model | pc.model.dirichlet(clamped, plasticity, variable)
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y)]
+    )
+
+    # The weight, and the end force shared equally between the nodes of the end.
+    distributed = pc.model.flux(fes, plasticity, "f_z")
+    weight = pc.node_field.external_forces(
+        distributed,
+        pc.element_field.material_field(distributed, [("phi_f_z", -WEIGHT)]),
+    )
+    pull = pc.NodeField(end, ["f_z"]) - END_FORCE / end.cell_count
+    forces = weight + pc.node_field.restrict_like(pull, weight)
+
+    data = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": materials,
+        "loads": pc.Evolution([(0.0, forces * 0.0), (1.0, forces)], abscissa_type="t"),
+        "precision": PRECISION,
+    }
+    pc.stepping.step_by_step(data)
+    result = data["results"][-1]
+    behaviour, reactions = result["behaviour"], result["reactions"]
+    deflection = -result["displacement"].value(end_centre, "u_z")
+
+    # The same beam without plasticity.
+    elastic = pc.solver.solve(pc.matrix.stiffness(model, materials), forces)
+
+    moment = 0.0
+    for i in range(clamped.cell_count):
+        node = clamped.node(0, i, 0)
+        moment -= node.position()[2] * reactions.value(node, "f_x")
+
+    points = pc.node_field.positions(beam).interp_to_gauss(fes)
+    yielded = behaviour["p"].mask(gt=0.0).rename_component("p", "X")
+
+    values = {
+        "deflection": deflection * 1e3,
+        "plastic_part": (deflection + elastic.value(end_centre, "u_z")) * 1e3,
+        "moment": moment * 1e-3,
+        "zone": (points["X"] * yielded).max("X"),
+        "p_max": behaviour.max("p"),
+        "sxx_max": behaviour.max("sigma_xx") * 1e-6,
+    }
+
+    if out:
+        # The column of Gauss points nearest to the clamped end and to one side.
+        x_0, y_0 = points.min("X"), points.min("Y")
+        computed = []
+        for cell in range(beam.cell_count):
+            for gauss in range(8):
+                x, y, z = (points[0].value(cell, gauss, axis) for axis in "XYZ")
+                if math.isclose(x, x_0) and math.isclose(y, y_0):
+                    stress = behaviour[0].value(cell, gauss, "sigma_xx")
+                    computed.append((z, stress * 1e-6))
+        theory = [
+            (z, beam_stress(x_0, z) * 1e-6) for z in (DEPTH * i / 60 for i in range(61))
+        ]
+        (pc.SubEvolution(sorted(computed)) | pc.SubEvolution(theory)).plot(
+            x_label="height z in the section (m)",
+            y_label="σ_xx (MPa)",
+            title="statique1 — σ_xx at the clamped end: computed (zone 0), "
+            "beam theory (zone 1)",
+            save=os.path.join(out, "stress.svg"),
         )
     return values
 

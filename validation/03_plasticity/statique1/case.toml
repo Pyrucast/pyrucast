@@ -1,0 +1,120 @@
+name = "statique1"
+calculation_type = "MECHANICS PLASTICITY 3D, SMALL DISPLACEMENTS"
+castem_element = "CUB8"
+source = "beam theory for a rectangular section in perfect plasticity, worked out for this case; the `.dgibi` file gives no reference."
+dgibi = "statique1.dgibi"
+pyrucast = "`model.plasticity_perfect(fes, \"full_3d\")`, HEX8, `model.flux` for the weight, `stepping.step_by_step` with one step, `solver.solve`"
+tolerance_note = "the `.dgibi` file has no criterion. 5 % is chosen for the deflection: these linear elements are too stiff in bending, by about a² / (2 (1 + ν) h²) = 2.6 % in elasticity for elements of length a = 0.15 m in a beam of depth h = 0.6 m. 1e-4, the precision the file asks of its iterations, is chosen for the moment, whose exact value is known. The other quantities have no tolerance: beam theory leaves out what the clamping does to them, or gives no value."
+
+topic = """
+A clamped beam is bent by its weight and by a force on its end. The material is elastic,
+perfectly plastic, and the beam yields near its clamped end. The `.dgibi` file is written to
+show the method: the whole load is applied in one step, and the file writes out the iterations
+that bring the residual (the external forces minus the internal ones) below 1e-4 of the largest
+force.
+"""
+
+goal = """
+Find the deflection of the end, and the part of it that comes from plasticity.
+
+In `step_by_step` the iterations are those of pyrucast; the script does not write them.
+
+The reference is beam theory. At the distance s from the end, the moment is
+M(s) = q s²/2 + P s, with q = ρ g b h the weight per unit length and P the force on the end. The
+section yields from M_e = σ_y b h²/6 = 450 kN·m and carries at most 1.5 M_e. At the clamped
+section, M = 1.216 M_e. The curvature is
+
+- κ = M / (E I) where M ≤ M_e;
+- κ = κ_e / √(3 − 2 M / M_e) where M > M_e, with κ_e = 2 σ_y / (E h).
+
+The deflection is ∫ κ s ds over the length, 157.114 mm, of which 155.548 mm would be there
+without plasticity.
+"""
+
+model = """
+Beam of length L = 15 m (x), width b = 0.3 m (y) and depth h = 0.6 m (z), 100 × 4 × 8 CUB8.
+
+| Data | Value |
+|---|---|
+| E | 40e9 Pa |
+| ν | 0.2 |
+| σ_y (perfect plasticity) | 25e6 Pa |
+| ρ | 2000 kg/m³ |
+| g | 9.81 m/s² |
+
+- x = 0: u_x = u_y = u_z = 0.
+- Weight on the volume; force P = 10 kN downwards on the face x = 15 m, shared equally between
+  its 45 nodes, as `FORC` does.
+- One step, precision 1e-4.
+- Deflection read at the centre of the end section. Its plastic part is the deflection minus that
+  of the same mesh with the same load, in elasticity.
+- Length of the plastic zone: largest x of a Gauss point with a plastic strain. The outermost
+  Gauss points are 15.8 mm below the faces; there, beam theory gives 1.186 m (1.619 m on the
+  faces).
+"""
+
+notes = """
+The two codes agree. With a precision of 1e-10 in both, the deflection, the plastic strain and
+the stress are the same to 1e-8. With 1e-4, Cast3M's largest plastic strain is 0.09 % too low and
+pyrucast's 0.01 %; the deflections move by less than 1e-5, which is 0.1 % of the plastic part.
+
+The gaps to beam theory come from the mesh and from the clamping:
+
+| Mesh | Clamped section | Deflection (mm) | Plastic part (mm) |
+|---|---|---|---|
+| 100 × 4 × 8 CUB8 (the file's) | all displacements held | 152.07 | 0.62 |
+| 400 × 4 × 8 CUB8 | all displacements held | 156.23 | 1.02 |
+| 200 × 4 × 8 CU20 | all displacements held | 156.95 | 1.33 |
+| 200 × 2 × 8 CU20 | free to deform in its plane | 157.36 | 1.58 |
+| beam theory | free to deform in its plane | 157.11 | 1.57 |
+
+- The elements of the file are too stiff in bending. This takes 3 % off the deflection, more than
+  plasticity adds to it (1 %), and more than half of the plastic part.
+- The clamping prevents the section from deforming in its plane. Plastic
+  strain keeps the volume, so it needs the section to shrink or swell: σ_yy and σ_zz appear, and
+  σ_xx goes above σ_y, 30 MPa for σ_y = 25 MPa (figure).
+- The shear, left out of beam theory, adds 0.22 mm.
+
+The largest plastic strain depends on the mesh as well: 8.4e-5 here, 1.7e-4 with CU20.
+"""
+
+[[quantity]]
+key = "deflection"
+label = "deflection of the end"
+unit = "mm"
+reference = 157.114
+tolerance = 0.05
+castem_probe = "-1.E3 * (EXTR U1 UZ (v1 POIN PROC (15. 0.15 0.3)))"
+
+[[quantity]]
+key = "plastic_part"
+label = "part of the deflection due to plasticity"
+unit = "mm"
+reference = 1.5658
+castem_probe = "-1.E3 * (EXTR (U1 - (RESO Kel1 (Fv1 + Fs1))) UZ (v1 POIN PROC (15. 0.15 0.3)))"
+
+[[quantity]]
+key = "moment"
+label = "moment of the support forces at the clamped section, against q L²/2 + P L"
+unit = "kN·m"
+reference = 547.305
+tolerance = 1e-4
+castem_probe = "-1.E-3 * (MAXI (RESU ((EXCO (REAC A1 U1) FX FX) * (COOR 3 s1))))"
+
+[[quantity]]
+key = "zone"
+label = "length of the plastic zone at the outermost Gauss points"
+unit = "m"
+reference = 1.186
+castem_probe = "MAXI ((CHAN 'CHAM' (COOR 1 v1) mo1 'STRESSES') * (epse1 MASQ 'SUPERIEUR' 0.))"
+
+[[quantity]]
+key = "p_max"
+label = "largest cumulated plastic strain"
+castem_probe = "MAXI epse1"
+
+[[quantity]]
+key = "sxx_max"
+label = "largest σ_xx"
+unit = "MPa"
+castem_probe = "MAXI (EXCO sig1 SMXX SMXX)"
