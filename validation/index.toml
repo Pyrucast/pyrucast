@@ -6,7 +6,7 @@
 [[chapter]]
 folder = "01_elasticity"
 title = "Elasticity"
-cases = ["elas1", "elas2", "elas3", "elas4", "elas7", "elas8", "elas11", "elas13", "stru2", "stru4", "elas20", "testICQ4", "vsur1", "elas10", "elas12", "elas14", "elas15", "elas16", "elas18", "nafems-le3", "nafems-le3-ortho", "ortho-cu20", "ortho-coq4", "stru3"]
+cases = ["elas1", "elas2", "elas3", "elas4", "elas7", "elas8", "elas11", "elas13", "stru2", "stru4", "elas20", "testICQ4", "vsur1", "elas10", "elas12", "elas14", "elas15", "elas16", "elas18", "nafems-le3", "nafems-le3-ortho", "ortho-cu20", "ortho-coq4", "stru3", "orth6", "ortho-vari-2D", "ortho-vari-coq4", "relaunil", "Contact2D", "Contact2Djeu", "Contact3D", "Contact3Djeu"]
 
 [[chapter]]
 folder = "02_buckling"
@@ -71,7 +71,7 @@ cases = ["dyna_nl1", "dyna_nl3"]
 [[chapter]]
 folder = "14_thermal"
 title = "Thermal analysis"
-cases = ["ther2", "ther7or", "ther-perm", "ther1", "ther1bis", "ther3", "ther8", "echang", "test_thermique_1D", "tran8", "tran10", "rayo-2D-4"]
+cases = ["ther2", "ther7or", "ther-perm", "ther1", "ther1bis", "ther3", "ther8", "echang", "test_thermique_1D", "tran8", "tran10", "rayo-2D-4", "tran9", "tran11", "tran12", "tran13", "tran14"]
 
 [[chapter]]
 folder = "15_thermo_mechanics"

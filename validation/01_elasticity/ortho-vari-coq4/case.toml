@@ -1,0 +1,103 @@
+name = "ortho-vari-coq4"
+calculation_type = "MECHANICS ELASTICITY, ORTHOTROPIC SHELLS"
+castem_element = "COQ4"
+source = "analytical (Hooke matrix turned by the angle of the material axes)."
+dgibi = "ortho-vari-coq4.dgibi"
+pyrucast = "`model.shell(fes, \"thick\", symmetry=\"orthotropic\")`, QUA4"
+castem_anchor = "\\s*testgl\\s*=.*"
+tolerance = 1e-12
+tolerance_note = """criterion of the `.dgibi` file, gap ≤ 1e-10 J on energies of 10 to 490 J: \
+a relative gap ≤ 1e-12 is used."""
+
+topic = """
+The element of [ortho-vari-2D](#ortho-vari-2d) as a shell: one element of an orthotropic
+material is given two membrane displacement fields, a stretching and a shearing, for
+twelve orientations of the material axes.
+"""
+
+goal = """
+Find the strain energy of each field for each orientation, from the stiffness matrix, from
+the nodal forces of the shell forces and from the integral of force times strain: the three
+must give the energy of the Hooke matrix turned by the angle.
+"""
+
+model = """
+Unit square in the plane z = 0, one COQ4, thickness 0.01.
+
+| Data | Value |
+|---|---|
+| E_1, E_2 | 1e11, 1e10 |
+| ν_12 | 0.3 |
+| G_12, G_23, G_13 | 1e9, 5e9, 3e9 |
+| angle of axis 1 from x | 7°, 14°, … 84° |
+
+- Field 1: u_x = 0.001·x. Field 2: u_x = 0.001·y. The other displacements and r_x, r_y
+  are zero.
+- Rotation about the normal: r_z = 0 for field 1, r_z = −0.0005 for field 2 (see the notes).
+"""
+
+notes = """
+The `.dgibi` file leaves r_z = 0 in both fields. pyrucast ties r_z to the rotation of the
+membrane in its plane, (∂u_y/∂x − ∂u_x/∂y) / 2, which is −0.0005 for field 2: r_z is given
+this value, and the tie stores no energy. With r_z = 0 it would add 0.00125 J to field 2 at
+every angle, 0.012 % of the energy at 84°. In Cast3M r_z has a small stiffness of its own,
+not tied to the membrane: r_z = 0 is there the value that stores no energy.
+
+The table shows three orientations of the twelve. The last line is the largest relative gap
+to the exact energy over the twelve orientations, the two fields and the three readings.
+"""
+
+[[quantity]]
+key = "energy_1_7"
+label = "strain energy, field 1, axis at 7°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 1
+
+[[quantity]]
+key = "energy_1_42"
+label = "strain energy, field 1, axis at 42°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 6
+
+[[quantity]]
+key = "energy_1_84"
+label = "strain energy, field 1, axis at 84°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 12
+
+[[quantity]]
+key = "energy_2_7"
+label = "strain energy, field 2, axis at 7°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 13
+
+[[quantity]]
+key = "energy_2_42"
+label = "strain energy, field 2, axis at 42°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 18
+
+[[quantity]]
+key = "energy_2_84"
+label = "strain energy, field 2, axis at 84°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 24
+
+[[quantity]]
+key = "worst"
+label = "largest relative gap"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-12

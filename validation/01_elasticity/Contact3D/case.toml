@@ -1,0 +1,85 @@
+name = "Contact3D"
+calculation_type = "MECHANICS ELASTICITY 3D, CONTACT"
+castem_element = "CUB8"
+source = "Analytical solution, in the `.dgibi` file."
+dgibi = "Contact3D.dgibi"
+pyrucast = "`model.elasticity(fes, \"full_3d\")`, `model.contact`, HEX8"
+tolerance = 1e-4
+tolerance_note = "criterion of the `.dgibi` file, on all the displacements and all the stresses: sum of the largest gaps, each divided by the largest exact value, ≤ 1e-4. The file does not check the contact force."
+
+topic = """
+An elastic cube stands a little above a rigid floor. Its top is moved down: the cube
+touches the floor and is squeezed, without friction.
+"""
+
+goal = """
+Find the displacements of the bottom of the cube, the stress σ_zz and the contact
+force. The exact stress is uniform.
+"""
+
+model = """
+Cube of side 10, 7 × 7 × 7 CUB8, from (−5, 0, 0.1) to (5, 10, 10.1); rigid floor z = 0,
+from (−10, −5) to (10, 15), 5 × 5 cells: the initial gap is 0.1. The file gives no unit.
+
+| Data | Value |
+|---|---|
+| E | 1000 |
+| ν | 0.3 |
+
+- Boundary conditions: u_x = 0 on the side x = −5, u_y = 0 on the side y = 0, the floor
+  fixed.
+- Imposed displacement: u_z = −0.101 on the top.
+- Exact solution: ε_zz = −(0.101 − 0.1) / 10, σ_zz = E·ε_zz, u_x = −ν·ε_zz·(x + 5),
+  u_y = −ν·ε_zz·y.
+"""
+
+notes = """
+The `.dgibi` file cuts the floor and the bottom of the cube into triangles, which its
+contact asks for. pyrucast's contact takes the QUA4 of the floor as they are, and only the
+nodes of the bottom.
+Cast3M always computes a contact in large displacements, pyrucast in small ones here. With
+a strain of 1e-4, Cast3M is away from the exact solution by 2e-5 of σ_zz, 1.3e-4 of the u_x
+of the corner and 8e-5 of the force; with a strain of 1e-5, by ten times less.
+"""
+
+[[quantity]]
+key = "uz_bottom"
+label = "lowest u_z on the bottom side"
+unit = ""
+reference = -0.1
+castem_probe = "MINI (EXCO (REDU DEP1 SC1) 'UZ')"
+
+[[quantity]]
+key = "ux_corner"
+label = "u_x at the free corner of the bottom, (5, 10, 0.1)"
+unit = ""
+reference = 3e-4
+castem_probe = "EXTR DEP1 'UX' (SC1 'POIN' 'PROC' (5. 10. 0.1))"
+
+[[quantity]]
+key = "uy_corner"
+label = "u_y at the free corner of the bottom"
+unit = ""
+reference = 3e-4
+castem_probe = "EXTR DEP1 'UY' (SC1 'POIN' 'PROC' (5. 10. 0.1))"
+
+[[quantity]]
+key = "szz_min"
+label = "lowest σ_zz in the cube"
+unit = ""
+reference = -0.1
+castem_probe = "MINI (EXCO SIG2 'SMZZ')"
+
+[[quantity]]
+key = "szz_max"
+label = "highest σ_zz in the cube"
+unit = ""
+reference = -0.1
+castem_probe = "MAXI (EXCO SIG2 'SMZZ')"
+
+[[quantity]]
+key = "force"
+label = "total contact force"
+unit = ""
+reference = 10.0
+castem_probe = "MAXI (EXCO (RESU (REDU (TAB2 . 'REACTIONS' . 1) SC1)) 'FZ')"

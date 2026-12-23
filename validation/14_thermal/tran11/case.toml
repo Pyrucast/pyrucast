@@ -1,0 +1,120 @@
+name = "tran11"
+calculation_type = "THERMAL TRANSIENT, 2D AXISYMMETRIC NON LINEAR"
+castem_element = "QUA4"
+source = "Temperatures computed with the code TRIO, given in the `.dgibi` file."
+dgibi = "tran11.dgibi"
+pyrucast = """`model.heat_conduction` with k(T) and cp(T) in `material_laws`, \
+`model.boundary_transfer` with h(t) and T_ext(t), `stepping.step_by_step` with \
+`heat_scheme="nonlinear"`, QUA4"""
+tolerance = 0.015
+tolerance_note = """
+criterion of the `.dgibi` file for its short computation (`complet = faux`), mean
+relative gap to TRIO's profile ≤ 1.5 % at each instant; the same 1.5 % is applied
+here to the temperatures at the three depths, which the file does not check one
+by one.
+"""
+
+topic = """
+A cylinder made of a coating on a base metal takes a cold shock on its inner
+skin. The conductivity and the heat capacity vary with the temperature, the
+exchange coefficient and the temperature of the fluid with time. Same problem as
+`tran9`, with the implicit scheme iterated at each step instead of Dupont's.
+"""
+
+goal = """
+Find the temperature profiles through the wall at t = 300 s and t = 700 s, and
+compare them with those of the code TRIO.
+"""
+
+model = """
+Inner radius 1994 mm; coating of 7.5 mm, base metal of 200 mm. One row of 41 QUA4
+through the wall, 5 mm high, finer near the inner skin; steps of 50 s up to 700 s,
+iterated to a relative precision of 1e-5.
+
+| T (°C) | 7 | 21.1 | 37.8 | 93.3 | 148.9 | 204.4 | 260 | 287.8 | 315.6 | 600 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| k, coating (1e-2 W/mm/K) | 1.438 | 1.445 | 1.454 | 1.54 | 1.618 | 1.696 | 1.77 | 1.809 | 1.852 | 2.18 |
+| k, base (1e-2 W/mm/K) | 3.729 | 3.773 | 3.825 | 3.963 | 4.05 | 4.05 | 4.015 | 3.963 | 3.929 | 3.3 |
+| ρ·cp, coating (1e-3 J/mm³/K) | 3.713 | 3.738 | 3.768 | 3.856 | 3.94 | 4.032 | 4.136 | 4.162 | 4.204 | 4.85 |
+| ρ·cp, base (1e-3 J/mm³/K) | 3.42 | 3.48 | 3.55 | 3.76 | 3.93 | 4.1 | 4.27 | 4.36 | 4.43 | 5.41 |
+
+| t (s) | 0 | 50 | 100 | 300 | 525 | 600 | 800 |
+|---|---|---|---|---|---|---|---|
+| h (1e-3 W/mm²/K) | 146.645 | 75.805 | 36.25 | 20.58 | 4.31 | 4.12 | 3.64 |
+| T of the fluid (°C) | 287 | 292 | 287 | 274 | 251 | 229.5 | 176.3 |
+
+- Initial temperature 287 °C.
+- Exchange with the fluid on the inner skin, the other faces insulated.
+"""
+
+notes = """
+pyrucast keeps the heat capacity of the start of the step during the whole step;
+Cast3M reads it again at each iteration, at the temperature being computed. This
+is the whole gap between the two (0.018 % at most, at t = 700 s): with the
+capacity kept in a copy of its procedure `TRANSNON`, Cast3M gives pyrucast's
+temperatures to 0.000001 °C.
+
+The steps of 50 s are the main cause of the gap to TRIO. At t = 300 s and 37.5 mm
+it falls from 0.11 % to 0.004 % with steps of 1 s. At t = 700 s it goes from
+-0.28 % to +0.20 %, and to +0.19 % with four times more cells: with small steps the
+computation does not tend exactly to TRIO's profile at that instant.
+The file does not say how TRIO's profile was computed.
+"""
+
+[[quantity]]
+key = "T_skin_300"
+label = "T at the inner skin, t = 300 s"
+unit = "°C"
+reference = 274.54906738653
+castem_probe = "EXTR CAST1 1"
+
+[[quantity]]
+key = "T_interface_300"
+label = "T at the interface of the layers (7.5 mm), t = 300 s"
+unit = "°C"
+reference = 278.89206541745
+castem_probe = "EXTR CAST1 8"
+
+[[quantity]]
+key = "T_deep_300"
+label = "T at the depth 37.5 mm, t = 300 s"
+unit = "°C"
+reference = 283.98397971857
+castem_probe = "EXTR CAST1 25"
+
+[[quantity]]
+key = "gap_300"
+label = "mean relative gap to TRIO's profile, t = 300 s"
+unit = ""
+reference = 0.0
+abs_tolerance = 0.015
+castem_probe = "RESI1"
+
+[[quantity]]
+key = "T_skin_700"
+label = "T at the inner skin, t = 700 s"
+unit = "°C"
+reference = 215.54690597296
+castem_probe = "EXTR CAST2 1"
+
+[[quantity]]
+key = "T_interface_700"
+label = "T at the interface of the layers (7.5 mm), t = 700 s"
+unit = "°C"
+reference = 235.40707203812
+castem_probe = "EXTR CAST2 8"
+
+[[quantity]]
+key = "T_deep_700"
+label = "T at the depth 37.5 mm, t = 700 s"
+unit = "°C"
+reference = 259.65980006019
+castem_probe = "EXTR CAST2 25"
+
+[[quantity]]
+key = "gap_700"
+label = "mean relative gap to TRIO's profile, t = 700 s"
+unit = ""
+reference = 0.0
+abs_tolerance = 0.015
+castem_probe = "RESI2"

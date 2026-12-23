@@ -1,0 +1,56 @@
+name = "tran12"
+calculation_type = "THERMAL TRANSIENT 2D"
+castem_element = "TRI3"
+source = "NAFEMS T3."
+dgibi = "tran12.dgibi"
+pyrucast = """two superimposed `model.heat_conduction`, `mesh.convert`, \
+`stepping.step_by_step` with `heat_scheme="nonlinear"`, TRI3"""
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, relative gap ≤ 5 %."
+
+topic = """
+The wall of [tran8](#tran8) in triangles, its conductivity and its heat capacity
+each split into two parts whose matrices are added.
+"""
+
+goal = """
+Find the temperature 0.02 m from the heated face at t = 32 s: that of tran8, up to
+the mesh. Find the heat exchanged through the heated face at the same time.
+"""
+
+model = """
+Wall 0.1 m thick, 10 cells through the thickness, each cut into two TRI3, the
+diagonal alternating from one cell to the next; steps of 1 s up to 32 s, non-linear
+procedure.
+
+| Data | first part | second part | sum |
+|---|---|---|---|
+| k (W/m/K) | 20 | 15 | 35 |
+| ρ (kg/m³) | 7200 | 7200 | 7200 |
+| c (J/kg/K) | 240.5 | 200 | 440.5 |
+
+- Initial temperature 0 °C.
+- T = 0 on the face x = 0, T = 100·sin(π·t/40) on the face x = 0.1 m.
+"""
+
+notes = """
+The `.dgibi` file computes the matrices of the second part once and gives them to
+`PASAPAS` as `CAPACITE_CONSTANTE` and `CONDUCTIVITE_CONSTANTE`, which it adds to
+those of the model. `step_by_step` has no entry for such matrices: here the second
+part is a second conduction model on the same mesh, with its own material. The file
+only checks that the thermal reactions exist; their sum on the heated face is
+compared with Cast3M's.
+"""
+
+[[quantity]]
+key = "T_C"
+label = "T at C (0.08, 0), t = 32 s"
+unit = "°C"
+reference = 36.6
+castem_probe = "THET1"
+
+[[quantity]]
+key = "q_B"
+label = "heat entering through the heated face, t = 32 s (negative: leaving)"
+unit = "W/m"
+castem_probe = "MAXI (RESU (REDU (TAB1.'REACTIONS_THERMIQUES' . 32) D2))"

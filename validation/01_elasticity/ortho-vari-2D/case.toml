@@ -1,0 +1,94 @@
+name = "ortho-vari-2D"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRESS, ORTHOTROPIC"
+castem_element = "QUA4"
+source = "analytical (Hooke matrix turned by the angle of the material axes)."
+dgibi = "ortho-vari-2D.dgibi"
+pyrucast = "`model.elasticity(fes, \"plane_stress\", symmetry=\"orthotropic\")`, QUA4"
+castem_anchor = "\\s*testgl\\s*=.*"
+tolerance = 1e-12
+tolerance_note = """criterion of the `.dgibi` file, gap ≤ 1e-10 J on energies of 10 to 490 J: \
+a relative gap ≤ 1e-12 is used."""
+
+topic = """
+One element of an orthotropic material is given two displacement fields, a stretching
+and a shearing, for twelve orientations of the material axes.
+"""
+
+goal = """
+Find the strain energy of each field for each orientation, from the stiffness matrix, from
+the nodal forces of the stresses and from the integral of stress times strain: the three
+must give the energy of the Hooke matrix turned by the angle.
+"""
+
+model = """
+Unit square, one QUA4, thickness 0.01.
+
+| Data | Value |
+|---|---|
+| E_1, E_2, E_3 | 1e11, 1e10, 5e10 |
+| ν_12, ν_23, ν_13 | 0.3, 0.2, 0.25 |
+| G_12, G_23, G_13 | 1e9, 5e9, 3e9 |
+| angle of axis 1 from x | 7°, 14°, … 84° |
+
+- Field 1: u_x = 0.001·x, u_y = 0. Field 2: u_x = 0.001·y, u_y = 0.
+"""
+
+notes = """
+The table shows three orientations of the twelve. The last line is the largest relative gap
+to the exact energy over the twelve orientations, the two fields and the three readings.
+"""
+
+[[quantity]]
+key = "energy_1_7"
+label = "strain energy, field 1, axis at 7°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 1
+
+[[quantity]]
+key = "energy_1_42"
+label = "strain energy, field 1, axis at 42°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 6
+
+[[quantity]]
+key = "energy_1_84"
+label = "strain energy, field 1, axis at 84°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 12
+
+[[quantity]]
+key = "energy_2_7"
+label = "strain energy, field 2, axis at 7°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 13
+
+[[quantity]]
+key = "energy_2_42"
+label = "strain energy, field 2, axis at 42°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 18
+
+[[quantity]]
+key = "energy_2_84"
+label = "strain energy, field 2, axis at 84°"
+unit = "J"
+castem_probe = "entot2"
+reference_probe = "en_ana"
+castem_pass = 24
+
+[[quantity]]
+key = "worst"
+label = "largest relative gap"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-12
