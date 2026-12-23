@@ -43,6 +43,8 @@ EXPECTED_FAILURES = {
     "oscillation (no nodal averaging, no B-bar)",
     "plas9": "the two-surface Drucker-Prager does not soften with K_L = K",
     "chaboche2": "no sub-stepping at the Gauss points: 1 % off with 10 s steps",
+    "solvmec_03": "no sub-stepping at the Gauss points: with 10 s steps the force is 2 to "
+    "6 % off in relaxation, and the gap is proportional to the step",
     "thgdep1": "`coherence` computes the heat of every pass on the shape of the start "
     "of the step: the temperature is one step late on the deformed square",
     "gdef2": "the plastic strain is subtracted from the Hencky strain ½ ln C, whose "

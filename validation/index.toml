@@ -21,7 +21,7 @@ cases = ["plas1", "plas2", "plas4", "plas5", "plas6", "plas7", "plas8", "plas9",
 [[chapter]]
 folder = "04_behaviour_laws"
 title = "Behaviour laws"
-cases = ["norton_cis1", "chaboche2", "ohno2", "guionnet_tra", "zeril1", "preston1", "chaboche3"]
+cases = ["norton_cis1", "chaboche2", "ohno2", "guionnet_tra", "zeril1", "preston1", "chaboche3", "solvmec_03"]
 
 [[chapter]]
 folder = "05_damage"

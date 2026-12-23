@@ -317,7 +317,7 @@ def results(folder, case):
     lines.append("")
     if any("reference_probe" in q for q in case.get("quantity", [])):
         lines += [
-            "¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.",
+            "¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.",
             "",
         ]
     if case.get("tolerance_note"):
