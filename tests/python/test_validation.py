@@ -36,6 +36,8 @@ EXPECTED_FAILURES = {
     "elas14": "the thick shell on TRI3 locks in shear when the plate is thin",
     "nafems-le3": "the QUA4 shells are far too stiff on a coarse doubly curved mesh",
     "nafems-le3-ortho": "the same as nafems-le3",
+    "grot1": "Hooke's law reads a total strain, not Truesdell's stress rate as in "
+    "Cast3M: 13 % apart at 10 % of elastic stretch",
     "plas5": "the two-surface Drucker-Prager stays on its initial surface",
     "plas7": "a stress read at a node in one cell shows the locked QUA4's "
     "oscillation (no nodal averaging, no B-bar)",

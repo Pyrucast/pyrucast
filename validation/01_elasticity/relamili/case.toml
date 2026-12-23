@@ -1,0 +1,137 @@
+name = "relamili"
+calculation_type = "MECHANICS ELASTICITY, PLANE STRAIN AND 3D, RELATIONS BETWEEN NODES"
+castem_element = "QUA8, CU20"
+source = "no source cited in the `.dgibi` file, a test of the operator `RELA`, option `MILI`; closed form for the forces."
+dgibi = "relamili.dgibi"
+pyrucast = "`model.embedded(mid_sides, linear, elasticity, variables)`, `node_field.internal_forces`, QUA8 and HEX20"
+tolerance = 1e-4
+tolerance_note = "criterion of the `.dgibi` file, gap on the displacements of the mid-side nodes ≤ 1e-4 of the imposed displacement; the forces, which the file does not check, take the same tolerance."
+
+topic = """
+A square, then a cube, each of a single quadratic element, whose mid-side nodes are tied to
+its corners: the displacement of a mid-side node is the mean of those of the two ends of
+its side. One corner is moved, the others are held.
+"""
+
+goal = """
+Check that the mid-side nodes follow the corners, and find the forces that this takes: the
+force that moves the corner and the forces of the relations on the mid-side nodes.
+"""
+
+model = """
+| Data | Value |
+|---|---|
+| side of the square and of the cube | 1 m |
+| E | 1e9 Pa |
+| ν | 0.45 |
+| square | plane strain, one QUA8 |
+| cube | one CU20 |
+
+- Relations: on every side, u(middle) = ½ (u(end 1) + u(end 2)), for each displacement.
+- Boundary conditions: zero displacement on the sides x = 0 and y = 0 of the square, on the
+  faces x = 0, y = 0 and z = 0 of the cube.
+- Load: an imposed displacement, (0.1, 0.2) m at the corner (1, 1) of the square,
+  (0.1, 0.1, 0.1) m at the corner (1, 1, 1) of the cube.
+
+With these relations the displacement is that of the moved corner times x y in the square, times
+x y z in the cube. The forces follow by integration, with μ = E / (2 (1 + ν)) and λ = 9 μ for
+ν = 0.45:
+
+| Force | Closed form |
+|---|---|
+| square, moving the corner, F_x | 0.9 μ |
+| square, moving the corner, F_y | 1.05 μ |
+| square, relation at (1, 0.5), F_y | −0.2 μ |
+| cube, moving the corner, F_x | 0.28 μ / 0.9 |
+| cube, relation at (1, 1, 0.5), F_x | 1.1 μ / 3.6 |
+| cube, relation at (1, 1, 0.5), F_z | −0.14 μ / 0.9 |
+"""
+
+notes = """
+The file gives no unit: metres and pascals are assumed.
+
+`RELA 'MILI'` writes the coefficients ½ and ½ itself. `model.embedded` takes them from the
+linear element built on the corners, whose interpolation at the middle of a straight side is
+the mean of its two ends.
+
+The file blocks the mid-side nodes of the held sides and ties them as well, which writes the
+same condition twice. pyrucast refuses such a system as singular: here only the corners are
+held, and the relations hold the mid-side nodes. The displacement is the same.
+"""
+
+[[quantity]]
+key = "error_2d"
+label = "square, sum of the gaps on the displacements at (1, 0.5) and (0.5, 1), over 0.2 m"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-4
+castem_anchor = '''\s*'OPTI' 'DIME' 3 .*'''
+castem_probe = "ERR1"
+
+[[quantity]]
+key = "uy_right_2d"
+label = "square, u_y at (1, 0.5)"
+unit = "m"
+reference = 0.1
+castem_anchor = '''\s*'OPTI' 'DIME' 3 .*'''
+castem_probe = "UYP6"
+
+[[quantity]]
+key = "fx_corner_2d"
+label = "square, F_x moving the corner (1, 1)"
+unit = "N/m"
+reference = 310344827.5862069
+castem_anchor = '''\s*'OPTI' 'DIME' 3 .*'''
+castem_probe = "EXTR (REAC (CLXP3 ET CLYP3) DEP1) 'FX' P3"
+
+[[quantity]]
+key = "fy_corner_2d"
+label = "square, F_y moving the corner (1, 1)"
+unit = "N/m"
+reference = 362068965.51724136
+castem_anchor = '''\s*'OPTI' 'DIME' 3 .*'''
+castem_probe = "EXTR (REAC (CLXP3 ET CLYP3) DEP1) 'FY' P3"
+
+[[quantity]]
+key = "fy_right_2d"
+label = "square, F_y of the relation on the node (1, 0.5)"
+unit = "N/m"
+reference = -68965517.2413793
+castem_anchor = '''\s*'OPTI' 'DIME' 3 .*'''
+castem_probe = "EXTR (REAC RELA1 DEP1) 'FY' P6"
+
+[[quantity]]
+key = "error_3d"
+label = "cube, gap on the sum of the displacements at the three free mid-side nodes, over 0.1 m"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-4
+castem_probe = "ERR2"
+
+[[quantity]]
+key = "ux_vertical_3d"
+label = "cube, u_x at (1, 1, 0.5)"
+unit = "m"
+reference = 0.05
+castem_probe = "UXP15"
+
+[[quantity]]
+key = "fx_corner_3d"
+label = "cube, F_x moving the corner (1, 1, 1)"
+unit = "N"
+reference = 107279693.48659004
+castem_probe = "EXTR (REAC CLP7 DEP1) 'FX' P7"
+
+[[quantity]]
+key = "fx_vertical_3d"
+label = "cube, F_x of the relation on the node (1, 1, 0.5)"
+unit = "N"
+reference = 105363984.6743295
+castem_probe = "EXTR (REAC RELA1 DEP1) 'FX' P15"
+
+[[quantity]]
+key = "fz_vertical_3d"
+label = "cube, F_z of the relation on the node (1, 1, 0.5)"
+unit = "N"
+reference = -53639846.74329502
+castem_probe = "EXTR (REAC RELA1 DEP1) 'FZ' P15"

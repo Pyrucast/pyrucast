@@ -1,0 +1,92 @@
+name = "grot1"
+calculation_type = "MECHANICS PLASTICITY 2D PLANE STRAIN, LARGE DISPLACEMENTS"
+castem_element = "QUA4"
+source = "no source cited in the `.dgibi` file, which gives the expected reaction."
+dgibi = "grot1.dgibi"
+pyrucast = "`model.plasticity_perfect(fes, \"plane_strain\", strain_measure=\"hencky\")`, QUA4, `stepping.step_by_step`, `element_field.stress_measure`"
+tolerance_note = "criterion of the `.dgibi` file on the reaction, gap < 1 %. The file does not check the rotation: 1e-3 MPa is 4e-8 of the stress the stretch creates, and far above the round-off (1e-11 MPa)."
+
+topic = """
+A single element is turned by 90° in one step by displacements imposed at its four nodes,
+then stretched by 10 % in the turned position, in a second step.
+"""
+
+goal = """
+Check that the rotation creates no stress, then find the reaction at p2 after the stretch.
+"""
+
+model = """
+Square of side 1000 mm, one QUA4, thickness 1 mm: p3 = (0, 0), p4 = (1000, 0),
+p2 = (1000, 1000), p1 = (0, 1000).
+
+| Data | Value |
+|---|---|
+| E | 200 000 MPa |
+| ν | 0.3 |
+| σ_y | 1e7 MPa, never reached: the element stays elastic |
+
+The displacements (u_x, u_y) of the four nodes are imposed, in mm:
+
+| Node | t = 19, turned | t = 20, stretched |
+|---|---|---|
+| p1 | (−1000, −1000) | (−1000, −1000) |
+| p2 | (−2000, 0) | (−2000, 100) |
+| p3 | (0, 0) | (0, 0) |
+| p4 | (−1000, 1000) | (−1000, 1100) |
+
+The turned square is stretched along y by λ = 1.1, and its width along x does not change.
+"""
+
+notes = """
+The `.dgibi` file gives no unit; mm and MPa are assumed.
+
+The rotation is exact in both codes. The reaction after the stretch depends on which strain
+Hooke's law reads: at 10 % the usual choices are far apart. The deformation is uniform, so
+each choice has an exact answer, with M = E(1 − ν) / ((1 + ν)(1 − 2ν)) and half of the side
+carried by p2:
+
+| Hooke's law on | Force per unit length | Reaction at p2 (N) | Available in |
+|---|---|---|---|
+| the Hencky strain (`"hencky"`) | M ln λ / λ | 1.16638e7 | pyrucast |
+| Jaumann's rate | M ln λ | 1.28302e7 | Cast3M (`JAUMANN`) |
+| Truesdell's rate | M (λ − 1) | 1.34615e7 | Cast3M (its default in large displacements, `QUADRATIQUE`, used by the file; and `TRUESDELL`) |
+| the Green-Lagrange strain (`"green_lagrange"`) | M λ (λ² − 1) / 2 | 1.55481e7 | pyrucast |
+
+pyrucast and Cast3M each give the exact answer of their own law. The reference, 0.23 % below
+Cast3M 2026's value, is that of Truesdell's rate, which pyrucast does not have: neither of
+its two measures can meet the criterion. The script takes the Hencky strain, the closer one.
+With a stretch of 0.1 mm instead of 100, both measures give Cast3M's reaction within
+0.02 %.
+"""
+
+improvements = [
+    "Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 10 % of elastic stretch the forces differ by 13 to 16 %",
+]
+
+[[quantity]]
+key = "stress_turned"
+label = "largest stress component after the rotation, in absolute value"
+unit = "MPa"
+reference = 0.0
+abs_tolerance = 1e-3
+castem_probe = "MAXI 'ABS' (TAB1.'CONTRAINTES'.(1))"
+
+[[quantity]]
+key = "fy_p2"
+label = "reaction F_y at p2 after the stretch"
+unit = "N"
+reference = 1.34310e7
+tolerance = 0.01
+castem_probe = "PPY"
+
+[[quantity]]
+key = "syy"
+label = "σ_yy (Cauchy) after the stretch"
+unit = "MPa"
+castem_probe = "MAXI (EXCO 'SMYY' (TAB1.'CONTRAINTES'.(2)))"
+
+[[quantity]]
+key = "sxx"
+label = "σ_xx (Cauchy) after the stretch"
+unit = "MPa"
+castem_probe = "MAXI (EXCO 'SMXX' (TAB1.'CONTRAINTES'.(2)))"

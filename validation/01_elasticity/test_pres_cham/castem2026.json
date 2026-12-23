@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "message": "",
+  "values": {
+    "force_nodes": -16000.00000000001,
+    "force_elements": -16000.00000000001,
+    "uz_nodes": -0.003470541233969717,
+    "uz_elements": -0.003470541233969717,
+    "difference": 0.0
+  }
+}

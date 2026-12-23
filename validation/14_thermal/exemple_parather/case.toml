@@ -1,0 +1,127 @@
+name = "exemple_parather"
+calculation_type = "THERMAL TRANSIENT, 2D AXISYMMETRIC NON LINEAR"
+castem_element = "QUA4"
+source = "None cited: the `.dgibi` file compares its two computations with each other. The temperatures are given next to a converged solution of the same equations, computed for this case (see the notes)."
+dgibi = "exemple_parather.dgibi"
+pyrucast = """`Coords.axisymmetric`, `model.heat_conduction` with k(T) in `material_laws`, \
+then with k(TS) given by the hooks `after_heat` and `heat_material_update` and \
+`coherence`, `model.boundary_transfer`, `stepping.step_by_step`, QUA4"""
+tolerance_note = """
+criterion of the `.dgibi` file, largest gap between the two computations ≤ 1e-5 °C at
+each of the two points (the file prints 100 times this gap, calls it a percentage, and
+limits it to 1e-3). The file checks no temperature: those of the table have no
+tolerance.
+"""
+
+topic = """
+A hot solid cylinder is quenched by convection on its lateral surface. Its
+conductivity varies with the temperature. The file is an example of a user procedure
+(`PARATHER`) that updates a parameter of the material during the computation.
+"""
+
+goal = """
+Compute the cooling twice, with a conductivity k(T), then with a conductivity k(TS) of
+a parameter TS that user procedures keep equal to the temperature, and check that both
+give the same temperatures.
+"""
+
+model = """
+Radius 0.1 m, height 0.02 m; one row of 20 QUA4 along the radius, in axisymmetry;
+steps of 10 s up to 400 s, implicit scheme iterated at each step.
+
+| Data | Value |
+|---|---|
+| k | 10 W/m/K at 0 °C, 30 W/m/K at 2000 °C, linear in between |
+| ρ | 7800 kg/m³ |
+| c | 400 J/kg/K |
+| h | 1515 W/m²/K |
+| temperature of the fluid | 25 °C |
+| initial temperature | 800 °C |
+
+- Exchange with the fluid on the surface r = 0.1 m, the other faces insulated.
+- The gap between the two computations is the largest one over the 13 saved instants
+  (every 10 s up to 50 s, then every 50 s).
+"""
+
+notes = """
+Cast3M calls `PARATHER` at each iteration of a step, with the temperature of that
+iteration. pyrucast's hook `heat_material_update` receives the state at the start of
+the step only. TS is therefore updated once per pass: with `coherence`, pyrucast
+computes each step again until its temperature no longer changes, and the hook
+`after_heat` gives the temperature of one pass to the next.
+
+Both computations are iterated to a relative precision of 1e-8. At the default
+precision (1e-4) they stop up to 1.5e-3 °C apart. Cast3M keeps its default (1e-4)
+and finds no gap at all, because its two computations go through the same iterations.
+With a precision of 1e-10 in both codes, the computation with k(T) gives the same
+temperatures to 1e-9 °C.
+
+The reference of the temperatures is the solution of the same equations along the
+radius by finite volumes, in a separate program: 1600 cells, extrapolated from 800
+and 1600, time steps controlled to 1e-10. pyrucast tends to it: with 160 cells and
+steps of 0.1 s it is within 0.05 % at the six values. The gap of the table, up to
+4.7 % near the surface at t = 50 s, comes from the steps of 10 s of the file: with
+its 20 cells and steps of 0.1 s it is 0.1 % at most.
+"""
+
+improvements = [
+    "hook `heat_material_update`: it receives the state at the start of the step, not the temperature of the current iteration, which Cast3M gives to `PARATHER`",
+]
+
+[[quantity]]
+key = "gap_mid"
+label = "largest gap between the two computations, r = 50 mm"
+unit = "°C"
+reference = 0.0
+abs_tolerance = 1e-5
+castem_probe = "EcT_1 / 100."
+
+[[quantity]]
+key = "gap_skin"
+label = "largest gap between the two computations, r = 95 mm"
+unit = "°C"
+reference = 0.0
+abs_tolerance = 1e-5
+castem_probe = "EcT_2 / 100."
+
+[[quantity]]
+key = "T_mid_50"
+label = "T at r = 50 mm, t = 50 s"
+unit = "°C"
+reference = 784.072728
+castem_probe = "EXTR TEMP1_1 6"
+
+[[quantity]]
+key = "T_mid_200"
+label = "T at r = 50 mm, t = 200 s"
+unit = "°C"
+reference = 590.527447
+castem_probe = "EXTR TEMP1_1 9"
+
+[[quantity]]
+key = "T_mid_400"
+label = "T at r = 50 mm, t = 400 s"
+unit = "°C"
+reference = 403.291247
+castem_probe = "EXTR TEMP1_1 13"
+
+[[quantity]]
+key = "T_skin_50"
+label = "T at r = 95 mm, t = 50 s"
+unit = "°C"
+reference = 364.722491
+castem_probe = "EXTR TEMP2_1 6"
+
+[[quantity]]
+key = "T_skin_200"
+label = "T at r = 95 mm, t = 200 s"
+unit = "°C"
+reference = 187.241137
+castem_probe = "EXTR TEMP2_1 9"
+
+[[quantity]]
+key = "T_skin_400"
+label = "T at r = 95 mm, t = 400 s"
+unit = "°C"
+reference = 119.71014
+castem_probe = "EXTR TEMP2_1 13"

@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "message": "",
+  "values": {
+    "error_2d": 0.0,
+    "uy_right_2d": 0.1,
+    "fx_corner_2d": 310344827.5862072,
+    "fy_corner_2d": 362068965.5172418,
+    "fy_right_2d": -68965517.2413793,
+    "error_3d": 5.551115123125783e-16,
+    "ux_vertical_3d": 0.05,
+    "fx_corner_3d": 107279693.4865901,
+    "fx_vertical_3d": 105363984.6743296,
+    "fz_vertical_3d": -53639846.74329515
+  }
+}

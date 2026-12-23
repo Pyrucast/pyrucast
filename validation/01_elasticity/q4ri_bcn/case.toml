@@ -1,0 +1,120 @@
+name = "q4ri_bcn"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRAIN"
+castem_element = "Q4RI (QUA4 with one Gauss point)"
+source = "analytical (uniform strain)."
+dgibi = "q4ri_bcn.dgibi"
+pyrucast = "`FiniteElementSpace(mesh, quadrature=\"REDUCED\")`, `model.elasticity(fes, \"plane_strain\")`, QUA4"
+tolerance_note = """criterion of the `.dgibi` file on the stresses, absolute gap ≤ 1e-4. The file \
+checks no displacement: 1e-10 is used, the displacement which, over the side of the square, \
+changes the stress by 1e-4."""
+
+topic = """
+A square in plane strain is stretched equally in two directions by the displacements
+imposed on its sides, with a single Gauss point in each QUA4.
+"""
+
+goal = """
+Find the uniform stress, and the displacement of every node: one Gauss point does not see
+the displacements that alternate in sign from one node to the next (hourglass modes), so
+the stress alone does not show that they are absent.
+"""
+
+model = """
+Square 10 × 10, 10 × 10 QUA4 with one Gauss point.
+
+| Data | Value |
+|---|---|
+| E | 1e7 |
+| ν | 0 |
+
+- Boundary conditions: u_y = 0 on y = 0, u_x = 0 on x = 0.
+- Load: u_x = 0.01 on x = 10, u_y = 0.01 on y = 10.
+- Reference: σ_xx = σ_yy = E · 0.01 / 10 = 1e4, σ_zz = σ_xy = 0, u_x = 0.001·x,
+  u_y = 0.001·y.
+"""
+
+notes = """
+The first line compares two ways to the stress. Cast3M: `SIGM` on the displacement, and
+`EPSI` then `ELAS`. pyrucast: the elastic matrix times the strain
+(`element_field.elastic_stress`), and the law itself (`element_field.integrate_behavior`).
+"""
+
+[[quantity]]
+key = "stress_gap"
+label = "largest gap between the two computations of the stress"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-4
+castem_probe = "difstres"
+
+[[quantity]]
+key = "sxx_min"
+label = "smallest σ_xx"
+unit = ""
+reference = 1e4
+abs_tolerance = 1e-4
+castem_probe = "smxxmin"
+
+[[quantity]]
+key = "sxx_max"
+label = "largest σ_xx"
+unit = ""
+reference = 1e4
+abs_tolerance = 1e-4
+castem_probe = "smxxmax"
+
+[[quantity]]
+key = "syy_min"
+label = "smallest σ_yy"
+unit = ""
+reference = 1e4
+abs_tolerance = 1e-4
+castem_probe = "smyymin"
+
+[[quantity]]
+key = "syy_max"
+label = "largest σ_yy"
+unit = ""
+reference = 1e4
+abs_tolerance = 1e-4
+castem_probe = "smyymax"
+
+[[quantity]]
+key = "szz"
+label = "largest absolute σ_zz"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-4
+castem_probe = "MAXI (PROG dzzmin dzzmax)"
+
+[[quantity]]
+key = "sxy"
+label = "largest absolute σ_xy"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-4
+castem_probe = "MAXI (PROG dxymin dxymax)"
+
+[[quantity]]
+key = "ux_inner"
+label = "u_x at (3, 7)"
+unit = ""
+reference = 0.003
+abs_tolerance = 1e-10
+castem_probe = "EXTR desp 'UX' (mesh 'POIN' 'PROC' (3. 7.))"
+
+[[quantity]]
+key = "uy_inner"
+label = "u_y at (3, 7)"
+unit = ""
+reference = 0.007
+abs_tolerance = 1e-10
+castem_probe = "EXTR desp 'UY' (mesh 'POIN' 'PROC' (3. 7.))"
+
+[[quantity]]
+key = "u_gap"
+label = "largest gap to the exact displacement, over the nodes"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-10
+castem_probe = "MAXI (PROG (MAXI (ABS ((EXCO desp 'UX') - (0.001*(COOR 1 mesh))))) (MAXI (ABS ((EXCO desp 'UY') - (0.001*(COOR 2 mesh))))))"

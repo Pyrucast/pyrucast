@@ -1,0 +1,129 @@
+name = "rayo-axi-3"
+calculation_type = "THERMAL TRANSIENT 2D AXISYMMETRIC, RADIATION AND CONVECTION"
+castem_element = "QUA4"
+source = "J. Sucec, A. Kumar, Transient cooling of a solid cylinder by combined convection and radiation at its surface, International Journal for Numerical Methods in Engineering, vol. 6 (1973), pp. 297-312: their finite differences, programmed by the authors of the `.dgibi` file."
+dgibi = "rayo-axi-3.dgibi"
+pyrucast = "`Coords.axisymmetric`, `model.heat_conduction`, `model.boundary_transfer`, `model.radiation`, `stepping.step_by_step` with `heat_scheme=\"dupont\"`, QUA4"
+tolerance_note = "criterion of the `.dgibi` file, each gap on the reduced temperature ≤ 0.02."
+
+topic = """
+An infinite solid cylinder, hot at first, cools by convection and radiation towards a
+medium at 0.55 times its initial temperature.
+"""
+
+goal = """
+Find the reduced temperature φ = (T − T_ext)/(T₀ − T_ext) on the axis and at the
+surface at the times 0.1, 0.2, … 1, and compare it with a finite difference solution.
+"""
+
+model = """
+Radius L = 1; one row of 26 QUA4 along the radius, in axisymmetry, their width
+shrinking from 0.095 on the axis to 0.010 at the surface; steps from 2e-4 to 0.2 up to
+t = 10 (0.05 between t = 0.1 and t = 1).
+
+| Data | Value |
+|---|---|
+| initial temperature T₀ | 273 K |
+| T_ext, for the convection and the radiation | 0.55·T₀ = 150.15 K |
+| k = ρ·c | σ·T₀³·L, so that σ·T₀³·L/k = 1 |
+| h | k/L (Biot number 1) |
+| emissivity | 1 |
+
+- Convection and radiation towards T_ext on the surface r = L.
+- The two faces normal to the axis are insulated.
+"""
+
+notes = """
+The `.dgibi` file checks the 20 values one by one; `gap_max` is the largest of the 20
+gaps, and four of the ten instants are shown.
+
+pyrucast and Cast3M 2026 have the same mesh, time steps and scheme, yet differ; from
+t = 0.3 on, pyrucast is the closer to the reference. The main cause is the one found
+in [tran9](#tran9): Cast3M's procedure `PASAPAS` gives Dupont's scheme the same
+temperature twice instead of those of the two previous instants. With the older
+temperature put there, in a copy of `PASAPAS`, the largest relative gap between the
+two codes falls from 6 % to 0.2 %. The rest comes from the radiation, which both write
+as an exchange proportional to the temperature: pyrucast takes the slope of σ·T⁴ (the
+tangent), Cast3M the line through T_ext (the secant). Without radiation the two codes
+give the same temperatures to 1e-12.
+
+The gap to the reference comes from the time steps and the mesh. With cells 8 times
+smaller and steps 40 times smaller, pyrucast is within 0.0016 of the reference, itself
+computed with 26 points and steps of 0.001.
+"""
+
+improvements = [
+    "graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density)",
+]
+
+[[quantity]]
+key = "surface_0.1"
+label = "φ at the surface, t = 0.1"
+unit = ""
+reference = 0.465573
+abs_tolerance = 0.02
+castem_probe = "((EXTR (PECHE tabnl TEMPERATURES 0.1) T p3) - Tempext) / (Tempini - Tempext)"
+
+[[quantity]]
+key = "axis_0.1"
+label = "φ on the axis, t = 0.1"
+unit = ""
+reference = 0.95046
+abs_tolerance = 0.02
+castem_probe = "((EXTR (PECHE tabnl TEMPERATURES 0.1) T p1) - Tempext) / (Tempini - Tempext)"
+
+[[quantity]]
+key = "surface_0.2"
+label = "φ at the surface, t = 0.2"
+unit = ""
+reference = 0.352181
+abs_tolerance = 0.02
+castem_probe = "((EXTR (PECHE tabnl TEMPERATURES 0.2) T p3) - Tempext) / (Tempini - Tempext)"
+
+[[quantity]]
+key = "axis_0.2"
+label = "φ on the axis, t = 0.2"
+unit = ""
+reference = 0.769248
+abs_tolerance = 0.02
+castem_probe = "((EXTR (PECHE tabnl TEMPERATURES 0.2) T p1) - Tempext) / (Tempini - Tempext)"
+
+[[quantity]]
+key = "surface_0.4"
+label = "φ at the surface, t = 0.4"
+unit = ""
+reference = 0.218669
+abs_tolerance = 0.02
+castem_probe = "((EXTR (PECHE tabnl TEMPERATURES 0.4) T p3) - Tempext) / (Tempini - Tempext)"
+
+[[quantity]]
+key = "axis_0.4"
+label = "φ on the axis, t = 0.4"
+unit = ""
+reference = 0.46495
+abs_tolerance = 0.02
+castem_probe = "((EXTR (PECHE tabnl TEMPERATURES 0.4) T p1) - Tempext) / (Tempini - Tempext)"
+
+[[quantity]]
+key = "surface_1.0"
+label = "φ at the surface, t = 1.0"
+unit = ""
+reference = 0.0548392
+abs_tolerance = 0.02
+castem_probe = "((EXTR (PECHE tabnl TEMPERATURES 1.0) T p3) - Tempext) / (Tempini - Tempext)"
+
+[[quantity]]
+key = "axis_1.0"
+label = "φ on the axis, t = 1.0"
+unit = ""
+reference = 0.110195
+abs_tolerance = 0.02
+castem_probe = "((EXTR (PECHE tabnl TEMPERATURES 1.0) T p1) - Tempext) / (Tempini - Tempext)"
+
+[[quantity]]
+key = "gap_max"
+label = "largest gap of φ to the reference, 20 values"
+unit = ""
+reference = 0.0
+abs_tolerance = 0.02
+castem_probe = "maxerr"
