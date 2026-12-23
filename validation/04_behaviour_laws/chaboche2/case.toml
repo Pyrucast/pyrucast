@@ -44,8 +44,8 @@ the data above are the `.dgibi` file's. The `.dgibi` file uses the B-bar formula
 changes nothing on a homogeneous strain; pyrucast has none.
 
 pyrucast integrates the law over the `.dgibi` file's steps of 10 s with one implicit
-step each, and lands about 1 % from the reference with n = 24; with steps of
-1 s it comes within about 0.1 %. Cast3M reaches the converged values with the
+step each, and lands about 1 % from the reference with n = 24; the largest gap falls
+to 0.4 % with steps of 1 s and to 0.1 % with 0.25 s. Cast3M reaches the converged values with the
 same 10 s steps: it divides them at the Gauss points, which pyrucast's
 step-by-step driver does not offer.
 """

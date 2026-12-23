@@ -1,0 +1,131 @@
+name = "chaboche3"
+calculation_type = "ISOTROPIC VISCOPLASTIC THERMO-MECHANICS - 3D"
+castem_element = "CUB8"
+source = "solution of SiDoLo, itself checked against Zebulon, given by P. Pilvin (Université de Bretagne Sud)."
+dgibi = "chaboche3.dgibi"
+pyrucast = "`model.viscoplasticity_chaboche(fes, \"full_3d\")` in `stepping.step_by_step`, with `material_laws` and a prescribed temperature, HEX8"
+tolerance_note = """criterion of the `.dgibi` file, max |σ_zz − σ_ref| / max |σ_ref| ≤ 2 % over the 175 \
+computed instants. The stresses read at one instant are held to the same gap: 2 % of the \
+largest reference stress (256.4 MPa), that is 5.128 MPa. The file has no reference for the \
+cumulated plastic strain: it is compared with Cast3M's."""
+
+topic = """
+"Satoh" test: a cube of a viscoplastic Chaboche material is heated then cooled while its
+expansion along z is blocked. All the constants of the law vary with the temperature, but
+Poisson's ratio and the expansion coefficient.
+"""
+
+goal = """
+Test the Chaboche law when the temperature varies: the stress σ_zz must follow the one of a
+program that integrates the law at one material point.
+"""
+
+model = """
+One CUB8, the cube [0, 1]³. Each constant is linear in T between the two temperatures.
+
+| Data | 20 °C | 600 °C |
+|---|---|---|
+| E | 190e9 Pa | 140e9 Pa |
+| ν | 0.3 | 0.3 |
+| α (from 20 °C) | 20e-6 /°C | 20e-6 /°C |
+| σ_y | 82e6 Pa | 6e6 Pa |
+| Norton K | 151e6 Pa | 150e6 Pa |
+| Norton n | 24 | 12 |
+| back-stress A | 58e6 Pa | 82.7e6 Pa |
+| back-stress C | 2800 | 300 |
+| isotropic Q | 60e6 Pa | 80e6 Pa |
+| isotropic b | 8 | 10 |
+
+- Boundary conditions: u_z = 0 on z = 0 and z = 1, u_x = 0 on x = 0, u_y = 0 on y = 0.
+- Uniform temperature: from 20 to 600 °C in 5.8 s (58 steps of 0.1 s), then down to 20 °C at
+  10 °C/s (116 steps of 0.5 s).
+- Reference: σ_zz at the 175 computed instants.
+"""
+
+notes = """
+pyrucast misses the criterion: 16.3 % instead of 2 %, the largest gap being at 555 °C, early in
+the cooling. Two causes add up.
+
+**The hardening does not follow the temperature.** Cast3M keeps two hardening variables that are
+strains, α and q, and computes the stresses X = 2/3·A·C·α and R = b·Q·q again at the current
+temperature. pyrucast keeps the stresses X and R themselves: when the temperature changes and the
+material does not flow, they stay as they were. The two forms are the same law when A, C, b and Q
+are constant. Here A·C falls from 162.4 to 24.8 GPa between 20 and 600 °C.
+
+The law was also integrated on its own, at one point, with very small steps, in both forms. The
+form of Cast3M gives the reference, within 0.014 %; the form of pyrucast is 12.7 % away from it.
+Smaller steps therefore do not close the gap:
+
+| Largest gap to the reference | steps of the file | divided by 2 | divided by 5 |
+|---|---|---|---|
+| pyrucast | 16.3 % | 14.9 % | 13.8 % |
+| Cast3M | 0.86 % | 0.34 % | 0.12 % |
+
+The main cause is the constant C (`gamma_1`). When it is the only one of the four hardening
+constants to vary with the temperature, the two forms are 10.3 % apart; with Q, b or A alone,
+0.6, 0.4 and 0.3 %.
+
+**One implicit step per time step.** pyrucast integrates the law in one step where Cast3M divides
+the step at the Gauss points. With the form of Cast3M and the single step of pyrucast, the gap on
+the steps of the file would be 4.0 %: correcting the first point alone is not enough to meet the
+criterion.
+"""
+
+improvements = [
+    "hardening variables that follow the temperature in the Chaboche laws: keep strains, and compute X and R with the constants of the current temperature",
+    "local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents)",
+]
+
+[[quantity]]
+key = "gap_max"
+label = "largest gap of σ_zz to the reference / largest reference stress"
+unit = ""
+reference = 0.0
+abs_tolerance = 0.02
+castem_probe = "err0"
+
+[[quantity]]
+key = "szz_heating_420"
+label = "σ_zz at t = 4 s, heating, 420 °C"
+unit = "MPa"
+reference = -201.04
+abs_tolerance = 5.128
+castem_probe = "IPOL 4. ltps1 lszz2"
+
+[[quantity]]
+key = "szz_hot_600"
+label = "σ_zz at t = 5.8 s, 600 °C"
+unit = "MPa"
+reference = -148.42
+abs_tolerance = 5.128
+castem_probe = "IPOL 5.8 ltps1 lszz2"
+
+[[quantity]]
+key = "szz_cooling_555"
+label = "σ_zz at t = 10.3 s, cooling, 555 °C"
+unit = "MPa"
+reference = -8.2552
+abs_tolerance = 5.128
+castem_probe = "IPOL 10.3 ltps1 lszz2"
+
+[[quantity]]
+key = "szz_cooling_340"
+label = "σ_zz at t = 31.8 s, cooling, 340 °C"
+unit = "MPa"
+reference = 210.22
+abs_tolerance = 5.128
+castem_probe = "IPOL 31.8 ltps1 lszz2"
+
+[[quantity]]
+key = "szz_end"
+label = "σ_zz at t = 63.8 s, back to 20 °C"
+unit = "MPa"
+reference = 256.4
+abs_tolerance = 5.128
+castem_probe = "EXTR lszz2 nb1"
+
+[[quantity]]
+key = "p_end"
+label = "cumulated plastic strain at t = 63.8 s"
+unit = ""
+castem_probe = "MAXI (EXCO ta1.variables_internes.(nb1 - 1) 'EPSE')"

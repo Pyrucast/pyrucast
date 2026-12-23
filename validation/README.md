@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-146 cases: 84 computed by pyrucast, 62 not computable yet, 0 pending.
+149 cases: 87 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -76,6 +76,7 @@ python validation/make_document.py    # this document
 | Elasticity | [relamili](#relamili) | run, within tolerance | 8.49e-14 %; Δ = 1.1e-15 | 1.9e-15 |
 | Elasticity | [gdep2ma](#gdep2ma) | run, within tolerance | 9.22e-11 %; Δ = 1.6e-08 | 6.4e-11 |
 | Elasticity | [supore](#supore) | run, within tolerance | 8.09e-11 %; Δ = 8e-09 | 1.8e-02 |
+| Elasticity | [Hertz-cylindre-plan-2D](#hertz-cylindre-plan-2d) | run, within tolerance | 20 % | 2.9e-02 |
 | Buckling | [flam1](#flam1) | gap | missing: axisymmetric shell element (COQ2) | |
 | Buckling | [four1](#four1) | gap | missing: Fourier harmonic analysis; axisymmetric shell element (COQ2) | |
 | Buckling | [snap](#snap) | run, within tolerance | 0.463 % | 9.8e-03 |
@@ -97,12 +98,14 @@ python validation/make_document.py    # this document
 | Plasticity | [gdep5](#gdep5) | run, within tolerance | 0.133 %; Δ = 0.0014 | 5.5e-03 |
 | Plasticity | [plas_incomp](#plas_incomp) | run, within tolerance | 0.00158 %; Δ = 6.9e-08 | 3.3e-02 |
 | Plasticity | [gurson](#gurson) | run, within tolerance | 0.34 %; Δ = 7.3e-07 | 9.8e-01 |
+| Plasticity | [gdef2](#gdef2) | run, OUTSIDE tolerance | 66.5 %; Δ = 0.66 | 6.6e-01 |
 | Behaviour laws | [norton_cis1](#norton_cis1) | gap | missing: Norton creep with a time-hardening exponent (Cast3M AF3) | |
 | Behaviour laws | [chaboche2](#chaboche2) | run, OUTSIDE tolerance | 1.07 % | 1.1e-02 |
 | Behaviour laws | [ohno2](#ohno2) | gap | missing: Ohno viscoplastic law | |
 | Behaviour laws | [guionnet_tra](#guionnet_tra) | gap | missing: Guionnet viscoplastic law | |
 | Behaviour laws | [zeril1](#zeril1) | gap | missing: Zerilli-Armstrong law | |
 | Behaviour laws | [preston1](#preston1) | gap | missing: Preston-Tonks-Wallace law | |
+| Behaviour laws | [chaboche3](#chaboche3) | run, OUTSIDE tolerance | 505 %; Δ = 0.16 | 3.8e+00 |
 | Damage elastoplastic models | [endocp1](#endocp1) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
 | Damage elastoplastic models | [endoaxi1](#endoaxi1) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
 | Damage elastoplastic models | [endoaxi2](#endoaxi2) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
@@ -241,9 +244,12 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | Drucker-Prager with two surfaces: pyrucast's interpolation driven by H·p departs from Cast3M when K_L < K, or when K_L = K with H ≠ 0 | [plas5](#plas5), [plas9](#plas9) | 2 |
 | QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26) | [nafems-le3](#nafems-le3), [nafems-le3-ortho](#nafems-le3-ortho) | 2 |
 | `dirichlet`: a node blocked twice for the same unknown (two supports meeting) makes the matrix singular, and the LU error does not name the cause | [elas2](#elas2), [elas3](#elas3) | 2 |
+| local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents) | [chaboche2](#chaboche2), [chaboche3](#chaboche3) | 2 |
+| Contact in its weak form (`'FAIB'`) or mortar form (`'MORT'`): with a relation at each node, the pressure is up to 20 % too high when the nodes of the two sides do not face each other | [Hertz-cylindre-plan-2D](#hertz-cylindre-plan-2d) | 1 |
 | DKT shell: u_z(P3) 3.2e-4 away from Cast3M's DKT on the same mesh (issue #26) | [elas2](#elas2) | 1 |
 | Isotropic hardening given by a curve σ_y(p) of several segments: `plasticity_isotropic` only has the linear one, enough here because the file's curve has two points | [gdep5](#gdep5) | 1 |
 | Kirchhoff quadrangle shell (DKQ): 4 % stiffer than Cast3M's COQ4 on elas4, to look into (GitHub issue #26) | [elas4](#elas4) | 1 |
+| Large plastic strains: the plastic strain is subtracted from the Hencky strain ½ ln C, which is right only when the axes of the strain do not turn in the material; in simple shear the stress is 20 % too low at γ = 2 and falls beyond γ = 2.8 although the material hardens. Splitting the motion, F = Fe·Fp, with Hooke's law on the logarithmic strain of the elastic part, or a stress rate as Cast3M does, gives the expected stress | [gdef2](#gdef2) | 1 |
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 10 % of elastic stretch the forces differ by 13 to 16 % | [grot1](#grot1) | 1 |
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 % | [thgdep1](#thgdep1) | 1 |
 | Logarithmic strain in a bar: `truss` in large displacements only has the Green–Lagrange strain, Cast3M's bar follows the logarithmic one | [snap](#snap) | 1 |
@@ -259,8 +265,8 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
 | an ellipse, or the projection of a line onto a plane (Cast3M `PROJ`) | [elas8](#elas8) | 1 |
 | an integration rule of its own for the mass, richer in axisymmetry (issue #28) | [vibr2](#vibr2) | 1 |
+| hardening variables that follow the temperature in the Chaboche laws: keep strains, and compute X and R with the constants of the current temperature | [chaboche3](#chaboche3) | 1 |
 | hook `heat_material_update`: it receives the state at the start of the step, not the temperature of the current iteration, which Cast3M gives to `PARATHER` | [exemple_parather](#exemple_parather) | 1 |
-| local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents) | [chaboche2](#chaboche2) | 1 |
 | nodal stresses at a node of a single QUA8 cell: Cast3M's extrapolation (`CHAN NOEUD`) and pyrucast's least-squares fit (`to_nodes`) differ, to look into | [elas8](#elas8) | 1 |
 | thick shell on TRI3: shear locking on thin plates, where Cast3M's DST has none | [elas14](#elas14) | 1 |
 | σ_xx at the corner A, a node of a single cell: the `.dgibi` file's `CHAN 'CHPO'` on the Gauss stresses gives 547.2 MPa, which neither pyrucast's fit (`to_nodes`, 996.7) nor the cell mean (557.7) reproduces, to look into | [plas7](#plas7) | 1 |
@@ -5649,6 +5655,319 @@ if __name__ == "__main__":
 
 </details>
 
+### Hertz-cylindre-plan-2D
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | Hertz-cylindre-plan-2D |
+| Calculation type | MECHANICS ELASTICITY 2D, PLANE STRAIN, CONTACT OF CURVED BODIES (HERTZ) |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.elasticity(fes, "plane_strain")`, `model.contact` in one direction and in both, `model.mpc`, `mesh.pave_surface`, QUA4 |
+| Reference | Hertz's theory of a cylinder on a half-plane, in the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/Hertz-cylindre-plan-2D.dgibi` |
+| Folder | [`01_elasticity/Hertz-cylindre-plan-2D/`](01_elasticity/Hertz-cylindre-plan-2D/) |
+
+**Topic.** A steel half cylinder is pressed on an aluminium block, without friction. The two bodies
+touch at one point at first, then over a strip that widens with the force.
+
+**Goal.** Find the pressure along the contact, and compare its highest value and the width of the
+strip with Hertz's theory.
+
+**Model description.**
+
+Half cylinder of radius R = 50 mm, its flat side on top; block 150 mm wide and 37.5 mm deep.
+QUA4, in segments of 1 mm on the cylinder and 0.7 mm on the block where they touch, about
+twice as long far from there: 108 segments on the cylinder, 148 on the face of the block.
+
+| Data | Cylinder | Block |
+|---|---|---|
+| E | 210 GPa | 70 GPa |
+| ν | 0.3 | 0.3 |
+
+- Boundary conditions: u_y = 0 at the bottom of the block, u_x = 0 on its two sides; the top
+  of the cylinder stays horizontal.
+- Load: a uniform pressure on the top of the cylinder, F = 70 MN/m in all.
+- Exact solution, with 1/E* = (1 − ν²)/E_cylinder + (1 − ν²)/E_block: p_max = √(F·E* / (πR)),
+  half-width of the strip b = √(4·F·R / (πE*)), p(x) = p_max·√(1 − (x/b)²).
+
+The pressure at a node is, as in the file, its contact force divided by half the length of the
+segments around it. The half-width is read on the contact forces f of the nodes of the block:
+the mean of x² under Hertz's pressure is b²/4, so b = 2·√(Σ f·x² / Σ f).
+
+**Notes.** The `.dgibi` file computes the contact with four formulations. pyrucast has two of them. Its
+`contact(slave, master, ...)` keeps the nodes of one side out of the segments of the other: it is
+the master - slave formulation (`'MESC'`), here with the nodes of the cylinder as slaves. Two such
+contacts, one in each direction, make the symmetric formulation (`'SYME'`). The weak formulation
+(`'FAIB'`) and the mortar one (`'MORT'`), which impose the contact in the mean over the segments,
+are not in pyrucast.
+
+The highest pressure is 10 to 20 % above Hertz's, in Cast3M as in pyrucast. With a relation at each
+node, the force is unevenly shared when the nodes of the two sides do not face each other: from one
+node of the cylinder to the next, the pressure goes from 3.9 to 6.1 GPa. Halving all the segments
+changes nothing in the master - slave formulation (20 % above p_max); with segments of 1 mm on both
+sides, the gap falls to 0.6 %. The file checks only its weak formulation, which gives 5.076 GPa, 0.1 %
+from p_max. The half-width, a mean over the whole strip, is hardly touched by this.
+
+Cast3M always computes a contact in large displacements, here in ten steps; pyrucast computes it in
+small ones, as Hertz's theory does, in one solve. This makes the differences between the two codes:
+up to 3 % on the pressures and the half-widths, up to 0.9 % on the displacements. A small-displacement
+solve of the same contacts in Cast3M gives the values of pyrucast within 0.3 %:
+
+| | p on the cylinder | p on the block | b | u_y |
+|---|---|---|---|---|
+| master - slave, Cast3M | 6.080 GPa | 5.694 GPa | 8.703 mm | −1.8074 mm |
+| master - slave, pyrucast | 6.085 GPa | 5.685 GPa | 8.703 mm | −1.8075 mm |
+| symmetric, Cast3M | 5.858 GPa | 5.597 GPa | 8.651 mm | −1.8019 mm |
+| symmetric, pyrucast | 5.871 GPa | 5.594 GPa | 8.653 mm | −1.8019 mm |
+
+Nothing holds the cylinder along x in the file; its centre is held here. The inside of the
+cylinder is meshed by pyrucast's paver: 3156 cells, two of them triangles, instead of 1943, 88 of
+them triangles.
+
+**Improvement points.**
+
+- Contact in its weak form (`'FAIB'`) or mortar form (`'MORT'`): with a relation at each node, the pressure is up to 20 % too high when the nodes of the two sides do not face each other
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| highest pressure on the cylinder, master - slave (Pa) | 5.07047e+09 | — | 6.10263e+09 (+20.4 %) | 6.08542e+09 | +20 % |
+| highest pressure on the block, master - slave (Pa) | 5.07047e+09 | — | 5.5783e+09 (+10 %) | 5.68512e+09 | +12.1 % |
+| half-width of the contact strip, master - slave (mm) | 8.78881 | — | 8.91977 (+1.49 %) | 8.70265 | -0.98 % |
+| u_y at the centre of the cylinder, master - slave (mm) | — | — | -1.8186 | -1.80747 |  |
+| highest pressure on the cylinder, symmetric (Pa) | 5.07047e+09 | — | 5.7838e+09 (+14.1 %) | 5.87113e+09 | +15.8 % |
+| highest pressure on the block, symmetric (Pa) | 5.07047e+09 | — | 5.43454e+09 (+7.18 %) | 5.59354e+09 | +10.3 % |
+| half-width of the contact strip, symmetric (mm) | 8.78881 | — | 8.89801 (+1.24 %) | 8.65264 | -1.55 % |
+| u_y at the centre of the cylinder, symmetric (mm) | — | — | -1.81883 | -1.80186 |  |
+
+Acceptance: the `.dgibi` file checks one value, the highest pressure on the cylinder in the weak formulation of the contact (`'FAIB'`, 3 %), which pyrucast does not have. Neither code meets these 3 % with the two formulations below, so their pressures are shown without a criterion. 3 % is asked here on the half-width, which the file does not check.
+
+pyrucast: the 2 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![pressure](01_elasticity/Hertz-cylindre-plan-2D/pressure.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""Hertz-cylindre-plan-2D — a steel half cylinder pressed on an aluminium block.
+
+Problem: a half cylinder of radius 50 mm (E = 210 GPa) rests on a block (E =
+70 GPa) 150 mm wide and 37.5 mm deep, held at its bottom and on its sides, both
+in plane strain. A force of 70 MN/m pushes the flat top of the cylinder, which
+stays horizontal. Nothing rubs: the two bodies touch at one point at first,
+then over a strip whose width is part of the solution.
+
+Reference: Hertz's theory of a cylinder on a half-plane, F being the force per
+unit length and 1/E* = (1 − ν²)/E_cylinder + (1 − ν²)/E_block. The contact strip
+has a half-width b = √(4FR/(πE*)), and its pressure is p(x) = p_max·√(1 − (x/b)²)
+with p_max = √(FE*/(πR)).
+
+The contact is computed twice: with the nodes of the cylinder kept out of the
+block (master - slave), then also with the nodes of the block kept out of the
+cylinder (symmetric). The displacements are small, as in Hertz's theory.
+
+Mesh: QUA4, with the `.dgibi` file's nodes on every side: segments of 1 mm on the
+cylinder and 0.7 mm on the block where they touch, growing away from there. The
+inside of the cylinder is paved by pyrucast.
+
+Running::
+
+    python validation/01_elasticity/Hertz-cylindre-plan-2D/run.py
+"""
+
+import itertools
+import math
+import os
+
+import pyrucast as pc
+
+RADIUS = 0.05  # m
+HALF_WIDTH, DEPTH = 1.5 * RADIUS, 0.75 * RADIUS  # of the block, m
+SIZE_CYLINDER, SIZE_BLOCK = 1e-3, 0.7e-3  # segments where the bodies touch, m
+E_CYLINDER, E_BLOCK, NU = 210e9, 70e9, 0.3  # Pa, Pa, —
+FORCE = 70e6  # N/m
+
+
+def fractions(length: float, first: float, last: float) -> list[float]:
+    """Where the nodes of a line sit, from 0 to 1: its segments grow in a
+    constant ratio from about ``first`` to about ``last``, as Cast3M's do."""
+    if first == last:
+        n = round(length / first)
+        return [i / n for i in range(n + 1)]
+    ratio = math.exp((last - first) / length)
+    n = round(math.log(last / first) / math.log(ratio))
+    return [(ratio**i - 1.0) / (ratio**n - 1.0) for i in range(n + 1)]
+
+
+def polyline(nodes: list[pc.Node]) -> pc.Mesh:
+    """The SEG2 line through ``nodes``."""
+    line = pc.Mesh(nodes[0].coords(), "SEG2")
+    for a, b in itertools.pairwise(nodes):
+        line.unit().add_cell([a, b])
+    return line
+
+
+def pressure(forces: pc.NodeField, line: pc.Mesh, body: pc.Model) -> pc.NodeField:
+    """The contact pressure at the nodes of ``line``: the force of each node over
+    half the length of the segments around it, the force of a unit pressure."""
+    unit = pc.model.flux(pc.FiniteElementSpace(line), body, "f_y")
+    lengths = pc.node_field.external_forces(
+        unit, pc.element_field.material_field(unit, [("phi_f_y", 1.0)])
+    )
+    return forces.restrict(line)["f_y"] / lengths.restrict(line)
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+
+    # The cylinder: its lowest point, its centre, and the lines that bound its halves.
+    lowest = coords.add_node([0.0, 0.0])
+    centre = coords.add_node([0.0, RADIUS])
+    quarter = 0.5 * math.pi
+    angles = [
+        quarter * t
+        for t in fractions(quarter * RADIUS, SIZE_CYLINDER, 2.0 * SIZE_CYLINDER)[1:]
+    ]
+    right, left = (
+        [lowest]
+        + [
+            coords.add_node([side * RADIUS * math.sin(a), RADIUS * (1.0 - math.cos(a))])
+            for a in angles
+        ]
+        for side in (1.0, -1.0)
+    )
+    axis = [
+        coords.add_node([0.0, RADIUS * t])
+        for t in fractions(RADIUS, SIZE_CYLINDER, 2.0 * SIZE_CYLINDER)[1:-1]
+    ]
+    top_right = [
+        coords.add_node([RADIUS * t, RADIUS])
+        for t in fractions(RADIUS, 2.0 * SIZE_CYLINDER, 2.0 * SIZE_CYLINDER)[1:-1]
+    ]
+    top_left = [
+        coords.add_node([-RADIUS * t, RADIUS])
+        for t in fractions(RADIUS, 2.0 * SIZE_CYLINDER, 4.0 * SIZE_CYLINDER)[1:-1]
+    ]
+    right_half = polyline(right + top_right[::-1] + [centre] + axis[::-1] + [lowest])
+    left_half = polyline([lowest] + axis + [centre] + top_left + left[::-1])
+    cylinder = pc.mesh.pave_surface(right_half, "QUA4") | pc.mesh.pave_surface(
+        left_half, "QUA4"
+    )
+    # From left to right: its normal points down, toward the block.
+    arc = polyline(left[::-1] + right[1:])
+    top = polyline([right[-1]] + top_right[::-1] + [centre] + top_left + [left[-1]])
+
+    # The block, row by row from its upper face.
+    xs = [HALF_WIDTH * t for t in fractions(HALF_WIDTH, SIZE_BLOCK, 2.0 * SIZE_BLOCK)]
+    xs = [-x for x in xs[:0:-1]] + xs
+    rows = [
+        [coords.add_node([x, -DEPTH * t]) for x in xs]
+        for t in fractions(DEPTH, SIZE_BLOCK, 2.0 * SIZE_BLOCK)
+    ]
+    block = pc.Mesh(coords, "QUA4")
+    for upper, lower in itertools.pairwise(rows):
+        for i in range(len(xs) - 1):
+            block.unit().add_cell([lower[i], lower[i + 1], upper[i + 1], upper[i]])
+    # From right to left: its normal points up, toward the cylinder.
+    face = polyline(rows[0][::-1])
+
+    steel = pc.model.elasticity(pc.FiniteElementSpace(cylinder), "plane_strain")
+    aluminium = pc.model.elasticity(pc.FiniteElementSpace(block), "plane_strain")
+    bodies = steel | aluminium
+    # The top of the cylinder stays horizontal: every node follows the centre. The
+    # contact leaves the cylinder free along x: the centre is held.
+    others = top_right + top_left + [right[-1], left[-1]]
+    level = pc.model.mpc(
+        [
+            (pc.mesh.poi1_from_nodes(others), "u_y", 1.0),
+            (pc.mesh.poi1_from_nodes([centre] * len(others)), "u_y", -1.0),
+        ],
+        bodies,
+    )
+    bottom = pc.mesh.poi1_from_nodes(rows[-1])
+    sides = pc.mesh.poi1_from_nodes([row[i] for row in rows for i in (0, -1)])
+    supports = (
+        level
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([centre]), steel, "u_x")
+        | pc.model.dirichlet(bottom, aluminium, "u_y")
+        | pc.model.dirichlet(sides, aluminium, "u_x")
+    )
+    push = pc.model.flux(pc.FiniteElementSpace(top), steel, "f_y")
+    materials = (
+        pc.element_field.material_field(steel, [("E", E_CYLINDER), ("nu", NU)])
+        | pc.element_field.material_field(aluminium, [("E", E_BLOCK), ("nu", NU)])
+        | pc.element_field.material_field(push, [("phi_f_y", -FORCE / (2.0 * RADIUS))])
+    )
+
+    out_of_block = pc.model.contact(arc, face, bodies)
+    out_of_cylinder = pc.model.contact(face, arc, bodies)
+    x_squared = pc.node_field.positions(face, ["X"]).rename_component("X", "f_y") ** 2
+    values, profiles = {}, []
+    for name, contact in (
+        ("mesc", out_of_block),
+        ("syme", out_of_block | out_of_cylinder),
+    ):
+        model = bodies | supports | contact
+        # The load, and the initial gap the contact carries.
+        loads = pc.node_field.external_forces(model | push, materials)
+        u = pc.solver.solve(pc.matrix.stiffness(model, materials), loads)
+        forces = -pc.node_field.internal_forces(
+            contact, pc.element_field.initial_state(contact, materials), u, materials
+        )
+        on_cylinder = pressure(forces, arc, bodies)
+        # The mean of x² under Hertz's pressure is b²/4.
+        on_face = forces.restrict(face)["f_y"]
+        mean = (on_face * x_squared).sum("f_y") / on_face.sum("f_y")
+        values |= {
+            f"p_cylinder_{name}": on_cylinder.max("f_y"),
+            f"p_block_{name}": -pressure(forces, face, bodies).min("f_y"),
+            f"b_{name}": 2.0 * math.sqrt(mean) * 1e3,
+            f"uy_{name}": u.value(centre, "u_y") * 1e3,
+        }
+        profiles.append(on_cylinder)
+
+    if out:
+        compliance = (1.0 - NU**2) / E_CYLINDER + (1.0 - NU**2) / E_BLOCK
+        b = math.sqrt(4.0 * FORCE * RADIUS * compliance / math.pi)
+        p_max = 2.0 * FORCE / (math.pi * b)
+        curves = pc.Evolution.empty()
+        for profile in profiles:
+            curves = curves | pc.SubEvolution(
+                [
+                    (node.position()[0] * 1e3, profile.value(node, "f_y") * 1e-9)
+                    for node in left[::-1] + right[1:]
+                    if abs(node.position()[0]) < 1.5 * b
+                ]
+            )
+        curves = curves | pc.SubEvolution(
+            [
+                (i / 50.0 * b * 1e3, p_max * math.sqrt(1.0 - (i / 50.0) ** 2) * 1e-9)
+                for i in range(-50, 51)
+            ]
+        )
+        curves.plot(
+            x_label="x (mm)",
+            y_label="p (GPa)",
+            title="contact pressure on the cylinder "
+            "(zone 0: master - slave; 1: symmetric; 2: Hertz)",
+            save=os.path.join(out, "pressure.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Buckling
 
 ### flam1
@@ -8396,6 +8715,221 @@ if __name__ == "__main__":
 
 </details>
 
+### gdef2
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | gdef2 |
+| Calculation type | MECHANICS PLASTICITY 2D, LARGE STRAINS |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.plasticity_isotropic(fes, "plane_strain", strain_measure="hencky")`, QUA4, `stepping.step_by_step`, `element_field.stress_measure` |
+| Reference | analytical solution of the plastic flow in simple shear, elastic strains left out, computed by the `.dgibi` file; no source cited. |
+| Cast3M 2026 `.dgibi` file | `dgibi/gdef2.dgibi` |
+| Folder | [`03_plasticity/gdef2/`](03_plasticity/gdef2/) |
+
+**Topic.** A single elastic-plastic element is sheared by displacements imposed at its four nodes: its
+upper side slides by up to 5 times its height. The material hardens.
+
+**Goal.** Compare the shear stress with the analytical solution, 1/√3 + γ.
+
+**Model description.**
+
+Unit square, one QUA4.
+
+| Data | Value |
+|---|---|
+| E | 1000 |
+| ν | 0.3 |
+| yield stress | σ_y(p) = 1 + 3 p, where p is the accumulated plastic strain |
+
+- Lower side y = 0: u_x = u_y = 0. Upper side y = 1: u_x = γ = t, u_y = 0.
+- 50 steps of 0.1 up to γ = 5.
+- Reference: the elastic strains, below 1 %, are left out. In simple shear the plastic strain of a
+  von Mises material grows by dp = dγ/√3, so p = γ/√3, and its shear stress is σ_y(p)/√3 =
+  (1 + 3 γ/√3)/√3 = 1/√3 + γ.
+- The error is the largest gap over the 50 steps, divided by the largest reference, 5.577.
+
+**Notes.** The `.dgibi` file gives no unit; none is written here. It gives the hardening by a tension curve of
+two points after the origin, (0.001, 1) and (10.001, 30.91026920), which is exactly the yield
+stress 1 + 3 p.
+
+**The reference does not depend on how large strains are written.** The file chooses Jaumann's
+stress rate (`HYPOTHESE_DEFORMATIONS = 'JAUMANN'`), but as long as the elastic strains are small
+the shear stress is the one above for other choices too. Cast3M was run with other options, and
+the laws were integrated separately at one point, in plane strain, with the steps of the file:
+
+| Large strains written with | Computed by | Error | σ_xy at γ = 5 |
+|---|---|---|---|
+| Jaumann's rate | Cast3M, the file | 0.28 % | 5.562 |
+| Jaumann's rate | one point | 0.27 % | 5.562 |
+| Truesdell's rate, Cast3M's default in large displacements | Cast3M | 0.27 % | 5.563 |
+| Truesdell's rate | one point | 0.55 % | 5.608 |
+| the motion split into an elastic and a plastic part, F = Fe·Fp, with Hooke's law on the logarithmic strain of the elastic part | one point | 0.54 % | 5.547 |
+| the plastic strain subtracted from the Hencky strain ½ ln C | one point | 66 % | 1.870 |
+| the same | pyrucast | 66 % | 1.870 |
+
+In Cast3M, `LAGRANGIEN = 'FIN_PAS'` or `'TOTAL'` instead of the default gives the same stress as
+the file.
+
+**Why the stress of pyrucast is too low.** The law reads the strain ½ ln C, measured from the
+initial shape, and takes the plastic strain as a part subtracted from it. This holds when the axes
+of the strain do not turn in the material, as in tension (see `gdep5`). In shear they turn, and
+½ ln C grows much more slowly than the material really flows: about as ln γ, not as γ. With the
+elastic strains left out, the work of the shear stress is spent in the plastic flow, so
+σ_xy = σ_y(p) dp/dγ. Two things then go wrong:
+
+| γ | dp/dγ, Hencky | dp/dγ, exact | p, Hencky | p, exact |
+|---|---|---|---|---|
+| 1 | 0.562 | 0.577 | 0.574 | 0.577 |
+| 2 | 0.481 | 0.577 | 1.100 | 1.155 |
+| 3 | 0.384 | 0.577 | 1.532 | 1.732 |
+| 5 | 0.251 | 0.577 | 2.153 | 2.887 |
+
+The plastic strain is too small, so the material hardens too little; and it grows ever more slowly,
+which lowers the shear stress itself. Beyond γ = 2.8 this second effect wins: the shear stress falls
+although the yield stress still rises. At γ = 5 these columns give σ_xy = (1 + 3 × 2.153) × 0.251 =
+1.87.
+
+This comes from the way the law is written, not from its programming: the same law integrated
+separately at one point gives the stress of pyrucast to 12 digits. Neither 10 times more steps
+(66.5 % in both cases) nor a precision of 1e-8 instead of the default 1e-4 changes the result.
+
+The error, counted as in the file, stays below 5 % up to γ = 1.6. Compared with the reference at the
+same instant, the gap is 3.3 % at γ = 1, 12 % at γ = 1.6 and 20 % at γ = 2.
+
+The other measures do not help. With `"green_lagrange"` the elastic law itself is far off, and the
+criterion is lost before γ = 0.5. The small-strain law (`"linear"`) gives 0.26 %, but only because
+in this very motion its strain, γ/2, adds up exactly as the material flows; it would create stresses
+in a mere rotation.
+
+The file is in plane stress. pyrucast refuses the Hencky strain in plane stress, so the case is in
+plane strain. This changes nothing here: the shear keeps the area and creates no stress along z.
+Cast3M gives the same error in plane strain.
+
+**Improvement points.**
+
+- Large plastic strains: the plastic strain is subtracted from the Hencky strain ½ ln C, which is right only when the axes of the strain do not turn in the material; in simple shear the stress is 20 % too low at γ = 2 and falls beyond γ = 2.8 although the material hardens. Splitting the motion, F = Fe·Fp, with Hooke's law on the logarithmic strain of the elastic part, or a stress rate as Cast3M does, gives the expected stress
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest error on σ_xy over the 50 steps, relative | 0 | — | 0.00281384 (Δ = 0.0028) | 0.664735 | Δ = 0.66 |
+| σ_xy at γ = 1 | 1.57735 | — | 1.5732 (-0.263 %) | 1.52475 | -3.33 % |
+| σ_xy at γ = 2 | 2.57735 | — | 2.57044 (-0.268 %) | 2.06209 | -20 % |
+| σ_xy at γ = 3 | 3.57735 | — | 3.56759 (-0.273 %) | 2.14329 | -40.1 % |
+| σ_xy at γ = 5 | 5.57735 | — | 5.56166 (-0.281 %) | 1.86989 | -66.5 % |
+| accumulated plastic strain at γ = 5 | 2.88675 | — | 2.87819 (-0.296 %) | 2.14633 | -25.6 % |
+
+Acceptance: criterion of the `.dgibi` file on the error, ≤ 5e-2. The file does not check the stresses one by one, nor the plastic strain: they have no tolerance.
+
+pyrucast OUTSIDE tolerance: err_xy: |0.6647353290051128 - 0.0| > 0.05
+
+#### pyrucast figures
+
+![shear_stress](03_plasticity/gdef2/shear_stress.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""gdef2 — simple shear of an elastic-plastic square, up to a shear of 5.
+
+Problem: the lower side of a unit square is held and its upper side slides along
+x by γ = t, without moving along y, in 50 steps up to γ = 5. The material is
+elastic (E = 1000, ν = 0.3), then plastic with the yield stress 1 + 3 p, where p
+is the accumulated plastic strain.
+Reference: with the elastic strains left out, the plastic flow of a von Mises
+material in simple shear is p = γ/√3, and σ_xy = (1 + 3 p)/√3 = 1/√3 + γ.
+
+The law reads the Hencky strain ½ ln C and subtracts the plastic strain from it.
+
+Mesh: the `.dgibi` file's — one QUA4, every displacement imposed.
+
+Running::
+
+    python validation/03_plasticity/gdef2/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+E, NU, SIGMA_Y, H = 1000.0, 0.3, 1.0, 3.0
+STEP, STEPS = 0.1, 50
+READ_AT = {10: 1, 20: 2, 30: 3, 50: 5}  # step number: value of γ
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    p1 = coords.add_node([0.0, 0.0])
+    p2 = coords.add_node([1.0, 0.0])
+    lower = pc.mesh.line(p1, p2, 1)
+    square = pc.mesh.extrude(lower, [0.0, 1.0], 1)
+    upper = pc.mesh.points_on_line(square, [0.0, 1.0], [1.0, 1.0])
+
+    fes = pc.FiniteElementSpace(square)
+    law = pc.model.plasticity_isotropic(fes, "plane_strain", strain_measure="hencky")
+    slide = pc.model.dirichlet(upper, law, "u_x")
+    model = (
+        law
+        | slide
+        | pc.model.dirichlet(upper, law, "u_y")
+        | pc.model.dirichlet(lower, law, "u_x")
+        | pc.model.dirichlet(lower, law, "u_y")
+    )
+    unit = pc.NodeField(slide.multiplier_mesh(), ["imposed"]) + 1.0
+    data = {
+        "model": model,
+        "times": [STEP * i for i in range(STEPS + 1)],
+        "materials": pc.element_field.material_field(
+            model, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y), ("H", H)]
+        ),
+        "loads": pc.Evolution(
+            [(0.0, unit * 0.0), (10.0, unit * 10.0)], abscissa_type="t"
+        ),
+    }
+    pc.stepping.step_by_step(data)
+
+    shears, stresses = [], []
+    for record in data["results"][1:]:
+        displacement = record["displacement"]
+        gradient = pc.element_field.deformation(displacement, fes, "gradient")
+        stress = pc.element_field.stress_measure(
+            record["behaviour"], gradient, "cauchy"
+        )
+        shears.append(displacement.max("u_x"))
+        stresses.append(stress.unit().value(0, 0, "sigma_xy"))
+
+    exact = [1.0 / math.sqrt(3.0) + shear for shear in shears]
+    gap = max(abs(a - b) for a, b in zip(stresses, exact, strict=True))
+    values = {"err_xy": gap / max(exact)}
+    for step, name in READ_AT.items():
+        values[f"sxy_{name}"] = stresses[step - 1]
+    values["p_5"] = data["results"][-1]["behaviour"].max("p")
+
+    if out:
+        curves = pc.SubEvolution(list(zip(shears, stresses, strict=True)))
+        curves = curves | pc.SubEvolution(list(zip(shears, exact, strict=True)))
+        curves.plot(
+            x_label="shear γ",
+            y_label="σ_xy",
+            title="gdef2 — pyrucast (zone 0) and reference 1/√3 + γ (zone 1)",
+            save=os.path.join(out, "shear_stress.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Behaviour laws
 
 ### norton_cis1
@@ -8500,8 +9034,8 @@ the data above are the `.dgibi` file's. The `.dgibi` file uses the B-bar formula
 changes nothing on a homogeneous strain; pyrucast has none.
 
 pyrucast integrates the law over the `.dgibi` file's steps of 10 s with one implicit
-step each, and lands about 1 % from the reference with n = 24; with steps of
-1 s it comes within about 0.1 %. Cast3M reaches the converged values with the
+step each, and lands about 1 % from the reference with n = 24; the largest gap falls
+to 0.4 % with steps of 1 s and to 0.1 % with 0.25 s. Cast3M reaches the converged values with the
 same 10 s steps: it divides them at the Gauss points, which pyrucast's
 step-by-step driver does not offer.
 
@@ -8827,6 +9361,291 @@ CUB8 bar.
 | largest gap of the plastic strain (%) | 0 | — | 0.000264593 (Δ = 0.00026) | not available |  |
 
 Acceptance: criterion of the `.dgibi` file, every gap of the stress and of the plastic strain to the `.dgibi` file's integration ≤ 5e-2 %.
+
+### chaboche3
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | chaboche3 |
+| Calculation type | ISOTROPIC VISCOPLASTIC THERMO-MECHANICS - 3D |
+| Finite element type (Cast3M) | CUB8 |
+| pyrucast model | `model.viscoplasticity_chaboche(fes, "full_3d")` in `stepping.step_by_step`, with `material_laws` and a prescribed temperature, HEX8 |
+| Reference | solution of SiDoLo, itself checked against Zebulon, given by P. Pilvin (Université de Bretagne Sud). |
+| Cast3M 2026 `.dgibi` file | `dgibi/chaboche3.dgibi` |
+| Folder | [`04_behaviour_laws/chaboche3/`](04_behaviour_laws/chaboche3/) |
+
+**Topic.** "Satoh" test: a cube of a viscoplastic Chaboche material is heated then cooled while its
+expansion along z is blocked. All the constants of the law vary with the temperature, but
+Poisson's ratio and the expansion coefficient.
+
+**Goal.** Test the Chaboche law when the temperature varies: the stress σ_zz must follow the one of a
+program that integrates the law at one material point.
+
+**Model description.**
+
+One CUB8, the cube [0, 1]³. Each constant is linear in T between the two temperatures.
+
+| Data | 20 °C | 600 °C |
+|---|---|---|
+| E | 190e9 Pa | 140e9 Pa |
+| ν | 0.3 | 0.3 |
+| α (from 20 °C) | 20e-6 /°C | 20e-6 /°C |
+| σ_y | 82e6 Pa | 6e6 Pa |
+| Norton K | 151e6 Pa | 150e6 Pa |
+| Norton n | 24 | 12 |
+| back-stress A | 58e6 Pa | 82.7e6 Pa |
+| back-stress C | 2800 | 300 |
+| isotropic Q | 60e6 Pa | 80e6 Pa |
+| isotropic b | 8 | 10 |
+
+- Boundary conditions: u_z = 0 on z = 0 and z = 1, u_x = 0 on x = 0, u_y = 0 on y = 0.
+- Uniform temperature: from 20 to 600 °C in 5.8 s (58 steps of 0.1 s), then down to 20 °C at
+  10 °C/s (116 steps of 0.5 s).
+- Reference: σ_zz at the 175 computed instants.
+
+**Notes.** pyrucast misses the criterion: 16.3 % instead of 2 %, the largest gap being at 555 °C, early in
+the cooling. Two causes add up.
+
+**The hardening does not follow the temperature.** Cast3M keeps two hardening variables that are
+strains, α and q, and computes the stresses X = 2/3·A·C·α and R = b·Q·q again at the current
+temperature. pyrucast keeps the stresses X and R themselves: when the temperature changes and the
+material does not flow, they stay as they were. The two forms are the same law when A, C, b and Q
+are constant. Here A·C falls from 162.4 to 24.8 GPa between 20 and 600 °C.
+
+The law was also integrated on its own, at one point, with very small steps, in both forms. The
+form of Cast3M gives the reference, within 0.014 %; the form of pyrucast is 12.7 % away from it.
+Smaller steps therefore do not close the gap:
+
+| Largest gap to the reference | steps of the file | divided by 2 | divided by 5 |
+|---|---|---|---|
+| pyrucast | 16.3 % | 14.9 % | 13.8 % |
+| Cast3M | 0.86 % | 0.34 % | 0.12 % |
+
+The main cause is the constant C (`gamma_1`). When it is the only one of the four hardening
+constants to vary with the temperature, the two forms are 10.3 % apart; with Q, b or A alone,
+0.6, 0.4 and 0.3 %.
+
+**One implicit step per time step.** pyrucast integrates the law in one step where Cast3M divides
+the step at the Gauss points. With the form of Cast3M and the single step of pyrucast, the gap on
+the steps of the file would be 4.0 %: correcting the first point alone is not enough to meet the
+criterion.
+
+**Improvement points.**
+
+- hardening variables that follow the temperature in the Chaboche laws: keep strains, and compute X and R with the constants of the current temperature
+- local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents)
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap of σ_zz to the reference / largest reference stress | 0 | — | 0.00856226 (Δ = 0.0086) | 0.162691 | Δ = 0.16 |
+| σ_zz at t = 4 s, heating, 420 °C (MPa) | -201.04 | — | -202.061 (-0.508 %) | -208.065 | -3.49 % |
+| σ_zz at t = 5.8 s, 600 °C (MPa) | -148.42 | — | -149.983 (-1.05 %) | -180.984 | -21.9 % |
+| σ_zz at t = 10.3 s, cooling, 555 °C (MPa) | -8.2552 | — | -10.4506 (-26.6 %) | -49.9692 | -505 % |
+| σ_zz at t = 31.8 s, cooling, 340 °C (MPa) | 210.22 | — | 209.761 (-0.218 %) | 203.257 | -3.31 % |
+| σ_zz at t = 63.8 s, back to 20 °C (MPa) | 256.4 | — | 256.149 (-0.0981 %) | 257.826 | +0.556 % |
+| cumulated plastic strain at t = 63.8 s | — | — | 0.0198904 | 0.0193484 |  |
+
+Acceptance: criterion of the `.dgibi` file, max |σ_zz − σ_ref| / max |σ_ref| ≤ 2 % over the 175 computed instants. The stresses read at one instant are held to the same gap: 2 % of the largest reference stress (256.4 MPa), that is 5.128 MPa. The file has no reference for the cumulated plastic strain: it is compared with Cast3M's.
+
+pyrucast OUTSIDE tolerance: gap_max: |0.16269100983745893 - 0.0| > 0.02
+
+pyrucast OUTSIDE tolerance: szz_heating_420: |-208.06536895168358 - -201.04| > 5.128
+
+pyrucast OUTSIDE tolerance: szz_hot_600: |-180.98441456893613 - -148.42| > 5.128
+
+pyrucast OUTSIDE tolerance: szz_cooling_555: |-49.96917492232447 - -8.2552| > 5.128
+
+pyrucast OUTSIDE tolerance: szz_cooling_340: |203.25706602660597 - 210.22| > 5.128
+
+#### pyrucast figures
+
+![sigma_zz](04_behaviour_laws/chaboche3/sigma_zz.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""chaboche3 — blocked thermal expansion of a Chaboche viscoplastic cube ("Satoh" test), HEX8.
+
+Problem: a unit cube held by u_z = 0 on z = 0 and z = 1, by u_x = 0 on x = 0
+and by u_y = 0 on y = 0, is heated from 20 to 600 °C in 5.8 s, then cooled to
+20 °C in 58 s. It can only expand sideways: the blocked expansion along z
+becomes a stress σ_zz, compression then tension, limited by the viscoplastic
+flow. The law is Chaboche's, with one Armstrong-Frederick back stress and a
+saturating isotropic hardening, and all its constants vary with the
+temperature. Reference: σ_zz at the 175 computed instants, by SiDoLo, a
+program that integrates the law at one material point.
+
+The Cast3M data map to pyrucast's as SIGY → k, K → K, N → n, A·C → C_1,
+C → gamma_1, B → b, Q → Q. Everything is uniform in the cube: the stress is
+read at the first Gauss point.
+
+Mesh: the `.dgibi` file's — one HEX8.
+
+Running::
+
+    python validation/04_behaviour_laws/chaboche3/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+NU, ALPHA = 0.3, 20e-6
+T_COLD, T_HOT = 20.0, 600.0  # °C
+# Linear in T between the values at T_COLD and T_HOT.
+LINEAR_LAWS = {
+    "E": (190e9, 140e9),
+    "k": (82e6, 6e6),  # SIGY
+    "K": (151e6, 150e6),
+    "n": (24.0, 12.0),
+    "gamma_1": (2800.0, 300.0),  # C
+    "b": (8.0, 10.0),
+    "Q": (60e6, 80e6),
+}
+A = (58e6, 82.7e6)  # C_1 = A·C, a product of two linear laws
+T_STEP = 5.0  # °C, C_1 is tabulated at every temperature the computation meets
+
+HEATING_END = 5.8  # s
+COOLING_RATE = 10.0  # °C/s
+# 58 steps of 0.1 s, then 116 steps of 0.5 s.
+TIMES = [0.1 * i for i in range(59)] + [HEATING_END + 0.5 * i for i in range(1, 117)]
+
+# σ_zz (MPa) at each of TIMES, by SiDoLo: the file `chaboche3.txt` of Cast3M.
+# fmt: off
+REFERENCE = [
+    0.0, -37.828, -75.31, -112.45, -149.24, -184.41, -201.41, -213.17, -222.06, -228.34,
+    -232.45, -234.88, -236.1, -236.48, -236.29, -235.74, -234.93, -233.97, -232.91, -231.77,
+    -230.58, -229.35, -228.09, -226.81, -225.49, -224.17, -222.8, -221.45, -220.04, -218.64,
+    -217.19, -215.74, -214.24, -212.73, -211.17, -209.59, -207.97, -206.3, -204.6, -202.84,
+    -201.04, -199.17, -197.25, -195.26, -193.19, -191.03, -188.79, -186.44, -183.97, -181.37,
+    -178.63, -175.73, -172.64, -169.34, -165.8, -161.98, -157.85, -153.35, -148.42, -120.57,
+    -106.68, -92.877, -78.988, -65.013, -50.951, -36.804, -22.57, -8.2552, 5.9841, 17.675,
+    23.708, 28.324, 33.01, 37.864, 42.879, 48.037, 53.322, 58.717, 64.206, 69.774,
+    75.407, 81.09, 86.809, 92.548, 98.295, 104.04, 109.76, 115.44, 121.08, 126.66,
+    132.16, 137.57, 142.88, 148.08, 153.15, 158.08, 162.86, 167.48, 171.93, 176.2,
+    180.29, 184.18, 187.87, 191.35, 194.64, 197.72, 200.6, 203.29, 205.78, 208.09,
+    210.22, 212.18, 213.99, 215.64, 217.17, 218.57, 219.85, 221.04, 222.13, 223.15,
+    224.09, 224.97, 225.8, 226.58, 227.31, 228.01, 228.7, 229.36, 229.99, 230.62,
+    231.23, 231.82, 232.41, 232.99, 233.57, 234.14, 234.71, 235.28, 235.84, 236.41,
+    236.97, 237.54, 238.1, 238.67, 239.23, 239.8, 240.36, 240.93, 241.5, 242.07,
+    242.64, 243.21, 243.78, 244.35, 244.92, 245.5, 246.07, 246.64, 247.22, 247.79,
+    248.36, 248.94, 249.51, 250.08, 250.66, 251.23, 251.81, 252.38, 252.96, 253.53,
+    254.11, 254.68, 255.26, 255.82, 256.4,
+]
+# fmt: on
+READ_AT = {
+    "szz_heating_420": 4.0,
+    "szz_hot_600": 5.8,
+    "szz_cooling_555": 10.3,
+    "szz_cooling_340": 31.8,
+    "szz_end": 63.8,
+}
+
+
+def temperature_at(t: float) -> float:
+    if t < HEATING_END:
+        return T_COLD + (T_HOT - T_COLD) * t / HEATING_END
+    return T_HOT - COOLING_RATE * (t - HEATING_END)
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    a = coords.add_node([0.0, 0.0, 0.0])
+    b = coords.add_node([1.0, 0.0, 0.0])
+    square = pc.mesh.extrude(pc.mesh.line(a, b, 1), [0.0, 1.0, 0.0], 1)
+    cube = pc.mesh.extrude(square, [0.0, 0.0, 1.0], 1)
+    x0 = pc.mesh.points_on_plane(cube, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+    y0 = pc.mesh.points_on_plane(cube, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+    z0 = pc.mesh.points_on_plane(cube, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+    z1 = pc.mesh.points_on_plane(cube, [0.0, 0.0, 1.0], [0.0, 0.0, 1.0])
+
+    fes = pc.FiniteElementSpace(cube)
+    law = pc.model.viscoplasticity_chaboche(fes, "full_3d")
+    model = (
+        law
+        | pc.model.dirichlet(x0, law, "u_x")
+        | pc.model.dirichlet(y0, law, "u_y")
+        | pc.model.dirichlet(z0, law, "u_z")
+        | pc.model.dirichlet(z1, law, "u_z")
+    )
+    materials = pc.element_field.material_field(model, [("nu", NU), ("alpha", ALPHA)])
+
+    c = LINEAR_LAWS["gamma_1"]
+    c_1 = []
+    for i in range(int((T_HOT - T_COLD) / T_STEP) + 1):
+        temperature = T_COLD + T_STEP * i
+        s = (temperature - T_COLD) / (T_HOT - T_COLD)
+        c_1.append(
+            (temperature, (A[0] + s * (A[1] - A[0])) * (c[0] + s * (c[1] - c[0])))
+        )
+    laws = pc.Evolution(
+        c_1, abscissa_type="T", ordinate_type="C_1", out_of_range="clamp"
+    )
+    for name, (cold, hot) in LINEAR_LAWS.items():
+        laws = laws | pc.Evolution(
+            [(T_COLD, cold), (T_HOT, hot)],
+            abscissa_type="T",
+            ordinate_type=name,
+            out_of_range="clamp",
+        )
+
+    temperatures = [temperature_at(t) for t in TIMES]
+    heating = pc.Evolution(
+        [
+            (t, pc.ElementField(law.fespace(), [("T", temperature)]))
+            for t, temperature in zip(TIMES, temperatures)
+        ],
+        abscissa_type="t",
+    )
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "material_laws": laws,
+        "variables": heating,
+        "t_ref": T_COLD,
+    }
+    pc.stepping.step_by_step(data)
+
+    stresses = [
+        record["behaviour"][0].value(0, 0, "sigma_zz") / 1e6
+        for record in data["results"]
+    ]
+    gaps = [
+        abs(stress - expected)
+        for stress, expected in zip(stresses, REFERENCE, strict=True)
+    ]
+    values = {"gap_max": max(gaps) / max(abs(expected) for expected in REFERENCE)}
+    for key, instant in READ_AT.items():
+        for t, stress in zip(TIMES, stresses):
+            if abs(t - instant) < 1e-9:
+                values[key] = stress
+    values["p_end"] = data["results"][-1]["behaviour"][0].value(0, 0, "p")
+
+    if out:
+        (
+            pc.SubEvolution(list(zip(TIMES, REFERENCE)))
+            | pc.SubEvolution(list(zip(TIMES, stresses)))
+        ).plot(
+            x_label="t (s)",
+            y_label="σ_zz (MPa)",
+            title="chaboche3 — reference (zone 0) and pyrucast (zone 1)",
+            save=os.path.join(out, "sigma_zz.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
 
 ## Damage elastoplastic models
 
