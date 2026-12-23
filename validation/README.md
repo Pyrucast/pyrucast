@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-167 cases: 105 computed by pyrucast, 62 not computable yet, 0 pending.
+168 cases: 106 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -79,6 +79,7 @@ python validation/make_document.py    # this document
 | Elasticity | [Hertz-cylindre-plan-2D](#hertz-cylindre-plan-2d) | run, within tolerance | 20 % | 2.9e-02 |
 | Elasticity | [vari-youn-2](#vari-youn-2) | run, within tolerance | 1.08e-13 %; Δ = 5.3e-15 | 9.0e-16 |
 | Elasticity | [vari-youn-2-auto](#vari-youn-2-auto) | run, within tolerance | 4.25e-14 %; Δ = 2.2e-16 | 4.2e-16 |
+| Elasticity | [formation_pasapas_2_initial](#formation_pasapas_2_initial) | run, within tolerance | 3.61 % | 3.9e-02 |
 | Buckling | [flam1](#flam1) | gap | missing: axisymmetric shell element (COQ2) | |
 | Buckling | [four1](#four1) | gap | missing: Fourier harmonic analysis; axisymmetric shell element (COQ2) | |
 | Buckling | [snap](#snap) | run, within tolerance | 0.463 % | 9.8e-03 |
@@ -257,7 +258,7 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 
 | Point | Cases | Count |
 |---|---|---|
-| graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density) | [elas3](#elas3), [ther-perm](#ther-perm), [rayo-2D-4](#rayo-2d-4), [rayo-axi-3](#rayo-axi-3) | 4 |
+| graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density) | [elas3](#elas3), [formation_pasapas_2_initial](#formation_pasapas_2_initial), [ther-perm](#ther-perm), [rayo-2D-4](#rayo-2d-4), [rayo-axi-3](#rayo-axi-3) | 5 |
 | local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents) | [chaboche2](#chaboche2), [chaboche3](#chaboche3), [solvmec_03](#solvmec_03) | 3 |
 | B-bar (selective integration) against the volumetric locking of QUA4/QUA8 in incompressible plastic flow | [plas7](#plas7), [chaboche2](#chaboche2) | 2 |
 | Drucker-Prager with two surfaces: pyrucast's interpolation driven by H·p departs from Cast3M when K_L < K, or when K_L = K with H ≠ 0 | [plas5](#plas5), [plas9](#plas9) | 2 |
@@ -283,6 +284,8 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | `mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use) | [mazars](#mazars) | 1 |
 | `mazars`: the compression part D_c of the damage is cut at 0; Cast3M keeps the negative values its formula gives just above the threshold when A_c > 1 | [solvmec_04](#solvmec_04) | 1 |
 | `mesh.pave_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle | [Test_celsius](#test_celsius) | 1 |
+| `mesh.triangulate_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle | [formation_pasapas_2_initial](#formation_pasapas_2_initial) | 1 |
+| `mesh.triangulate_surface`: one cell size for the whole surface, and cells that grow faster away from a finely cut contour than with Cast3M's `SURF` | [formation_pasapas_2_initial](#formation_pasapas_2_initial) | 1 |
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
 | an ellipse, or the projection of a line onto a plane (Cast3M `PROJ`) | [elas8](#elas8) | 1 |
 | an integration rule of its own for the mass, richer in axisymmetry (issue #28) | [vibr2](#vibr2) | 1 |
@@ -6340,6 +6343,262 @@ def main(out: str | None = None) -> dict[str, float]:
     for i in SHOWN:
         values[f"u_{i}"] = data["results"][i]["displacement"].value(end, "u_x")
     return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### formation_pasapas_2_initial
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | formation_pasapas_2_initial |
+| Calculation type | MECHANICS ELASTICITY 2D, PLANE STRESS, NOTCHED PLATE |
+| Finite element type (Cast3M) | TRI6 |
+| pyrucast model | `model.elasticity(fes, "plane_stress")` in `stepping.step_by_step`, `mesh.triangulate_surface` then `mesh.to_quadratic`, TRI6 |
+| Reference | a converged solution computed for this case with pyrucast and with Cast3M (see the notes); the file, part of Cast3M's training on `PASAPAS`, gives no reference and checks no value. |
+| Cast3M 2026 `.dgibi` file | `dgibi/formation_pasapas_2_initial.dgibi` |
+| Folder | [`01_elasticity/formation_pasapas_2_initial/`](01_elasticity/formation_pasapas_2_initial/) |
+
+**Topic.** A square plate with a deep V-shaped notch is pulled little by little, in elasticity. It is the
+starting file of an exercise, whose solution removes the broken cells; only the starting file is
+treated here.
+
+**Goal.** Find the force that pulls the plate, how much the notch opens, and the stress at the bottom of the
+notch, where the plate would break.
+
+**Model description.**
+
+Plate 1 m × 1 m, thickness 1 m, plane stress. The notch starts from the middle of the upper side,
+where it is 0.1 m wide, and goes down to the centre of the plate. It ends with an arc of circle
+centred on (0.5, 0.5), of radius R = 5.59 mm, between the points (0.505, 0.4975) and
+(0.495, 0.4975).
+
+| Data | Value |
+|---|---|
+| E | 210 GPa |
+| ν | 0.3 |
+
+- Mesh: the contour of the file, 10 cells on the lower side and on each vertical side, 5 on
+  each half of the upper side, 15 on each flank of the notch, from 5.4 mm at the bottom to 91 mm
+  at the top, and 3 on the arc; inside, a free mesh of TRI6.
+- Boundary conditions: u_x = 0 on the left side, u_y = 0 at the two lower corners.
+- Load: u_x on the right side grows in proportion to the time, up to 25 mm at t = 1.
+- 19 steps: t = 0.1, then every 0.05 up to t = 1.
+- Stretch at the bottom of the notch: the change of the distance between the two nodes of the arc
+  on either side of its lowest point, 4.03 mm apart, divided by this distance.
+- The stress at the bottom of the notch is read at the lowest point of the arc, (0.5, 0.49441);
+  the one facing the notch at the middle of the lower side, (0.5, 0). At both points σ_xx is the
+  largest principal stress: the side is free, and horizontal there.
+
+**Notes.** **Reference.** The arc and the opening of the notch leave no exact formula. The plate was
+meshed again with cells 2, 4, 8 times smaller and so on, up to 12 times in pyrucast and 16 times in
+Cast3M, always with the middle nodes on the arc. The finest meshes give:
+
+| Quantity | pyrucast, 150518 TRI6 | Cast3M, 382780 TRI6 | reference kept |
+|---|---|---|---|
+| force (GN) | 3.01567 | 3.01566 | 3.0157 |
+| opening (mm) | 27.7585 | 27.7585 | 27.7585 |
+| stretch (%) | 29.66 | 29.64 | 29.65 |
+| σ_xx, bottom of the notch (GPa) | 61.31 | 61.18 | 61.3 |
+| σ_xx, facing the notch (GPa) | 4.3709 | 4.3709 | 4.3709 |
+
+The reference is therefore known to about 0.1 % on the stretch and 0.2 % on the stress at the bottom
+of the notch, and better than 0.01 % on the rest.
+
+**The two free meshes differ.** The contour is the same node for node, the inside is not:
+977 cells in pyrucast, 1645 in Cast3M. Within 5 cm of the bottom of the notch there are 47 against
+118, because the cells of `triangulate_surface` grow faster away from a finely cut contour.
+On Cast3M's own mesh, pyrucast finds a stretch of 29.77 %, for 29.79 % in Cast3M: most of the gap on
+the stretch comes from the mesh.
+
+**Stress at the bottom of the notch.** It is extrapolated from the integration points of a single
+cell, which has one curved side: 6 points in pyrucast, 4 in Cast3M. On Cast3M's own mesh pyrucast reads
+64.5 GPa and Cast3M 61.1 GPa, with displacements equal to 0.01 % of the largest one. With the three
+sides of the arc made straight, the two codes find the same displacements and the same stresses
+to 13 digits (59.895 GPa there). The value of Cast3M, 0.3 % from the reference, owes this to chance:
+with cells 2, 4 and 8 times smaller, it gives 61.25, 60.05 and 60.98 GPa.
+
+**Middle nodes of the arc.** `triangulate_surface` takes a contour in SEG2 only, so
+`to_quadratic` leaves the middle nodes on the chords; the script moves the three of the arc onto the
+circle. Without this the stress at the bottom of the notch is 59.4 GPa instead of 63.5, and the
+stretch 27.1 % instead of 29.0 %.
+
+These stresses are far above what any steel can carry: the computation stays elastic because the file
+only prepares the next one, where the cells that go beyond a limit are removed.
+
+**Improvement points.**
+
+- graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density)
+- `mesh.triangulate_surface`: one cell size for the whole surface, and cells that grow faster away from a finely cut contour than with Cast3M's `SURF`
+- `mesh.triangulate_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| force pulling the plate at t = 0.5 (GN) | 1.50785 | — | 1.508 (+0.00988 %) | 1.50859 | +0.0491 % |
+| force pulling the plate at t = 1 (GN) | 3.0157 | — | 3.016 (+0.00988 %) | 3.01718 | +0.0491 % |
+| opening of the notch at the upper side, t = 1 (mm) | 27.7585 | — | 27.7596 (+0.00409 %) | 27.7574 | -0.00396 % |
+| stretch at the bottom of the notch, t = 1 (%) | 29.65 | — | 29.7922 (+0.48 %) | 29.0143 | -2.14 % |
+| σ_xx at the bottom of the notch, t = 1 (GPa) | 61.3 | — | 61.1432 (-0.256 %) | 63.5126 | +3.61 % |
+| σ_xx on the lower side facing the notch, t = 1 (GPa) | 4.3709 | — | 4.3761 (+0.119 %) | 4.38099 | +0.231 % |
+
+Acceptance: the `.dgibi` file has no criterion. The tolerances come from the errors measured on a mesh as
+coarse as the file's: 0.05 % at most on the force and on the opening, for 0.1 % allowed; 0.2 % on
+the stress facing the notch, for 0.5 %; 2.1 % on the stretch, for 3 %; 3.6 % on the stress at the
+bottom of the notch, for 5 %.
+
+pyrucast: the 6 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![sigma_xx](01_elasticity/formation_pasapas_2_initial/sigma_xx.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""formation_pasapas_2_initial — a plate with a deep notch, pulled step by step, TRI6.
+
+Problem: a square plate of side 1 m, in plane stress, has a V-shaped notch that goes from
+the middle of its upper side down to its centre. The notch is 0.1 m wide at the top and ends
+with an arc of circle of radius 5.6 mm. The left side is held along x, the right side is
+pulled by 25 mm, little by little; the material is elastic.
+Reference: a converged solution, computed for this case on finer and finer meshes with
+pyrucast and with Cast3M. No published value is used.
+
+Compared: the force that pulls the plate, the opening of the notch at the upper side, the
+stretch and the stress at the bottom of the notch, the stress on the lower side facing it.
+
+Mesh and times: the nodes of the contour are those of the `.dgibi` file, with cells from
+4 mm at the bottom of the notch to 0.1 m on the outer sides; the inside is a free mesh of
+TRI6. The 19 steps of the file.
+
+Running::
+
+    python validation/01_elasticity/formation_pasapas_2_initial/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+SIDE = 1.0  # m
+CENTRE = (0.5, 0.5)  # m, of the plate and of the arc
+NOTCH_WIDTH = 0.1  # m, at the upper side
+ARC_X, ARC_Y = 0.005, -0.0025  # m, from the centre to the right end of the arc
+RADIUS = math.hypot(ARC_X, ARC_Y)
+N_SIDE, N_TOP, N_FLANK, N_ARC = 10, 5, 15, 3  # cells
+GROWTH = 1.2068622  # from one cell of a flank to the next one, going up, as in Cast3M
+E, NU = 210e9, 0.3  # Pa, -
+PULL = 0.025  # m
+TIMES = [0.0] + [i / 20 for i in range(2, 21)]
+
+
+def graded_line(start: pc.Node, end: pc.Node, n: int, growth: float) -> pc.Mesh:
+    """A line of ``n`` SEG2, each ``growth`` times longer than the one before."""
+    coords = start.coords()
+    (xa, ya), (xb, yb) = start.position(), end.position()
+    nodes = [start]
+    for i in range(1, n):
+        part = (growth**i - 1.0) / (growth**n - 1.0)
+        nodes.append(coords.add_node([xa + part * (xb - xa), ya + part * (yb - ya)]))
+    nodes.append(end)
+    line = pc.Mesh(coords, "SEG2")
+    for i in range(n):
+        line[0].add_cell([nodes[i], nodes[i + 1]])
+    return line
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    # The points, named as in the `.dgibi` file.
+    coords = pc.Coords(2)
+    x, y = CENTRE
+    p1 = coords.add_node([0.0, 0.0])
+    p2 = coords.add_node([SIDE, 0.0])
+    p3 = coords.add_node([SIDE, SIDE])
+    p4 = coords.add_node([x + NOTCH_WIDTH / 2, SIDE])
+    p5 = coords.add_node([x + ARC_X, y + ARC_Y])
+    p6 = coords.add_node([x - ARC_X, y + ARC_Y])
+    p7 = coords.add_node([x - NOTCH_WIDTH / 2, SIDE])
+    p8 = coords.add_node([0.0, SIDE])
+    centre = coords.add_node([x, y])
+    contour = pc.mesh.consolidate(
+        pc.mesh.line(p1, p2, N_SIDE)
+        | pc.mesh.line(p2, p3, N_SIDE)
+        | pc.mesh.line(p3, p4, N_TOP)
+        | graded_line(p4, p5, N_FLANK, 1.0 / GROWTH)
+        | pc.mesh.arc(p5, centre, p6, N_ARC)
+        | graded_line(p6, p7, N_FLANK, GROWTH)
+        | pc.mesh.line(p7, p8, N_TOP)
+        | pc.mesh.line(p8, p1, N_SIDE)
+    )
+    plate = pc.mesh.to_quadratic(pc.mesh.triangulate_surface(contour, "TRI3"))
+    # The middle nodes of the arc are on its chords: put them on the arc.
+    arc = pc.mesh.arc(p5, centre, p6, N_ARC, "SEG3")
+    for i in range(N_ARC):
+        middle = arc.node(0, i, 2).position()
+        plate.nearest_node(middle).set_position(middle)
+
+    left = pc.mesh.points_on_line(plate, [0.0, 0.0], [0.0, SIDE])
+    right = pc.mesh.points_on_line(plate, [SIDE, 0.0], [SIDE, SIDE])
+    elasticity = pc.model.elasticity(pc.FiniteElementSpace(plate), "plane_stress")
+    pull = pc.model.dirichlet(right, elasticity, "u_x")
+    model = (
+        elasticity
+        | pc.model.dirichlet(left, elasticity, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([p1, p2]), elasticity, "u_y")
+        | pull
+    )
+    imposed = pc.NodeField(pull.multiplier_mesh(), ["imposed"])
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": pc.element_field.material_field(model, [("E", E), ("nu", NU)]),
+        "loads": pc.Evolution(
+            [(0.0, imposed + 0.0), (1.0, imposed + PULL)], abscissa_type="t"
+        ),
+    }
+    pc.stepping.step_by_step(data)
+    results = data["results"]
+    # The force of the right side on the plate, per metre of thickness.
+    forces = [record["reactions"].restrict(right).sum("f_x") for record in results[1:]]
+
+    u = results[-1]["displacement"]
+    stress = 1e-9 * pc.node_field.to_nodes(results[-1]["behaviour"]["sigma_xx"])  # GPa
+    # The two nodes of the arc on either side of the bottom of the notch.
+    before, after = arc.node(0, 1, 0).position(), arc.node(0, 1, 1).position()
+    gauge_right, gauge_left = plate.nearest_node(before), plate.nearest_node(after)
+    stretch = u.value(gauge_right, "u_x") - u.value(gauge_left, "u_x")
+    bottom = plate.nearest_node([x, y - RADIUS])
+    facing = plate.nearest_node([x, 0.0])
+
+    if out:
+        near = pc.mesh.points_in_sphere(plate, [x, y - RADIUS], 0.05)
+        pc.mesh.elements_on(plate, near).plot(
+            title="formation_pasapas_2_initial — sigma_xx at the bottom of the notch (GPa)",
+            field=stress,
+            component="sigma_xx",
+            cmap="viridis",
+            view=(0.0, 90.0, 1.0),  # facing the plate
+            save=os.path.join(out, "sigma_xx.svg"),
+        )
+    return {
+        "force_half": 1e-9 * forces[TIMES.index(0.5) - 1],
+        "force": 1e-9 * forces[-1],
+        "opening": 1e3 * (u.value(p4, "u_x") - u.value(p7, "u_x")),
+        "stretch": 1e2 * stretch / (before[0] - after[0]),
+        "stress_bottom": stress.value(bottom, "sigma_xx"),
+        "stress_facing": stress.value(facing, "sigma_xx"),
+    }
 
 
 if __name__ == "__main__":
