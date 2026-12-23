@@ -1,0 +1,100 @@
+name = "vari-youn-2"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRAIN, YOUNG'S MODULUS VARYING IN TIME"
+castem_element = "QUA4"
+source = "analytical, u = F L / (E S) at each instant."
+dgibi = "vari-youn-2.dgibi"
+pyrucast = """`model.elasticity(fes, "plane_strain")`, `model.flux`, \
+`stepping.step_by_step` with E(LDPL) in `material_laws` and LDPL in `variables`, QUA4"""
+tolerance_note = """
+largest gap to the exact displacement over the computed instants ≤ 1e-13 m, also asked at
+each instant. The `.dgibi` file asks 1e-14 m, which both codes meet; this is about 11 rounding
+units of the largest displacement, and another processor could exceed it without any real error.
+"""
+
+topic = """
+A bar is pulled by a growing force while its Young's modulus falls to a tenth of its
+initial value. The modulus is a function of a loading parameter, LDPL, prescribed
+during the computation.
+"""
+
+goal = """
+Find the displacement of the end of the bar at each step, and check that the variation
+of the modulus is followed exactly: the stress must be the present modulus times the
+total strain.
+"""
+
+model = """
+Length L = 10 m, height 1 m, thickness 1 m (section S = 1 m²); one QUA4, plane strain,
+small displacements; five steps of 0.2, up to t = 1.
+
+| Data | Value |
+|---|---|
+| E(LDPL) | 2e11 − 1e11·LDPL (Pa), given by its values at LDPL = −2 and 2 |
+| LDPL | 1.8 t, in the whole bar |
+| ν | 0 |
+| F(t) | 9.9e9 t (N) |
+
+- E goes from 2e11 Pa at t = 0 to 2e10 Pa at t = 1.
+- u_x = 0 on the side x = 0, u_y = 0 at its lower corner.
+- The force F is spread uniformly on the side x = L.
+- Exact displacement of the end: u(t) = F(t) L / (E(t) S).
+"""
+
+notes = """
+The data are not those of a real bar: the strain reaches 49.5 % at t = 1. The file asks
+for small displacements, and so does the computation here.
+
+The case tells apart two readings of a varying modulus. If each step only added E dε to
+the stress already there, the displacement at t = 1 would be 1.27 m with many small
+steps, instead of 4.95 m. This was also checked apart, with the force kept constant
+while E falls to a tenth: in both codes the displacement is multiplied by ten and
+the stress does not change, then both return to zero when the force is removed.
+"""
+
+[[quantity]]
+key = "gap_max"
+label = "largest gap to the exact displacement, over the instants"
+unit = "m"
+reference = 0.0
+abs_tolerance = 1e-13
+castem_probe = "precis"
+
+[[quantity]]
+key = "u_1"
+label = "u_x of the end, t = 0.2 (LDPL = 0.36)"
+unit = "m"
+reference = 0.12073170731707317
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 2"
+
+[[quantity]]
+key = "u_2"
+label = "u_x of the end, t = 0.4 (LDPL = 0.72)"
+unit = "m"
+reference = 0.309375
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 3"
+
+[[quantity]]
+key = "u_3"
+label = "u_x of the end, t = 0.6 (LDPL = 1.08)"
+unit = "m"
+reference = 0.6456521739130435
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 4"
+
+[[quantity]]
+key = "u_4"
+label = "u_x of the end, t = 0.8 (LDPL = 1.44)"
+unit = "m"
+reference = 1.4142857142857144
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 5"
+
+[[quantity]]
+key = "u_5"
+label = "u_x of the end, t = 1 (LDPL = 1.8)"
+unit = "m"
+reference = 4.95
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 6"

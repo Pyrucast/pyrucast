@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-149 cases: 87 computed by pyrucast, 62 not computable yet, 0 pending.
+151 cases: 89 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -77,6 +77,7 @@ python validation/make_document.py    # this document
 | Elasticity | [gdep2ma](#gdep2ma) | run, within tolerance | 9.22e-11 %; Δ = 1.6e-08 | 6.4e-11 |
 | Elasticity | [supore](#supore) | run, within tolerance | 8.09e-11 %; Δ = 8e-09 | 1.8e-02 |
 | Elasticity | [Hertz-cylindre-plan-2D](#hertz-cylindre-plan-2d) | run, within tolerance | 20 % | 2.9e-02 |
+| Elasticity | [vari-youn-2](#vari-youn-2) | run, within tolerance | 1.08e-13 %; Δ = 5.3e-15 | 9.0e-16 |
 | Buckling | [flam1](#flam1) | gap | missing: axisymmetric shell element (COQ2) | |
 | Buckling | [four1](#four1) | gap | missing: Fourier harmonic analysis; axisymmetric shell element (COQ2) | |
 | Buckling | [snap](#snap) | run, within tolerance | 0.463 % | 9.8e-03 |
@@ -186,6 +187,7 @@ python validation/make_document.py    # this document
 | Thermo-mechanics | [thpl3](#thpl3) | run, within tolerance | 2.28 % | 4.1e-06 |
 | Thermo-mechanics | [thpl5](#thpl5) | run, within tolerance | 1.58 % | 1.2e-04 |
 | Thermo-mechanics | [thgdep1](#thgdep1) | run, OUTSIDE tolerance | Δ = 0.11 | 6.8e-02 |
+| Thermo-mechanics | [vari-youn-4](#vari-youn-4) | run, within tolerance | 4.6e-14 %; Δ = 1.8e-15 | 3.1e-16 |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
 | Magneto-static | [Ac3d93](#ac3d93) | gap | missing: magnetostatics | |
 
@@ -5958,6 +5960,190 @@ def main(out: str | None = None) -> dict[str, float]:
             title="contact pressure on the cylinder "
             "(zone 0: master - slave; 1: symmetric; 2: Hertz)",
             save=os.path.join(out, "pressure.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### vari-youn-2
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | vari-youn-2 |
+| Calculation type | MECHANICS ELASTICITY 2D, PLANE STRAIN, YOUNG'S MODULUS VARYING IN TIME |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.elasticity(fes, "plane_strain")`, `model.flux`, `stepping.step_by_step` with E(LDPL) in `material_laws` and LDPL in `variables`, QUA4 |
+| Reference | analytical, u = F L / (E S) at each instant. |
+| Cast3M 2026 `.dgibi` file | `dgibi/vari-youn-2.dgibi` |
+| Folder | [`01_elasticity/vari-youn-2/`](01_elasticity/vari-youn-2/) |
+
+**Topic.** A bar is pulled by a growing force while its Young's modulus falls to a tenth of its
+initial value. The modulus is a function of a loading parameter, LDPL, prescribed
+during the computation.
+
+**Goal.** Find the displacement of the end of the bar at each step, and check that the variation
+of the modulus is followed exactly: the stress must be the present modulus times the
+total strain.
+
+**Model description.**
+
+Length L = 10 m, height 1 m, thickness 1 m (section S = 1 m²); one QUA4, plane strain,
+small displacements; five steps of 0.2, up to t = 1.
+
+| Data | Value |
+|---|---|
+| E(LDPL) | 2e11 − 1e11·LDPL (Pa), given by its values at LDPL = −2 and 2 |
+| LDPL | 1.8 t, in the whole bar |
+| ν | 0 |
+| F(t) | 9.9e9 t (N) |
+
+- E goes from 2e11 Pa at t = 0 to 2e10 Pa at t = 1.
+- u_x = 0 on the side x = 0, u_y = 0 at its lower corner.
+- The force F is spread uniformly on the side x = L.
+- Exact displacement of the end: u(t) = F(t) L / (E(t) S).
+
+**Notes.** The data are not those of a real bar: the strain reaches 49.5 % at t = 1. The file asks
+for small displacements, and so does the computation here.
+
+The case tells apart two readings of a varying modulus. If each step only added E dε to
+the stress already there, the displacement at t = 1 would be 1.27 m with many small
+steps, instead of 4.95 m. This was also checked apart, with the force kept constant
+while E falls to a tenth: in both codes the displacement is multiplied by ten and
+the stress does not change, then both return to zero when the force is removed.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap to the exact displacement, over the instants (m) | 0 | — | 8.88178e-16 (Δ = 8.9e-16) | 5.32907e-15 | Δ = 5.3e-15 |
+| u_x of the end, t = 0.2 (LDPL = 0.36) (m) | 0.120732 | — | 0.120732 (+2.3e-14 %) | 0.120732 | +0 % |
+| u_x of the end, t = 0.4 (LDPL = 0.72) (m) | 0.309375 | — | 0.309375 (+0 %) | 0.309375 | +3.59e-14 % |
+| u_x of the end, t = 0.6 (LDPL = 1.08) (m) | 0.645652 | — | 0.645652 (+1.72e-14 %) | 0.645652 | +0 % |
+| u_x of the end, t = 0.8 (LDPL = 1.44) (m) | 1.41429 | — | 1.41429 (+1.1e-13 %) | 1.41429 | +7.85e-14 % |
+| u_x of the end, t = 1 (LDPL = 1.8) (m) | 4.95 | — | 4.95 (-1.79e-14 %) | 4.95 | -1.08e-13 % |
+
+Acceptance: largest gap to the exact displacement over the computed instants ≤ 1e-13 m, also asked at
+each instant. The `.dgibi` file asks 1e-14 m, which both codes meet; this is about 11 rounding
+units of the largest displacement, and another processor could exceed it without any real error.
+
+pyrucast: the 6 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![u](01_elasticity/vari-youn-2/u.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""vari-youn-2 — bar in tension, Young's modulus varying during the computation, QUA4.
+
+Problem: a bar 10 m long, of section 1 m², is held at one end and pulled at the
+other by a force that grows linearly from 0 to F = 9.9e9 N at t = 1. During the
+same time its Young's modulus falls linearly from E0 = 2e11 Pa to a tenth of it.
+The modulus is given as a law E(LDPL) of a loading parameter LDPL, prescribed in
+the whole bar, which grows linearly from 0 to 1.8.
+
+Reference: the stress is the present modulus times the total strain, so that
+
+    u(t) = F(t) L / (E(t) S),   F(t) = F t,   E(t) = E0 (1 − 0.9 t)
+
+in small displacements, with ν = 0 (plane strain is then simple tension).
+
+Compared: the displacement of the end at the five computed instants, and its
+largest gap to the formula (the `.dgibi` file's test).
+
+Mesh and times: the `.dgibi` file's — one QUA4, five steps of 0.2.
+
+Running::
+
+    python validation/01_elasticity/vari-youn-2/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+LENGTH, HEIGHT = 10.0, 1.0  # m, for a thickness of 1 m
+NU = 0.0
+YOUNG = [(-2.0, 4e11), (2.0, 0.0)]  # (LDPL, Pa), linear in between
+LDPL_END = 1.8  # at t = 1
+FORCE = 9.9e9  # N, at t = 1
+TIMES = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+
+
+def exact(t: float) -> float:
+    """The displacement of the end at time ``t``."""
+    young = 2e11 - 1e11 * LDPL_END * t
+    return FORCE * t * LENGTH / (young * HEIGHT)
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    a = coords.add_node([0.0, 0.0])
+    b = coords.add_node([0.0, HEIGHT])
+    held = pc.mesh.line(a, b, 1)
+    bar = pc.mesh.extrude(held, [LENGTH, 0.0], 1)
+    end = bar.nearest_node([LENGTH, 0.0])
+    pulled = pc.mesh.line(end, bar.nearest_node([LENGTH, HEIGHT]), 1)
+
+    fes = pc.FiniteElementSpace(bar)
+    elasticity = pc.model.elasticity(fes, "plane_strain")
+    model = (
+        elasticity
+        | pc.model.dirichlet(held, elasticity, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([a]), elasticity, "u_y")
+    )
+    traction = pc.model.flux(pc.FiniteElementSpace(pulled), elasticity, "f_x")
+    density = pc.element_field.material_field(traction, [("phi_f_x", FORCE / HEIGHT)])
+    force = pc.node_field.external_forces(traction, density)
+
+    data = {
+        "model": model,
+        "times": TIMES,
+        # All but the Young's modulus.
+        "materials": pc.element_field.material_field(model, [("nu", NU)]),
+        "material_laws": pc.Evolution(
+            YOUNG, abscissa_type="LDPL", ordinate_type="E", support=fes
+        ),
+        "variables": pc.Evolution(
+            [
+                (0.0, pc.ElementField(fes, [("LDPL", 0.0)])),
+                (1.0, pc.ElementField(fes, [("LDPL", LDPL_END)])),
+            ],
+            abscissa_type="t",
+        ),
+        "loads": pc.Evolution([(0.0, force * 0.0), (1.0, force)], abscissa_type="t"),
+    }
+    pc.stepping.step_by_step(data)
+
+    computed = [record["displacement"].value(end, "u_x") for record in data["results"]]
+    values = {
+        "gap_max": max(abs(u - exact(t)) for t, u in zip(TIMES, computed, strict=True))
+    }
+    for i, u in enumerate(computed[1:], start=1):
+        values[f"u_{i}"] = u
+
+    if out:
+        fine = [i / 50 for i in range(51)]
+        (
+            pc.SubEvolution([(LDPL_END * t, exact(t)) for t in fine])
+            | pc.SubEvolution(
+                [(LDPL_END * t, u) for t, u in zip(TIMES, computed, strict=True)]
+            )
+        ).plot(
+            x_label="LDPL",
+            y_label="u_x of the end (m)",
+            title="vari-youn-2 — exact (zone 0), the steps joined by lines (zone 1)",
+            save=os.path.join(out, "u.svg"),
         )
     return values
 
@@ -17950,6 +18136,171 @@ def main(out: str | None = None) -> dict[str, float]:
         values[f"T_{i}"] = temperature
         values[f"uy_{i}"] = u_y
         values[f"ux_{i}"] = u_x
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### vari-youn-4
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | vari-youn-4 |
+| Calculation type | THERMAL ANALYSIS AND ELASTICITY 2D, PLANE STRAIN, YOUNG'S MODULUS E(T) |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.heat_conduction` and `model.elasticity(fes, "plane_strain")` in one `stepping.step_by_step`, with E(T) in `material_laws`, QUA4 |
+| Reference | analytical, u = F L / (E S) at each instant. |
+| Cast3M 2026 `.dgibi` file | `dgibi/vari-youn-4.dgibi` |
+| Folder | [`15_thermo_mechanics/vari-youn-4/`](15_thermo_mechanics/vari-youn-4/) |
+
+**Topic.** The bar of `vari-youn-2` is pulled while its Young's modulus falls to a tenth of its
+initial value. Here the modulus depends on the temperature, and the temperature is
+computed by a thermal model during the same run.
+
+**Goal.** Check that, at each step, the mechanics reads the modulus at the temperature the
+thermal model has just computed.
+
+**Model description.**
+
+Bar, mesh, supports, force, steps and exact displacement of `vari-youn-2`. What differs:
+
+| Data | Value |
+|---|---|
+| E(T) | 2e11 − 1e11·T (Pa), given by its values at T = −2 and 2 |
+| α | 0 |
+| k, ρ, c | 1000 W/m/K, 1000 kg/m³, 1000 J/kg/K |
+
+- Temperature imposed at every node: T = 1.8 t, from an initial temperature of 0.
+
+**Notes.** As the temperature is imposed at every node, k, ρ and c have no influence. A temperature
+that conduction decides was checked apart, in both codes: ten QUA4, 1.8 t imposed at
+x = 0 only, 0 at x = L, and k = 1e7 W/m/K so that the heat has the time to enter the
+bar. The temperature at mid-length and the displacement of the end are the same in both
+codes, to 14 digits, at the five instants (at t = 1, 0.24329 and 0.77488 m).
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| largest gap to the exact displacement, over the instants (m) | 0 | — | 8.88178e-16 (Δ = 8.9e-16) | 1.77636e-15 | Δ = 1.8e-15 |
+| T of the end, t = 0.2 (°C) | 0.36 | — | 0.36 (+0 %) | 0.36 | +3.08e-14 % |
+| u_x of the end, t = 0.2 (m) | 0.120732 | — | 0.120732 (+2.3e-14 %) | 0.120732 | +4.6e-14 % |
+| T of the end, t = 0.6 (°C) | 1.08 | — | 1.08 (+0 %) | 1.08 | +0 % |
+| u_x of the end, t = 0.6 (m) | 0.645652 | — | 0.645652 (+1.72e-14 %) | 0.645652 | +0 % |
+| T of the end, t = 1 (°C) | 1.8 | — | 1.8 (+0 %) | 1.8 | +0 % |
+| u_x of the end, t = 1 (m) | 4.95 | — | 4.95 (-1.79e-14 %) | 4.95 | -3.59e-14 % |
+
+Acceptance: largest gap to the exact displacement over the computed instants ≤ 1e-13 m, as for
+`vari-youn-2`, also asked at each instant shown. The `.dgibi` file asks 1e-8 m only. It
+does not check the temperature, which has no tolerance here.
+
+pyrucast: the 4 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""vari-youn-4 — bar in tension, Young's modulus function of a computed temperature, QUA4.
+
+Problem: the bar of `vari-youn-2`, 10 m long, of section 1 m², pulled by a force
+that grows linearly from 0 to F = 9.9e9 N at t = 1 while its Young's modulus falls
+from E0 = 2e11 Pa to a tenth of it. Here the modulus is a law E(T) of the
+temperature, and a thermal model computes T in the same run: at each step the heat
+problem is solved first, then the mechanics with E at the temperature reached. T is
+imposed at every node and grows linearly from 0 to 1.8.
+
+Reference: T(t) = 1.8 t, and in small displacements, with ν = 0 and no thermal
+expansion,
+
+    u(t) = F(t) L / (E(t) S),   F(t) = F t,   E(t) = E0 (1 − 0.9 t)
+
+Compared: the temperature and the displacement of the end at t = 0.2, 0.6 and 1, and
+the largest gap of the displacement to the formula over the five instants (the
+`.dgibi` file's test).
+
+Mesh and times: the `.dgibi` file's — one QUA4, five steps of 0.2.
+
+Running::
+
+    python validation/15_thermo_mechanics/vari-youn-4/run.py
+"""
+
+import pyrucast as pc
+
+LENGTH, HEIGHT = 10.0, 1.0  # m, for a thickness of 1 m
+NU, ALPHA = 0.0, 0.0
+YOUNG = [(-2.0, 4e11), (2.0, 0.0)]  # (T, Pa), linear in between
+K, RHO, CP = 1000.0, 1000.0, 1000.0  # W/m/K, kg/m³, J/kg/K
+T_END = 1.8  # at t = 1
+FORCE = 9.9e9  # N, at t = 1
+TIMES = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+SHOWN = (1, 3, 5)  # the steps read
+
+
+def exact(t: float) -> float:
+    """The displacement of the end at time ``t``."""
+    young = 2e11 - 1e11 * T_END * t
+    return FORCE * t * LENGTH / (young * HEIGHT)
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    a = coords.add_node([0.0, 0.0])
+    b = coords.add_node([0.0, HEIGHT])
+    held = pc.mesh.line(a, b, 1)
+    bar = pc.mesh.extrude(held, [LENGTH, 0.0], 1)
+    end = bar.nearest_node([LENGTH, 0.0])
+    pulled = pc.mesh.line(end, bar.nearest_node([LENGTH, HEIGHT]), 1)
+    every_node = pc.mesh.consolidate(pc.mesh.to_poi1(bar))
+
+    fes = pc.FiniteElementSpace(bar)
+    conduction = pc.model.heat_conduction(fes)
+    elasticity = pc.model.elasticity(fes, "plane_strain")
+    heated = pc.model.dirichlet(every_node, conduction, "T")
+    model = (
+        conduction
+        | heated
+        | elasticity
+        | pc.model.dirichlet(held, elasticity, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([a]), elasticity, "u_y")
+    )
+    traction = pc.model.flux(pc.FiniteElementSpace(pulled), elasticity, "f_x")
+    density = pc.element_field.material_field(traction, [("phi_f_x", FORCE / HEIGHT)])
+    force = pc.node_field.external_forces(traction, density)
+    temperature = pc.NodeField(heated.multiplier_mesh(), ["imposed"]) + T_END
+    loads = force | temperature
+
+    data = {
+        "model": model,
+        "times": TIMES,
+        # All but the Young's modulus.
+        "materials": pc.element_field.material_field(
+            model, [("nu", NU), ("alpha", ALPHA), ("k", K), ("rho", RHO), ("cp", CP)]
+        ),
+        # Read at the temperature the thermal model computes.
+        "material_laws": pc.Evolution(
+            YOUNG, abscissa_type="T", ordinate_type="E", support=elasticity.fespace()
+        ),
+        "loads": pc.Evolution([(0.0, loads * 0.0), (1.0, loads)], abscissa_type="t"),
+        "initial": {"temperature": pc.NodeField(bar, ["T"])},
+    }
+    pc.stepping.step_by_step(data)
+
+    records = data["results"]
+    computed = [record["displacement"].value(end, "u_x") for record in records]
+    values = {
+        "gap_max": max(abs(u - exact(t)) for t, u in zip(TIMES, computed, strict=True))
+    }
+    for i in SHOWN:
+        values[f"T_{i}"] = records[i]["temperature"].value(end, "T")
+        values[f"u_{i}"] = computed[i]
     return values
 
 
