@@ -117,8 +117,9 @@ divisées par deux, pour passer de \\(\partial\sigma/\partial\varepsilon_{ij}\\)
 à \\(\partial\sigma/\partial\gamma_{ij}\\).
 
 L'écoulement de Drucker-Prager n'est pas associé : sa tangente n'est **pas
-symétrique**, et elle est gardée telle quelle. `matrix.tangent` demande alors une
-factorisation qui l'accepte, `method="ldmt"` ou `method="lu"`.
+symétrique**, et elle est gardée telle quelle. La matrice que rend
+`matrix.tangent` demande alors une factorisation qui l'accepte, `method="ldmt"`
+ou `method="lu"`.
 
 Celle d'Ottosen ne l'est pas non plus, mais seule sa partie symétrique est
 gardée. Elle est de plus doublement numérique (la normale, puis la tangente) :

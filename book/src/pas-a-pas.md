@@ -158,7 +158,8 @@ réaction est `−Cᵀλ` :
 \\]
 
 Le système est résolu tel quel, avec ses multiplicateurs : par `ldlt` si la
-matrice est symétrique, par `ldmt` sinon, avec bien moins de mémoire que la LU
+matrice est symétrique, avec bien moins de mémoire que la LU ; par `ldmt` sinon,
+qui en occupe moins que la LU pendant la factorisation
 (voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution)).
 Le contact, les relations enchaînées et une raideur qui n'est plus définie
 positive, au-delà d'un flambement, passent par le même chemin. Si une matrice est

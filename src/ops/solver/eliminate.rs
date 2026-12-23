@@ -160,7 +160,7 @@ impl Condensation {
     }
 
     /// Which factorization the **reduced** system admitted — `"cholesky"`,
-    /// `"ldlt"` or `"lu"`. Unlike the saddle-point it came from, `K̂` carries no
+    /// `"ldlt"`, `"ldmt"` or `"lu"`. Unlike the saddle-point it came from, `K̂` carries no
     /// multiplier DOFs, so it stands a real chance of being positive definite.
     #[cfg(test)]
     pub(crate) fn method(&self) -> &'static str {
