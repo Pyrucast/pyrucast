@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-157 cases: 95 computed by pyrucast, 62 not computable yet, 0 pending.
+158 cases: 96 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -186,6 +186,7 @@ python validation/make_document.py    # this document
 | Thermal analysis | [tran2](#tran2) | run, within tolerance | 1.11 % | 1.2e-02 |
 | Thermal analysis | [ajout1](#ajout1) | run, within tolerance | 7.79e-13 %; Δ = 6e-15 | 5.5e-15 |
 | Thermal analysis | [Test_celsius](#test_celsius) | run, within tolerance | 5.2e-05 %; Δ = 1.5e-12 | 1.4e-01 |
+| Thermal analysis | [formation_debutant_2_thermique](#formation_debutant_2_thermique) | run, within tolerance | 1.05e-11 % | 2.7e-05 |
 | Thermo-mechanics | [thme1](#thme1) | run, within tolerance | 1.79 % | 2.5e-15 |
 | Thermo-mechanics | [thpl1](#thpl1) | gap | missing: rate-independent kinematic hardening | |
 | Thermo-mechanics | [thpl4](#thpl4) | run, within tolerance | 2.84 % | 2.3e-05 |
@@ -278,6 +279,7 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | hardening variables that follow the temperature in the Chaboche laws: keep strains, and compute X and R with the constants of the current temperature | [chaboche3](#chaboche3) | 1 |
 | hook `heat_material_update`: it receives the state at the start of the step, not the temperature of the current iteration, which Cast3M gives to `PARATHER` | [exemple_parather](#exemple_parather) | 1 |
 | nodal stresses at a node of a single QUA8 cell: Cast3M's extrapolation (`CHAN NOEUD`) and pyrucast's least-squares fit (`to_nodes`) differ, to look into | [elas8](#elas8) | 1 |
+| radiation with a temperature in °C (Cast3M `CELSIUS`): the computation has to run in kelvins | [formation_debutant_2_thermique](#formation_debutant_2_thermique) | 1 |
 | thick shell on TRI3: shear locking on thin plates, where Cast3M's DST has none | [elas14](#elas14) | 1 |
 | σ_xx at the corner A, a node of a single cell: the `.dgibi` file's `CHAN 'CHPO'` on the Gauss stresses gives 547.2 MPa, which neither pyrucast's fit (`to_nodes`, 996.7) nor the cell mean (557.7) reproduces, to look into | [plas7](#plas7) | 1 |
 
@@ -18173,6 +18175,335 @@ def main(out: str | None = None) -> dict[str, float]:
         "P_400": powers[1],
         "T_min_4000": temperatures[STEP_READ].min("T"),
     }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### formation_debutant_2_thermique
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | formation_debutant_2_thermique |
+| Calculation type | THERMAL 3D, STEADY STATE THEN TRANSIENT, CONVECTION AND RADIATION |
+| Finite element type (Cast3M) | CU20 |
+| pyrucast model | `mesh.project_on_sphere`, `mesh.sweep`, `mesh.extrude`, `model.heat_conduction`, `model.boundary_transfer`, `model.radiation`, `model.flux` (surface flux and volume source), `solver.solve`, `stepping.step_by_step` with loads that vary with time, HEX20 |
+| Reference | None cited: the `.dgibi` file is the thermal part of Cast3M's training for beginners and checks no value. The two heat balances are exact (see the notes). |
+| Cast3M 2026 `.dgibi` file | `dgibi/formation_debutant_2_thermique.dgibi` |
+| Folder | [`14_thermal/formation_debutant_2_thermique/`](14_thermal/formation_debutant_2_thermique/) |
+
+**Topic.** A steel plate with a hole and a rounded end, held hot in the hole, exchanges heat by an
+imposed flux, a volume source, convection, then radiation. The file is the thermal part
+of Cast3M's training for beginners; it reads the mesh made by the first part.
+
+**Goal.** Compute the temperature of the plate four times, adding one phenomenon after the other:
+two steady states, then two transients up to 15000 s. Check the heat balance of the steady
+states and compare the temperatures with Cast3M's.
+
+**Model description.**
+
+Plate 0.3 m long up to the centre of the hole, 0.1 m high (z) and 20 mm thick (y), ended by
+a half-circle around the hole, of radius 35 mm. 640 HEX20: 20 × 10 in the rectangle
+x ≤ 0.25 m and 3 rings of 40 around the hole, two layers through the thickness.
+
+| Data | Value |
+|---|---|
+| k | 50 W/m/K |
+| ρ | 7800 kg/m³ |
+| c | 420 J/kg/K |
+| h | 240 W/m²/K |
+| emissivity | 0.9 |
+
+| Computation | Conditions |
+|---|---|
+| 1, steady | 250 °C on the wall of the hole; 40 kW/m² leaving by the straight end x = 0 |
+| 2, steady | the same; source of 2600 kW/m³ between x = 0.1 and 0.15 m; air at −80 °C under the plate (z = 0, x ≤ 0.3 m) |
+| 3, transient | the conditions of 2, from 0 °C, applied with time |
+| 4, transient | the same as 3; the face y = 20 mm radiates to a medium at −140 °C |
+
+- In 3 and 4 the temperature of the hole goes from 0 to 250 °C in 1500 s; the flux and the
+  source are zero up to 4500 s, then grow up to 7500 s; the air is at −80 °C from the start.
+- 20 steps of 750 s, implicit scheme iterated at each step.
+- The points read are the nodes a (0, 10, 0), b (137.5, 10, 100), c (237.5, 10, 50) and
+  d (350, 10, 50), in mm.
+
+**Notes.** **References.** In computation 1 the heat that leaves by the straight end, 40 kW/m² × 0.002 m²
+= 80 W, comes in by the hole. In computation 2 the source brings 2600 kW/m³ × 1e-4 m³ = 260 W:
+the hole and the air together take 260 − 80 = 180 W, so they bring −180 W.
+
+**Radiation in °C.** Cast3M computes in °C and adds 273.15 for the radiation (`CELSIUS`).
+pyrucast's radiation reads an absolute temperature: computations 3 and 4 run in kelvins, and
+273.15 is taken off the results.
+
+**Time steps.** The file takes 100 steps of 150 s. The sheet takes 20 steps of 750 s, in both
+codes, to make pyrucast's run about four times shorter; the instants where the loads change, 1500, 4500
+and 7500 s, are still ends of steps. With the 100 steps of the file, T at b at t = 4500 s is
+84.9671 °C in both codes in computation 3, and 75.7301 °C in pyrucast, 75.7299 °C in Cast3M,
+in computation 4.
+
+**Comparison with Cast3M.** The nodes of the two meshes are the same, to 1e-15 m. At all of
+them, in the steady states and at t = 750, 4500, 7500 and 15000 s, the two codes give the same
+temperatures to 1e-11 °C without radiation, and to 9e-4 °C with it. This last gap
+comes mostly from where the iterations stop: with a precision of 1e-10 instead of 1e-4 in
+both codes it falls to 2e-5 °C.
+
+**Accuracy.** With cells half as large in the three directions, the temperatures of the two
+steady states change by 0.003 °C at most at the four points. With steps of 15 s instead of
+750 s, the temperature at b rises by 1.24 °C (computation 3) and 0.99 °C (computation 4) at
+t = 4500 s; the temperatures at t = 15000 s change by 0.05 °C at most.
+
+**Improvement points.**
+
+- radiation with a temperature in °C (Cast3M `CELSIUS`): the computation has to run in kelvins
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| 1, heat coming in by the hole (W) | 80 | — | 80 (-3.96e-12 %) | 80 | -1.05e-11 % |
+| 1, T at a (°C) | — | — | 31.9734 | 31.9734 |  |
+| 2, heat coming in by the hole and from the air (W) | -180 | — | -180 (-2.56e-12 %) | -180 | -3.55e-12 % |
+| 2, T at b (°C) | — | — | 228.703 | 228.703 |  |
+| 3, T at b, t = 4500 s (°C) | — | — | 84.0043 | 84.0043 |  |
+| 3, T at a, t = 15000 s (°C) | — | — | 40.2033 | 40.2033 |  |
+| 3, T at b, t = 15000 s (°C) | — | — | 228.655 | 228.655 |  |
+| 4, T at b, t = 4500 s (°C) | — | — | 74.9563 | 74.9562 |  |
+| 4, T at a, t = 15000 s (°C) | — | — | 21.7097 | 21.7091 |  |
+| 4, T at b, t = 15000 s (°C) | — | — | 205.497 | 205.496 |  |
+| 4, T at c, t = 15000 s (°C) | — | — | 214.063 | 214.063 |  |
+| 4, T at d, t = 15000 s (°C) | — | — | 249.569 | 249.569 |  |
+
+Acceptance: the `.dgibi` file has no criterion. The two heat balances are exact whatever the mesh,
+hence 1e-9, relative. The temperatures have no reference: they are compared with Cast3M
+only.
+
+pyrucast: the 2 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](14_thermal/formation_debutant_2_thermique/T.svg)
+
+![T_end](14_thermal/formation_debutant_2_thermique/T_end.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""formation_debutant_2_thermique — a holed plate, from conduction to radiation, HEX20.
+
+Problem: a steel plate 20 mm thick, with one rounded end and a hole in it. The wall of
+the hole is held at 250 °C and 40 kW/m² leave by the straight end. Four computations:
+
+1. steady, with these two conditions only;
+2. steady, with a heat source in a band of the plate and air at −80 °C under it;
+3. transient, from 0 °C, the conditions of 2 being applied little by little;
+4. the same as 3, one face of the plate also radiating to a medium at −140 °C.
+
+Compared: the heat balance of the two steady computations, whose exact values are
+known, and the temperature at the four points of the `.dgibi` file, a to d.
+
+Mesh: the `.dgibi` file's — 640 HEX20, two layers through the thickness. Times: 20 steps
+of 750 s, where the file takes 100 steps of 150 s, to keep the run short; implicit scheme
+iterated at each step.
+
+Running::
+
+    python validation/14_thermal/formation_debutant_2_thermique/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+LENGTH, HEIGHT, THICKNESS = 0.3, 0.1, 0.02  # m, along x (up to the hole), z, y
+RADIUS = 0.035  # m, of the hole
+X_RING = LENGTH - HEIGHT / 2  # m, where the cells around the hole begin
+N_LENGTH, N_HEIGHT, N_RING, N_LAYERS = 20, 10, 3, 2  # cells
+K, RHO, CP = 50.0, 7800.0, 420.0  # W/m/K, kg/m³, J/kg/K
+T_HOLE = 250.0  # °C
+FLUX = -40e3  # W/m², entering by the straight end
+SOURCE = 2.6e6  # W/m³
+SOURCE_BAND = (0.33 * LENGTH, 0.51 * LENGTH)  # m, the cells between these two x
+H, T_AIR = 240.0, -80.0  # W/m²/K, °C
+EMISSIVITY, T_FAR = 0.9, -140.0  # -, °C
+SIGMA = 5.673e-8  # W/m²/K⁴, Cast3M's Stefan-Boltzmann constant
+ZERO = 273.15  # K, 0 °C: the radiation needs absolute temperatures
+STEP, N_STEPS = 750.0, 20  # s
+# (time, part of the hole's temperature, part of the flux and of the source)
+HISTORY = [
+    (0.0, 0.0, 0.0),
+    (1500.0, 1.0, 0.0),
+    (4500.0, 1.0, 0.0),
+    (7500.0, 1.0, 1.0),
+    (15000.0, 1.0, 1.0),
+]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    # A rectangle, then a ring of cells between the hole and the contour around it.
+    coords = pc.Coords(3)
+    centre = coords.add_node([LENGTH, 0.0, HEIGHT / 2])
+    ring_top = coords.add_node([X_RING, 0.0, HEIGHT])
+    ring_low = coords.add_node([X_RING, 0.0, 0.0])
+    low = coords.add_node([LENGTH, 0.0, 0.0])
+    tip = coords.add_node([LENGTH + HEIGHT / 2, 0.0, HEIGHT / 2])
+    top = coords.add_node([LENGTH, 0.0, HEIGHT])
+    joint = pc.mesh.line(ring_top, ring_low, N_HEIGHT, "SEG3")
+    rectangle = pc.mesh.extrude(joint, [-X_RING, 0.0, 0.0], N_LENGTH)
+    contour = pc.mesh.consolidate(
+        joint
+        | pc.mesh.line(ring_low, low, N_HEIGHT // 2, "SEG3")
+        | pc.mesh.arc(low, centre, tip, N_HEIGHT, "SEG3")
+        | pc.mesh.arc(tip, centre, top, N_HEIGHT, "SEG3")
+        | pc.mesh.line(top, ring_top, N_HEIGHT // 2, "SEG3")
+    )
+    hole = pc.mesh.project_on_sphere(contour, [LENGTH, 0.0, HEIGHT / 2], RADIUS)
+    ring = pc.mesh.sweep(hole, contour, N_RING)
+    section = pc.mesh.consolidate(rectangle | ring)
+    plate = pc.mesh.extrude(section, [0.0, THICKNESS, 0.0], N_LAYERS)
+
+    # The parts of the plate that receive a condition.
+    skin = pc.mesh.consolidate(pc.mesh.skin(plate))
+    origin = [0.0, 0.0, 0.0]
+    end = pc.mesh.elements_on(
+        skin, pc.mesh.points_on_plane(plate, origin, [1.0, 0.0, 0.0])
+    )
+    underside = pc.mesh.elements_on(
+        skin, pc.mesh.points_on_plane(plate, origin, [0.0, 0.0, 1.0])
+    )
+    side = pc.mesh.elements_on(
+        skin, pc.mesh.points_on_plane(plate, [0.0, THICKNESS, 0.0], [0.0, 1.0, 0.0])
+    )
+    wall = pc.mesh.points_on_cylinder(
+        plate,
+        [LENGTH, 0.0, HEIGHT / 2],
+        [LENGTH, THICKNESS, HEIGHT / 2],
+        RADIUS,
+    )
+    in_band = pc.mesh.select(
+        pc.node_field.positions(plate),
+        ge=SOURCE_BAND[0],
+        le=SOURCE_BAND[1],
+        components=["X"],
+    )
+    band = pc.mesh.elements_on(plate, in_band)
+
+    conduction = pc.model.heat_conduction(pc.FiniteElementSpace(plate))
+    held = pc.model.dirichlet(wall, conduction, "T")
+    air = pc.model.boundary_transfer(
+        pc.FiniteElementSpace(underside), conduction, ["T"]
+    )
+    radiation = pc.model.radiation(pc.FiniteElementSpace(side), conduction)
+    flux = pc.model.flux(pc.FiniteElementSpace(end), conduction, "q")
+    source = pc.model.flux(pc.FiniteElementSpace(band), conduction, "q")
+    densities = pc.element_field.material_field(
+        flux, [("phi_q", FLUX)]
+    ) | pc.element_field.material_field(source, [("phi_q", SOURCE)])
+    materials = pc.element_field.material_field(
+        conduction | air,
+        [("k", K), ("rho", RHO), ("cp", CP), ("h_T", H), ("a_ext_T", T_AIR)],
+    )
+    unit = pc.NodeField(held.multiplier_mesh(), ["imposed"]) + 1.0
+
+    # Point b and point c are the nodes nearest to those the `.dgibi` file asks for.
+    points = {
+        "a": plate.nearest_node([0.0, THICKNESS / 2, 0.0]),
+        "b": plate.nearest_node([0.45 * LENGTH, THICKNESS / 2, HEIGHT]),
+        "c": plate.nearest_node([0.8 * LENGTH, THICKNESS / 2, HEIGHT / 2]),
+        "d": plate.nearest_node([LENGTH + HEIGHT / 2, THICKNESS / 2, HEIGHT / 2]),
+    }
+    values = {}
+
+    # 1. Steady conduction. The heat the hole gives is the reaction to its temperature.
+    temperature = pc.solver.solve(
+        pc.matrix.stiffness(conduction | held, materials),
+        pc.node_field.external_forces(flux, densities) | (unit * T_HOLE),
+    )
+    values["heat_1"] = -temperature.sum("lambda")
+    values["Ta_1"] = temperature.value(points["a"], "T")
+
+    # 2. Steady conduction, source and convection.
+    temperature = pc.solver.solve(
+        pc.matrix.stiffness(conduction | air | held, materials),
+        pc.node_field.external_forces(flux | source | air, densities | materials)
+        | (unit * T_HOLE),
+    )
+    from_air = pc.node_field.external_forces(air, materials).sum("q") - (
+        pc.matrix.stiffness(air, materials) * temperature
+    ).sum("q")
+    values["heat_2"] = from_air - temperature.sum("lambda")
+    values["Tb_2"] = temperature.value(points["b"], "T")
+
+    # 3 and 4. Transient, without then with radiation, in kelvins.
+    heat = pc.node_field.external_forces(flux | source, densities)
+    loads = pc.Evolution(
+        [
+            (t, (unit * (ZERO + part * T_HOLE)) | (heat * heat_part))
+            for t, part, heat_part in HISTORY
+        ],
+        abscissa_type="t",
+    )
+    times = [STEP * i for i in range(N_STEPS + 1)]
+    curves = pc.Evolution.empty()
+    for number, model in (
+        (3, conduction | air | held),
+        (4, conduction | air | radiation | held),
+    ):
+        data = {
+            "model": model,
+            "times": times,
+            "materials": pc.element_field.material_field(
+                model,
+                [
+                    ("k", K),
+                    ("rho", RHO),
+                    ("cp", CP),
+                    ("h_T", H),
+                    ("a_ext_T", T_AIR + ZERO),
+                    ("emis", EMISSIVITY),
+                    ("T_inf", T_FAR + ZERO),
+                    ("sigma", SIGMA),
+                ],
+            ),
+            "loads": loads,
+            "initial": {"temperature": pc.NodeField(plate, ["T"]) + ZERO},
+        }
+        pc.stepping.step_by_step(data)
+        history = {
+            name: [r["temperature"].value(node, "T") - ZERO for r in data["results"]]
+            for name, node in points.items()
+        }
+        values[f"Tb_{number}_4500"] = history["b"][times.index(4500.0)]
+        for name in ("a", "b") if number == 3 else ("a", "b", "c", "d"):
+            values[f"T{name}_{number}_15000"] = history[name][-1]
+        for ordinates in history.values():
+            curves = curves | pc.SubEvolution(list(zip(times, ordinates, strict=True)))
+
+    if out:
+        curves.plot(
+            x_label="t (s)",
+            y_label="T (°C)",
+            title="formation_debutant_2_thermique — T at a, b, c, d without radiation "
+            "(zones 0 to 3), with it (4 to 7)",
+            save=os.path.join(out, "T.svg"),
+        )
+        side.plot(
+            title="formation_debutant_2_thermique — T of the radiating face, "
+            "t = 15000 s (°C)",
+            field=data["results"][-1]["temperature"]["T"] + -ZERO,
+            component="T",
+            cmap="viridis",
+            smooth=2,
+            view=(90.0, 0.0, 1.0),  # facing the plate
+            save=os.path.join(out, "T_end.svg"),
+        )
+    return values
 
 
 if __name__ == "__main__":

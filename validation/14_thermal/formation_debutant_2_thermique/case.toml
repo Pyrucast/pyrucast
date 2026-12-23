@@ -1,0 +1,163 @@
+name = "formation_debutant_2_thermique"
+calculation_type = "THERMAL 3D, STEADY STATE THEN TRANSIENT, CONVECTION AND RADIATION"
+castem_element = "CU20"
+source = "None cited: the `.dgibi` file is the thermal part of Cast3M's training for beginners and checks no value. The two heat balances are exact (see the notes)."
+dgibi = "formation_debutant_2_thermique.dgibi"
+castem_before = ["formation_debutant_1_maillage.dgibi"]
+castem_replace = [["tfinal / 100.", "tfinal / 20."]]
+pyrucast = """`mesh.project_on_sphere`, `mesh.sweep`, `mesh.extrude`, `model.heat_conduction`, \
+`model.boundary_transfer`, `model.radiation`, `model.flux` (surface flux and volume source), \
+`solver.solve`, `stepping.step_by_step` with loads that vary with time, HEX20"""
+tolerance = 1e-9
+tolerance_note = """
+the `.dgibi` file has no criterion. The two heat balances are exact whatever the mesh,
+hence 1e-9, relative. The temperatures have no reference: they are compared with Cast3M
+only.
+"""
+
+topic = """
+A steel plate with a hole and a rounded end, held hot in the hole, exchanges heat by an
+imposed flux, a volume source, convection, then radiation. The file is the thermal part
+of Cast3M's training for beginners; it reads the mesh made by the first part.
+"""
+
+goal = """
+Compute the temperature of the plate four times, adding one phenomenon after the other:
+two steady states, then two transients up to 15000 s. Check the heat balance of the steady
+states and compare the temperatures with Cast3M's.
+"""
+
+model = """
+Plate 0.3 m long up to the centre of the hole, 0.1 m high (z) and 20 mm thick (y), ended by
+a half-circle around the hole, of radius 35 mm. 640 HEX20: 20 × 10 in the rectangle
+x ≤ 0.25 m and 3 rings of 40 around the hole, two layers through the thickness.
+
+| Data | Value |
+|---|---|
+| k | 50 W/m/K |
+| ρ | 7800 kg/m³ |
+| c | 420 J/kg/K |
+| h | 240 W/m²/K |
+| emissivity | 0.9 |
+
+| Computation | Conditions |
+|---|---|
+| 1, steady | 250 °C on the wall of the hole; 40 kW/m² leaving by the straight end x = 0 |
+| 2, steady | the same; source of 2600 kW/m³ between x = 0.1 and 0.15 m; air at −80 °C under the plate (z = 0, x ≤ 0.3 m) |
+| 3, transient | the conditions of 2, from 0 °C, applied with time |
+| 4, transient | the same as 3; the face y = 20 mm radiates to a medium at −140 °C |
+
+- In 3 and 4 the temperature of the hole goes from 0 to 250 °C in 1500 s; the flux and the
+  source are zero up to 4500 s, then grow up to 7500 s; the air is at −80 °C from the start.
+- 20 steps of 750 s, implicit scheme iterated at each step.
+- The points read are the nodes a (0, 10, 0), b (137.5, 10, 100), c (237.5, 10, 50) and
+  d (350, 10, 50), in mm.
+"""
+
+notes = """
+**References.** In computation 1 the heat that leaves by the straight end, 40 kW/m² × 0.002 m²
+= 80 W, comes in by the hole. In computation 2 the source brings 2600 kW/m³ × 1e-4 m³ = 260 W:
+the hole and the air together take 260 − 80 = 180 W, so they bring −180 W.
+
+**Radiation in °C.** Cast3M computes in °C and adds 273.15 for the radiation (`CELSIUS`).
+pyrucast's radiation reads an absolute temperature: computations 3 and 4 run in kelvins, and
+273.15 is taken off the results.
+
+**Time steps.** The file takes 100 steps of 150 s. The sheet takes 20 steps of 750 s, in both
+codes, to make pyrucast's run about four times shorter; the instants where the loads change, 1500, 4500
+and 7500 s, are still ends of steps. With the 100 steps of the file, T at b at t = 4500 s is
+84.9671 °C in both codes in computation 3, and 75.7301 °C in pyrucast, 75.7299 °C in Cast3M,
+in computation 4.
+
+**Comparison with Cast3M.** The nodes of the two meshes are the same, to 1e-15 m. At all of
+them, in the steady states and at t = 750, 4500, 7500 and 15000 s, the two codes give the same
+temperatures to 1e-11 °C without radiation, and to 9e-4 °C with it. This last gap
+comes mostly from where the iterations stop: with a precision of 1e-10 instead of 1e-4 in
+both codes it falls to 2e-5 °C.
+
+**Accuracy.** With cells half as large in the three directions, the temperatures of the two
+steady states change by 0.003 °C at most at the four points. With steps of 15 s instead of
+750 s, the temperature at b rises by 1.24 °C (computation 3) and 0.99 °C (computation 4) at
+t = 4500 s; the temperatures at t = 15000 s change by 0.05 °C at most.
+"""
+
+improvements = [
+    "radiation with a temperature in °C (Cast3M `CELSIUS`): the computation has to run in kelvins",
+]
+
+[[quantity]]
+key = "heat_1"
+label = "1, heat coming in by the hole"
+unit = "W"
+reference = 80.0
+castem_probe = "MAXI (RESU (REAC blt t21))"
+
+[[quantity]]
+key = "Ta_1"
+label = "1, T at a"
+unit = "°C"
+castem_probe = "EXTR t21 T pa"
+
+[[quantity]]
+key = "heat_2"
+label = "2, heat coming in by the hole and from the air"
+unit = "W"
+reference = -180.0
+castem_probe = "(MAXI (RESU (REAC blt t22))) + (MAXI (RESU ph)) - (MAXI (RESU (conh * t22)))"
+
+[[quantity]]
+key = "Tb_2"
+label = "2, T at b"
+unit = "°C"
+castem_probe = "EXTR t22 T pb"
+
+[[quantity]]
+key = "Tb_3_4500"
+label = "3, T at b, t = 4500 s"
+unit = "°C"
+castem_anchor = '''tn1 = tab1 .*'''
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 6) T pb"
+
+[[quantity]]
+key = "Ta_3_15000"
+label = "3, T at a, t = 15000 s"
+unit = "°C"
+castem_anchor = '''tn1 = tab1 .*'''
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) T pa"
+
+[[quantity]]
+key = "Tb_3_15000"
+label = "3, T at b, t = 15000 s"
+unit = "°C"
+castem_anchor = '''tn1 = tab1 .*'''
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) T pb"
+
+[[quantity]]
+key = "Tb_4_4500"
+label = "4, T at b, t = 4500 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 6) T pb"
+
+[[quantity]]
+key = "Ta_4_15000"
+label = "4, T at a, t = 15000 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) T pa"
+
+[[quantity]]
+key = "Tb_4_15000"
+label = "4, T at b, t = 15000 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) T pb"
+
+[[quantity]]
+key = "Tc_4_15000"
+label = "4, T at c, t = 15000 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) T pc"
+
+[[quantity]]
+key = "Td_4_15000"
+label = "4, T at d, t = 15000 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) T pd"
