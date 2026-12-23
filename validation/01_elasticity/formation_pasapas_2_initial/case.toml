@@ -1,0 +1,139 @@
+name = "formation_pasapas_2_initial"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRESS, NOTCHED PLATE"
+castem_element = "TRI6"
+source = "a converged solution computed for this case with pyrucast and with Cast3M (see the notes); the file, part of Cast3M's training on `PASAPAS`, gives no reference and checks no value."
+dgibi = "formation_pasapas_2_initial.dgibi"
+pyrucast = "`model.elasticity(fes, \"plane_stress\")` in `stepping.step_by_step`, `mesh.triangulate_surface` then `mesh.to_quadratic`, TRI6"
+tolerance_note = """
+the `.dgibi` file has no criterion. The tolerances come from the errors measured on a mesh as
+coarse as the file's: 0.05 % at most on the force and on the opening, for 0.1 % allowed; 0.2 % on
+the stress facing the notch, for 0.5 %; 2.1 % on the stretch, for 3 %; 3.6 % on the stress at the
+bottom of the notch, for 5 %.
+"""
+
+topic = """
+A square plate with a deep V-shaped notch is pulled little by little, in elasticity. It is the
+starting file of an exercise, whose solution removes the broken cells; only the starting file is
+treated here.
+"""
+
+goal = """
+Find the force that pulls the plate, how much the notch opens, and the stress at the bottom of the
+notch, where the plate would break.
+"""
+
+model = """
+Plate 1 m × 1 m, thickness 1 m, plane stress. The notch starts from the middle of the upper side,
+where it is 0.1 m wide, and goes down to the centre of the plate. It ends with an arc of circle
+centred on (0.5, 0.5), of radius R = 5.59 mm, between the points (0.505, 0.4975) and
+(0.495, 0.4975).
+
+| Data | Value |
+|---|---|
+| E | 210 GPa |
+| ν | 0.3 |
+
+- Mesh: the contour of the file, 10 cells on the lower side and on each vertical side, 5 on
+  each half of the upper side, 15 on each flank of the notch, from 5.4 mm at the bottom to 91 mm
+  at the top, and 3 on the arc; inside, a free mesh of TRI6.
+- Boundary conditions: u_x = 0 on the left side, u_y = 0 at the two lower corners.
+- Load: u_x on the right side grows in proportion to the time, up to 25 mm at t = 1.
+- 19 steps: t = 0.1, then every 0.05 up to t = 1.
+- Stretch at the bottom of the notch: the change of the distance between the two nodes of the arc
+  on either side of its lowest point, 4.03 mm apart, divided by this distance.
+- The stress at the bottom of the notch is read at the lowest point of the arc, (0.5, 0.49441);
+  the one facing the notch at the middle of the lower side, (0.5, 0). At both points σ_xx is the
+  largest principal stress: the side is free, and horizontal there.
+"""
+
+notes = """
+**Reference.** The arc and the opening of the notch leave no exact formula. The plate was
+meshed again with cells 2, 4, 8 times smaller and so on, up to 12 times in pyrucast and 16 times in
+Cast3M, always with the middle nodes on the arc. The finest meshes give:
+
+| Quantity | pyrucast, 150518 TRI6 | Cast3M, 382780 TRI6 | reference kept |
+|---|---|---|---|
+| force (GN) | 3.01567 | 3.01566 | 3.0157 |
+| opening (mm) | 27.7585 | 27.7585 | 27.7585 |
+| stretch (%) | 29.66 | 29.64 | 29.65 |
+| σ_xx, bottom of the notch (GPa) | 61.31 | 61.18 | 61.3 |
+| σ_xx, facing the notch (GPa) | 4.3709 | 4.3709 | 4.3709 |
+
+The reference is therefore known to about 0.1 % on the stretch and 0.2 % on the stress at the bottom
+of the notch, and better than 0.01 % on the rest.
+
+**The two free meshes differ.** The contour is the same node for node, the inside is not:
+977 cells in pyrucast, 1645 in Cast3M. Within 5 cm of the bottom of the notch there are 47 against
+118, because the cells of `triangulate_surface` grow faster away from a finely cut contour.
+On Cast3M's own mesh, pyrucast finds a stretch of 29.77 %, for 29.79 % in Cast3M: most of the gap on
+the stretch comes from the mesh.
+
+**Stress at the bottom of the notch.** It is extrapolated from the integration points of a single
+cell, which has one curved side: 6 points in pyrucast, 4 in Cast3M. On Cast3M's own mesh pyrucast reads
+64.5 GPa and Cast3M 61.1 GPa, with displacements equal to 0.01 % of the largest one. With the three
+sides of the arc made straight, the two codes find the same displacements and the same stresses
+to 13 digits (59.895 GPa there). The value of Cast3M, 0.3 % from the reference, owes this to chance:
+with cells 2, 4 and 8 times smaller, it gives 61.25, 60.05 and 60.98 GPa.
+
+**Middle nodes of the arc.** `triangulate_surface` takes a contour in SEG2 only, so
+`to_quadratic` leaves the middle nodes on the chords; the script moves the three of the arc onto the
+circle. Without this the stress at the bottom of the notch is 59.4 GPa instead of 63.5, and the
+stretch 27.1 % instead of 29.0 %.
+
+These stresses are far above what any steel can carry: the computation stays elastic because the file
+only prepares the next one, where the cells that go beyond a limit are removed.
+"""
+
+improvements = [
+    "graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density)",
+    "`mesh.triangulate_surface`: one cell size for the whole surface, and cells that grow faster away from a finely cut contour than with Cast3M's `SURF`",
+    "`mesh.triangulate_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle",
+]
+
+[[quantity]]
+key = "force_half"
+label = "force pulling the plate at t = 0.5"
+unit = "GN"
+reference = 1.50785
+tolerance = 1e-3
+castem_probe = "(MAXI (RESU (EXCO 'FX' (REDU (tab1 . 'REACTIONS' . 9) l2)))) / 1.E9"
+
+[[quantity]]
+key = "force"
+label = "force pulling the plate at t = 1"
+unit = "GN"
+reference = 3.0157
+tolerance = 1e-3
+castem_probe = "(MAXI (RESU (EXCO 'FX' (REDU (tab1 . 'REACTIONS' . (nt1 - 1)) l2)))) / 1.E9"
+
+[[quantity]]
+key = "opening"
+label = "opening of the notch at the upper side, t = 1"
+unit = "mm"
+reference = 27.7585
+tolerance = 1e-3
+castem_probe = "((EXTR u1 'UX' p4) - (EXTR u1 'UX' p7)) * 1.E3"
+
+[[quantity]]
+key = "stretch"
+label = "stretch at the bottom of the notch, t = 1"
+unit = "%"
+reference = 29.65
+tolerance = 0.03
+castem_probe = "((EXTR u1 'UX' (con POIN 'PROC' (0.5020165 0.4947862))) - (EXTR u1 'UX' (con POIN 'PROC' (0.4979835 0.4947862)))) / 4.033074608E-5"
+
+[[quantity]]
+key = "stress_bottom"
+label = "σ_xx at the bottom of the notch, t = 1"
+unit = "GPa"
+reference = 61.3
+tolerance = 0.05
+castem_probe = "(EXTR (CHAN 'CHPO' mo sg1) 'SMXX' (con POIN 'PROC' (0.5 0.4944098))) / 1.E9"
+
+[[quantity]]
+key = "stress_facing"
+label = "σ_xx on the lower side facing the notch, t = 1"
+unit = "GPa"
+reference = 4.3709
+tolerance = 5e-3
+castem_probe = "(EXTR (CHAN 'CHPO' mo sg1) 'SMXX' (con POIN 'PROC' (0.5 0.))) / 1.E9"

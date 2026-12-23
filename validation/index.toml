@@ -6,7 +6,7 @@
 [[chapter]]
 folder = "01_elasticity"
 title = "Elasticity"
-cases = ["elas1", "elas2", "elas3", "elas4", "elas7", "elas8", "elas11", "elas13", "stru2", "stru4", "elas20", "testICQ4", "vsur1", "elas10", "elas12", "elas14", "elas15", "elas16", "elas18", "nafems-le3", "nafems-le3-ortho", "ortho-cu20", "ortho-coq4", "stru3", "orth6", "ortho-vari-2D", "ortho-vari-coq4", "relaunil", "Contact2D", "Contact2Djeu", "Contact3D", "Contact3Djeu", "q4ri_bcn", "test_pres_cham", "relamili", "gdep2ma", "supore", "Hertz-cylindre-plan-2D", "vari-youn-2", "vari-youn-2-auto"]
+cases = ["elas1", "elas2", "elas3", "elas4", "elas7", "elas8", "elas11", "elas13", "stru2", "stru4", "elas20", "testICQ4", "vsur1", "elas10", "elas12", "elas14", "elas15", "elas16", "elas18", "nafems-le3", "nafems-le3-ortho", "ortho-cu20", "ortho-coq4", "stru3", "orth6", "ortho-vari-2D", "ortho-vari-coq4", "relaunil", "Contact2D", "Contact2Djeu", "Contact3D", "Contact3Djeu", "q4ri_bcn", "test_pres_cham", "relamili", "gdep2ma", "supore", "Hertz-cylindre-plan-2D", "vari-youn-2", "vari-youn-2-auto", "formation_pasapas_2_initial"]
 
 [[chapter]]
 folder = "02_buckling"
