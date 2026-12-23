@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-153 cases: 91 computed by pyrucast, 62 not computable yet, 0 pending.
+154 cases: 92 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -182,6 +182,7 @@ python validation/make_document.py    # this document
 | Thermal analysis | [exemple_parather](#exemple_parather) | run, within tolerance | 4.67 %; Δ = 2e-07 | 9.3e-07 |
 | Thermal analysis | [test_vari_props](#test_vari_props) | run, within tolerance | 4.67 %; Δ = 1.1e-13 | 7.2e-06 |
 | Thermal analysis | [tran2](#tran2) | run, within tolerance | 1.11 % | 1.2e-02 |
+| Thermal analysis | [ajout1](#ajout1) | run, within tolerance | 7.79e-13 %; Δ = 6e-15 | 5.5e-15 |
 | Thermo-mechanics | [thme1](#thme1) | run, within tolerance | 1.79 % | 2.5e-15 |
 | Thermo-mechanics | [thpl1](#thpl1) | gap | missing: rate-independent kinematic hardening | |
 | Thermo-mechanics | [thpl4](#thpl4) | run, within tolerance | 2.84 % | 2.3e-05 |
@@ -17314,6 +17315,204 @@ def main(out: str | None = None) -> dict[str, float]:
         "T_F_0.6": middle_time.value(f, "T"),
         "T_C_0.6": middle_time.value(c, "T"),
     }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### ajout1
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | ajout1 |
+| Calculation type | THERMAL, ADDITION OF MATTER, 3D |
+| Finite element type (Cast3M) | CUB8 |
+| pyrucast model | `matrix.mass` (heat capacity) with c(T) from an `Evolution` read by `interpolate_element_field`, matrix × field, `solver.solve`, division of two nodal fields, HEX8 |
+| Reference | None cited: the `.dgibi` file checks that the heat is kept. The temperatures are compared with the exact solution of the same equations (see the notes). |
+| Cast3M 2026 `.dgibi` file | `dgibi/ajout1.dgibi` |
+| Folder | [`14_thermal/ajout1/`](14_thermal/ajout1/) |
+
+**Topic.** A hot block receives a layer of the same matter, cold. Their common nodes had two
+temperatures and must take a single one.
+
+**Goal.** Compute the temperature just after the addition by two methods, check that both keep
+the quantity of heat, and compare the temperatures they give near the interface.
+
+**Model description.**
+
+Block of 10 × 6 × 3 mm (10 × 6 × 3 HEX8), layer of 3 × 6 × 3 mm (5 × 6 × 3 HEX8) on
+its face x = 10 mm: the elements are 1 mm long in the block, 0.6 mm in the layer.
+
+| Data | Value |
+|---|---|
+| ρ | 7600 kg/m³ |
+| c | 250 J/kg/K at 0 °C, 500 J/kg/K at 1000 °C, linear in between |
+| temperature of the block | 1000 °C, so c = 500 J/kg/K |
+| temperature of the layer | 20 °C, so c = 255 J/kg/K |
+
+- C₁ and C₂ are the capacity matrices of the two parts, each at its own temperature
+  before the addition. The body has C₀ = C₁ + C₂ and the heat Q₀ = C₁·T₁ + C₂·T₂.
+- Method 1 solves C₀·T = Q₀.
+- Method 2 divides Q₀, node by node, by C₀·1, the heat brought by a temperature of
+  1 °C everywhere.
+- No exchange with the outside and no conduction: only the instant of the addition is
+  computed.
+
+**Notes.** The heat brought is Σ ρ·c·T·V = 7600 × (500 × 1000 × 180 + 255 × 20 × 54) × 1e-9 =
+686.09304 J.
+
+Method 2 gives a node the mean of the temperatures of the elements around it, weighted
+by their capacities. Only the interface has two of them:
+T = (500 × 1 × 1000 + 255 × 0.6 × 20) / (500 × 1 + 255 × 0.6) = 770.38285 °C. The
+other nodes keep 1000 °C or 20 °C.
+
+Method 1 also depends on x alone. Inside a part at T_p, its equations read
+T(i−1) + 4 T(i) + T(i+1) = 6 T_p: the gap to T_p changes sign from one node to the
+next, and is divided by about 3.7. With θ = arcosh 2, t₁ = tanh 10θ and t₂ = tanh 5θ
+(10 and 5 elements), the interface is at
+T = (500 × t₁ × 1000 + 153 × t₂ × 20) / (500 × t₁ + 153 × t₂) = 770.38352 °C, and its
+neighbour on each side at T_p − (T − T_p)(2 − √3 t): 1061.53 °C in the block,
+−181.07 °C in the layer. The heat is kept, but these two temperatures lie outside the
+20 to 1000 °C of the two parts; those of method 2 do not. The solution of the 16
+equations along x in exact fractions gives the same values.
+
+The capacities are not read again at the temperature found: the heat kept is the one
+counted with c before the addition.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| relative gap of the heat, method 1 | 0 | — | 0 (Δ = 0) | 5.9952e-15 | Δ = 6e-15 |
+| relative gap of the heat, method 2 | 0 | — | 1.32561e-15 (Δ = 1.3e-15) | 5.55112e-15 | Δ = 5.6e-15 |
+| heat brought by the two parts (J) | 686.093 | — | 686.093 (-2.32e-13 %) | 686.093 | -7.79e-13 % |
+| T of the interface, method 1 (°C) | 770.384 | — | 770.384 (-1.18e-13 %) | 770.384 | +2.95e-14 % |
+| T of the interface, method 2 (°C) | 770.383 | — | 770.383 (+1.48e-14 %) | 770.383 | -1.48e-14 % |
+| lowest T, method 1 (°C) | -181.07 | — | -181.07 (-2.67e-13 %) | -181.07 | -3.45e-13 % |
+| highest T, method 1 (°C) | 1061.53 | — | 1061.53 (+4.28e-14 %) | 1061.53 | +2.36e-13 % |
+| lowest T, method 2 (°C) | 20 | — | 20 (-5.33e-14 %) | 20 | -5.33e-14 % |
+| highest T, method 2 (°C) | 1000 | — | 1000 (+0 %) | 1000 | +4.55e-14 % |
+
+Acceptance: criterion of the `.dgibi` file, relative gap between the heat of the body and the heat
+brought ≤ 1e-10. The file tests the sum of the two signed gaps; here each one is
+tested, in absolute value. The file sets no criterion for the other quantities: they
+have the same 1e-10, relative, because their references are exact.
+
+pyrucast: the 9 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](14_thermal/ajout1/T.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""ajout1 — temperature just after matter has been added to a body, HEX8.
+
+Problem: a block at 1000 °C receives a layer of the same matter at 20 °C. The two
+parts share the nodes of their interface, which must take one temperature, such that
+the body holds the heat its two parts brought. The heat capacity varies with the
+temperature: each part has its own, read at its temperature before the addition.
+
+With C1 and C2 the capacity matrices of the two parts, C0 = C1 + C2 and
+Q0 = C1·T1 + C2·T2 the heat brought to the nodes, the temperature is computed twice:
+
+1. by solving C0·T = Q0;
+2. by dividing Q0, node by node, by C0·1, the heat a temperature of 1 °C brings.
+
+Compared: the gap between the heat of the body and the heat brought (the `.dgibi`
+file's test); the heat brought, whose exact value is Σ ρ·c(T)·T·volume; the
+temperature of the interface, the lowest and the highest one, whose exact values are
+derived in `case.toml`.
+
+Mesh: the `.dgibi` file's — 6 × 3 HEX8 across the section, 10 along the block and 5,
+shorter, along the layer.
+
+Running::
+
+    python validation/14_thermal/ajout1/run.py
+"""
+
+import os
+
+import pyrucast as pc
+
+LENGTH_1, LENGTH_2 = 10e-3, 3e-3  # m, the block and the layer, along x
+WIDTH, HEIGHT = 6e-3, 3e-3  # m
+N_1, N_2 = 10, 5  # cells along x
+N_WIDTH, N_HEIGHT = 6, 3
+K, RHO = 20.0, 7600.0  # W/m/K, kg/m³
+CAPACITY = [(0.0, 250.0), (1000.0, 500.0)]  # (°C, J/kg/K)
+T_1, T_2 = 1000.0, 20.0  # °C, before the addition
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+    corner = coords.add_node([LENGTH_1, 0.0, 0.0])
+    side = pc.mesh.line(corner, coords.add_node([LENGTH_1, WIDTH, 0.0]), N_WIDTH)
+    interface = pc.mesh.extrude(side, [0.0, 0.0, HEIGHT], N_HEIGHT)
+    block = pc.mesh.extrude(interface, [-LENGTH_1, 0.0, 0.0], N_1)
+    layer = pc.mesh.extrude(interface, [LENGTH_2, 0.0, 0.0], N_2)
+    # Every node once: the fields of the two parts are added there.
+    nodes = pc.mesh.consolidate(pc.mesh.to_poi1(block | layer))
+
+    law = pc.Evolution(CAPACITY, abscissa_type="T", ordinate_type="cp")
+
+    def capacity_and_heat(part, t_start):
+        """The capacity matrix of ``part`` at ``t_start``, and the heat it brings."""
+        fes = pc.FiniteElementSpace(part)
+        conduction = pc.model.heat_conduction(fes)
+        temperature = pc.NodeField(part, ["T"]) + t_start
+        constants = pc.element_field.material_field(
+            conduction, [("k", K), ("rho", RHO)]
+        )
+        cp = law.interpolate_element_field(
+            pc.element_field.interp_to_gauss(temperature, fes)
+        )
+        materials = pc.element_field.consolidate(constants | cp)
+        capacity = pc.matrix.mass(conduction, materials)
+        return capacity, pc.node_field.restrict(capacity * temperature, nodes)
+
+    capacity_1, heat_1 = capacity_and_heat(block, T_1)
+    capacity_2, heat_2 = capacity_and_heat(layer, T_2)
+    capacity = capacity_1 + capacity_2
+    heat = heat_1 + heat_2
+
+    # First method: solve C0·T = Q0.
+    solved = pc.solver.solve(capacity, heat)
+
+    # Second method: divide Q0 by the heat of a temperature of 1 °C.
+    unit = pc.NodeField(nodes, ["T"]) + 1.0
+    unit_heat = pc.node_field.restrict(capacity * unit, nodes)
+    divided = (heat / unit_heat).rename_component("q", "T")
+
+    brought = heat.sum("q")
+    values = {"Q0": brought}
+    for i, temperature in ((1, solved), (2, divided)):
+        values[f"heat_gap_{i}"] = (capacity * temperature).sum("q") / brought - 1.0
+        values[f"T_interface_{i}"] = temperature.value(corner, "T")
+        values[f"T_min_{i}"] = temperature.min("T")
+        values[f"T_max_{i}"] = temperature.max("T")
+
+    if out:
+        xs = [LENGTH_1 * i / N_1 for i in range(N_1)]
+        xs += [LENGTH_1 + LENGTH_2 * i / N_2 for i in range(N_2 + 1)]
+        axis = pc.mesh.poi1_from_nodes([nodes.nearest_node([x, 0.0, 0.0]) for x in xs])
+        curves = solved.along(axis) | divided.along(axis)
+        curves.plot(
+            x_label="x (m)",
+            y_label="T (°C)",
+            title="ajout1 — T along x, solved (zone 0) and divided (zone 1)",
+            save=os.path.join(out, "T.svg"),
+        )
+    return values
 
 
 if __name__ == "__main__":
