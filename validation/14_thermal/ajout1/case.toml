@@ -1,0 +1,133 @@
+name = "ajout1"
+calculation_type = "THERMAL, ADDITION OF MATTER, 3D"
+castem_element = "CUB8"
+source = "None cited: the `.dgibi` file checks that the heat is kept. The temperatures are compared with the exact solution of the same equations (see the notes)."
+dgibi = "ajout1.dgibi"
+pyrucast = """`matrix.mass` (heat capacity) with c(T) from an `Evolution` read by \
+`interpolate_element_field`, matrix × field, `solver.solve`, division of two nodal \
+fields, HEX8"""
+tolerance = 1e-10
+tolerance_note = """
+criterion of the `.dgibi` file, relative gap between the heat of the body and the heat
+brought ≤ 1e-10. The file tests the sum of the two signed gaps; here each one is
+tested, in absolute value. The file sets no criterion for the other quantities: they
+have the same 1e-10, relative, because their references are exact.
+"""
+
+topic = """
+A hot block receives a layer of the same matter, cold. Their common nodes had two
+temperatures and must take a single one.
+"""
+
+goal = """
+Compute the temperature just after the addition by two methods, check that both keep
+the quantity of heat, and compare the temperatures they give near the interface.
+"""
+
+model = """
+Block of 10 × 6 × 3 mm (10 × 6 × 3 HEX8), layer of 3 × 6 × 3 mm (5 × 6 × 3 HEX8) on
+its face x = 10 mm: the elements are 1 mm long in the block, 0.6 mm in the layer.
+
+| Data | Value |
+|---|---|
+| ρ | 7600 kg/m³ |
+| c | 250 J/kg/K at 0 °C, 500 J/kg/K at 1000 °C, linear in between |
+| temperature of the block | 1000 °C, so c = 500 J/kg/K |
+| temperature of the layer | 20 °C, so c = 255 J/kg/K |
+
+- C₁ and C₂ are the capacity matrices of the two parts, each at its own temperature
+  before the addition. The body has C₀ = C₁ + C₂ and the heat Q₀ = C₁·T₁ + C₂·T₂.
+- Method 1 solves C₀·T = Q₀.
+- Method 2 divides Q₀, node by node, by C₀·1, the heat brought by a temperature of
+  1 °C everywhere.
+- No exchange with the outside and no conduction: only the instant of the addition is
+  computed.
+"""
+
+notes = """
+The heat brought is Σ ρ·c·T·V = 7600 × (500 × 1000 × 180 + 255 × 20 × 54) × 1e-9 =
+686.09304 J.
+
+Method 2 gives a node the mean of the temperatures of the elements around it, weighted
+by their capacities. Only the interface has two of them:
+T = (500 × 1 × 1000 + 255 × 0.6 × 20) / (500 × 1 + 255 × 0.6) = 770.38285 °C. The
+other nodes keep 1000 °C or 20 °C.
+
+Method 1 also depends on x alone. Inside a part at T_p, its equations read
+T(i−1) + 4 T(i) + T(i+1) = 6 T_p: the gap to T_p changes sign from one node to the
+next, and is divided by about 3.7. With θ = arcosh 2, t₁ = tanh 10θ and t₂ = tanh 5θ
+(10 and 5 elements), the interface is at
+T = (500 × t₁ × 1000 + 153 × t₂ × 20) / (500 × t₁ + 153 × t₂) = 770.38352 °C, and its
+neighbour on each side at T_p − (T − T_p)(2 − √3 t): 1061.53 °C in the block,
+−181.07 °C in the layer. The heat is kept, but these two temperatures lie outside the
+20 to 1000 °C of the two parts; those of method 2 do not. The solution of the 16
+equations along x in exact fractions gives the same values.
+
+The capacities are not read again at the temperature found: the heat kept is the one
+counted with c before the addition.
+"""
+
+[[quantity]]
+key = "heat_gap_1"
+label = "relative gap of the heat, method 1"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-10
+castem_probe = "err0"
+
+[[quantity]]
+key = "heat_gap_2"
+label = "relative gap of the heat, method 2"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-10
+castem_probe = "errx0"
+
+[[quantity]]
+key = "Q0"
+label = "heat brought by the two parts"
+unit = "J"
+reference = 686.09304
+castem_probe = "MAXI (RESU q0) ABS"
+
+[[quantity]]
+key = "T_interface_1"
+label = "T of the interface, method 1"
+unit = "°C"
+reference = 770.3835192250078
+castem_probe = "EXTR cht0 T (v0 POIN PROC (lo1 0. 0.))"
+
+[[quantity]]
+key = "T_interface_2"
+label = "T of the interface, method 2"
+unit = "°C"
+reference = 770.3828483920367
+castem_probe = "EXTR chtx0 T (v0 POIN PROC (lo1 0. 0.))"
+
+[[quantity]]
+key = "T_min_1"
+label = "lowest T, method 1"
+unit = "°C"
+reference = -181.06961702990543
+castem_probe = "MINI cht0"
+
+[[quantity]]
+key = "T_max_1"
+label = "highest T, method 1"
+unit = "°C"
+reference = 1061.5255505954306
+castem_probe = "MAXI cht0"
+
+[[quantity]]
+key = "T_min_2"
+label = "lowest T, method 2"
+unit = "°C"
+reference = 20.0
+castem_probe = "MINI chtx0"
+
+[[quantity]]
+key = "T_max_2"
+label = "highest T, method 2"
+unit = "°C"
+reference = 1000.0
+castem_probe = "MAXI chtx0"
