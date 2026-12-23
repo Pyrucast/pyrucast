@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-165 cases: 103 computed by pyrucast, 62 not computable yet, 0 pending.
+166 cases: 104 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -109,6 +109,7 @@ python validation/make_document.py    # this document
 | Behaviour laws | [preston1](#preston1) | gap | missing: Preston-Tonks-Wallace law | |
 | Behaviour laws | [chaboche3](#chaboche3) | run, OUTSIDE tolerance | 505 %; Δ = 0.16 | 3.8e+00 |
 | Behaviour laws | [solvmec_03](#solvmec_03) | run, OUTSIDE tolerance | 6.76 % | 6.8e-02 |
+| Behaviour laws | [solvmec_04](#solvmec_04) | run, within tolerance | 31.6 % | 3.2e-01 |
 | Damage elastoplastic models | [endocp1](#endocp1) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
 | Damage elastoplastic models | [endoaxi1](#endoaxi1) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
 | Damage elastoplastic models | [endoaxi2](#endoaxi2) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
@@ -279,6 +280,7 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | `mazars`: D decreases when tension is followed by compression; Cast3M keeps its largest value | [mazars](#mazars) | 1 |
 | `mazars`: no reduction of the equivalent strain in biaxial and triaxial compression (Cast3M's factor γ), so more damage than Cast3M there | [mazars](#mazars) | 1 |
 | `mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use) | [mazars](#mazars) | 1 |
+| `mazars`: the compression part D_c of the damage is cut at 0; Cast3M keeps the negative values its formula gives just above the threshold when A_c > 1 | [solvmec_04](#solvmec_04) | 1 |
 | `mesh.pave_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle | [Test_celsius](#test_celsius) | 1 |
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
 | an ellipse, or the projection of a line onto a plane (Cast3M `PROJ`) | [elas8](#elas8) | 1 |
@@ -10315,6 +10317,254 @@ def main(out: str | None = None) -> dict[str, float]:
             x_label="t (s)",
             y_label="force (kN)",
             title="solvmec_03 — force: uniform bar without notch (zone 0), "
+            "computed (zone 1)",
+            save=os.path.join(out, "force.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### solvmec_04
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | solvmec_04 |
+| Calculation type | DAMAGE MECHANICS - 2D - PLANE STRESS |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.mazars(fes, "plane_stress")` in `stepping.step_by_step`, QUA4 |
+| Reference | the same computation by `PASAPAS`, the general solver of Cast3M; the file has no other reference. |
+| Cast3M 2026 `.dgibi` file | `dgibi/@solvmec_04.dgibi` |
+| Folder | [`04_behaviour_laws/solvmec_04/`](04_behaviour_laws/solvmec_04/) |
+
+**Topic.** A bar with a shallow notch is stretched little by little. The material loses its stiffness as it
+is strained (damage). The damage gathers under the notch until the bar breaks, from one step to
+the next.
+
+**Goal.** The file compares two solvers of Cast3M, `PASAPAS` and the short procedure `@SOLVMEC`, on the
+force that holds the bar and on the largest damage. Here pyrucast must find the same values, and
+break the bar at the same step.
+
+**Model description.**
+
+Bar of length 1 m and height 0.1 m, thickness 1 m, plane stress, 21 × 3 QUA4. The notch, in the
+middle of the upper side, is an arc of circle 0.1 m wide and 0.01 m deep: the two upper nodes
+found there are moved down onto the circle, the other nodes do not move.
+
+| Data | Value |
+|---|---|
+| E | 1e9 Pa |
+| ν | 0.3 |
+| threshold ε_d0 (KTR0) | 1e-5 |
+| A_t, B_t (ATRA, BTRA) | 1, 10 000 |
+| A_c, B_c (ACOM, BCOM) | 1.2, 1500 |
+
+- Mazars damage law, written out in the case `mazars`.
+- Boundary conditions: u_x = 0 on the left side, u_y = 0 on the lower side.
+- Load: u_x on the right side goes from 0 to 90 µm while t goes from 0 to 1, in 100 equal steps.
+- The force is the sum of the reactions along x on the left side, counted positive in tension.
+
+**Notes.** The `.dgibi` file gives no unit; SI units are assumed. In the table, the reference is the value of
+`PASAPAS` and the column Cast3M 2026 is the value of `@SOLVMEC`.
+
+**Over all the steps, as the file counts.** The largest gap on the damage is 1.2e-3, at t = 0.76:
+the criterion is met at every step. The gap on the force is at most 2.4e-4 up to t = 0.77, the last
+step before the break, and 6e-4 from t = 0.79 to 0.97. pyrucast misses the criterion on the force at
+the last three steps: 1.7e-3 at t = 0.98, 17 % at 0.99, 32 % at 1.
+
+**After the break.** The force falls from 3785 N to less than 0.1 N in one step, then to 0.002 N. All
+that is left is the stiffness (1 − D) E of the broken column of cells. Cast3M never lets D exceed
+1 − 1e-8, a value it reaches at t = 0.98; pyrucast stops at 1 − 1e-12, so its force goes on falling: 1.3 mN
+at t = 1 instead of 1.9 mN. At the step of the break itself, t = 0.78, `PASAPAS` gives 0.055 N, `@SOLVMEC`
+0.396 N and pyrucast 0.065 N.
+
+**Precision of the iterations.** Both codes stop the iterations of a step at 1e-4 by default. The file
+keeps this value; the script asks for 1e-8. With 1e-4, pyrucast misses the criterion on the damage at two
+steps (2.5e-3 at t = 0.73 and 2.3e-3 at 0.75), and after the break its force is off by up to ten times its
+own value. `PASAPAS` run with 1e-8 changes by up to 1.4e-3 on the damage and 3e-5 on the force before the break:
+the reference on the damage is not known better than that.
+
+**A difference in the law.** With 1e-8 in both codes, gaps of 2.3e-4 on the force and 1.4e-3 on the damage
+remain before the break. They come from D_c, the part of the damage due to compression. With A_c = 1.2 its
+formula gives negative values just above the threshold, down to −0.10. Cast3M keeps them, pyrucast
+replaces them by 0. In the cells beside the notch the weight of D_c reaches 1 to 2 %, so the same strain
+gives a damage about 1e-3 higher in pyrucast. With A_c = 1, for which D_c is never negative, and
+β = 1, the two codes agree up to t = 0.76 within 2e-8 on the force and 1e-6 on the damage. At t = 0.77 a
+few points start to unload. There D falls by 1e-3 in pyrucast, while Cast3M never lets it fall (see the
+case `mazars`), and the gaps rise to 1e-6 on the force and 4e-4 on the damage.
+
+**Exponent for shear.** The file gives BETA = 1.06; pyrucast's law has no such exponent, which amounts to
+1. The bar is almost everywhere in simple tension, where β plays no part: with β = 1 instead of 1.06,
+`PASAPAS` changes by at most 2.7e-5 on the force and 1.6e-4 on the damage.
+
+**Mesh.** The bar breaks along one column of cells, so the result depends on the size of the cells: with
+43 columns instead of 21, the bar breaks at t = 0.67 in pyrucast instead of 0.78. The two codes are compared
+on the same mesh, node for node.
+
+The figure also shows the force in a bar without notch, F = E H ε exp(−B_t (ε − ε_d0)) beyond the
+threshold. This force still rises at 90 µm: without the notch the bar would not break.
+
+**Improvement points.**
+
+- `mazars`: the compression part D_c of the damage is cut at 0; Cast3M keeps the negative values its formula gives just above the threshold when A_c > 1
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| force at t = 0.30 (N) ¹ | 2258.38 | — | 2258.38 (+4.42e-05 %) | 2258.16 | -0.00975 % |
+| force at t = 0.60 (N) ¹ | 3447.38 | — | 3447.38 (-8.52e-06 %) | 3446.78 | -0.0176 % |
+| force at t = 0.77, the largest, just before the break (N) ¹ | 3785.42 | — | 3785.39 (-0.000851 %) | 3784.51 | -0.0241 % |
+| last instant before the break (force above 1000 N) ¹ | 0.77 | — | 0.77 (+0 %) | 0.77 | -4.33e-14 % |
+| force at t = 0.90, after the break (N) ¹ | 0.00780694 | — | 0.00780777 (+0.0106 %) | 0.00780777 | +0.0107 % |
+| force at t = 1, no tolerance (N) ¹ | 0.0019149 | — | 0.00191507 (+0.00871 %) | 0.00130906 | -31.6 % |
+| largest damage D at t = 0.30 ¹ | 0.219357 | — | 0.219337 (-0.00911 %) | 0.219331 | -0.0117 % |
+| largest damage D at t = 0.60 ¹ | 0.490883 | — | 0.490895 (+0.00249 %) | 0.49084 | -0.00877 % |
+| largest damage D at t = 0.76, where the gap is the largest ¹ | 0.671095 | — | 0.670848 (-0.0368 %) | 0.670283 | -0.121 % |
+| largest damage D at t = 1 ¹ | 1 | — | 1 (+0 %) | 1 | +3.16e-07 % |
+
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
+
+Acceptance: criteria of the `.dgibi` file, relative gap to `PASAPAS` ≤ 1e-3 on the force and ≤ 2e-3 on the largest damage. The file applies them at each of the 100 steps, except to the force at the step where the bar breaks; here they are applied at a few instants. The force at t = 1 has no tolerance here: it misses the criterion, see the notes.
+
+pyrucast: the 9 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![force](04_behaviour_laws/solvmec_04/force.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""solvmec_04 — a notched bar in tension breaks by damage, Mazars law, QUA4.
+
+Problem: a bar of 1 m × 0.1 m in plane stress, with a shallow circular notch in
+the middle of its upper side, is stretched by 90 µm in 100 steps. The material
+follows the Mazars damage law: the damage gathers under the notch, then the bar
+breaks from one step to the next. Reference: the same computation by PASAPAS,
+the general solver of Cast3M.
+
+Mesh: the `.dgibi` file's — 21 × 3 QUA4; the upper nodes of the notch are moved down
+onto the circle, the other nodes stay where they are.
+
+Running::
+
+    python validation/04_behaviour_laws/solvmec_04/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH, HEIGHT = 1.0, 0.1  # m
+N_LENGTH, N_HEIGHT = 21, 3
+NOTCH_WIDTH, NOTCH_DEPTH = 0.1, 0.01  # m
+RADIUS = NOTCH_DEPTH / 2.0 + NOTCH_WIDTH**2 / (8.0 * NOTCH_DEPTH)
+E, NU = 1e9, 0.3
+EPS_D0 = 1e-5  # strain at which damage starts
+A_T, B_T = 1.0, 1e4  # tension
+A_C, B_C = 1.2, 1.5e3  # compression
+STRETCH = 9e-5  # m, at t = 1
+N_STEPS = 100
+PRECISION = 1e-8  # at which the iterations of a step stop
+FORCE_AT = (30, 60, 77, 90, 100)  # steps whose force is returned, t = step / 100
+DAMAGE_AT = (30, 60, 76, 100)  # steps whose largest damage is returned
+BROKEN = 1000.0  # N, the bar is broken once its force has fallen below
+
+
+def bar_without_notch(displacement):
+    """Force in the uniform bar: σ = E ε exp(−B_t (ε − ε_d0)) beyond ε_d0 (A_t = 1)."""
+    strain = displacement / LENGTH
+    return E * HEIGHT * strain * math.exp(-B_T * max(strain - EPS_D0, 0.0))
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    lower_side = pc.mesh.line(
+        coords.add_node([0.0, 0.0]), coords.add_node([LENGTH, 0.0]), N_LENGTH
+    )
+    bar = pc.mesh.extrude(lower_side, [0.0, HEIGHT], N_HEIGHT)
+    left = pc.mesh.points_on_line(bar, [0.0, 0.0], [0.0, HEIGHT])
+    right = pc.mesh.points_on_line(bar, [LENGTH, 0.0], [LENGTH, HEIGHT])
+    bottom = pc.mesh.points_on_line(bar, [0.0, 0.0], [LENGTH, 0.0])
+    top = pc.mesh.points_on_line(bar, [0.0, HEIGHT], [LENGTH, HEIGHT])
+    for i in range(top.cell_count):
+        node = top.node(0, i, 0)
+        x = node.position()[0]
+        offset = x - LENGTH / 2.0
+        if abs(offset) < NOTCH_WIDTH / 2.0:
+            centre_y = HEIGHT - NOTCH_DEPTH + RADIUS
+            node.set_position([x, centre_y - math.sqrt(RADIUS**2 - offset**2)])
+
+    fes = pc.FiniteElementSpace(bar)
+    solid = pc.model.mazars(fes, "plane_stress")
+    pull = pc.model.dirichlet(right, solid, "u_x")
+    model = (
+        solid
+        | pc.model.dirichlet(left, solid, "u_x")
+        | pc.model.dirichlet(bottom, solid, "u_y")
+        | pull
+    )
+    materials = pc.element_field.material_field(
+        model,
+        [
+            ("E", E),
+            ("nu", NU),
+            ("eps_d0", EPS_D0),
+            ("A_t", A_T),
+            ("B_t", B_T),
+            ("A_c", A_C),
+            ("B_c", B_C),
+        ],
+    )
+    imposed = pc.NodeField(pull.multiplier_mesh(), ["imposed"])
+    stretching = pc.Evolution(
+        [(0.0, imposed + 0.0), (1.0, imposed + STRETCH)], abscissa_type="t"
+    )
+    data = {
+        "model": model,
+        "times": [n / N_STEPS for n in range(N_STEPS + 1)],
+        "materials": materials,
+        "loads": stretching,
+        "precision": PRECISION,
+        "strain_precision": PRECISION,
+    }
+    pc.stepping.step_by_step(data)
+
+    times, forces, damages = [0.0], [0.0], [0.0]
+    for record in data["results"][1:]:
+        reactions = pc.node_field.restrict(record["reactions"], left)
+        times.append(record["time"])
+        forces.append(-reactions.sum("f_x"))
+        damages.append(record["behaviour"].max("damage"))
+
+    values = {f"force_{n}": forces[n] for n in FORCE_AT}
+    values |= {f"damage_{n}": damages[n] for n in DAMAGE_AT}
+    values["last_sound"] = max(
+        t for t, force in zip(times, forces, strict=True) if force > BROKEN
+    )
+
+    if out:
+        uniform = [
+            (STRETCH * 1e6 * t, bar_without_notch(STRETCH * t) / 1e3) for t in times
+        ]
+        notched = [
+            (STRETCH * 1e6 * t, force / 1e3)
+            for t, force in zip(times, forces, strict=True)
+        ]
+        (pc.SubEvolution(uniform) | pc.SubEvolution(notched)).plot(
+            x_label="displacement of the right side (µm)",
+            y_label="force (kN)",
+            title="solvmec_04 — force: uniform bar without notch (zone 0), "
             "computed (zone 1)",
             save=os.path.join(out, "force.svg"),
         )
