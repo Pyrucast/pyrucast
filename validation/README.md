@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-162 cases: 100 computed by pyrucast, 62 not computable yet, 0 pending.
+163 cases: 101 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -108,6 +108,7 @@ python validation/make_document.py    # this document
 | Behaviour laws | [zeril1](#zeril1) | gap | missing: Zerilli-Armstrong law | |
 | Behaviour laws | [preston1](#preston1) | gap | missing: Preston-Tonks-Wallace law | |
 | Behaviour laws | [chaboche3](#chaboche3) | run, OUTSIDE tolerance | 505 %; Δ = 0.16 | 3.8e+00 |
+| Behaviour laws | [solvmec_03](#solvmec_03) | run, OUTSIDE tolerance | 6.76 % | 6.8e-02 |
 | Damage elastoplastic models | [endocp1](#endocp1) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
 | Damage elastoplastic models | [endoaxi1](#endoaxi1) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
 | Damage elastoplastic models | [endoaxi2](#endoaxi2) | gap | missing: elastoplastic damage law (ENDOMMAGEABLE) | |
@@ -253,11 +254,11 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | Point | Cases | Count |
 |---|---|---|
 | graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density) | [elas3](#elas3), [ther-perm](#ther-perm), [rayo-2D-4](#rayo-2d-4), [rayo-axi-3](#rayo-axi-3) | 4 |
+| local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents) | [chaboche2](#chaboche2), [chaboche3](#chaboche3), [solvmec_03](#solvmec_03) | 3 |
 | B-bar (selective integration) against the volumetric locking of QUA4/QUA8 in incompressible plastic flow | [plas7](#plas7), [chaboche2](#chaboche2) | 2 |
 | Drucker-Prager with two surfaces: pyrucast's interpolation driven by H·p departs from Cast3M when K_L < K, or when K_L = K with H ≠ 0 | [plas5](#plas5), [plas9](#plas9) | 2 |
 | QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26) | [nafems-le3](#nafems-le3), [nafems-le3-ortho](#nafems-le3-ortho) | 2 |
 | `dirichlet`: a node blocked twice for the same unknown (two supports meeting) makes the matrix singular, and the LU error does not name the cause | [elas2](#elas2), [elas3](#elas3) | 2 |
-| local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents) | [chaboche2](#chaboche2), [chaboche3](#chaboche3) | 2 |
 | Contact in its weak form (`'FAIB'`) or mortar form (`'MORT'`): with a relation at each node, the pressure is up to 20 % too high when the nodes of the two sides do not face each other | [Hertz-cylindre-plan-2D](#hertz-cylindre-plan-2d) | 1 |
 | DKT shell: u_z(P3) 3.2e-4 away from Cast3M's DKT on the same mesh (issue #26) | [elas2](#elas2) | 1 |
 | Isotropic hardening given by a curve σ_y(p) of several segments: `plasticity_isotropic` only has the linear one, enough here because the file's curve has two points | [gdep5](#gdep5) | 1 |
@@ -2390,7 +2391,7 @@ Half of the beam, 50 elements from mid-span to the support.
 | deflection for t/L = 1 ¹ | 0.9625 | — | 0.96245 (-0.00519 %) | 0.962475 | -0.0026 % |
 | deflection for t/L = 10 ¹ | 65.3125 | — | 65.3125 (-7.66e-05 %) | 65.3125 | -3.83e-05 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 5e-4.
 
@@ -2510,7 +2511,7 @@ Length 10 m along x, 5 elements.
 |---|---|---|---|---|---|
 | u_y at the free end (m) ¹ | 0.04 | — | 0.04 (-1.8e-11 %) | 0.04 | +6.61e-12 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, relative gap ≤ 5e-4.
 
@@ -3612,7 +3613,7 @@ to the exact energy over the twelve orientations, the two fields and the three r
 | strain energy, field 2, axis at 84° (J) ¹ | 10.4544 | — | 10.4544 (+0 %) | 10.4544 | -1.36e-13 % |
 | largest relative gap | 0 | — | — | 1.44329e-15 | Δ = 1.4e-15 |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, gap ≤ 1e-10 J on energies of 10 to 490 J: a relative gap ≤ 1e-12 is used.
 
@@ -3782,7 +3783,7 @@ to the exact energy over the twelve orientations, the two fields and the three r
 | strain energy, field 2, axis at 84° (J) ¹ | 10.4544 | — | 10.4544 (+0 %) | 10.4544 | -1.7e-14 % |
 | largest relative gap | 0 | — | — | 4.44089e-15 | Δ = 4.4e-15 |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, gap ≤ 1e-10 J on energies of 10 to 490 J: a relative gap ≤ 1e-12 is used.
 
@@ -7822,7 +7823,7 @@ points, all with the same material.
 |---|---|---|---|---|---|
 | moment M_x at the last rotation ¹ | 3.85931e+09 | — | 3.85066e+09 (-0.224 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, |M − M_theory| / M_theory ≤ 0.5 %.
 
@@ -7865,7 +7866,7 @@ by 1, 0.8, 0.6, 0.4, 0.2 with the temperature; ν = 0.3.
 |---|---|---|---|---|---|
 | area under the σ(ε) curve ¹ | 32.9336 | — | 32.7558 (-0.54 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, relative gap of the areas under the two curves ≤ 5.5e-3.
 
@@ -8341,7 +8342,7 @@ stress is F/S₀ (1 + e). This curve is not checked, and it is left out here.
 | elastic + plastic axial strain at t = 0.2, against ln 1.2 ¹ | 0.182322 | — | 0.183322 (+0.549 %) | 0.182317 | -0.00266 % |
 | axial force at t = 0.2, against the conventional curve (MN) ¹ | 618 | — | 621.122 (+0.505 %) | 618.108 | +0.0175 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, both errors below 1 %. The file does not check the stresses, the strain and the force one by one: the same 1 % is used.
 
@@ -9421,7 +9422,7 @@ formulas. pyrucast's `model.creep_norton` is the secondary creep
 | shear creep strain γ_p at t = 20 ¹ | 0.0016523 | — | 0.00165241 (+0.00636 %) | not available |  |
 | shear stress σ_xy at t = 20 (Pa) ¹ | 6.99943e+07 | — | 6.99858e+07 (-0.0121 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, at every computed time the creep strain and the shear stress within 0.25 % of the analytical values.
 
@@ -9490,7 +9491,7 @@ step-by-step driver does not offer.
 | σ_zz at t = 400 s (MPa) ¹ | 146.69 | — | 146.69 (+7.21e-07 %) | 145.287 | -0.957 % |
 | σ_zz at t = 600 s (MPa) ¹ | 239.084 | — | 239.084 (-1.28e-07 %) | 239.05 | -0.0142 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, max |σ_CHABOCHE − σ_ONERA| / max |σ_ONERA| ≤ 1e-4 over the computed times; applied here to each value read.
 
@@ -9663,7 +9664,7 @@ Axisymmetric hollow cylinder, QUA8 elements.
 |---|---|---|---|---|---|
 | displacement at the last time (m) ¹ | 2.21794e-05 | — | 2.22274e-05 (+0.217 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, every displacement of the history within 0.3 % of the reference computation.
 
@@ -9706,7 +9707,7 @@ CUB8 block.
 |---|---|---|---|---|---|
 | axial reaction of the upper face ¹ | 2.99625 | — | 2.99632 (+0.00233 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, relative gap of the reaction ≤ 0.03 %.
 
@@ -9751,7 +9752,7 @@ CUB8 bar.
 | axial stress at the last time (Pa) ¹ | 1.3727e+08 | — | 1.37427e+08 (+0.114 %) | not available |  |
 | plastic strain at the last time ¹ | 0.00934641 | — | 0.00934559 (-0.00877 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, plastic strain and stress within 1 % of the `.dgibi` file's integration at every time.
 
@@ -10083,6 +10084,247 @@ if __name__ == "__main__":
 
 </details>
 
+### solvmec_03
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | solvmec_03 |
+| Calculation type | ISOTROPIC CREEP MECHANICS - 2D - PLANE STRESS |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.creep_norton(fes, "plane_stress")` in `stepping.step_by_step`, QUA4 |
+| Reference | the same computation by `PASAPAS`, the general solver of Cast3M; the file has no other reference. |
+| Cast3M 2026 `.dgibi` file | `dgibi/@solvmec_03.dgibi` |
+| Folder | [`04_behaviour_laws/solvmec_03/`](04_behaviour_laws/solvmec_03/) |
+
+**Topic.** A bar with a shallow notch is stretched in 100 s, then held at this length up to 1000 s. The
+material creeps: the stress falls although the bar does not move any more (relaxation).
+
+**Goal.** The file compares two solvers of Cast3M, `PASAPAS` and the short procedure `@SOLVMEC`, on the
+force that holds the bar and on the largest creep strain. Here pyrucast must find the same values.
+
+**Model description.**
+
+Bar of length 1 m and height 0.1 m, thickness 1 m, plane stress, 51 × 3 QUA4. The notch, in the
+middle of the upper side, is an arc of circle 0.1 m wide and 0.01 m deep: the six upper nodes
+found there are moved down onto the circle, the other nodes do not move.
+
+| Data | Value |
+|---|---|
+| E | 1e9 Pa |
+| ν | 0.3 |
+| A (AF1) | 3e-13, with σ in Pa and t in s |
+| n (AF2) | 1.2 |
+| exponent of the time (AF3) | 1 |
+
+- Creep law: ε_eq = A σ_eq^n t at constant stress, that is ṗ = A σ_eq^n. pyrucast writes it
+  ṗ = (σ_eq / K)^n, with K = A^(−1/n) = 2.727e10 Pa.
+- Boundary conditions: u_x = 0 on the left side, u_y = 0 on the lower side.
+- Load: u_x on the right side goes from 0 to 5 mm in 100 s, then stays at 5 mm up to 1000 s.
+- 100 steps of 10 s.
+- The force is the sum of the reactions along x on the left side, counted positive in tension.
+
+**Notes.** The `.dgibi` file gives no unit; SI units are assumed. In the table, the reference is the value of
+`PASAPAS` and the column Cast3M 2026 is the value of `@SOLVMEC`.
+
+pyrucast misses the criterion with the steps of the file: 2.2 % too low on the force at 100 s,
+5.5 % too high at 1000 s. Counted as in the file, over all the steps, the largest gaps are 5.5 % on
+the force and 112 % on the creep strain, the latter at the first step, when this strain is
+0.2 % of its final value.
+
+**One implicit step per time step.** pyrucast computes the creep of a whole step with the stress at
+the end of the step. While the stress rises this gives too much creep, while it falls too little.
+Cast3M divides each step at the Gauss points, with a Runge-Kutta scheme that controls its own
+error. The gap of pyrucast is proportional to the step:
+
+| Gap to `PASAPAS` | steps of 10 s | 2 s | 1 s | 0.5 s |
+|---|---|---|---|---|
+| force at 100 s | −2.17 % | −0.44 % | −0.22 % | −0.11 % |
+| force at 1000 s | +5.54 % | +1.11 % | +0.55 % | +0.27 % |
+| largest creep strain at 100 s | +6.76 % | +1.38 % | +0.69 % | +0.34 % |
+| largest creep strain at 1000 s | −0.100 % | −0.020 % | −0.010 % | −0.005 % |
+
+Extended to a step of zero from the last two columns, these forces are within 3e-5 of
+`PASAPAS` and these creep strains within 5e-5: the law, the mesh and the elements are the same in
+the two codes.
+
+The criterion on the creep strain, 1e-5, is finer than the accuracy of `PASAPAS` itself: with
+steps of 2 s instead of 10, its creep strain at 100 s changes by 5e-5. The two solvers of Cast3M
+meet it because they compute the creep of a step in the same way. pyrucast would miss it at 100 s
+even with an exact computation in time, but would meet the one on the force.
+
+**Check on the bar without notch.** The stress is then uniform, and follows σ' = E (ε' − A σ^n).
+Once the bar is held, σ^(1−n) = σ₁^(1−n) + (n − 1) E A (t − 100), where σ₁ is the stress at 100 s.
+The force is 379.7 kN at 100 s and 8.918 kN at 1000 s; the notch lowers both by 0.8 to 0.9 %. The same
+equation solved with one implicit step of 10 s at a time is off by −2.17 % and +5.54 %, the very
+gaps of the table.
+
+The file gives SMAX = 0. Cast3M then takes E/1000: this stress only sets the size of the error
+allowed inside a step.
+
+**Improvement points.**
+
+- local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents)
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| force at t = 100 s, end of the stretching (kN) ¹ | 376.498 | — | 376.499 (+0.000255 %) | 368.342 | -2.17 % |
+| force at t = 300 s (kN) ¹ | 124.192 | — | 124.192 (+0.000356 %) | 125.948 | +1.41 % |
+| force at t = 1000 s (kN) ¹ | 8.84416 | — | 8.84461 (+0.00505 %) | 9.33397 | +5.54 % |
+| largest creep strain at t = 100 s ¹ | 0.00171348 | — | 0.00171347 (-0.000242 %) | 0.00182935 | +6.76 % |
+| largest creep strain at t = 300 s ¹ | 0.00529003 | — | 0.00529002 (-0.0002 %) | 0.00526423 | -0.488 % |
+| largest creep strain at t = 1000 s ¹ | 0.00688315 | — | 0.00688314 (-0.000103 %) | 0.00687628 | -0.0998 % |
+
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
+
+Acceptance: criteria of the `.dgibi` file, relative gap to `PASAPAS` ≤ 1e-4 on the force and ≤ 1e-5 on the largest creep strain. The file applies them at each of the 100 steps, here they are applied at three instants.
+
+pyrucast OUTSIDE tolerance: force_100: 368.34197096488805 vs 376.4980775455081, beyond 0.0001
+
+pyrucast OUTSIDE tolerance: force_300: 125.94799540510589 vs 124.1917273637307, beyond 0.0001
+
+pyrucast OUTSIDE tolerance: force_1000: 9.333972337382 vs 8.844158907388541, beyond 0.0001
+
+pyrucast OUTSIDE tolerance: creep_100: 0.0018293537999440643 vs 0.001713476022035065, beyond 1e-05
+
+pyrucast OUTSIDE tolerance: creep_300: 0.0052642282209160035 vs 0.005290025851609662, beyond 1e-05
+
+pyrucast OUTSIDE tolerance: creep_1000: 0.0068762772579915935 vs 0.006883145895436331, beyond 1e-05
+
+#### pyrucast figures
+
+![force](04_behaviour_laws/solvmec_03/force.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""solvmec_03 — relaxation of a notched bar that creeps by Norton's law, QUA4.
+
+Problem: a bar of 1 m × 0.1 m in plane stress, with a shallow circular notch in
+the middle of its upper side, is stretched by 5 mm in 100 s, then held at this
+length up to 1000 s. The material creeps at the rate ṗ = A σ_eq^n: the stress
+rises, then relaxes. Reference: the same computation by PASAPAS, the general
+solver of Cast3M.
+
+Mesh: the `.dgibi` file's — 51 × 3 QUA4; the upper nodes of the notch are moved down
+onto the circle, the other nodes stay where they are.
+
+Running::
+
+    python validation/04_behaviour_laws/solvmec_03/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH, HEIGHT = 1.0, 0.1  # m
+N_LENGTH, N_HEIGHT = 51, 3
+NOTCH_WIDTH, NOTCH_DEPTH = 0.1, 0.01  # m
+RADIUS = NOTCH_DEPTH / 2.0 + NOTCH_WIDTH**2 / (8.0 * NOTCH_DEPTH)
+E, NU = 1e9, 0.3
+A, N = 3e-13, 1.2  # AF1, AF2: ṗ = A σ_eq^n
+K = A ** (-1.0 / N)  # the same law written ṗ = (σ_eq / K)^n
+STRETCH, T_STRETCH, T_END = 5e-3, 100.0, 1000.0  # m, s, s
+TIMES = [10.0 * i for i in range(101)]
+READ_AT = (100.0, 300.0, 1000.0)
+
+
+def bar_without_notch():
+    """(t, force) of the uniform bar, σ' = E (ε' − A σ^n), by small explicit steps."""
+    dt = 0.1
+    stress, curve = 0.0, [(0.0, 0.0)]
+    for i in range(1, round(T_END / dt) + 1):
+        rate = STRETCH / LENGTH / T_STRETCH if i * dt <= T_STRETCH else 0.0
+        middle = stress + dt / 2.0 * E * (rate - A * stress**N)
+        stress += dt * E * (rate - A * middle**N)
+        if i % 10 == 0:
+            curve.append((i * dt, stress * HEIGHT / 1e3))
+    return curve
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    lower_side = pc.mesh.line(
+        coords.add_node([0.0, 0.0]), coords.add_node([LENGTH, 0.0]), N_LENGTH
+    )
+    bar = pc.mesh.extrude(lower_side, [0.0, HEIGHT], N_HEIGHT)
+    left = pc.mesh.points_on_line(bar, [0.0, 0.0], [0.0, HEIGHT])
+    right = pc.mesh.points_on_line(bar, [LENGTH, 0.0], [LENGTH, HEIGHT])
+    bottom = pc.mesh.points_on_line(bar, [0.0, 0.0], [LENGTH, 0.0])
+    top = pc.mesh.points_on_line(bar, [0.0, HEIGHT], [LENGTH, HEIGHT])
+    for i in range(top.cell_count):
+        node = top.node(0, i, 0)
+        x = node.position()[0]
+        offset = x - LENGTH / 2.0
+        if abs(offset) < NOTCH_WIDTH / 2.0:
+            centre_y = HEIGHT - NOTCH_DEPTH + RADIUS
+            node.set_position([x, centre_y - math.sqrt(RADIUS**2 - offset**2)])
+
+    fes = pc.FiniteElementSpace(bar)
+    creep = pc.model.creep_norton(fes, "plane_stress")
+    pull = pc.model.dirichlet(right, creep, "u_x")
+    model = (
+        creep
+        | pc.model.dirichlet(left, creep, "u_x")
+        | pc.model.dirichlet(bottom, creep, "u_y")
+        | pull
+    )
+    materials = pc.element_field.material_field(
+        model, [("E", E), ("nu", NU), ("K", K), ("n", N)]
+    )
+    imposed = pc.NodeField(pull.multiplier_mesh(), ["imposed"])
+    stretching = pc.Evolution(
+        [
+            (0.0, imposed + 0.0),
+            (T_STRETCH, imposed + STRETCH),
+            (T_END, imposed + STRETCH),
+        ],
+        abscissa_type="t",
+    )
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": stretching,
+    }
+    pc.stepping.step_by_step(data)
+
+    values = {}
+    curve = [(0.0, 0.0)]
+    for record in data["results"]:
+        if record["time"] == 0.0:
+            continue
+        reactions = pc.node_field.restrict(record["reactions"], left)
+        force = -reactions.sum("f_x") / 1e3
+        curve.append((record["time"], force))
+        if record["time"] in READ_AT:
+            values[f"force_{record['time']:.0f}"] = force
+            values[f"creep_{record['time']:.0f}"] = record["behaviour"].max("p")
+
+    if out:
+        (pc.SubEvolution(bar_without_notch()) | pc.SubEvolution(curve)).plot(
+            x_label="t (s)",
+            y_label="force (kN)",
+            title="solvmec_03 — force: uniform bar without notch (zone 0), "
+            "computed (zone 1)",
+            save=os.path.join(out, "force.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
 ## Damage elastoplastic models
 
 ### endocp1
@@ -10272,7 +10514,7 @@ the set the run uses.
 | cumulated plastic strain at the second compared time ¹ | 0.0197372 | — | 0.0197379 (+0.00353 %) | not available |  |
 | σ_zz at the second compared time (Pa) ¹ | -3.57838e+08 | — | -3.57792e+08 (+0.0128 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, every relative gap ≤ 5 %.
 
@@ -10402,7 +10644,7 @@ codes.
 | damage D at ε_yy = 3e-4 ¹ | 0.864665 | — | 0.864665 (+1.28e-14 %) | 0.864665 | +0 % |
 | damage D at ε_yy = 5e-4 ¹ | 0.981684 | — | 0.981684 (-1.13e-14 %) | 0.981684 | -1.13e-14 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, relative gap on the stress < 1e-10 at every step; the same value is used here for the damage, which the file does not check.
 
@@ -11312,7 +11554,7 @@ and −71.4. The references here are those of the `.dgibi` file's formulas.
 | K_I (units of the `.dgibi` file) ¹ | 2.4097 | — | 2.39347 (-0.674 %) | not available |  |
 | K_II (units of the `.dgibi` file) ¹ | -2.4097 | — | -2.27464 (+5.61 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file on the G-θ values, |K_I| within 1 % and |K_II| within 6 % of the reference.
 
@@ -11898,7 +12140,7 @@ with the joint, the joint being stiff enough to change it by less than 1e-9.
 | u_z at (0, 0, 0), continuous cubes, no reference (m) | — | — | 1.90476e-06 | 1.90476e-06 |  |
 | u_z at (0, 0, 0), cubes joined by the joint (m) ¹ | 1.90476e-06 | — | 1.90479e-06 (+0.00125 %) | 1.90479e-06 | +0.00125 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: the `.dgibi` file's bound, 1e-9, on the difference between the two computations.
 
@@ -12459,7 +12701,7 @@ its own, where the `.dgibi` file solves both at once on the complex impedance
 | response along y (m) ¹ | 9.46402e-08 | — | 9.46402e-08 (-1.4e-14 %) | 9.46402e-08 | -1.4e-13 % |
 | response along z (m) ¹ | -9.46402e-08 | — | -9.46402e-08 (+1.4e-14 %) | -9.46402e-08 | +1.4e-13 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, both semi-axes within 0.1 %.
 
@@ -12937,7 +13179,7 @@ the linkages are circle-plane with friction.
 | rotation, first compared time ¹ | 16 | — | 16.0141 (+0.0883 %) | not available |  |
 | rotation, second compared time ¹ | 16 | — | 16 (+0.0002 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, both relative gaps ≤ 1e-2.
 
@@ -14541,7 +14783,7 @@ computed in large displacements.
 |---|---|---|---|---|---|
 | largest displacement of the free end ¹ | 5.8565 | — | 5.85754 (+0.0178 %) | not available |  |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, |d_max − d_ref| / d_ref ≤ 5 %.
 
@@ -14593,7 +14835,7 @@ differing inside.
 | T at P3, configuration 2 (source) (°C) ¹ | 1510.92 | — | 1505.3 (-0.372 %) | 1506.88 | -0.267 % |
 | T at P3, configuration 3 (convection) (°C) ¹ | 122.687 | — | 122.682 (-0.00413 %) | 122.687 | +0.000118 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 0.4 %.
 
@@ -14993,7 +15235,7 @@ source over the heated cells only.
 | T on the upper side, flux (°C) | 11.2 | — | 11.2 (+0 %) | 11.2 | +1.27e-13 % |
 | T on the upper side, source (°C) ¹ | 11 | — | 11.332 (+3.02 %) | 11 | +1.45e-13 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 5 %.
 
@@ -15135,7 +15377,7 @@ part: see the notes of [ther1](#ther1).
 |---|---|---|---|---|---|
 | T at C2 (3, 6) (°C) ¹ | 110 | — | 110.797 (+0.725 %) | 110 | +3.88e-12 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, relative gap ≤ 1 %.
 
@@ -15244,7 +15486,7 @@ source spills over the cells just below, as in [ther1](#ther1).
 | T at F4, flux (°C) ¹ | 11.2 | — | 11.2032 (+0.0283 %) | 11.1969 | -0.0281 % |
 | T at F4, source (°C) | 10.2 | — | 10.259 (+0.579 %) | 10.1997 | -0.00327 % |
 
-¹ Reference computed by the Cast3M 2026 `.dgibi` file from its analytical formula.
+¹ Reference computed by the `.dgibi` file itself, run with Cast3M 2026.
 
 Acceptance: criterion of the `.dgibi` file, each relative gap ≤ 1.2 %.
 

@@ -1,0 +1,132 @@
+name = "solvmec_03"
+calculation_type = "ISOTROPIC CREEP MECHANICS - 2D - PLANE STRESS"
+castem_element = "QUA4"
+source = "the same computation by `PASAPAS`, the general solver of Cast3M; the file has no other reference."
+dgibi = "@solvmec_03.dgibi"
+pyrucast = "`model.creep_norton(fes, \"plane_stress\")` in `stepping.step_by_step`, QUA4"
+tolerance_note = """criteria of the `.dgibi` file, relative gap to `PASAPAS` ≤ 1e-4 on the force and ≤ 1e-5 on \
+the largest creep strain. The file applies them at each of the 100 steps, here they are applied at \
+three instants."""
+
+topic = """
+A bar with a shallow notch is stretched in 100 s, then held at this length up to 1000 s. The
+material creeps: the stress falls although the bar does not move any more (relaxation).
+"""
+
+goal = """
+The file compares two solvers of Cast3M, `PASAPAS` and the short procedure `@SOLVMEC`, on the
+force that holds the bar and on the largest creep strain. Here pyrucast must find the same values.
+"""
+
+model = """
+Bar of length 1 m and height 0.1 m, thickness 1 m, plane stress, 51 × 3 QUA4. The notch, in the
+middle of the upper side, is an arc of circle 0.1 m wide and 0.01 m deep: the six upper nodes
+found there are moved down onto the circle, the other nodes do not move.
+
+| Data | Value |
+|---|---|
+| E | 1e9 Pa |
+| ν | 0.3 |
+| A (AF1) | 3e-13, with σ in Pa and t in s |
+| n (AF2) | 1.2 |
+| exponent of the time (AF3) | 1 |
+
+- Creep law: ε_eq = A σ_eq^n t at constant stress, that is ṗ = A σ_eq^n. pyrucast writes it
+  ṗ = (σ_eq / K)^n, with K = A^(−1/n) = 2.727e10 Pa.
+- Boundary conditions: u_x = 0 on the left side, u_y = 0 on the lower side.
+- Load: u_x on the right side goes from 0 to 5 mm in 100 s, then stays at 5 mm up to 1000 s.
+- 100 steps of 10 s.
+- The force is the sum of the reactions along x on the left side, counted positive in tension.
+"""
+
+notes = """
+The `.dgibi` file gives no unit; SI units are assumed. In the table, the reference is the value of
+`PASAPAS` and the column Cast3M 2026 is the value of `@SOLVMEC`.
+
+pyrucast misses the criterion with the steps of the file: 2.2 % too low on the force at 100 s,
+5.5 % too high at 1000 s. Counted as in the file, over all the steps, the largest gaps are 5.5 % on
+the force and 112 % on the creep strain, the latter at the first step, when this strain is
+0.2 % of its final value.
+
+**One implicit step per time step.** pyrucast computes the creep of a whole step with the stress at
+the end of the step. While the stress rises this gives too much creep, while it falls too little.
+Cast3M divides each step at the Gauss points, with a Runge-Kutta scheme that controls its own
+error. The gap of pyrucast is proportional to the step:
+
+| Gap to `PASAPAS` | steps of 10 s | 2 s | 1 s | 0.5 s |
+|---|---|---|---|---|
+| force at 100 s | −2.17 % | −0.44 % | −0.22 % | −0.11 % |
+| force at 1000 s | +5.54 % | +1.11 % | +0.55 % | +0.27 % |
+| largest creep strain at 100 s | +6.76 % | +1.38 % | +0.69 % | +0.34 % |
+| largest creep strain at 1000 s | −0.100 % | −0.020 % | −0.010 % | −0.005 % |
+
+Extended to a step of zero from the last two columns, these forces are within 3e-5 of
+`PASAPAS` and these creep strains within 5e-5: the law, the mesh and the elements are the same in
+the two codes.
+
+The criterion on the creep strain, 1e-5, is finer than the accuracy of `PASAPAS` itself: with
+steps of 2 s instead of 10, its creep strain at 100 s changes by 5e-5. The two solvers of Cast3M
+meet it because they compute the creep of a step in the same way. pyrucast would miss it at 100 s
+even with an exact computation in time, but would meet the one on the force.
+
+**Check on the bar without notch.** The stress is then uniform, and follows σ' = E (ε' − A σ^n).
+Once the bar is held, σ^(1−n) = σ₁^(1−n) + (n − 1) E A (t − 100), where σ₁ is the stress at 100 s.
+The force is 379.7 kN at 100 s and 8.918 kN at 1000 s; the notch lowers both by 0.8 to 0.9 %. The same
+equation solved with one implicit step of 10 s at a time is off by −2.17 % and +5.54 %, the very
+gaps of the table.
+
+The file gives SMAX = 0. Cast3M then takes E/1000: this stress only sets the size of the error
+allowed inside a step.
+"""
+
+improvements = [
+    "local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents)",
+]
+
+[[quantity]]
+key = "force_100"
+label = "force at t = 100 s, end of the stretching"
+unit = "kN"
+tolerance = 1e-4
+reference_probe = "(IPOL 100. ltp lr1) / 1.E3"
+castem_probe = "(IPOL 100. ltp lr2) / 1.E3"
+
+[[quantity]]
+key = "force_300"
+label = "force at t = 300 s"
+unit = "kN"
+tolerance = 1e-4
+reference_probe = "(IPOL 300. ltp lr1) / 1.E3"
+castem_probe = "(IPOL 300. ltp lr2) / 1.E3"
+
+[[quantity]]
+key = "force_1000"
+label = "force at t = 1000 s"
+unit = "kN"
+tolerance = 1e-4
+reference_probe = "(IPOL 1000. ltp lr1) / 1.E3"
+castem_probe = "(IPOL 1000. ltp lr2) / 1.E3"
+
+[[quantity]]
+key = "creep_100"
+label = "largest creep strain at t = 100 s"
+unit = ""
+tolerance = 1e-5
+reference_probe = "IPOL 100. ltp le1"
+castem_probe = "IPOL 100. ltp le2"
+
+[[quantity]]
+key = "creep_300"
+label = "largest creep strain at t = 300 s"
+unit = ""
+tolerance = 1e-5
+reference_probe = "IPOL 300. ltp le1"
+castem_probe = "IPOL 300. ltp le2"
+
+[[quantity]]
+key = "creep_1000"
+label = "largest creep strain at t = 1000 s"
+unit = ""
+tolerance = 1e-5
+reference_probe = "IPOL 1000. ltp le1"
+castem_probe = "IPOL 1000. ltp le2"
