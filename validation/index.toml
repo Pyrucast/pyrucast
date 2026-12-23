@@ -61,7 +61,7 @@ cases = ["joi22", "joi41", "joi44", "joi45"]
 [[chapter]]
 folder = "12_dynamics"
 title = "Dynamics"
-cases = ["dyna6", "dyna7", "fsi4", "dyna5", "vibr6", "vibr10", "dyna12", "dyna11", "dy_devo5", "dy_devo6", "dy_devo3", "dy_devo4", "dy_devo8", "dyne01", "vibr2", "vibr3", "vibr5", "vibr13", "dyna8", "dyna9", "vibr14_3d", "dynacontact"]
+cases = ["dyna6", "dyna7", "fsi4", "dyna5", "vibr6", "vibr10", "dyna12", "dyna11", "dy_devo5", "dy_devo6", "dy_devo3", "dy_devo4", "dy_devo8", "dyne01", "vibr2", "vibr3", "vibr5", "vibr13", "dyna8", "dyna9", "vibr14_3d", "dynacontact", "flslic4"]
 
 [[chapter]]
 folder = "13_nonlinear_dynamics"

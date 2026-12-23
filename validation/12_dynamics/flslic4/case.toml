@@ -1,0 +1,87 @@
+name = "flslic4"
+calculation_type = "MODAL ANALYSIS, FLUID-STRUCTURE INTERACTION"
+castem_element = "COQ4, LCU8, LIC4"
+source = "intercomparison with a computation in Fourier harmonics (n = 3), quoted by the `.dgibi` file."
+dgibi = "flslic4.dgibi"
+pyrucast = "`model.shell(fes, \"thick\")`, QUA4, `model.acoustic_fluid`, HEX8, `model.fluid_structure`, `solver.eigen`"
+tolerance = 0.05
+tolerance_note = "criterion of the `.dgibi` file, the frequency and the generalised mass within 5 %."
+
+topic = """
+Vibration of a cylindrical shell in water, inside a second shell that does not move. The
+water between the two has to flow from the crests of the mode to its troughs: it adds its
+inertia to the shell's.
+"""
+
+goal = """
+Find the frequency and the generalised mass of the mode with three waves around the axis
+(n = 3), and the pressure of the water on the shell.
+"""
+
+model = """
+Two coaxial cylinders along z, of radii 1 m (inner) and 1.3 m (outer), 1 m high; a quarter
+is meshed, with 10 divisions around, 5 along z and 5 layers of water.
+
+| Data | Value |
+|---|---|
+| shell thickness | 0.04 m |
+| shell E, ν, ρ | 2.1e11 Pa, 0.3, 7900 kg/m³ |
+| water ρ, speed of sound | 1000 kg/m³, 1435 m/s |
+
+- Outer shell: clamped everywhere.
+- Inner shell: u_z = 0 everywhere, both ends otherwise free; symmetry on the plane y = 0,
+  antisymmetry on the plane x = 0.
+- Water: zero pressure on the plane x = 0; it does not cross its other faces.
+"""
+
+notes = """
+The generalised mass φᵀMφ is that of the whole structure, water included, for u_x = 1 m where
+the displacement is largest, on the axis x. The `.dgibi` file computes it otherwise: over the
+quarter, it divides by the largest *positive* u_x. The mode comes out of Cast3M with u_x < 0
+on the axis x, and its largest positive u_x, about 60° from there, is about half as large: the
+square of this half makes up for the three missing quarters. The file finds 2541 kg this way,
+and would find 618 kg with the opposite sign of the mode. The sheet uses the definition that does
+not depend on the sign, for both codes.
+
+The gap to the reference is that of the mesh: with 40 divisions around, 20 along z and 20
+layers of water, pyrucast finds 47.48 Hz and 2554 kg, Cast3M 47.44 Hz and 2547 kg.
+
+Cast3M's shell also gives inertia to the rotations of the nodes, pyrucast's to their
+displacements only: without it, the gap between the two dry frequencies falls from 0.07 to
+0.03 %.
+
+pyrucast's unknowns in the water are the pressure and the displacement potential; Cast3M's
+P is the pressure divided by ρc²/`LCAR`. The gravity given to Cast3M's fluid plays no part,
+there is no free surface.
+
+The script sweeps the water from the outer shell to the inner one. `mesh.sweep` from the inner
+to the outer one, as the `.dgibi` file does, gives left-handed cells; `model.fluid_structure`
+then takes their faces the wrong way round, and the pressure comes out with the opposite sign,
+the frequency and the mass being the same.
+"""
+
+[[quantity]]
+key = "frequency"
+label = "frequency in water"
+unit = "Hz"
+reference = 47.491
+castem_probe = "freq"
+
+[[quantity]]
+key = "mass"
+label = "generalised mass for u_x = 1 m, whole structure"
+unit = "kg"
+reference = 2563.1
+castem_probe = "4. * mnx / ((MAXI (ABS (EXCO 'UX' unox)))**2)"
+
+[[quantity]]
+key = "dry_frequency"
+label = "frequency of the same mode without water"
+unit = "Hz"
+castem_probe = "(VIBR 'PROCH' (PROG 75.) (rigci ET blo2 ET blo3 ET blo4 ET blo5 ET blo6) masci) . 'MODES' . 1 . 'FREQUENCE'"
+
+[[quantity]]
+key = "pressure"
+label = "pressure on the shell where u_x = 1 mm is largest"
+unit = "kPa"
+castem_probe = "(EXTR unox 'P' (sflu1 POIN 'PROC' pci1)) / (EXTR unox 'UX' pci1) * 1.E-3 * (1435.**2) / lc0"
