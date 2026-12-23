@@ -1,0 +1,75 @@
+name = "gdep2ma"
+calculation_type = "MECHANICS ELASTICITY 3D, LARGE ROTATIONS"
+castem_element = "PRI6"
+source = "exact solution, a rigid rotation; no source cited in the `.dgibi` file."
+dgibi = "gdep2ma.dgibi"
+pyrucast = "`model.elasticity(fes, \"full_3d\", strain_measure=\"green_lagrange\")`, PENTA6, `stepping.step_by_step`, `element_field.stress_measure`"
+tolerance_note = "criterion of the `.dgibi` file on the largest stress, < 1e-2. The file checks nothing else. For the corner, 1e-5 is chosen: 1e-2 divided by E = 10 000 is a strain of 1e-6, which over the height of 10 makes a displacement of 1e-5."
+
+topic = """
+A door, meshed with solid elements, is turned about its hinge by 45° in two steps.
+"""
+
+goal = """
+Check that a large rotation creates no stress, and that the whole door follows it.
+"""
+
+model = """
+Door of width 4 along x, height 10 along y, thickness 1 along z. The face z = 0 is made of
+2 × 4 rectangles, each cut into two TRI3, and gives one layer of 16 PRI6.
+
+| Data | Value |
+|---|---|
+| E | 10 000 |
+| ν | 0.3 |
+
+- Hinge, the edge y = z = 0: u_y = u_z = 0, and u_x = 0 at (0, 0, 0).
+- Opposite edge, y = 10 and z = 0: u_y = 10 (cos θ − 1), u_z = 10 sin θ, with θ = 11.25° × t.
+- Times 0, 2 and 4: two steps of 22.5°. Precision of the equilibrium: 1e-8.
+
+Every other node is free. The rotation of the whole door satisfies all these conditions
+without any strain: it is the solution. It takes the free corner (0, 10, 1) to
+y = 10 cos θ − sin θ, z = 10 sin θ + cos θ.
+"""
+
+notes = """
+The `.dgibi` file gives no unit; none is written here.
+
+The file gives the displacements up to t = 10, that is 112.5°, but computes only up to t = 4;
+the case stops there too.
+
+The file also blocks the rotations RY and RZ of the face z = 0. Solid elements have no
+rotation, so this changes nothing, and it is left out here.
+
+The file checks the largest signed stress, which does not see a compression: the largest
+absolute value is checked here, with the same criterion.
+
+The precision matters here. With its default, 1e-4, pyrucast stops the iterations of the
+second step too early: the largest stress is 0.22, above the criterion, and the error on the
+corner reaches 1.7e-4. In large displacements, the force to which the residual is compared
+includes the forces that the linear stiffness gives for the displacement already reached. A
+rotation makes these forces large, although the door carries none: at the second step the
+comparison force is 20 times that of the first one. The case takes the precision of the
+file, 1e-8.
+"""
+
+[[quantity]]
+key = "stress_abs"
+label = "largest stress component, in absolute value, t = 4"
+reference = 0.0
+abs_tolerance = 1e-2
+castem_probe = "MAXI 'ABS' co1"
+
+[[quantity]]
+key = "uy_corner"
+label = "u_y at the free corner (0, 10, 1), t = 4"
+reference = -3.636038969321072
+abs_tolerance = 1e-5
+castem_probe = "EXTR (tb.'DEPLACEMENTS'.(2)) 'UY' (voto 'POIN' 'PROC' (0. 10. 1.))"
+
+[[quantity]]
+key = "uz_corner"
+label = "u_z at the free corner (0, 10, 1), t = 4"
+reference = 6.7781745930520225
+abs_tolerance = 1e-5
+castem_probe = "EXTR (tb.'DEPLACEMENTS'.(2)) 'UZ' (voto 'POIN' 'PROC' (0. 10. 1.))"

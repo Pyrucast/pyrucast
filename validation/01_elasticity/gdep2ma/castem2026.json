@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "message": "",
+  "values": {
+    "stress_abs": 9.02721515648071e-07,
+    "uy_corner": -3.636038969549179,
+    "uz_corner": 6.77817459277955
+  }
+}

@@ -1,0 +1,95 @@
+name = "plas_incomp"
+calculation_type = "MECHANICS PLASTICITY 3D, LARGE STRAINS"
+castem_element = "CUB8"
+source = "exact solution; no source cited in the `.dgibi` file."
+dgibi = "plas_incomp.dgibi"
+pyrucast = "`model.plasticity_perfect(fes, \"full_3d\", strain_measure=\"hencky\")`, HEX8, `stepping.step_by_step`, `coords.displace_from`, `measure.integral`, `element_field.stress_measure`"
+tolerance = 0.001
+tolerance_note = "on the volume, criterion of the `.dgibi` file, |V − 1| < 1e-7. The file checks nothing else: 0.1 % is chosen for the other quantities, whose exact values are known."
+
+topic = """
+A cube of a perfectly plastic material is pulled to three times its length by an imposed
+displacement.
+"""
+
+goal = """
+Check that the plastic flow keeps the volume of the cube, up to very large strains.
+"""
+
+model = """
+Unit cube, one CUB8.
+
+| Data | Value |
+|---|---|
+| E | 2.5e11 Pa |
+| ν | 0.499 |
+| σ_y | 5e6 Pa, no hardening |
+
+- x = 0: u_x = −t; x = 1: u_x = 0.
+- z = 0 and z = 1: u_z = 0; u_y = 0 at (0, 0, 0).
+- 20 steps of 0.1 up to t = 2; the length is λ = 1 + t. Precision of the equilibrium: 1e-9.
+
+The two faces z = 0 and z = 1 are held, so the cube is in plane strain, although the title of
+the file says "uniaxial tension". Once the elastic strain is neglected:
+
+- σ_xx = 2 σ_y / √3, σ_zz = σ_xx / 2, σ_yy = 0;
+- the thickness along y is 1 / λ, so u_y = 1 / λ − 1 on the face y = 1;
+- the cumulated plastic strain is p = (2 / √3) ln λ.
+"""
+
+notes = """
+The `.dgibi` file gives no unit; Pa and m are assumed.
+
+The loop of the file stops one step before the last: the volume it checks is that of t = 1.9.
+The other quantities are read at t = 2.
+
+The volume is not exactly 1, because the elastic strain changes it: by
+(1 − 2ν)/E · (σ_xx + σ_zz) = 6.928e-8, constant once the cube flows. This is already 69 % of
+the criterion. pyrucast gives this value at every step. In Cast3M 2026 the change of volume
+goes from 6.94e-8 at t = 0.1 to −3.21e-8 at t = 2: Truesdell's stress rate, its default in
+large displacements, adds −2 (1 − 2ν)/E · σ_xx ln λ, which is −1.015e-7 at t = 2. The drift
+goes on with the elongation: Cast3M leaves the criterion at t = 5.2.
+
+Cast3M's σ_xx is 3.4 % too high at t = 2 because of the size of the steps: it is the exact
+stress multiplied by the elongation of the last step alone, 3 / 2.9. The gap is 1.7 % with
+steps of 0.05, 0.85 % with 0.025 and 0.42 % with 0.0125. pyrucast's stress does not depend on
+the step: the Hencky strain is computed from the initial shape.
+
+The precision matters here: ν is close to 0.5, and a small error on the volume makes a large
+one on the pressure. With its default precision, 1e-4, pyrucast still meets the criterion on
+the volume, but its σ_xx is 2.2 % too low at t = 2.
+"""
+
+[[quantity]]
+key = "volume_change"
+label = "volume of the deformed cube minus 1, t = 1.9"
+reference = 0.0
+abs_tolerance = 1e-7
+castem_probe = "mes - 1."
+
+[[quantity]]
+key = "sxx_end"
+label = "true axial stress σ_xx, t = 2"
+unit = "MPa"
+reference = 5.773502691896258
+castem_probe = "(MAXI (EXCO 'SMXX' (tab1.'CONTRAINTES'.(20)))) / 1.E6"
+
+[[quantity]]
+key = "szz_end"
+label = "true stress σ_zz, t = 2"
+unit = "MPa"
+reference = 2.886751345948129
+castem_probe = "(MAXI (EXCO 'SMZZ' (tab1.'CONTRAINTES'.(20)))) / 1.E6"
+
+[[quantity]]
+key = "uy_end"
+label = "u_y on the face y = 1, t = 2"
+unit = "m"
+reference = -0.6666666666666667
+castem_probe = "EXTR (tab1.'DEPLACEMENTS'.(20)) 'UY' p2"
+
+[[quantity]]
+key = "p_end"
+label = "cumulated plastic strain p, t = 2"
+reference = 1.2685682011951283
+castem_probe = "MAXI (tab1.'VARIABLES_INTERNES'.(20))"
