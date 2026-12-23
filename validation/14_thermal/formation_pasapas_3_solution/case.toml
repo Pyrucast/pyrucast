@@ -1,0 +1,142 @@
+name = "formation_pasapas_3_solution"
+calculation_type = "THERMAL TRANSIENT, 3D NON LINEAR"
+castem_element = "CUB8"
+source = "None cited: the `.dgibi` file is the solution of an exercise of Cast3M's training course on `PASAPAS`. The temperatures of the first computation are given next to a converged solution of the same equations, computed for this case (see the notes)."
+dgibi = "formation_pasapas_3_solution.dgibi"
+# The second computation stops at 200 s (see the notes).
+castem_replace = [["PROG 0. 'PAS' 10. 600.", "PROG 0. 'PAS' 10. 200."]]
+pyrucast = """`model.heat_conduction`, `model.boundary_transfer`, `model.flux`, \
+`stepping.step_by_step`, with the hooks `after_heat` and `extra_heat_load` and \
+ `coherence` for the source that follows T, HEX8"""
+tolerance_note = """
+the `.dgibi` file checks nothing. The heat balance of the last step must hold to 1e-4,
+the precision to which both codes iterate by default. The temperatures and the power
+have no tolerance.
+"""
+
+topic = """
+A small heated chip lies on a plate cooled by air. The source of heat grows with the
+temperature, and the air does not cool the chip enough to stop the heating. The file is
+an exercise on a user procedure (`CHARTHER`) that gives `PASAPAS` a load depending on
+the solution.
+"""
+
+goal = """
+Compute the heating with a constant source, then with a source read at the current
+temperature, and check that heat stored + heat given to the air = heat produced.
+"""
+
+model = """
+Plate 50 × 50 × 2 mm, chip 20 × 20 × 2 mm at the centre of its upper face; 33 × 33 × 2
+HEX8 in the plate and 13 × 13 × 2 in the chip; implicit scheme.
+
+| Data | Plate | Chip |
+|---|---|---|
+| k (W/m/K) | 0.32 | 36 |
+| c (J/kg/K) | 962 | 800 |
+| ρ (kg/m³) | 1900 | 3300 |
+| h (W/m²/K) | 17.26 | 27.3 |
+
+- Air at 25 °C, on the lower face of the plate and on the upper faces of the plate and
+  of the chip; the lateral faces are insulated. Everything is at 25 °C at the start.
+- First computation: 1 W spread evenly in the chip, up to 600 s by steps of 30 s.
+- Second computation: density Q(T) = Q0 exp(−1739/(T + 273) + 1739/298), T in °C and
+  Q0 the density of the first computation; given as a table every 10 °C up to 1000 °C.
+  Up to 200 s by steps of 10 s.
+- T is read on a vertical edge of the chip, at mid-height.
+"""
+
+notes = """
+**Where the second computation stops.** The file goes on to 600 s; here it stops at 200 s
+in both codes. Later the temperature runs away and its value depends mostly on the mesh
+and on the steps: at 600 s both codes give 677 °C, but the same mesh gives 514 °C when the
+steps tend to 0, and 703 °C with cells half as large.
+
+**The source that follows T.** Cast3M calls `CHARTHER` at each iteration, with the
+temperature of that iteration. pyrucast's hook `extra_heat_load` is called once per
+computation of a step and receives the state at the start of the step only. With that
+state alone, T at 200 s is 69.8 °C instead of 73.0 °C. With `coherence`, pyrucast computes
+each step again until its temperature no longer changes, and the hook `after_heat` gives
+the temperature of one pass to the source of the next. A pass is a single solve
+(`heat_scheme` `linear`), since the problem is linear once the source is given. Both codes
+read the table at the nodes and interpolate the density between them; reading it at the
+Gauss points changes T by less than 1e-4 °C.
+
+**pyrucast and Cast3M.** The gap of 0.002 °C in the second computation comes from the
+precision of the iterations, 1e-4 by default in both codes. A separate program (HEX8
+elements, numpy and scipy) solves the equations of the file step by step: when the two
+codes iterate to 1e-10, it gives their temperatures to 1e-8 °C.
+
+**Accuracy.** The reference of the first computation is the solution of the same
+equations on meshes refined down to 5 µm along the edges of the chip, extrapolated, with
+steps of 5 to 6 s and a second-order scheme: uncertainty 0.02 °C. Finite volumes, in
+another program, tend to the same values. Both codes are 2.5 to 3.7 % below because of the
+mesh and of the steps of 30 s: when the steps tend to 0, T is 38.21, 56.24 and 59.84 °C on
+the mesh of the file, and 38.43, 56.77 and 60.47 °C with cells half as large. The second
+computation has no reference; at 200 s the mesh refined along the edges gives 75.8 °C.
+"""
+
+improvements = [
+    "hook `extra_heat_load`: it receives the state at the start of the step, not the temperature of the current iteration, which Cast3M gives to `CHARTHER`; a source that follows T needs `coherence`, which assembles and factorizes the whole step again at each pass",
+]
+
+[[quantity]]
+key = "balance_1"
+label = "constant source: heat stored + given to the air, last step"
+unit = "W"
+reference = 1.0
+tolerance = 1e-4
+castem_probe = "MAXI (RESU (((CAPA (mosub ET mosou) (masub ET masou)) * ((tab0 . 'TEMPERATURES' . 20) - (tab0 . 'TEMPERATURES' . 19)) / 30.) + ((COND (mohsu ET mohso) (mahsu ET mahso)) * ((tab0 . 'TEMPERATURES' . 20) - 25.))))"
+
+[[quantity]]
+key = "T1_60"
+label = "constant source: T at t = 60 s"
+unit = "°C"
+reference = 38.62
+castem_probe = "EXTR (tab0 . 'TEMPERATURES' . 2) 'T' pt1"
+
+[[quantity]]
+key = "T1_300"
+label = "constant source: T at t = 300 s"
+unit = "°C"
+reference = 57.30
+castem_probe = "EXTR (tab0 . 'TEMPERATURES' . 10) 'T' pt1"
+
+[[quantity]]
+key = "T1_600"
+label = "constant source: T at t = 600 s"
+unit = "°C"
+reference = 61.11
+castem_probe = "EXTR (tab0 . 'TEMPERATURES' . 20) 'T' pt1"
+
+[[quantity]]
+key = "balance_2"
+label = "source Q(T): (heat stored + given to the air) / heat produced, last step"
+unit = ""
+reference = 1.0
+tolerance = 1e-4
+castem_probe = "(MAXI (RESU (((CAPA (mosub ET mosou) (masub ET masou)) * ((tab1 . 'TEMPERATURES' . 20) - (tab1 . 'TEMPERATURES' . 19)) / 10.) + ((COND (mohsu ET mohso) (mahsu ET mahso)) * ((tab1 . 'TEMPERATURES' . 20) - 25.))))) / (MAXI (RESU (SOUR mosou (IPOL (REDU (tab1 . 'TEMPERATURES' . 20) sou) evq))))"
+
+[[quantity]]
+key = "T2_100"
+label = "source Q(T): T at t = 100 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 10) 'T' pt1"
+
+[[quantity]]
+key = "T2_200"
+label = "source Q(T): T at t = 200 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) 'T' pt1"
+
+[[quantity]]
+key = "T2_max"
+label = "source Q(T): highest T at t = 200 s"
+unit = "°C"
+castem_probe = "MAXI (tab1 . 'TEMPERATURES' . 20)"
+
+[[quantity]]
+key = "P2_200"
+label = "source Q(T): heat produced at t = 200 s"
+unit = "W"
+castem_probe = "MAXI (RESU (SOUR mosou (IPOL (REDU (tab1 . 'TEMPERATURES' . 20) sou) evq)))"
