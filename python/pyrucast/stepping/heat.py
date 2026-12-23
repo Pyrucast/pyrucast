@@ -17,6 +17,7 @@ holds the values of the configuration it was assembled on, so the capacity and
 the conduction add into one operator as they are.
 """
 
+import math
 from contextlib import nullcontext
 from dataclasses import dataclass
 
@@ -42,6 +43,8 @@ class HeatOutcome:
     materials: object
     constraint_forces: object | None
     iterations: int
+    # The iterates grew past what a number holds.
+    diverged: bool = False
 
 
 def _advanced(problem, temperature, increment):
@@ -183,7 +186,8 @@ def heat_step(data, problem, state, t_end, options):
     ``T_θ = Tₙ + θ(T − Tₙ)``, with the materials re-evaluated there at every
     iteration. Converged when the correction is below ``precision`` relative
     to the temperature's size; Anderson's correction (unweighted) every other
-    iteration from the fourth. A steady problem uses ``θ = 1``.
+    iteration from the fourth. A residual that is no longer finite ends the
+    iterations: they diverged. A steady problem uses ``θ = 1``.
     """
     dt = t_end - state.time
     theta = options.theta if problem.transient_heat else 1.0
@@ -222,6 +226,10 @@ def heat_step(data, problem, state, t_end, options):
         system, out = _system(
             problem, loads, evaluated, behaviour, temperature, materials, storage
         )
+        # The squares are what overflows first, and Anderson's correction sums them.
+        diverged = not math.isfinite(system.norm(2))
+        if diverged:
+            break
         rhs = system
         if accelerator is not None:
             correction = accelerator(
@@ -230,7 +238,7 @@ def heat_step(data, problem, state, t_end, options):
             if correction is not None:
                 pause = 2
                 rhs = rhs - node_field.restrict_like(correction, rhs)
-        method = "ldlt" if operator.symmetric else "lu"
+        method = "ldlt" if operator.symmetric else "ldmt"
         try:
             increment = solver.solve(
                 operator, rhs, method="lu" if state.heat_lu else method
@@ -267,7 +275,8 @@ def heat_step(data, problem, state, t_end, options):
         behaviour,
         materials,
         _constraint_forces(problem, temperature, system, behaviour, materials),
-        options.max_iterations,
+        i,
+        diverged,
     )
 
 
@@ -299,7 +308,7 @@ def heat_step_linear(data, problem, state, t_end, options):
     loads = _loads(data, problem, state, t_end, materials, options)
     behaviour = _laws(problem, start["T"], materials, dt, state.heat_behaviour)
     system, _ = _system(problem, loads, start, behaviour, start, materials)
-    method = "ldlt" if operator.symmetric else "lu"
+    method = "ldlt" if operator.symmetric else "ldmt"
     try:
         increment = solver.solve(
             operator, system, method="lu" if state.heat_lu else method
@@ -386,7 +395,7 @@ def heat_step_dupont(data, problem, state, t_end, options):
         materials,
         tangent * (weighted - extrapolated),
     )
-    method = "ldlt" if operator.symmetric else "lu"
+    method = "ldlt" if operator.symmetric else "ldmt"
     try:
         increment = solver.solve(
             operator, system, method="lu" if state.heat_lu else method

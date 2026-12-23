@@ -19,6 +19,7 @@
 //!                     Lagrange multipliers, through the public
 //!                     `solver::solve` — the path a user's script takes
 //!   thermal-ldlt      the same system as `thermal-lu`, by `L·D·Lᵀ`
+//!   thermal-ldmt      the same system as `thermal-lu`, by `L·D·Mᵀ`
 //!   thermal-cholesky  the same cube, constraints eliminated, then Cholesky
 //!                     (`relations: Eliminate`) — the SPD path
 //!   n          grid size → n×n×n HEX8 cells, 3-D elasticity (default 20)
@@ -252,7 +253,7 @@ fn transpose_to_csc(
 
 /// Heat conduction on an `n × n × n` HEX8 cube, the bottom face held at
 /// `T = 1` by one multiplier per node, solved through the public entry points —
-/// Lagrange + LU or LDLt, or elimination + Cholesky. Prints the stage costs and an
+/// Lagrange + LU, LDLt or LDMt, or elimination + Cholesky. Prints the stage costs and an
 /// FNV-1a fingerprint of the solution, so a spilled run can be checked against
 /// an unspilled one bit for bit.
 fn thermal(n: usize, method: pyrucast::ops::solver::SolveMethod) {
@@ -265,6 +266,7 @@ fn thermal(n: usize, method: pyrucast::ops::solver::SolveMethod) {
     let (path, relations) = match method {
         SolveMethod::Lu => ("Lagrange + LU", RelationMethod::Lagrange),
         SolveMethod::Ldlt => ("Lagrange + LDLt", RelationMethod::Lagrange),
+        SolveMethod::Ldmt => ("Lagrange + LDMt", RelationMethod::Lagrange),
         SolveMethod::Cholesky => ("elimination + Cholesky", RelationMethod::Eliminate),
     };
     println!("\n=== thermal — {n}×{n}×{n} HEX8 cube, {path} ===");
@@ -529,7 +531,7 @@ fn main() {
             eprintln!(
                 "unknown mode '{other}' \
                  (assemble | solve | borrowed | direct | cholesky | triplets \
-                 | thermal-lu | thermal-ldlt | thermal-cholesky)"
+                 | thermal-lu | thermal-ldlt | thermal-ldmt | thermal-cholesky)"
             );
             std::process::exit(2);
         }

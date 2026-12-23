@@ -171,6 +171,10 @@ impl LawKind for PlasticLaw {
         true
     }
 
+    fn symmetric_tangent(&self) -> bool {
+        self.as_law().symmetric_tangent()
+    }
+
     /// Incremental return map at one Gauss point. Output layout =
     /// stress (Voigt, `v`: 4 in 2-D, 6 in 3-D) + plastic strain `eps_p` (full
     /// 3-D tensor, 6) + cumulated plastic strain `p` (1) + echoed strain `ε(B)`

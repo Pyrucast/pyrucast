@@ -425,11 +425,9 @@ impl Cube {
 
     /// `K_t[i,j] = ∂f_int_i/∂u_j`, by central differences.
     ///
-    /// The comparison is against the **symmetrised** difference, because that is
-    /// what `D_alg` can carry: the state field stores it as an upper triangle
-    /// and reads it back mirrored. For an associated law the symmetrisation is a
-    /// no-op and this is the full check; for a non-associated one (Drucker-
-    /// Prager) it is the exact statement of what is promised.
+    /// A tangent declared symmetric is compared to the symmetric part of the
+    /// difference, which is what it promises; Drucker-Prager's, kept as it
+    /// comes, to the difference itself.
     fn check_tangent(&self, base: &[f64], tol: f64) -> Result<()> {
         let strain = deformation(&self.displacement(base)?, &self.fes, StrainMeasure::Linear)?;
         let kt = tangent(
@@ -454,7 +452,7 @@ impl Cube {
             }
         }
 
-        // Both orders are read — `[i][j]` **and** `[j][i]`, to symmetrise — and
+        // Both orders are read — `[i][j]` **and** `[j][i]` — and
         // each index is also split into a node and an axis. Iterating the rows
         // would give access to one order only, so the range loop is the honest
         // form here.
@@ -463,7 +461,11 @@ impl Cube {
             let (jn, ja) = (j / 3, j % 3);
             for i in 0..ndof {
                 let (in_, ia) = (i / 3, i % 3);
-                let fd = 0.5 * (fd_matrix[i][j] + fd_matrix[j][i]);
+                let fd = if kt.symmetric() {
+                    0.5 * (fd_matrix[i][j] + fd_matrix[j][i])
+                } else {
+                    fd_matrix[i][j]
+                };
                 let analytic = kt.get(
                     self.nodes[in_].id(),
                     &format!("f_{}", AXES[ia]),
@@ -472,7 +474,7 @@ impl Cube {
                 )?;
                 if (fd - analytic).abs() > tol * (analytic.abs() + 1.0) {
                     return Err(pyrucast::PyrucastError::Message(format!(
-                        "K_t[{i},{j}] analytic {analytic} vs symmetrised finite difference {fd}"
+                        "K_t[{i},{j}] analytic {analytic} vs finite difference {fd}"
                     )));
                 }
             }

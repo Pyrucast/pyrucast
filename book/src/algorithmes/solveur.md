@@ -65,12 +65,12 @@ sa case de cache (section suivante).
 solve(matrice, second_membre, relations=…, method=…, active_set=…)
 ├── relations="lagrange" (défaut)
 │   ├── la matrice ne porte aucune inégalité
-│   │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
+│   │     calcul : factorisation de la matrice, LU, LDLᵀ, LDMᵀ ou Cholesky selon method
 │   │     case   : la factorisation
 │   └── la matrice porte des inégalités
 │         calcul : boucle de l'ensemble actif sur la matrice ; chaque
-│                  factorisation, LU ou LDLᵀ selon method, ou Cholesky pour
-│                  une base sans égalité
+│                  factorisation, LU, LDLᵀ ou LDMᵀ selon method, ou Cholesky
+│                  pour une base sans égalité
 │         ├── active_set="schur" (défaut)
 │         │     calcul : une factorisation de la base (la matrice, toutes les
 │         │              inégalités relâchées), faite une fois ; à chaque
@@ -86,21 +86,21 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
 │                        dernier statut convergé et sa factorisation
 └── relations="eliminate"
     ├── la matrice ne porte aucune relation
-    │     calcul : factorisation de la matrice, LU, LDLᵀ ou Cholesky selon method
+    │     calcul : factorisation de la matrice, LU, LDLᵀ, LDMᵀ ou Cholesky selon method
     │     case   : la factorisation
     ├── la matrice ne porte que des égalités
     │     calcul : élimination des égalités, puis factorisation du système
-    │              réduit K̂ = TᵀKT, LU, LDLᵀ ou Cholesky selon method
+    │              réduit K̂ = TᵀKT, LU, LDLᵀ, LDMᵀ ou Cholesky selon method
     │     case   : la condensation : T, Tᵀ, K sans ses contraintes, K̂ factorisé
     └── la matrice porte des inégalités
           calcul : élimination des égalités, puis boucle de l'ensemble actif
                    sur le système réduit [[K̂, Bᵀ], [B, 0]]
           ├── active_set="schur" (défaut)
           │     calcul : une factorisation de la base (le système réduit,
-          │              toutes les inégalités relâchées), LU, LDLᵀ ou
-          │              Cholesky selon method, faite une fois ; à chaque
-          │              statut, une petite matrice dense, une ligne par
-          │              relation active
+          │              toutes les inégalités relâchées), LU, LDLᵀ,
+          │              LDMᵀ ou Cholesky selon method, faite une fois ;
+          │              à chaque statut, une petite matrice dense, une
+          │              ligne par relation active
           │     case   : la condensation : T, Tᵀ, K sans ses contraintes, le
           │              système réduit, et l'état de l'ensemble actif : les
           │              inégalités, la base factorisée, les colonnes déjà
@@ -108,20 +108,29 @@ solve(matrice, second_membre, relations=…, method=…, active_set=…)
           │     base singulière : calcul de active_set="refactorize"
           └── active_set="refactorize"
                 calcul : une factorisation de tout le système réduit à chaque
-                         statut, LU ou LDLᵀ selon method
+                         statut, LU, LDLᵀ ou LDMᵀ selon method
                 case   : la condensation : T, Tᵀ, K sans ses contraintes, le
                          système réduit, et l'état de l'ensemble actif : les
                          inégalités, le dernier statut convergé et sa
                          factorisation
 ```
 
-Trois factorisations sont offertes par `method` :
+Quatre factorisations sont offertes par `method` :
 
 | `method` | matrice acceptée | ce qui est gardé |
 |---|---|---|
 | `"lu"` (défaut) | carrée quelconque | deux triangles |
 | `"ldlt"` | symétrique, avec ou sans multiplicateurs | un triangle et une diagonale |
+| `"ldmt"` | quelconque, si ses termes non nuls sont placés symétriquement | deux triangles et une diagonale |
 | `"cholesky"` | symétrique définie positive, donc sans multiplicateur | un triangle |
+
+`"ldmt"` sert aux tangentes non symétriques : `L·D·Mᵀ`, où `M` remplace le second
+`L`. Il garde deux triangles comme la LU, de taille voisine ; ce qu'il économise,
+c'est la mémoire occupée pendant la factorisation
+([mesures](#calculs-plus-gros-que-la-ram)). Une matrice assemblée à partir de
+modèles a toujours un terme `(j, i)` en face d'un terme `(i, j)`, même quand leurs
+valeurs diffèrent : c'est tout ce qu'il demande. Le reste de cette section vaut
+pour `"ldlt"` et pour `"ldmt"`.
 
 `"ldlt"` garde le système des multiplicateurs. Deux difficultés l'attendent, et
 un même remède les lève. Un multiplicateur a un zéro sur la diagonale : on ne
@@ -438,8 +447,15 @@ par cinq et le temps par huit.
 
 Quand on garde les multiplicateurs, `method="ldlt"` fait presque aussi bien sans
 rien éliminer : sur le cube de 31 k inconnues, le pic passe de 1035 Mo en LU à
-294 Mo, et le temps de 7,4 s à 1,6 s (Cholesky après élimination, mesuré de la
-même façon : 306 Mo et 1,3 s).
+295 Mo, et le temps de 8,3 s à 1,9 s (Cholesky après élimination, mesuré de la
+même façon : 299 Mo et 1,5 s).
+
+Quand la tangente n'est pas symétrique, `method="ldmt"` reste loin devant la LU :
+474 Mo et 2,9 s sur le même cube. L'écart dépend du maillage. Sur des tangentes
+de Drucker-Prager, le pic passe de 1155 à 697 Mo pour un cube de 29 k inconnues,
+et de 643 à 355 Mo pour une plaque de 34 k ; le temps baisse de 12 % et de 30 %.
+Une fois la résolution finie, les facteurs gardés pèsent à peu près autant : 478 Mo
+contre 416 pour ce cube, 190 contre 221 pour cette plaque.
 
 Un cube est le pire cas du remplissage. Une pièce mince ou élancée s'en tient
 bien en dessous, à nombre de DDL égal.

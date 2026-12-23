@@ -1240,6 +1240,31 @@ def test_norm_counts_a_node_two_zones_share_once():
     assert f.filter_components("nope").norm() == 0.0
 
 
+@pytest.mark.parametrize("order", [0, 1, 2, 3])
+def test_norm_does_not_hide_an_undefined_value(order):
+    """One NaN among 1000 nodes, wherever it is, makes the norm NaN: compared
+    to a precision, it is never below. The multiplier beside it is still
+    measured alone, and so is the zone that does not carry the NaN."""
+    c = pyrucast.Coords(dim=1)
+    nodes = [c.add_node([float(i)]) for i in range(1000)]
+    f = pyrucast.NodeField(
+        pyrucast.mesh.poi1_from_nodes(nodes), [("T", 1.0), ("lambda", 2.0)]
+    )
+    last = pyrucast.mesh.poi1_from_nodes([c.add_node([1000.0])])
+    both = f | pyrucast.NodeField(last, [("T", 5.0)])
+    for node in (nodes[0], nodes[500], nodes[-1]):
+        f[0][node, "T"] = math.nan
+        assert math.isnan(f.norm(order))
+        assert math.isnan(f.norm(order, ["T"]))
+        assert math.isnan(both.norm(order))
+        f[0][node, "T"] = 1.0
+    f[0][nodes[500], "T"] = math.nan
+    assert f.norm(order, ["lambda"]) == pytest.approx(
+        2.0 * 1000 ** (1 / order) if order else 2.0
+    )
+    assert both[1].norm(order) == pytest.approx(5.0)
+
+
 def test_norm_measures_the_components_named():
     """`components` keeps the norm to the components named: four distinct
     nodes hold T = 1, the multiplier is left out."""

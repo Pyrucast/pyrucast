@@ -55,27 +55,12 @@ impl SparseLdlt {
         let pattern = SymbolicSparseColMatRef::<usize>::new_checked(n, n, col_ptr, None, row_idx);
         let a = SparseColMatRef::<usize, f64>::new(pattern, values);
         let relations = relations(a, multipliers);
-        let a = stiffened(a, &relations);
-        let (order, rank) = elimination_order(a.symbolic(), &relations)?;
-        let symbolic = factorize_symbolic_cholesky(
-            a.symbolic(),
-            Side::Lower,
-            SymmetricOrdering::Custom(PermRef::new_checked(&order, &rank, n)),
-            CholeskySymbolicParams {
-                // The other kernel, column by column, searches no pivot at all.
-                supernodal_flop_ratio_threshold: SupernodalThreshold::FORCE_SUPERNODAL,
-                ..Default::default()
-            },
-        )?;
+        let a = stiffened(a, &relations, true);
+        let symbolic = symbolic_cholesky(a.symbolic(), &relations)?;
 
-        // The factor is by far the largest array: asked for in a way that can be
-        // refused, where `vec!` would end the process.
-        let mut factor = Vec::new();
-        factor.try_reserve_exact(symbolic.len_val())?;
-        factor.resize(symbolic.len_val(), 0.0);
         let par = faer::get_global_parallelism();
         let mut out = SparseLdlt {
-            values: factor,
+            values: zeroed(symbolic.len_val())?,
             subdiag: vec![0.0; n],
             pivots: vec![0; n],
             pivots_inv: vec![0; n],
@@ -112,14 +97,7 @@ impl ShapeCore for SparseLdlt {
 
 impl SolveCore<f64> for SparseLdlt {
     fn solve_in_place_with_conj(&self, conj: Conj, mut x: MatMut<'_, f64>) {
-        for mut b in x.as_mut().col_iter_mut() {
-            for relation in &self.relations {
-                let along = relation.stiffness * b[relation.multiplier];
-                for &(i, c) in &relation.terms {
-                    b[i] += along * c;
-                }
-            }
-        }
+        stiffen_rhs(&self.relations, x.as_mut());
         let par = faer::get_global_parallelism();
         let scratch = self.symbolic.solve_in_place_scratch::<f64>(x.ncols(), par);
         IntranodeLbltRef::new(
@@ -144,43 +122,56 @@ impl SolveCore<f64> for SparseLdlt {
 
 /// A relation `C·u = g`: the row of a multiplier, whose diagonal is zero unless
 /// the support has a compliance.
-struct Relation {
+pub(super) struct Relation {
     multiplier: usize,
-    /// `(unknown, coefficient)`, by unknown, those without stiffness included.
-    terms: Vec<(usize, f64)>,
+    /// By unknown, those without stiffness included.
+    terms: Vec<Term>,
     /// `γ`, the stiffness the relation gives the unknowns it binds: see
     /// [`relations`] and [`stiffened`]. Zero if it binds the multiplier of another
     /// relation, as an imposed reaction does.
     stiffness: f64,
 }
 
-/// The relations of `a`, whose multipliers are named by the caller: an unknown
-/// without stiffness has a zero diagonal too, so the values cannot tell.
+/// What a relation says of one unknown.
+#[derive(Clone, Copy)]
+struct Term {
+    unknown: usize,
+    /// Its coefficient `c` in the relation.
+    coefficient: f64,
+    /// What the multiplier pushes on it with, `c*`, read in the multiplier's
+    /// column: the coefficient again, unless the matrix is not symmetric.
+    push: f64,
+}
+
+/// The relations of `a`, a matrix whose non-zeros sit symmetrically, each
+/// relation read down a column. Their multipliers are named by the caller: an
+/// unknown without stiffness has a zero diagonal too, so the values cannot tell.
 ///
 /// With `d` the diagonals and `nₖ` the number of relations that bind unknown `k`,
 /// a relation gives the unknowns it binds the stiffness
 ///
 /// ```text
-/// γ = ½ / Σ nₖ·cₖ²/|dₖ|
+/// γ = ½ / √(Σ nₖ·cₖ²/|dₖ|  ·  Σ nₖ·c*ₖ²/|dₖ|)
 /// ```
 ///
-/// All the relations together, `Σ γ·CᵀC`, then never exceed half of `|d|`:
+/// All the relations together, `Σ γ·C*ᵀC`, then never exceed half of `|d|`, `r`
+/// running over them and each `k` over the unknowns of `r`:
 ///
 /// ```text
-/// Σ γ·(Σ cₖ·xₖ)²  ≤  Σ γ·(Σ nₖ·cₖ²/|dₖ|)·(Σ |dₖ|·xₖ²/nₖ)  =  ½ Σ |dₖ|·xₖ²
+/// Σᵣ γ·|Σ c*ₖ·yₖ|·|Σ cₖ·xₖ|  ≤  ½ Σᵣ √(Σ |dₖ|·yₖ²/nₖ)·√(Σ |dₖ|·xₖ²/nₖ)
+///                            ≤  ½ √(Σ |dₖ|·yₖ²)·√(Σ |dₖ|·xₖ²)
 /// ```
 ///
 /// They strengthen a structure without taking a pivot away, even a negative one.
-fn relations(a: SparseColMatRef<'_, usize, f64>, multipliers: &[usize]) -> Vec<Relation> {
-    let column = |j: usize| std::iter::zip(a.row_idx_of_col(j), a.val_of_col(j));
-    let mut diagonal: Vec<f64> = (0..a.ncols())
-        .map(|j| {
-            column(j)
-                .filter(|&(i, _)| i == j)
-                .map(|(_, v)| v.abs())
-                .sum()
-        })
-        .collect();
+pub(super) fn relations(
+    a: SparseColMatRef<'_, usize, f64>,
+    multipliers: &[usize],
+) -> Vec<Relation> {
+    let entry = |i: usize, j: usize| match a.row_idx_of_col_raw(j).binary_search(&i) {
+        Ok(k) => a.val_of_col(j)[k],
+        Err(_) => 0.0,
+    };
+    let mut diagonal: Vec<f64> = (0..a.ncols()).map(|j| entry(j, j).abs()).collect();
     // An unknown without stiffness is measured against the stiffest one.
     let stiffest = diagonal.iter().copied().fold(0.0, f64::max);
     let stand_in = if stiffest > 0.0 { stiffest } else { 1.0 };
@@ -194,12 +185,17 @@ fn relations(a: SparseColMatRef<'_, usize, f64>, multipliers: &[usize]) -> Vec<R
     let mut relations = Vec::with_capacity(multipliers.len());
     let mut bound_by = vec![0.0; a.ncols()];
     for &multiplier in multipliers {
-        let terms: Vec<(usize, f64)> = column(multiplier)
-            .filter(|&(_, &c)| c != 0.0)
-            .map(|(i, &c)| (i, c))
-            .collect();
-        for &(i, _) in &terms {
-            bound_by[i] += 1.0;
+        let terms: Vec<Term> =
+            std::iter::zip(a.row_idx_of_col(multiplier), a.val_of_col(multiplier))
+                .map(|(unknown, &coefficient)| Term {
+                    unknown,
+                    coefficient,
+                    push: entry(multiplier, unknown),
+                })
+                .filter(|t| t.coefficient != 0.0 || t.push != 0.0)
+                .collect();
+        for term in &terms {
+            bound_by[term.unknown] += 1.0;
         }
         relations.push(Relation {
             multiplier,
@@ -208,57 +204,67 @@ fn relations(a: SparseColMatRef<'_, usize, f64>, multipliers: &[usize]) -> Vec<R
         });
     }
     for relation in &mut relations {
-        let size: f64 = (relation.terms.iter())
-            .map(|&(i, c)| bound_by[i] * c * c / diagonal[i])
-            .sum();
+        let (mut read, mut pushed) = (0.0, 0.0);
+        for term in &relation.terms {
+            let weight = bound_by[term.unknown] / diagonal[term.unknown];
+            read += weight * term.coefficient * term.coefficient;
+            pushed += weight * term.push * term.push;
+        }
+        let size = f64::sqrt(read * pushed);
         // Its own diagonal, the compliance of a support, is not another's.
-        let mut others = (relation.terms.iter()).filter(|&&(i, _)| i != relation.multiplier);
-        if size > 0.0 && others.all(|&(i, _)| !is_multiplier[i]) {
+        let mut others = (relation.terms.iter()).filter(|t| t.unknown != relation.multiplier);
+        if size > 0.0 && others.all(|t| !is_multiplier[t.unknown]) {
             relation.stiffness = 0.5 / size;
         }
     }
     relations
 }
 
-/// The lower triangle of `a`, each relation having stiffened the unknowns it
-/// binds:
+/// The matrix `a`, or its lower triangle alone, each relation having stiffened
+/// the unknowns it binds:
 ///
 /// ```text
-/// [ K  Cᵀ ] [ u ]   [ f ]         [ K + γCᵀC  Cᵀ ] [ u ]   [ f + γCᵀg ]
-/// [ C  0  ] [ λ ] = [ g ]    →    [ C         0  ] [ λ ] = [ g        ]
+/// [ K  C*ᵀ ] [ u ]   [ f ]         [ K + γC*ᵀC  C*ᵀ ] [ u ]   [ f + γC*ᵀg ]
+/// [ C  0   ] [ λ ] = [ g ]    →    [ C          0   ] [ λ ] = [ g         ]
 /// ```
 ///
-/// The solution is the same, since `C·u = g`, and the structure is now regular
-/// by itself, even the parts that nothing but relations holds. This is what
-/// splitting each multiplier into two halves comes to, once the first halves
-/// are eliminated.
-fn stiffened(
+/// `C*` is `C` on a symmetric matrix. The solution is the same, since `C·u = g`,
+/// and the structure is now regular by itself, even the parts that nothing but
+/// relations holds. This is what splitting each multiplier into two halves comes
+/// to, once the first halves are eliminated.
+pub(super) fn stiffened(
     a: SparseColMatRef<'_, usize, f64>,
     relations: &[Relation],
+    lower_alone: bool,
 ) -> SparseColMat<usize, f64> {
     let n = a.ncols();
-    // For each unknown, the relations that stiffen it: their terms from that
-    // unknown on, and the factor that multiplies them.
+    // For each unknown, the relations that stiffen it, and the factor that
+    // multiplies their coefficients.
     let mut bound_by = vec![Vec::new(); n];
     for relation in relations {
-        for (k, &(i, c)) in relation.terms.iter().enumerate() {
-            bound_by[i].push((&relation.terms[k..], relation.stiffness * c));
+        for term in &relation.terms {
+            bound_by[term.unknown].push((&relation.terms, relation.stiffness * term.push));
         }
     }
     let mut col_ptr = Vec::with_capacity(n + 1);
-    let mut row_idx = Vec::with_capacity(a.row_idx().len() / 2 + n);
-    let mut values = Vec::with_capacity(a.row_idx().len() / 2 + n);
+    let mut row_idx = Vec::with_capacity(a.row_idx().len());
+    let mut values = Vec::with_capacity(a.row_idx().len());
     col_ptr.push(0);
     let mut column: Vec<(usize, f64)> = Vec::new();
     for (j, bound_by) in bound_by.iter().enumerate() {
+        let first = if lower_alone { j } else { 0 };
         column.clear();
         column.extend(
             std::iter::zip(a.row_idx_of_col(j), a.val_of_col(j))
-                .filter(|&(i, _)| i >= j)
+                .filter(|&(i, _)| i >= first)
                 .map(|(i, &v)| (i, v)),
         );
         for &(terms, along) in bound_by {
-            column.extend(terms.iter().map(|&(i, c)| (i, along * c)));
+            column.extend(
+                (terms.iter())
+                    .filter(|t| t.unknown >= first)
+                    .map(|t| (t.unknown, along * t.coefficient)),
+            );
         }
         column.sort_by_key(|&(i, _)| i);
         for same_row in column.chunk_by(|a, b| a.0 == b.0) {
@@ -269,6 +275,58 @@ fn stiffened(
     }
     let pattern = SymbolicSparseColMat::new_checked(n, n, col_ptr, None, row_idx);
     SparseColMat::new(pattern, values)
+}
+
+/// The change a right-hand side takes for its matrix to be [`stiffened`].
+pub(super) fn stiffen_rhs(relations: &[Relation], x: MatMut<'_, f64>) {
+    for mut b in x.col_iter_mut() {
+        for relation in relations {
+            let along = relation.stiffness * b[relation.multiplier];
+            for term in &relation.terms {
+                b[term.unknown] += along * term.push;
+            }
+        }
+    }
+}
+
+/// The change the solution of the transposed system takes, its matrix having been
+/// [`stiffened`]: `E·A` was factorized, `E` being the change of a right-hand
+/// side, so `A⁻ᵀ` is `Eᵀ·(E·A)⁻ᵀ`.
+pub(super) fn stiffen_transposed_solution(relations: &[Relation], x: MatMut<'_, f64>) {
+    for mut x in x.col_iter_mut() {
+        for relation in relations {
+            let pushed: f64 = relation.terms.iter().map(|t| t.push * x[t.unknown]).sum();
+            x[relation.multiplier] += relation.stiffness * pushed;
+        }
+    }
+}
+
+/// Where the non-zeros of the factor of a [`stiffened`] matrix fall, its
+/// unknowns eliminated in [`elimination_order`]. Only its lower triangle is read.
+pub(super) fn symbolic_cholesky(
+    pattern: SymbolicSparseColMatRef<'_, usize>,
+    relations: &[Relation],
+) -> Result<SymbolicCholesky<usize>, FaerError> {
+    let (order, rank) = elimination_order(pattern, relations)?;
+    factorize_symbolic_cholesky(
+        pattern,
+        Side::Lower,
+        SymmetricOrdering::Custom(PermRef::new_checked(&order, &rank, pattern.ncols())),
+        CholeskySymbolicParams {
+            // The other kernel, column by column, searches no pivot at all.
+            supernodal_flop_ratio_threshold: SupernodalThreshold::FORCE_SUPERNODAL,
+            ..Default::default()
+        },
+    )
+}
+
+/// The values of a factor, all zero. They are by far the largest array: asked for
+/// in a way that can be refused, where `vec!` would end the process.
+pub(super) fn zeroed(len: usize) -> Result<Vec<f64>, FaerError> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(len)?;
+    values.resize(len, 0.0);
+    Ok(values)
 }
 
 /// The order in which the unknowns of a [`stiffened`] matrix are eliminated, and
@@ -296,8 +354,8 @@ fn elimination_order(
     // An unknown keeps its rank, a multiplier follows the last unknown it binds.
     let mut place: Vec<(usize, bool)> = rank.iter().map(|&r| (r, false)).collect();
     for relation in relations {
-        let bound = (relation.terms.iter()).filter(|&&(i, _)| i != relation.multiplier);
-        let last = match bound.map(|&(i, _)| rank[i]).max() {
+        let bound = (relation.terms.iter()).filter(|t| t.unknown != relation.multiplier);
+        let last = match bound.map(|t| rank[t.unknown]).max() {
             Some(last) if relation.stiffness > 0.0 => last,
             _ => n,
         };

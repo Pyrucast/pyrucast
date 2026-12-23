@@ -116,11 +116,14 @@ soit douze retours par point de Gauss. Les colonnes de cisaillement sont
 divisées par deux, pour passer de \\(\partial\sigma/\partial\varepsilon_{ij}\\)
 à \\(\partial\sigma/\partial\gamma_{ij}\\).
 
-La tangente est **symétrisée** : seul son triangle supérieur est gardé. Celle
-d'un écoulement non associé, comme Drucker-Prager, ne l'est pas ; la
-symétriser coûte à Newton sa convergence quadratique sur cette loi. Celle
-d'Ottosen est doublement numérique (la normale, puis la tangente) : moins
-précise, elle suffit à faire converger Newton.
+L'écoulement de Drucker-Prager n'est pas associé : sa tangente n'est **pas
+symétrique**, et elle est gardée telle quelle. La matrice que rend
+`matrix.tangent` demande alors une factorisation qui l'accepte, `method="ldmt"`
+ou `method="lu"`.
+
+La tangente d'Ottosen n'est pas symétrique non plus, mais seule sa partie
+symétrique est gardée. Elle est de plus doublement numérique (la normale, puis la
+tangente) : moins précise, elle suffit à faire converger Newton.
 
 ## Variables
 
@@ -154,7 +157,7 @@ La sortie du comportement est la contrainte, suivie de l'état :
 | raideur | élastique |
 | masse | exige `rho` |
 | géométrique | sous la contrainte `sigma_*` |
-| tangente | par perturbation, symétrisée |
+| tangente | par perturbation ; Drucker-Prager : non symétrique, Ottosen : symétrisée |
 | forces internes | \\(\int B^{\mathsf T}\sigma\\) |
 
 ## Exemple

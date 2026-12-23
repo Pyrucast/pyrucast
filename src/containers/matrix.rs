@@ -80,6 +80,7 @@
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::element_field::SubElementField;
+use crate::containers::field::max_or_nan;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::mesh::Mesh;
 use crate::containers::mesh::SubMesh;
@@ -3635,20 +3636,20 @@ impl Matrix {
 
     /// The two global DOF orders, row and column.
     ///
-    /// On a matrix that [declares itself symmetric](Self::symmetric) they are
-    /// built **together**, so that rank `i` holds conjugate DOFs on both sides —
-    /// which is what makes the assembled array symmetric and not merely the
-    /// operator it represents. Otherwise the two orders are collected
-    /// independently, as they always were: a rectangular matrix has no conjugate
-    /// to pair with, and demanding the alignment would refuse it.
+    /// They are built **together** wherever the blocks tell which DOFs face each
+    /// other, so that rank `i` holds conjugate DOFs on both sides — which is what
+    /// makes the array of a [symmetric](Self::symmetric) matrix symmetric and not
+    /// merely the operator it represents, and what puts the non-zeros of a
+    /// non-symmetric tangent at symmetric places. A matrix that is not symmetric
+    /// may hold blocks that pair nothing, or disagree (a rectangular one, half of
+    /// a pair): its two orders are then collected independently.
     fn dof_orders(&self, vars: &[String]) -> Result<(Vec<DofKey>, Vec<DofKey>)> {
-        if self.symmetric() {
-            self.collect_conjugate_dof_keys(vars)
-        } else {
-            Ok((
+        match self.collect_conjugate_dof_keys(vars) {
+            Err(_) if !self.symmetric() => Ok((
                 self.collect_dof_keys(true, vars),
                 self.collect_dof_keys(false, vars),
-            ))
+            )),
+            orders => orders,
         }
     }
 
@@ -3659,7 +3660,8 @@ impl Matrix {
     ///
     /// - a `Full` block is square over one support (a physics block hands the
     ///   **same handle** to both sides) with its dual and primal variables
-    ///   matched by position, so its row `k` faces its own column `k`;
+    ///   matched by position, so its row `k` faces its own column `k`; a `None`
+    ///   block over one support too, whatever its values;
     /// - a `Half` pair crosses: [`pairs_are_mutual_transposes`] already holds
     ///   that one block's row support **is** the other's column support, by
     ///   handle identity. So `a`'s rows face `b`'s columns, and `a`'s columns
@@ -3709,8 +3711,13 @@ impl Matrix {
                 a.col_dof_keys_with(&g, &slot_of)
             };
             match a.symmetry() {
-                Symmetry::Full => {
-                    conjugate_lengths(a_rows.len(), a_cols.len(), "a Full block")?;
+                Symmetry::None if !Handle::same_object(a.row_support(), a.col_support()) => {
+                    return Err(PyrucastError::Message(
+                        "Matrix: a block between two supports pairs none of its DOFs".into(),
+                    ));
+                }
+                Symmetry::Full | Symmetry::None => {
+                    conjugate_lengths(a_rows.len(), a_cols.len(), "a block over one support")?;
                     for (&r, &c) in a_rows.iter().zip(a_cols.iter()) {
                         push_conjugate(
                             &mut seen_row,
@@ -3775,8 +3782,6 @@ impl Matrix {
                     }
                     consumed[j] = true;
                 }
-                // `symmetric()` returned true, so no block declares `None`.
-                Symmetry::None => unreachable!("a None block cannot reach the conjugate walk"),
             }
         }
 
@@ -3969,7 +3974,8 @@ impl Matrix {
     /// ignored, and an empty list keeps nothing.
     /// `None` on one side pools that side entirely. The values read are the
     /// assembled ones: what several cells contribute to the same coefficient
-    /// is already summed there.
+    /// is already summed there. One undefined value (NaN) makes the norm
+    /// undefined.
     ///
     /// Only the norm `0` is implemented; any other `order` raises. Requires an
     /// assembled matrix, as every read of the values does.
@@ -4040,7 +4046,7 @@ impl Matrix {
                 .par_iter()
                 .with_min_len(MIN_PARALLEL_LEN)
                 .map(|v| v.abs())
-                .reduce(|| 0.0, f64::max));
+                .reduce(|| 0.0, max_or_nan));
         }
         // The filters become row and column masks, resolved once: each row's
         // walk below carries no name comparison. A name absent from the table
@@ -4068,9 +4074,9 @@ impl Matrix {
                 (offsets[r]..offsets[r + 1])
                     .filter(|&j| col_keep[cols[j]])
                     .map(|j| values[j].abs())
-                    .fold(0.0, f64::max)
+                    .fold(0.0, max_or_nan)
             })
-            .reduce(|| 0.0, f64::max))
+            .reduce(|| 0.0, max_or_nan))
     }
 
     /// Whether a block declares inequality relation rows
@@ -4246,9 +4252,8 @@ impl Matrix {
 
     /// Both DOF orders at once — what a caller needing the two should ask for.
     ///
-    /// On a symmetric matrix the two are built in a single conjugate walk, so
-    /// asking for them separately would run that walk twice for one half of its
-    /// result each time.
+    /// The two are usually built in a single conjugate walk, so asking for them
+    /// separately would run that walk twice for one half of its result each time.
     pub(crate) fn dof_key_orders(&self) -> Result<(DofOrder, DofOrder)> {
         if let Some(a) = &self.assembled {
             return Ok((a.row_keys.clone(), a.col_keys.clone()));
@@ -5975,6 +5980,86 @@ mod tests {
 
         let halved = both.subset([0]).unwrap();
         assert!(!halved.symmetric(), "one half alone carries no symmetry");
+    }
+
+    /// A non-symmetric block over one support still says which DOFs face each
+    /// other. The rows and columns are numbered alike, though a constraint read
+    /// first puts the multiplier ahead of the forces but behind the
+    /// displacements. Two blocks that disagree are no error: each side is
+    /// numbered on its own, and every value stays where it was written.
+    #[test]
+    fn a_non_symmetric_matrix_pairs_its_dofs_where_its_blocks_do() {
+        let (coords, nodes, _) = make_poi1(2);
+        let (a, m) = (nodes[0].id(), nodes[1].id());
+        let one = |n: NodeId| {
+            let mut sm = SubMesh::new(coords.clone(), ElementType::POI1);
+            sm.add_cell(&[n]).unwrap();
+            Handle::new(sm)
+        };
+        let (at_a, at_m) = (one(a), one(m));
+        let block = |rows: &Handle<SubMesh>,
+                     cols: &Handle<SubMesh>,
+                     duals: &[&str],
+                     primals: &[&str],
+                     symmetry| {
+            let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+            let ordering = DofOrdering::NodesThenVars;
+            SubMatrix::new(
+                rows.clone(),
+                cols.clone(),
+                names(duals),
+                names(primals),
+                ordering,
+                symmetry,
+            )
+            .unwrap()
+        };
+        let assembled = |blocks: Vec<SubMatrix>| {
+            let mut k = Matrix::empty();
+            for b in blocks {
+                k.add_sub(Handle::new(b)).unwrap();
+            }
+            k.assemble().unwrap();
+            assert!(!k.symmetric());
+            k
+        };
+        let names = |k: &Matrix, keys: DofOrder| -> Vec<String> {
+            keys.iter()
+                .map(|&d| k.dof_vars()[dof_var(d) as usize].clone())
+                .collect()
+        };
+
+        // u_y held, then the solid.
+        let (id_c, id_ct) = mint_pair(0x7777_7777_7777_7777);
+        let mut c = block(&at_m, &at_a, &["imposed"], &["u_y"], Symmetry::Half(id_c));
+        c.add_entry(m, "imposed", a, "u_y", 1.0).unwrap();
+        let mut ct = block(&at_a, &at_m, &["f_y"], &["lambda"], Symmetry::Half(id_ct));
+        ct.add_entry(a, "f_y", m, "lambda", 1.0).unwrap();
+        let solid = || {
+            let mut s = block(
+                &at_a,
+                &at_a,
+                &["f_x", "f_y"],
+                &["u_x", "u_y"],
+                Symmetry::None,
+            );
+            s.add_entry(a, "f_x", a, "u_x", 2.0).unwrap();
+            s.add_entry(a, "f_x", a, "u_y", 3.0).unwrap();
+            s.add_entry(a, "f_y", a, "u_y", 4.0).unwrap();
+            s
+        };
+        let k = assembled(vec![c, ct, solid()]);
+        let (rows, cols) = k.dof_key_orders().unwrap();
+        assert_eq!(names(&k, rows), ["imposed", "f_y", "f_x"]);
+        assert_eq!(names(&k, cols), ["lambda", "u_y", "u_x"]);
+
+        // f_x faces u_y in one block, u_x in the other.
+        let mut coupling = block(&at_a, &at_a, &["f_x"], &["u_y"], Symmetry::None);
+        coupling.add_entry(a, "f_x", a, "u_y", 5.0).unwrap();
+        let k = assembled(vec![coupling, solid()]);
+        assert_eq!(k.get(a, "f_x", a, "u_x").unwrap(), 2.0);
+        assert_eq!(k.get(a, "f_x", a, "u_y").unwrap(), 8.0);
+        assert_eq!(k.get(a, "f_y", a, "u_y").unwrap(), 4.0);
     }
 
     /// Once a matrix holding it is assembled, a block takes no more entries:

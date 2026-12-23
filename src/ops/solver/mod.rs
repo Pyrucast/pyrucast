@@ -74,6 +74,7 @@ use crate::interrupt::{Cancel, NoCancel};
 mod eigen;
 mod eliminate;
 mod ldlt;
+mod ldmt;
 mod lu;
 pub mod methods;
 mod relations;
@@ -175,9 +176,10 @@ impl crate::named::Named for RelationMethod {
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct SolveOptions {
-    /// Direct factorization: LU, `L·D·Lᵀ` for a symmetric system (with
-    /// multipliers or not), or Cholesky for a symmetric positive definite one
-    /// (a saddle-point never is; a system reduced by elimination usually is).
+    /// Direct factorization: LU, `L·D·Lᵀ` for a symmetric system and `L·D·Mᵀ`
+    /// for a non-symmetric tangent (with multipliers or not), or Cholesky for a
+    /// symmetric positive definite system (a saddle-point never is; a system
+    /// reduced by elimination usually is).
     /// The active-set loop factorizes in the same way: a Cholesky only works for
     /// the base of [`ActiveSetMethod::SchurComplement`], its equalities
     /// eliminated, since an active inequality brings a multiplier back.

@@ -574,7 +574,7 @@ class ElementField:
         # Returns
         
         The norm, a `float`; `0.0` for a field without values, or carrying none
-        of `components`.
+        of `components`; `nan` as soon as one value is, whatever the order.
         """
     def components(self) -> builtins.list[builtins.str]:
         r"""
@@ -1646,7 +1646,7 @@ class Matrix:
         # Returns
         
         The norm, a `float`; `0.0` for a matrix without blocks, or keeping no
-        coefficient.
+        coefficient; `nan` as soon as one coefficient kept is.
         
         # Raises
         
@@ -1833,11 +1833,14 @@ class Matrix:
           lives at its multiplier node, component `imposed`.
         - `method`: the factorization. `"lu"` works on any square matrix; `"ldlt"`
           asks that the system be symmetric, with multipliers or not, and stores one
-          triangle of factors where the LU stores two; `"cholesky"` asks that the
-          system be symmetric **and** positive definite — never a system with
-          multipliers, usually one reduced by elimination. The active-set loop
-          factorizes the same way. With `"cholesky"`, it needs `active_set="schur"`, a
-          structure that holds with every inequality released and, if `matrix` carries
+          triangle of factors where the LU stores two; `"ldmt"` asks only that the
+          non-zeros of the system sit symmetrically, as those of a matrix assembled
+          from a model do, and stores two triangles of a size similar to those of the
+          LU, for a lower peak of memory; `"cholesky"` asks that the system be
+          symmetric **and** positive definite — never a system with multipliers,
+          usually one reduced by elimination. The active-set loop factorizes the
+          same way. With `"cholesky"`, it needs `active_set="schur"`, a structure
+          that holds with every inequality released and, if `matrix` carries
           equalities, `relations="eliminate"`.
         - `relations`: how the constraint relations are enforced. `"lagrange"`: by
           their multipliers, the system solved as assembled. `"eliminate"`: each
@@ -1884,15 +1887,16 @@ class Matrix:
         
         # Raises
         
-        `RuntimeError` if `matrix` has no assembled values, if the LU or the LDLt
-        meets an exactly zero pivot (an unknown nothing holds at all), if
-        `check_singular` finds the matrix singular to rounding, if `"ldlt"` misses the
-        known solution it is checked on, if `"ldlt"` or `"cholesky"` meets a matrix not
-        declared symmetric, if `"cholesky"` meets a matrix that is not positive
-        definite, if there is not enough memory for the factors, if a relation is out
-        of the scope of `"eliminate"`, or if the active-set loop has not converged after
-        `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
-        `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
+        `RuntimeError` if `matrix` has no assembled values or is not square, if a
+        method other than `"cholesky"` meets an exactly zero pivot (an unknown nothing
+        holds at all), if `check_singular` finds the matrix singular to rounding, if
+        `"ldlt"` or `"ldmt"` misses the known solution it is checked on, if `"ldlt"` or
+        `"cholesky"` meets a matrix not declared symmetric, if `"ldmt"` meets a matrix
+        whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that is
+        not positive definite, if there is not enough memory for the factors, if a
+        relation is out of the scope of `"eliminate"`, or if the active-set loop has not
+        converged after `max_iter` status changes. `ValueError` for an unknown `method`,
+        `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
         
         # Notes
         
@@ -4112,8 +4116,8 @@ class NodeField:
         # Returns
         
         The norm, a `float`; `0.0` for a field without values, or carrying none
-        of `components`. A node that
-        several zones carry counts once.
+        of `components`; `nan` as soon as one value is, whatever the order. A
+        node that several zones carry counts once.
         """
     def components(self) -> builtins.list[builtins.str]:
         r"""
@@ -4842,7 +4846,7 @@ class SubElementField:
         # Returns
         
         The norm, a `float`; `0.0` for a field without values, or carrying none
-        of `components`.
+        of `components`; `nan` as soon as one value is, whatever the order.
         """
     def components(self) -> builtins.list[builtins.str]:
         r"""
@@ -6022,7 +6026,7 @@ class SubNodeField:
         # Returns
         
         The norm, a `float`; `0.0` for a field without values, or carrying none
-        of `components`.
+        of `components`; `nan` as soon as one value is, whatever the order.
         """
     def components(self) -> builtins.list[builtins.str]:
         r"""
@@ -8988,7 +8992,7 @@ def mfront(fespace: FiniteElementSpace, kinematics: builtins.str, library: built
       the dual, named after it (`sigma_*`, `S_*`, `T_*`, `P_*`).
     - `symmetrize_tangent`: `True` replaces the consistent tangent by its symmetric
       part, which a Cholesky factorises. `False`, the default, keeps the tangent of
-      MFront, factorised by LU.
+      MFront, factorised by `ldmt` or the LU.
     
     # Returns
     
@@ -10447,11 +10451,14 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
       lives at its multiplier node, component `imposed`.
     - `method`: the factorization. `"lu"` works on any square matrix; `"ldlt"`
       asks that the system be symmetric, with multipliers or not, and stores one
-      triangle of factors where the LU stores two; `"cholesky"` asks that the
-      system be symmetric **and** positive definite — never a system with
-      multipliers, usually one reduced by elimination. The active-set loop
-      factorizes the same way. With `"cholesky"`, it needs `active_set="schur"`, a
-      structure that holds with every inequality released and, if `matrix` carries
+      triangle of factors where the LU stores two; `"ldmt"` asks only that the
+      non-zeros of the system sit symmetrically, as those of a matrix assembled
+      from a model do, and stores two triangles of a size similar to those of the
+      LU, for a lower peak of memory; `"cholesky"` asks that the system be
+      symmetric **and** positive definite — never a system with multipliers,
+      usually one reduced by elimination. The active-set loop factorizes the
+      same way. With `"cholesky"`, it needs `active_set="schur"`, a structure
+      that holds with every inequality released and, if `matrix` carries
       equalities, `relations="eliminate"`.
     - `relations`: how the constraint relations are enforced. `"lagrange"`: by
       their multipliers, the system solved as assembled. `"eliminate"`: each
@@ -10498,15 +10505,16 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     
     # Raises
     
-    `RuntimeError` if `matrix` has no assembled values, if the LU or the LDLt
-    meets an exactly zero pivot (an unknown nothing holds at all), if
-    `check_singular` finds the matrix singular to rounding, if `"ldlt"` misses the
-    known solution it is checked on, if `"ldlt"` or `"cholesky"` meets a matrix not
-    declared symmetric, if `"cholesky"` meets a matrix that is not positive
-    definite, if there is not enough memory for the factors, if a relation is out
-    of the scope of `"eliminate"`, or if the active-set loop has not converged after
-    `max_iter` status changes. `ValueError` for an unknown `method`, `relations`,
-    `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
+    `RuntimeError` if `matrix` has no assembled values or is not square, if a
+    method other than `"cholesky"` meets an exactly zero pivot (an unknown nothing
+    holds at all), if `check_singular` finds the matrix singular to rounding, if
+    `"ldlt"` or `"ldmt"` misses the known solution it is checked on, if `"ldlt"` or
+    `"cholesky"` meets a matrix not declared symmetric, if `"ldmt"` meets a matrix
+    whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that is
+    not positive definite, if there is not enough memory for the factors, if a
+    relation is out of the scope of `"eliminate"`, or if the active-set loop has not
+    converged after `max_iter` status changes. `ValueError` for an unknown `method`,
+    `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
     
     # Notes
     

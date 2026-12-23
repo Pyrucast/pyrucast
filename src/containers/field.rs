@@ -974,7 +974,8 @@ pub trait SubField {
     /// `√(xᵀx)`. `components` restricts it to the values of the components
     /// named — a name the field does not carry is ignored —, `None` pools every
     /// component. A field without values, or carrying none of `components`, has
-    /// norm `0`. Like [`SubField::xtx`], a sum is thread-count dependent to the
+    /// norm `0`. Whatever the order, one undefined value (NaN) makes the norm
+    /// undefined. Like [`SubField::xtx`], a sum is thread-count dependent to the
     /// last ULP.
     ///
     /// ```
@@ -1026,8 +1027,8 @@ pub trait SubField {
                 .with_min_len((MIN_PARALLEL_LEN / width).max(1));
             return match order {
                 0 => rows
-                    .map(|r| cols.iter().map(|&c| r[c].abs()).fold(0.0, f64::max))
-                    .reduce(|| 0.0, f64::max),
+                    .map(|r| cols.iter().map(|&c| r[c].abs()).fold(0.0, max_or_nan))
+                    .reduce(|| 0.0, max_or_nan),
                 1 => rows
                     .map(|r| cols.iter().map(|&c| r[c].abs()).sum::<f64>())
                     .sum(),
@@ -1046,7 +1047,7 @@ pub trait SubField {
                 .par_iter()
                 .with_min_len(MIN_PARALLEL_LEN)
                 .map(|v| v.abs())
-                .reduce(|| 0.0, f64::max),
+                .reduce(|| 0.0, max_or_nan),
             1 => self
                 .values()
                 .par_iter()
@@ -1132,6 +1133,14 @@ pub trait SubField {
         out.values_mut().copy_from_slice(self.values());
         Ok(out)
     }
+}
+
+/// The larger of two absolute values, undefined (NaN) as soon as one of them is,
+/// where `f64::max` would return the other: a norm must not hide an undefined
+/// value. The bits of the positive numbers are ordered as the numbers are, those
+/// of NaN above them all: comparing them costs no test.
+pub(crate) fn max_or_nan(a: f64, b: f64) -> f64 {
+    f64::from_bits(a.to_bits().max(b.to_bits()))
 }
 
 /// Fold `op` over every value of one component of a [`SubField`].
@@ -1578,7 +1587,8 @@ where
     /// restricts it to the components named, wherever a zone carries them;
     /// `None` pools every component. A point several zones carry counts
     /// **once**, as in [`Field::sum`]; an empty field, or one carrying none of
-    /// `components`, has norm `0`.
+    /// `components`, has norm `0`. One undefined value (NaN) makes the norm
+    /// undefined.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -1636,7 +1646,7 @@ where
             (0, _) => zones
                 .iter()
                 .map(|z| SubField::norm(*z, 0, components))
-                .fold(0.0, f64::max),
+                .fold(0.0, max_or_nan),
             (1, _) => sum_once(&zones, counts, |z, cols| row_sum(zones[z], cols, f64::abs)),
             (p, _) => {
                 let p = f64::from(p);

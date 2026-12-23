@@ -7,6 +7,7 @@ closed-form profiles.
 """
 
 import itertools
+import math
 
 import pyrucast as pc
 import pytest
@@ -365,3 +366,55 @@ def test_the_dupont_scheme_records_the_reactions():
         assert after["reactions"].sum("q") == pytest.approx(
             stored - injected, rel=1e-9, abs=1e-12
         )
+
+
+def test_a_heat_step_that_diverges_says_so_or_is_taken_shorter():
+    """A square held at T = 0 on one side, fed by q = 10 on the other, whose
+    conductivity 1 + T doubles from 0 to 1: at the balance T (1 + T/2) = q.
+    From the conductivity of the start, the iterations of a single step
+    diverge. Shorter steps land on the balance, and the mechanics is only
+    solved at the temperatures the heat converged to."""
+    c = pc.Coords(2)
+    corners = ([0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0])
+    nodes = [c.add_node(p) for p in corners]
+    mesh = pc.Mesh(c, "QUA4")
+    mesh.unit().add_cell(nodes)
+    fes = pc.FiniteElementSpace(mesh)
+    conduction = pc.model.heat_conduction(fes)
+    solid = pc.model.elasticity(fes, "plane_stress")
+    left = [nodes[0], nodes[3]]
+    model = conduction | solid | _held(conduction, left, "T")[0]
+    model = model | _held(solid, left, "u_x")[0] | _held(solid, nodes[:1], "u_y")[0]
+    flux = pc.NodeField(pc.mesh.poi1_from_nodes(nodes[1:3]), [("q", 5.0)])
+    heats, mechanics = [], []
+
+    def run(**options):
+        data = {
+            "model": model,
+            "times": [0.0, 1.0],
+            "materials": pc.element_field.material_field(
+                conduction | solid,
+                [("k", 1.0), ("E", 1.0), ("nu", 0.0), ("alpha", 1e-3)],
+            ),
+            "material_laws": pc.Evolution(
+                [(0.0, 1.0), (1.0, 2.0)],
+                abscissa_type="T",
+                ordinate_type="k",
+                out_of_range="extrapolate",
+            ),
+            "loads": pc.Evolution([(0.0, flux * 0.0), (1.0, flux)], abscissa_type="t"),
+            "hooks": {
+                "after_heat": lambda data, state, heat: heats.append(heat.converged),
+                "after_mechanics": lambda data, state, out: mechanics.append(out),
+            },
+            **options,
+        }
+        pc.stepping.step_by_step(data)
+        return data["results"][-1]["temperature"].value(nodes[1], "T")
+
+    with pytest.raises(RuntimeError, match="diverge.*adaptive_step"):
+        run()
+    assert (heats, mechanics) == ([False], [])
+
+    assert run(adaptive_step=True) == pytest.approx(math.sqrt(21.0) - 1.0, rel=1e-6)
+    assert not all(heats[1:]) and len(mechanics) == sum(heats)

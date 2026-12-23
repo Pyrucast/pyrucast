@@ -201,7 +201,7 @@ impl PySubElementField {
     /// # Returns
     ///
     /// The norm, a `float`; `0.0` for a field without values, or carrying none
-    /// of `components`.
+    /// of `components`; `nan` as soon as one value is, whatever the order.
     #[pyo3(signature = (order = 2, components = None))]
     fn norm(&self, order: u32, components: Option<Vec<String>>) -> f64 {
         let names = borrowed_names(&components);
@@ -485,7 +485,7 @@ impl PyElementField {
     /// # Returns
     ///
     /// The norm, a `float`; `0.0` for a field without values, or carrying none
-    /// of `components`.
+    /// of `components`; `nan` as soon as one value is, whatever the order.
     #[pyo3(signature = (order = 2, components = None))]
     fn norm(&self, order: u32, components: Option<Vec<String>>) -> f64 {
         let names = borrowed_names(&components);

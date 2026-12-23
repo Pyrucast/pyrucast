@@ -328,8 +328,8 @@ def test_the_lu_takes_over_from_whichever_solve_is_refused(scheme, monkeypatch):
 @pytest.mark.parametrize("scheme", ["nonlinear", "linear", "dupont"])
 def test_each_solve_goes_by_the_symmetry_of_its_matrix(scheme, monkeypatch):
     """In the second step, the tangents carry one coefficient without its
-    mirror, as those of a law without symmetry do: that step goes to the LU, in
-    both physics, and the steps before and after it to ``ldlt``."""
+    mirror, as those of a law without symmetry do: that step goes to ``ldmt``,
+    in both physics, and the steps before and after it to ``ldlt``."""
     node, data = _heated_and_pulled_strip(scheme)
     row, column = (pc.mesh.poi1_from_nodes([node(i, 1)]) for i in (1, 2))
     solve, tangent, steps = pc.solver.solve, pc.matrix.tangent, []
@@ -356,7 +356,7 @@ def test_each_solve_goes_by_the_symmetry_of_its_matrix(scheme, monkeypatch):
     pc.stepping.step_by_step(data)
     for solves in asked.values():
         in_turn = [choice for choice, _ in itertools.groupby(solves)]
-        assert in_turn == [(True, "ldlt"), (False, "lu"), (True, "ldlt")]
+        assert in_turn == [(True, "ldlt"), (False, "ldmt"), (True, "ldlt")]
 
 
 @pytest.mark.parametrize(

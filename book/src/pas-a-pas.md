@@ -158,11 +158,12 @@ réaction est `−Cᵀλ` :
 \\]
 
 Le système est résolu tel quel, avec ses multiplicateurs : par `ldlt` si la
-matrice est symétrique, avec bien moins de mémoire que la LU, et par la
-LU sinon (voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution)).
+matrice est symétrique, avec bien moins de mémoire que la LU ; par `ldmt` sinon,
+qui en occupe moins que la LU pendant la factorisation
+(voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution)).
 Le contact, les relations enchaînées et une raideur qui n'est plus définie
-positive, au-delà d'un flambement, passent par le même chemin. Si `ldlt` refuse
-une matrice, la LU la résout, et résout toutes les suivantes de la même physique,
+positive, au-delà d'un flambement, passent par le même chemin. Si une matrice est
+refusée, la LU la résout, et résout toutes les suivantes de la même physique,
 thermique ou mécanique, jusqu'à la fin du calcul.
 
 ```text
@@ -329,6 +330,12 @@ calcul s'arrête en le disant. Rien ne le verrait sinon : la mesure
 d'intégration est `|det J|`, et `C = FᵀF` reste défini positif quand `F`
 change de signe. En petits déplacements, une cinématique linéaire ne retourne
 pas une maille : rien n'est vérifié.
+
+**Des itérations qui divergent** arrêtent aussi le pas, en mécanique comme en
+thermique : le résidu grandit à chaque itération, jusqu'à dépasser ce qu'un
+nombre peut contenir. Avec `adaptive_step`, le pas est repris plus court, sinon
+le calcul s'arrête en le disant. Si c'est la thermique qui diverge, la mécanique
+du pas n'est pas résolue.
 
 Sont refusés en grands déplacements : une loi de petites déformations à côté
 d'une loi en grandes transformations (poutres et coques n'ont pas encore de

@@ -287,6 +287,61 @@ def test_an_elastoplastic_bar_pulled_by_its_end_yields_at_sigma_y():
         assert held == pytest.approx(-stress * H, rel=1e-4)
 
 
+@pytest.mark.parametrize("solid_first", [True, False])
+def test_a_non_associated_tangent_is_solved_without_the_lu(solid_first, monkeypatch):
+    """Drucker-Prager with a dilatancy below its friction: the consistent
+    tangent is not symmetric. Pushed past its limit, the strip settles on the
+    answer of the elastic stiffness, and no solve is left to the LU — whichever
+    of the solid and its supports the model holds first."""
+    solve, asked = pc.solver.solve, []
+
+    def recording(matrix, rhs, method="lu", **options):
+        asked.append((matrix.symmetric, method))
+        return solve(matrix, rhs, method=method, **options)
+
+    monkeypatch.setattr(pc.solver, "solve", recording)
+
+    def pushed(tangent):
+        _mesh, fes, node = _strip()
+        solid = pc.model.drucker_prager(fes, "plane_strain")
+        left = [node(0, j) for j in range(NY + 1)]
+        corner = [node(0, 0)]
+        push, support = _fix(solid, [node(NX, j) for j in range(NY + 1)], "u_x")
+        held = (
+            _fix(solid, left, "u_x")[0]
+            | _fix(solid, corner, "u_y")[0]
+            | _fix(solid, [node(NX, 0)], "u_y")[0]
+            | push
+        )
+        model = solid | held if solid_first else held | solid
+        data = {
+            "model": model,
+            "times": [0.0, 0.5, 1.0],
+            "materials": pc.element_field.material_field(
+                model,
+                [("E", E), ("nu", NU), ("friction", 0.3), ("k", 100.0), ("psi", 0.1)],
+            ),
+            "loads": pc.Evolution(
+                [
+                    (0.0, _on(support, "imposed", 0.0)),
+                    (1.0, _on(support, "imposed", -4e-3 * L)),
+                ],
+                abscissa_type="t",
+            ),
+            "tangent": tangent,
+            "precision": 1e-8,
+        }
+        pc.stepping.step_by_step(data)
+        last = data["results"][-1]
+        assert last["converged"] and last["behaviour"].max("p") > 0.0
+        return last["displacement"].value(node(2, NY), "u_y")
+
+    reference = pushed(False)
+    asked.clear()
+    assert pushed(True) == pytest.approx(reference, rel=1e-5)
+    assert set(asked) == {(False, "ldmt")}
+
+
 def test_newmark_conserves_the_energy_of_a_free_vibration():
     """Average acceleration (γ = ½, β = ¼) conserves ½ vᵀMv + ½ uᵀKu exactly
     for a linear free vibration: every step keeps the kinetic energy given at
