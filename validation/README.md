@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-159 cases: 97 computed by pyrucast, 62 not computable yet, 0 pending.
+160 cases: 98 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -161,6 +161,7 @@ python validation/make_document.py    # this document
 | Dynamics | [dyna9](#dyna9) | run, within tolerance | 0.845 % | 1.1e-03 |
 | Dynamics | [vibr14_3d](#vibr14_3d) | run, within tolerance | 0 % | 5.6e-03 |
 | Dynamics | [dynacontact](#dynacontact) | run, OUTSIDE tolerance | 397 %; Δ = 3.4e-21 | 4.2e+00 |
+| Dynamics | [flslic4](#flslic4) | run, within tolerance | 3.66 % | 1.3e-03 |
 | Non linear dynamics | [dyna_nl1](#dyna_nl1) | gap | missing: constant added mass in `step_by_step` (Cast3M `MASSE_CONSTANTE`) | |
 | Non linear dynamics | [dyna_nl3](#dyna_nl3) | gap | missing: large-displacement beam and shell dynamics | |
 | Thermal analysis | [ther2](#ther2) | run, within tolerance | 0.267 % | 1.1e-03 |
@@ -14241,6 +14242,204 @@ def main(out: str | None = None) -> dict[str, float]:
         "v_mean_1": momentum[after_left] / body_mass,
         "v_mean_5": momentum[-1] / body_mass,
         "uy_P1": last["displacement"].value(nodes[0], "u_y"),
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### flslic4
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | flslic4 |
+| Calculation type | MODAL ANALYSIS, FLUID-STRUCTURE INTERACTION |
+| Finite element type (Cast3M) | COQ4, LCU8, LIC4 |
+| pyrucast model | `model.shell(fes, "thick")`, QUA4, `model.acoustic_fluid`, HEX8, `model.fluid_structure`, `solver.eigen` |
+| Reference | intercomparison with a computation in Fourier harmonics (n = 3), quoted by the `.dgibi` file. |
+| Cast3M 2026 `.dgibi` file | `dgibi/flslic4.dgibi` |
+| Folder | [`12_dynamics/flslic4/`](12_dynamics/flslic4/) |
+
+**Topic.** Vibration of a cylindrical shell in water, inside a second shell that does not move. The
+water between the two has to flow from the crests of the mode to its troughs: it adds its
+inertia to the shell's.
+
+**Goal.** Find the frequency and the generalised mass of the mode with three waves around the axis
+(n = 3), and the pressure of the water on the shell.
+
+**Model description.**
+
+Two coaxial cylinders along z, of radii 1 m (inner) and 1.3 m (outer), 1 m high; a quarter
+is meshed, with 10 divisions around, 5 along z and 5 layers of water.
+
+| Data | Value |
+|---|---|
+| shell thickness | 0.04 m |
+| shell E, ν, ρ | 2.1e11 Pa, 0.3, 7900 kg/m³ |
+| water ρ, speed of sound | 1000 kg/m³, 1435 m/s |
+
+- Outer shell: clamped everywhere.
+- Inner shell: u_z = 0 everywhere, both ends otherwise free; symmetry on the plane y = 0,
+  antisymmetry on the plane x = 0.
+- Water: zero pressure on the plane x = 0; it does not cross its other faces.
+
+**Notes.** The generalised mass φᵀMφ is that of the whole structure, water included, for u_x = 1 m where
+the displacement is largest, on the axis x. The `.dgibi` file computes it otherwise: over the
+quarter, it divides by the largest *positive* u_x. The mode comes out of Cast3M with u_x < 0
+on the axis x, and its largest positive u_x, about 60° from there, is about half as large: the
+square of this half makes up for the three missing quarters. The file finds 2541 kg this way,
+and would find 618 kg with the opposite sign of the mode. The sheet uses the definition that does
+not depend on the sign, for both codes.
+
+The gap to the reference is that of the mesh: with 40 divisions around, 20 along z and 20
+layers of water, pyrucast finds 47.48 Hz and 2554 kg, Cast3M 47.44 Hz and 2547 kg.
+
+Cast3M's shell also gives inertia to the rotations of the nodes, pyrucast's to their
+displacements only: without it, the gap between the two dry frequencies falls from 0.07 to
+0.03 %.
+
+pyrucast's unknowns in the water are the pressure and the displacement potential; Cast3M's
+P is the pressure divided by ρc²/`LCAR`. The gravity given to Cast3M's fluid plays no part,
+there is no free surface.
+
+The script sweeps the water from the outer shell to the inner one. `mesh.sweep` from the inner
+to the outer one, as the `.dgibi` file does, gives left-handed cells; `model.fluid_structure`
+then takes their faces the wrong way round, and the pressure comes out with the opposite sign,
+the frequency and the mass being the same.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| frequency in water (Hz) | 47.491 | — | 49.2055 (+3.61 %) | 49.2271 | +3.66 % |
+| generalised mass for u_x = 1 m, whole structure (kg) | 2563.1 | — | 2473.88 (-3.48 %) | 2475.73 | -3.41 % |
+| frequency of the same mode without water (Hz) | — | — | 76.3929 | 76.4462 |  |
+| pressure on the shell where u_x = 1 mm is largest (kPa) | — | — | -46.8168 | -46.8788 |  |
+
+Acceptance: criterion of the `.dgibi` file, the frequency and the generalised mass within 5 %.
+
+pyrucast: the 2 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![pressure](12_dynamics/flslic4/pressure.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""flslic4 — a cylindrical shell vibrating in a ring of water.
+
+Problem: two coaxial steel cylinders, 0.04 m thick and 1 m high, of radii 1 and
+1.3 m, hold water between them. The outer one is clamped everywhere; the inner
+one is free, but cannot move along its axis z. Its mode with three waves around
+the axis pushes the water back and forth, which lowers its frequency.
+Reference: a computation of the `.dgibi` file's authors on a meridian, with
+Fourier harmonics around the axis (n = 3): 47.491 Hz, generalised mass 2563.1 kg.
+
+Mesh: the `.dgibi` file's — a quarter of the cylinders, 10 divisions around and
+5 along the axis: QUA4 thick shells, and 5 layers of HEX8 of water between them.
+The plane y = 0 is a plane of symmetry, the plane x = 0 of antisymmetry.
+
+Running::
+
+    python validation/12_dynamics/flslic4/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+R_IN, R_OUT, HEIGHT, THICKNESS = 1.0, 1.3, 1.0, 0.04  # m
+E, NU, RHO = 2.1e11, 0.3, 7900.0
+RHO_WATER, C_WATER = 1000.0, 1435.0  # kg/m³, m/s
+N_AROUND, N_ALONG, N_RADIUS = 10, 5, 5
+NEAR_WET, NEAR_DRY = 40.0, 75.0  # Hz, where to look for the mode
+ORIGIN, AXIS = [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(3)
+
+    def quarter(radius: float) -> pc.Mesh:
+        bottom = coords.add_node([radius, 0.0, 0.0])
+        top = coords.add_node([radius, 0.0, HEIGHT])
+        line = pc.mesh.line(bottom, top, N_ALONG)
+        return pc.mesh.revolve(line, math.pi / 2.0, N_AROUND, ORIGIN, AXIS)
+
+    inner, outer = quarter(R_IN), quarter(R_OUT)
+    # From the outer shell to the inner one, the way the normals of the shells
+    # allow: the cells are right-handed, and their faces point out of the water.
+    water = pc.mesh.sweep(outer, inner, N_RADIUS)
+
+    shells = pc.model.shell(pc.FiniteElementSpace(inner | outer), "thick")
+    symmetry = pc.mesh.points_on_plane(inner, ORIGIN, [0.0, 1.0, 0.0])
+    antisymmetry = pc.mesh.points_on_plane(inner, ORIGIN, [1.0, 0.0, 0.0])
+    supports = [
+        (symmetry, ("u_y", "r_x", "r_z")),
+        (antisymmetry, ("u_y", "r_x")),
+        (pc.mesh.to_poi1(inner), ("u_z",)),
+        (pc.mesh.to_poi1(outer), ("u_x", "u_y", "u_z", "r_x", "r_y", "r_z")),
+    ]
+    dry = shells
+    for nodes, variables in supports:
+        for variable in variables:
+            dry = dry | pc.model.dirichlet(nodes, shells, variable)
+
+    # The water, held by nothing but p = phi = 0 on the plane of antisymmetry:
+    # its other faces are the shells and rigid walls.
+    fluid = pc.model.acoustic_fluid(pc.FiniteElementSpace(water))
+    walls = pc.model.fluid_structure(
+        pc.FiniteElementSpace(inner | outer), shells, fluid
+    )
+    middle = pc.mesh.points_on_plane(water, ORIGIN, [1.0, 0.0, 0.0])
+    wet = dry | fluid | walls
+    for variable in ("p", "phi"):
+        wet = wet | pc.model.dirichlet(middle, fluid, variable)
+
+    materials = (
+        pc.element_field.material_field(
+            shells, [("E", E), ("nu", NU), ("h", THICKNESS), ("rho", RHO)]
+        )
+        | pc.element_field.material_field(fluid, [("rho", RHO_WATER), ("c", C_WATER)])
+        | pc.element_field.material_field(walls, [("rho_fluid", RHO_WATER)])
+    )
+
+    def mode_near(model: pc.Model, frequency: float) -> dict:
+        stiffness = pc.matrix.stiffness(model, materials)
+        mass = pc.matrix.mass(model, materials)
+        shift = (2.0 * math.pi * frequency) ** 2
+        return pc.solver.eigen(stiffness, mass, 1, shift=shift)[0]
+
+    mode, dry_mode = mode_near(wet, NEAR_WET), mode_near(dry, NEAR_DRY)
+    shape = mode["shape"]
+    # The point of the inner shell on the axis x, where |u_x| is largest.
+    crest = inner.node(0, 0, 0)
+    u_x = shape.value(crest, "u_x")
+
+    if out:
+        pressure = shape.filter_components("p") * (1e-6 / u_x)
+        water.plot(
+            view=(30.0, 55.0, 1.0),
+            field=pressure,
+            smooth=2,
+            cmap="coolwarm",
+            title="flslic4 — pressure in the water (kPa) for u_x = 1 mm",
+            save=os.path.join(out, "pressure.svg"),
+        )
+    return {
+        "frequency": math.sqrt(mode["eigenvalue"]) / (2.0 * math.pi),
+        # Of the four quarters, for u_x = 1 at the crest.
+        "mass": 4.0 * mode["generalized_mass"] / u_x**2,
+        "dry_frequency": math.sqrt(dry_mode["eigenvalue"]) / (2.0 * math.pi),
+        "pressure": 1e-6 * shape.value(crest, "p") / u_x,
     }
 
 
