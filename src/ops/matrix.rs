@@ -121,7 +121,7 @@ impl AssemblyInputs<'_> {
         Ok(match self {
             Self::MaterialOnly => KernelInputs::MaterialOnly,
             Self::State(sf) => {
-                let reads = sub.as_kind().element_state_reads(MatrixKind::Geometric);
+                let reads = sub.as_kind().geometric_reads();
                 KernelInputs::State(sf.sub_for_fespace_reading(subfespace, &reads)?)
             }
             Self::Behavior { start, end, dt } => {
@@ -240,7 +240,14 @@ pub fn assemble_kind(
                     // component-disjoint material zones (e.g. thermal `k` +
                     // mechanical `E`/`nu` on one mesh) resolves each physics'
                     // own zone without an explicit consolidate.
-                    let (required, optional) = sub.matrix_material(sub_kind)?;
+                    let phys = sub.as_kind();
+                    let (required, optional) = match sub_kind {
+                        MatrixKind::Mass => (phys.mass_components(), Default::default()),
+                        _ => (
+                            phys.material_components(),
+                            phys.optional_material_components(),
+                        ),
+                    };
                     Some(materials.sub_for_fespace_with(fespace, &required, optional)?)
                 }
                 _ => None,

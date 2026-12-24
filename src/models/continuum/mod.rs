@@ -776,14 +776,12 @@ impl SubModelKind for Continuum {
         self.law.as_kind().optional_material_components()
     }
 
-    fn mass_components(&self) -> Option<Vec<String>> {
-        Some(vec![OPTIONAL_COMPONENTS[RHO_SLOT].to_string()])
+    fn mass_components(&self) -> Vec<String> {
+        vec![OPTIONAL_COMPONENTS[RHO_SLOT].to_string()]
     }
 
-    /// The geometric stiffness reads the current stress; the tangent reads
-    /// nothing, being evaluated at the point.
-    /// What a continuum-mechanics **matrix** kernel reads from the state field,
-    /// by [`MatrixKind`].
+    /// The current Cauchy stress, Voigt-named, closed by the hoop `σ_θθ` on a
+    /// body of revolution — the same list `Bᵀσ` reads.
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -798,7 +796,7 @@ impl SubModelKind for Continuum {
     /// # use pyrucast::handle::Handle;
     /// # use pyrucast::models::continuum::Continuum;
     /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::{MatrixKind, SubModelKind};
+    /// # use pyrucast::models::SubModelKind;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -806,30 +804,15 @@ impl SubModelKind for Continuum {
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
     /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
-    /// // A stiffness reads no state; the geometric stiffness reads the stress.
-    /// assert!(c.element_state_reads(MatrixKind::Stiffness).is_empty());
-    /// assert_eq!(c.element_state_reads(MatrixKind::Geometric),
-    ///            ["sigma_xx", "sigma_xy", "sigma_yy"]);
-    /// // Nor does the tangent: it is evaluated at the point, not re-read.
-    /// assert!(c.element_state_reads(MatrixKind::Tangent).is_empty());
+    /// assert_eq!(c.geometric_reads(), ["sigma_xx", "sigma_xy", "sigma_yy"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        match kind {
-            // The current Cauchy stress, Voigt-named, closed by the hoop `σ_θθ`
-            // on a body of revolution — the same list `Bᵀσ` reads.
-            MatrixKind::Geometric => {
-                let mut names = internal_force::voigt_matrix_reads("sigma", self.space_dim());
-                if self.kinematics.is_axisymmetric() {
-                    names.push("sigma_zz".to_string());
-                }
-                names
-            }
-            // A stiffness, a mass and — since the tangent is evaluated at the
-            // point rather than re-read from a field — a tangent read nothing
-            // but the material.
-            MatrixKind::Stiffness | MatrixKind::Mass | MatrixKind::Tangent => Vec::new(),
+    fn geometric_reads(&self) -> Vec<String> {
+        let mut names = internal_force::voigt_matrix_reads("sigma", self.space_dim());
+        if self.kinematics.is_axisymmetric() {
+            names.push("sigma_zz".to_string());
         }
+        names
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {
@@ -901,7 +884,7 @@ impl SubModelKind for Continuum {
     /// //
     /// // `E` then `nu`: the field is stored in the contract's order, so the
     /// // table is the identity. A real assembly would have it resolved by
-    /// // `SubModel::element_layout`, which accepts any order.
+    /// // `SubModel::stiffness_layout`, which accepts any order.
     /// let lay = ElementLayout { material: vec![0, 1], optional_material: vec![], state: vec![] };
     /// let (duals, primals) = vars();
     /// let block = assemble_block(

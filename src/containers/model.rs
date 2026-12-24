@@ -1661,7 +1661,7 @@ impl SubModel {
     }
 
     /// Names of the material components the **mass** matrix of this sub-model
-    /// needs, or `None` if it has none: all that
+    /// needs, empty if it has none: all that
     /// [`matrix::mass`](fn@crate::ops::matrix::mass) asks of the material on its
     /// subspace.
     ///
@@ -1684,7 +1684,7 @@ impl SubModel {
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// let solid = model::elasticity(&fes, Kinematics::PlaneStrain, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// let names = solid.get(0)?.read().mass_components().unwrap();
+    /// let names = solid.get(0)?.read().mass_components();
     /// assert_eq!(names, ["rho"]);
     /// // A field of density alone is enough: ρ × area, once per direction.
     /// let density = SubElementField::from_uniform_per_component(fes.get(0)?, names, &[2.0])?;
@@ -1693,31 +1693,8 @@ impl SubModel {
     /// assert!((total - 2.0 * 0.5 * 2.0).abs() < 1e-12);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn mass_components(&self) -> Option<Vec<String>> {
+    pub fn mass_components(&self) -> Vec<String> {
         self.as_kind().mass_components()
-    }
-
-    /// The material components the matrix of `kind` requires, then those it
-    /// accepts. Errors on a physics that computes a mass without declaring what
-    /// it reads.
-    pub(crate) fn matrix_material(
-        &self,
-        kind: MatrixKind,
-    ) -> Result<(Vec<String>, &'static [&'static str])> {
-        let phys = self.as_kind();
-        if kind != MatrixKind::Mass {
-            return Ok((
-                phys.material_components(),
-                phys.optional_material_components(),
-            ));
-        }
-        match phys.mass_components() {
-            Some(names) => Ok((names, &[])),
-            None => Err(PyrucastError::Message(format!(
-                "{}: a mass matrix, but no `mass_components` to say what it reads",
-                phys.label()
-            ))),
-        }
     }
 
     /// Optional material component names this sub-model accepts (never required).
@@ -1979,41 +1956,49 @@ impl SubModel {
         crate::models::matrix_layout(self.as_kind(), kind)
     }
 
-    /// Resolve this sub-model's matrix conventions against the fields it will be
-    /// handed — **the upstream half of index-based reading**, and the only place
-    /// a matrix kernel's component names are matched at all.
+    /// Where the stiffness reads each material component: the names of this
+    /// sub-model resolved against the field it will be handed — **the upstream
+    /// half of index-based reading**.
     ///
-    /// The mirror of [`zone_layout`](crate::models::BehaviorRules::zone_layout).
-    /// The driver calls it once per zone, before the parallel region, and
-    /// hands the result to every cell.
-    pub(crate) fn element_layout(
-        &self,
-        kind: MatrixKind,
-        material: &SubElementField,
-        state: Option<&SubElementField>,
-    ) -> Result<ElementLayout> {
+    /// The mirror of [`zone_layout`](crate::models::BehaviorRules::zone_layout),
+    /// as [`mass_layout`](Self::mass_layout) and
+    /// [`geometric_layout`](Self::geometric_layout) are for the other two
+    /// matrices: whoever builds a matrix calls its own once per zone, before
+    /// the parallel region, and hands the result to every cell. No other place
+    /// matches the component names of a matrix kernel.
+    pub(crate) fn stiffness_layout(&self, material: &SubElementField) -> Result<ElementLayout> {
         let phys = self.as_kind();
-        let (mat_names, optional) = self.matrix_material(kind)?;
-        let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
-        let state_names = phys.element_state_reads(kind);
-        let state_refs: Vec<&str> = state_names.iter().map(String::as_str).collect();
-        let state_lay = match (state, state_refs.is_empty()) {
-            (_, true) => Vec::new(),
-            (Some(s), false) => s.resolve_components(&state_refs, "state")?,
-            // The assembler supplies a state for exactly the kinds that read
-            // one; a kernel declaring reads without one is a wiring mistake,
-            // caught here rather than at a Gauss point.
-            (None, false) => {
-                return Err(PyrucastError::Message(format!(
-                    "{kind:?}: this kernel reads {state_refs:?} from the state field, \
-                     and none was supplied"
-                )))
-            }
-        };
+        let names = phys.material_components();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
         Ok(ElementLayout {
-            material: material.resolve_components(&mat_refs, "material")?,
-            optional_material: material.resolve_optional_components(optional),
-            state: state_lay,
+            material: material.resolve_components(&names, "material")?,
+            optional_material: material
+                .resolve_optional_components(phys.optional_material_components()),
+            state: Vec::new(),
+        })
+    }
+
+    /// Where the mass reads each of its
+    /// [`mass_components`](Self::mass_components), all required.
+    pub(crate) fn mass_layout(&self, material: &SubElementField) -> Result<ElementLayout> {
+        let names = self.mass_components();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        Ok(ElementLayout {
+            material: material.resolve_components(&names, "material")?,
+            optional_material: Vec::new(),
+            state: Vec::new(),
+        })
+    }
+
+    /// Where the geometric stiffness reads the current stress; it reads no
+    /// material.
+    pub(crate) fn geometric_layout(&self, stress: &SubElementField) -> Result<ElementLayout> {
+        let names = self.as_kind().geometric_reads();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        Ok(ElementLayout {
+            material: Vec::new(),
+            optional_material: Vec::new(),
+            state: stress.resolve_components(&names, "stress")?,
         })
     }
 
@@ -2039,7 +2024,7 @@ impl SubModel {
         // Resolved once for the zone, before the parallel region: the closure
         // below captures the table, so no cell ever matches a component name.
         let material = material.read();
-        let lay = self.element_layout(MatrixKind::Stiffness, &material, None)?;
+        let lay = self.stiffness_layout(&material)?;
         let support =
             crate::containers::mesh::SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
         let block = crate::models::kernel::assemble_block(

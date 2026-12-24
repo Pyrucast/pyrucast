@@ -26,7 +26,7 @@ use crate::containers::model::{Model, SubModel};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::{kernel, Load, MatrixKind};
+use crate::models::{kernel, Load};
 
 /// External nodal forces of `model` — the right side of `Σ f_int = Σ f_ext`.
 ///
@@ -109,7 +109,7 @@ impl SubModel {
                 )?;
                 let guard = mat.read();
                 // Resolved once for the zone, before the parallel region.
-                let lay = self.element_layout(MatrixKind::Stiffness, &guard, None)?;
+                let lay = self.stiffness_layout(&guard)?;
                 let zone = kernel::scatter_to_nodes(
                     std::slice::from_ref(fespace),
                     &SubMesh::to_poi1(&fespace.read().submesh()),

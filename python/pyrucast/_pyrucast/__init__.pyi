@@ -5870,10 +5870,10 @@ class SubModel:
         Names of the material components this sub-model expects, or
         `None` for physics that don't need material data (Dirichlet, …).
         """
-    def mass_components(self) -> typing.Optional[builtins.list[builtins.str]]:
+    def mass_components(self) -> builtins.list[builtins.str]:
         r"""
         Names of the material components the mass matrix of this sub-model needs,
-        or `None` if it has none: all that `matrix.mass` asks of the material on
+        none if it has no mass: all that `matrix.mass` asks of the material on
         its FE subspace.
         """
     def __or__(self, other: SubModel) -> Model:

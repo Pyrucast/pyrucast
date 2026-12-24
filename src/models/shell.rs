@@ -528,8 +528,8 @@ impl SubModelKind for Shell {
         }
     }
 
-    fn mass_components(&self) -> Option<Vec<String>> {
-        Some(owned_components(&["rho", THICKNESS]))
+    fn mass_components(&self) -> Vec<String> {
+        owned_components(&["rho", THICKNESS])
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {

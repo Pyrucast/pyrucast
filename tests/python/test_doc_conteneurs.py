@@ -699,7 +699,7 @@ assert modele.dual_of("u_y") == "f_y"
 assert modele[1].physics() == ["mechanical"]
 assert modele[1].material_components() == ["E", "nu"]
 assert modele[1].mass_components() == ["rho"]
-assert modele[2].mass_components() is None
+assert modele[2].mass_components() == []
 assert modele[2].fespace() is None and not modele[2].has_behavior
 assert len(modele.fespace()) == 2
 assert m.position() == [0.0, 0.0] and m != a

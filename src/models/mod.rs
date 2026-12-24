@@ -770,28 +770,25 @@ pub trait SubModelKind: Sync {
     }
 
     /// The material components the mass kernel reads, in the order it reads them
-    /// (`lay.material[k]` in [`element_mass`](Self::element_mass)) — `None` for a
+    /// (`lay.material[k]` in [`element_mass`](Self::element_mass)); none for a
     /// physics without a mass.
     ///
-    /// Declared apart from [`material_components`](Self::material_components), which the
-    /// other matrices and the law require: a mass wants the density and not the
-    /// elastic constants, a stiffness the opposite. A physics that has
-    /// [`Mass`](MatrixKind::Mass) among its [`matrices`](Self::matrices) and
-    /// declares nothing here is refused at the first assembly.
-    fn mass_components(&self) -> Option<Vec<String>> {
-        None
+    /// Default: the [`material_components`](Self::material_components). A physics
+    /// whose stiffness reads other constants declares its own list: the mass of
+    /// a solid wants the density and not the elastic constants.
+    fn mass_components(&self) -> Vec<String> {
+        if self.matrices().contains(&MatrixKind::Mass) {
+            self.material_components()
+        } else {
+            Vec::new()
+        }
     }
 
-    /// Components the **matrix** kernel of `kind` reads from the state field, in
-    /// the slot order its indices assume — the counterpart of
-    /// [`state_reads`](BehaviorSubModel::state_reads) on the element side.
-    ///
-    /// Default: none. A stiffness or a mass reads only the material, so only the
-    /// two state-consuming kinds — `Geometric` (the current stress) and
-    /// `Tangent` (the algorithmic moduli) — declare anything here. The material
-    /// side is [`mass_components`](Self::mass_components) for the mass, and
-    /// [`material_components`](Self::material_components) for the others.
-    fn element_state_reads(&self, _kind: MatrixKind) -> Vec<String> {
+    /// The components of the current stress the geometric stiffness reads, in
+    /// the order it reads them (`lay.state[k]` in
+    /// [`element_geometric`](Self::element_geometric)); none for a physics
+    /// without one.
+    fn geometric_reads(&self) -> Vec<String> {
         Vec::new()
     }
 
@@ -812,7 +809,7 @@ pub trait SubModelKind: Sync {
     /// reads `cells[0]`, a multi-quadrature element (a shell) reads each —
     /// e.g. `cells[0]` full Gauss for bending, `cells[1]` reduced for shear.
     ///
-    /// `lay` is the answer of `SubModel::element_layout`, resolved once
+    /// `lay` is the answer of `SubModel::stiffness_layout`, resolved once
     /// for the zone: read the material by `lay.material[k]`, **never by name** —
     /// a name search inside a per-cell loop re-proves at every cell what is a
     /// property of the zone.
@@ -1400,14 +1397,14 @@ pub struct ZoneLayout {
 ///
 /// The two paths of a physics hold the same shape: the point kernel gets a
 /// [`ZoneLayout`] from [`BehaviorRules::zone_layout`], the element kernel gets an
-/// `ElementLayout` from `SubModel::element_layout`, and neither looks a
+/// `ElementLayout` from the `SubModel` rule of its matrix, and neither looks a
 /// component up by name. A name search is a string comparison; done inside a
 /// per-cell loop it re-proves at every cell what is a property of the *zone*.
 ///
 /// ```
 /// # use pyrucast::models::ElementLayout;
 /// // A table says where to read. The physics declares its canonical order
-/// // (`material_components`, `element_state_reads`), the zone translates it.
+/// // (`material_components`, `geometric_reads`), the zone translates it.
 /// let lay = ElementLayout {
 ///     material: vec![1, 0],
 ///     optional_material: Vec::new(),
@@ -1427,8 +1424,8 @@ pub struct ElementLayout {
     /// [`ABSENT_COMPONENT`](crate::containers::field::ABSENT_COMPONENT) where
     /// the caller supplied none. Empty for a mass, which requires all it reads.
     pub optional_material: Vec<usize>,
-    /// Position of each [`SubModelKind::element_state_reads`] component in the state
-    /// row — empty for the kinds that read no state (stiffness, mass).
+    /// Position of each [`SubModelKind::geometric_reads`] component in the stress
+    /// row — empty for a stiffness and a mass, which read no state.
     pub state: Vec<usize>,
 }
 

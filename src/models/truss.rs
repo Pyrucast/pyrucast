@@ -300,17 +300,14 @@ impl SubModelKind for Truss {
         &["rho"]
     }
 
-    fn mass_components(&self) -> Option<Vec<String>> {
-        Some(owned_components(&["rho", "A"]))
+    fn mass_components(&self) -> Vec<String> {
+        owned_components(&["rho", "A"])
     }
 
     /// The bar's geometric stiffness reads its true axial force, whatever the
     /// measure its law reads.
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        match kind {
-            MatrixKind::Geometric => vec![AXIAL_FORCE.to_string()],
-            _ => Vec::new(),
-        }
+    fn geometric_reads(&self) -> Vec<String> {
+        vec![AXIAL_FORCE.to_string()]
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {

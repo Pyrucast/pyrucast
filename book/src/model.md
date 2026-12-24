@@ -135,7 +135,7 @@ modèle en le recomposant.
 | `primal_vars()`, `dual_vars()` | ses inconnues et ses duales |
 | `fespace()` | son sous-espace, ou `None` pour une contrainte |
 | `material_components()` | les composantes matériau qu'il demande, ou `None` |
-| `mass_components()` | les composantes matériau que sa masse lit, tout ce que `matrix.mass` demande, ou `None` s'il n'a pas de masse |
+| `mass_components()` | les composantes matériau que sa masse lit, tout ce que `matrix.mass` demande ; liste vide s'il n'a pas de masse |
 | `has_behavior` | vrai s'il porte une loi de comportement, que `integrate_behavior` intègre |
 | `multiplier_mesh()` | ses nœuds-multiplicateurs, vide hors contrainte |
 | `material_field([(c, v), …])` | un champ matériau uniforme pour ce seul sous-modèle |

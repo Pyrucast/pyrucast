@@ -288,10 +288,6 @@ impl SubModelKind for FluidStructure {
         vec![FLUID_DENSITY.to_string()]
     }
 
-    fn mass_components(&self) -> Option<Vec<String>> {
-        Some(self.material_components())
-    }
-
     fn matrices(&self) -> &'static [MatrixKind] {
         &[MatrixKind::Mass]
     }
