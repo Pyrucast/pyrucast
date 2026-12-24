@@ -129,8 +129,8 @@ facultatif pour les trois lois : `rho`, `alpha`.
 
 | loi | matériau requis | état, écrit après la contrainte | état relu (`start`) |
 |---|---|---|---|
-| `damage_tc` | `E`, `nu`, `f_t`, `f_c`, `A_t`, `A_c` | `damage`, `r_plus`, `r_minus`, `d_plus`, `d_minus` | `r_plus`, `r_minus`, `d_plus`, `d_minus` |
-| `damage_sic_sic` | `E`, `nu`, `eps_0_1`, `eps_c_1`, `d_max_1`, `eps_0_2`, `eps_c_2`, `d_max_2`, `eps_0_3`, `eps_c_3`, `d_max_3`, et les axes : `V1X`, `V1Y` en plan et en axisymétrie ; `V1X`, `V1Y`, `V1Z`, `V2X`, `V2Y`, `V2Z` en 3-D | `damage`, `kappa_1`, `kappa_2`, `kappa_3`, `d_1`, `d_2`, `d_3` | `kappa_1`, `kappa_2`, `kappa_3`, `d_1`, `d_2`, `d_3` |
+| `damage_tc` | `E`, `nu`, `f_t`, `f_c`, `A_t`, `A_c` | `damage`, `r_plus`, `r_minus`, `d_plus`, `d_minus` | le même état, au pas précédent |
+| `damage_sic_sic` | `E`, `nu`, `eps_0_1`, `eps_c_1`, `d_max_1`, `eps_0_2`, `eps_c_2`, `d_max_2`, `eps_0_3`, `eps_c_3`, `d_max_3`, et les axes : `V1X`, `V1Y` en plan et en axisymétrie ; `V1X`, `V1Y`, `V1Z`, `V2X`, `V2Y`, `V2Z` en 3-D | `damage`, `kappa_1`, `kappa_2`, `kappa_3`, `d_1`, `d_2`, `d_3` | le même état, au pas précédent |
 | `gurson` | `E`, `nu`, `sigma_y`, `q_1`, `q_2`, `q_3`, `f_0`, `f_c`, `f_f` | la déformation plastique `eps_p_xx`, `eps_p_yy`, `eps_p_zz`, `eps_p_yz`, `eps_p_xz`, `eps_p_xy` ; la déformation plastique cumulée `p` ; la déformation totale `eps_xx`, `eps_yy`, `eps_zz`, `eps_yz`, `eps_xz`, `eps_xy` ; puis `porosity` | toute la sortie du pas précédent |
 
 ## Ce qu'elles produisent
@@ -154,7 +154,7 @@ Une maille en traction sous Damage TC : seule la variable de traction croît.
 ## Côté Rust
 
 Damage TC et SiC/SiC vivent dans `src/models/damage/`, Gurson dans
-`src/models/plasticity/gurson.rs`. Une loi déclare l'état qu'elle relit.
+`src/models/plasticity/gurson.rs`. Une loi relit l'état qu'elle a écrit.
 L'état de repos que rend `initial_state` est nul, sauf la porosité de Gurson :
 la loi déclare qu'elle part de `f_0` (`initial_internal_sources`), et l'état
 de repos la lit dans le matériau.

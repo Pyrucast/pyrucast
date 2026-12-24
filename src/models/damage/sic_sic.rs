@@ -149,8 +149,8 @@ pub const MATERIAL_3D: &[&str] = &[
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // One damage **per weaving direction**: the state carries six of them,
-/// // trois seuils et trois endommagements.
-/// let u = damage::sic_sic::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 6], &mat, 2)?;
+/// // three thresholds and three damages.
+/// let u = damage::sic_sic::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 7], &mat, 2)?;
 /// assert_eq!(u.internal().len(), 6);
 /// // A tension along the first axis damages that one only.
 /// assert!(u.internal()[3] > 0.0);
@@ -182,7 +182,7 @@ pub fn update(
     let mut kappas = [0.0_f64; 3];
     for i in 0..3 {
         let driver = pos(eps_mat[(i, i)]);
-        let kappa = start[i].max(driver);
+        let kappa = start[1 + i].max(driver);
         kappas[i] = kappa;
         // The i-th `(eps_0, eps_c, d_max)` triplet, right after `E`, `nu`.
         let triplet = 2 + 3 * i;
@@ -195,7 +195,7 @@ pub fn update(
             0.0
         }
         // A threshold that changes with the temperature does not heal.
-        .max(start[3 + i]);
+        .max(start[4 + i]);
     }
 
     // Degrade the stiffness **in the material axes**, direction by direction.
