@@ -54,7 +54,7 @@ use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::lu::{self, factorize_csr, Factored, SolveMethod};
+use super::lu::{factorize_csr, Factored, SolveMethod};
 use super::relations::relation_rows;
 use super::scaling::SystemScaling;
 use super::singular::Unknowns;
@@ -298,10 +298,6 @@ pub(super) fn solve(
         Arc::new(build_state(matrix, options.method)?)
     };
 
-    // A block declared a sense on rows it does not hold: nothing to decide.
-    if state.set.inequalities.is_empty() {
-        return lu::solve(matrix, rhs, options, cancel);
-    }
     cancel.check()?;
 
     // ── Step 2 — full rhs (g at the constraint rows) + the assembled CSR,

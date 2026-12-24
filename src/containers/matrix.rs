@@ -4079,13 +4079,16 @@ impl Matrix {
             .reduce(|| 0.0, max_or_nan))
     }
 
-    /// Whether a block declares inequality relation rows
-    /// ([`SubMatrix::row_sense`]) — what sends a solve down the active-set
+    /// Whether a block **holds** inequality relation rows
+    /// ([`SubMatrix::row_sense`]): one that declares a sense on an empty support
+    /// has nothing to decide. What sends a solve down the active-set
     /// path. Read off the blocks, no assembly needed.
     pub(crate) fn has_inequality(&self) -> bool {
         self.iter().any(|h| {
             let b = h.read();
-            b.row_sense != RelationSense::Equality && b.dual_vars.iter().any(|v| v == IMPOSED)
+            b.row_sense != RelationSense::Equality
+                && b.dual_vars.iter().any(|v| v == IMPOSED)
+                && b.n_rows() > 0
         })
     }
 
