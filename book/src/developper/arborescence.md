@@ -85,7 +85,7 @@ src/
 │   ├── boundary_transfer.rs# échange de surface avec une ambiante (Robin / film)
 │   ├── interface_transfer.rs # échange à travers une interface entre deux maillages
 │   ├── transfer.rs         # la loi d'échange h(a − b), partagée par les deux échanges
-│   ├── flux.rs             # charge répartie ∫ φ N
+│   ├── flux.rs             # charge répartie ∫ φ N, sur une poutre aussi
 │   ├── acoustic_fluid.rs   # fluide acoustique en pression et potentiel (p, φ)
 │   ├── fluid_structure.rs  # paroi mouillée : la masse ρ_f ∫ N n N entre u et φ
 │   ├── continuum/          # LA physique continue, qui tient une loi de l'une

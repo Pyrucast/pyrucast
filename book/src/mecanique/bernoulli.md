@@ -102,7 +102,33 @@ L'entrée vient de `pyrucast.element_field.beam_deformation`, ou de `strain`.
 | masse | exige `rho` (et `A` en 1-D) ; le bloc de Timoshenko pris à \\(\Phi = 0\\) |
 | géométrique | sous l'effort `N` ; aucune en 1-D, sans effort axial |
 | tangente | = raideur |
+| forces externes | aucune ; une charge répartie est un `model.flux` à composer avec la poutre |
 | forces internes | le transposé du même \\(B\\) que la raideur : \\(\int B^{\mathsf T}\sigma = K\\,u\\) exactement |
+
+## Charge répartie
+
+Une poutre se charge comme un solide ou une coque, avec
+[`model.flux`](../echanges.md#flux-imposé), sur l'espace de la poutre. La
+densité est une force par unité de **longueur**, dans les axes globaux ; elle
+n'est jamais multipliée par la section. Pour un poids propre, on donne donc
+\\(-\rho g A\\).
+
+La densité est pondérée par les fonctions de forme de la poutre. Celles de la
+rotation reçoivent leur part : une charge uniforme \\(q\\) donne
+
+\\[
+f_A = f_B = \frac{q L}{2}, \qquad
+m_A = \frac{q L^2}{12}, \qquad m_B = -\frac{q L^2}{12} .
+\\]
+
+Avec ces moments, le déplacement et la rotation aux nœuds sont exacts sous une
+charge uniforme, un seul élément par barre compris. Une densité qui varie le
+long de la maille n'est lue qu'aux deux points de Gauss : le résultat est
+approché, et se corrige en raffinant.
+
+`dual` peut aussi être un moment (`"m_z"`), pour un couple réparti, ou `"n"`
+dans le plan, pour une pression selon la normale de la barre. L'espace chargé
+peut ne couvrir qu'une partie des barres.
 
 ## Exemple
 
@@ -111,6 +137,13 @@ est exacte, \\(F\\,L^3/(3 E I)\\) :
 
 ```python
 {{#include ../../../tests/python/test_doc_mecanique.py:model-bernoulli}}
+```
+
+La même console sous une charge répartie, avec un seul élément. La flèche en
+bout est exacte, \\(q\\,L^4/(8 E I)\\) :
+
+```python
+{{#include ../../../tests/python/test_doc_mecanique.py:charge-repartie}}
 ```
 
 ## Côté Rust
@@ -125,3 +158,7 @@ et la torsion aux formules du cours, à `1e-12` :
 ```rust,ignore
 {{#include ../../../tests/bernoulli.rs:example}}
 ```
+
+La charge répartie est un `BeamFlux` (`src/models/flux.rs`), que
+`SubModel::flux` choisit d'après l'espace. `tests/beam_flux.rs` la compare aux
+formules du cours, dans le plan et dans l'espace, avec et sans cisaillement.
