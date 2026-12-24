@@ -266,7 +266,7 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
             values: &'a [f64],
             stride: usize,
             columns: Vec<(usize, usize)>,
-            rows: Option<&'a [u32]>,
+            rows: Option<&'a [usize]>,
         }
         let sources: Vec<Source> = overlaps
             .zones
@@ -299,7 +299,7 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
                         None => t,
                         Some(rows) => match rows[t] {
                             ABSENT_ROW => continue,
-                            s => s as usize,
+                            s => s,
                         },
                     };
                     let block = points * source.stride;
@@ -315,9 +315,9 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
 }
 
 /// Marks a row of a target that a zone does not hold, in an [`Overlaps`]
-/// table. `u32::MAX` and not `Option<u32>`, as [`ABSENT_COMPONENT`]: the table
-/// is read once per row of the copy, and stays a flat `&[u32]`.
-pub(crate) const ABSENT_ROW: u32 = u32::MAX;
+/// table. `usize::MAX` and not `Option<usize>`, as [`ABSENT_COMPONENT`]: the
+/// table is read once per row of the copy, and stays a flat `&[usize]`.
+pub(crate) const ABSENT_ROW: usize = usize::MAX;
 
 /// The zones of a [`FieldView`] that share at least one row with a target —
 /// a node of a POI1 support, a cell of a subspace — each with where the rows
@@ -336,7 +336,7 @@ pub(crate) struct Overlaps {
     /// For each row of the target, its row in a source `SubMesh`, or
     /// [`ABSENT_ROW`]. One table per distinct source, shared by the zones that
     /// stand on it; none that finds no row.
-    pub(crate) tables: Vec<Vec<u32>>,
+    pub(crate) tables: Vec<Vec<usize>>,
 }
 
 impl Overlaps {
@@ -349,7 +349,7 @@ impl Overlaps {
     pub(crate) fn new(
         target: &Handle<SubMesh>,
         sources: impl IntoIterator<Item = (usize, Handle<SubMesh>)>,
-        mut table: impl FnMut(usize, &Handle<SubMesh>) -> Vec<u32>,
+        mut table: impl FnMut(usize, &Handle<SubMesh>) -> Vec<usize>,
     ) -> Self {
         let mut out = Self {
             zones: Vec::new(),

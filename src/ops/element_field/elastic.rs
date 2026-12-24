@@ -214,46 +214,53 @@ fn apply(
             _ => kinematics,
         };
 
-        let zone = kernel::element_pointwise(
-            &fespace,
-            input,
-            // The operator reads no previous state; the driver wants a field,
-            // so it gets one it will never index.
-            input,
-            material,
-            writes,
-            |_geom, _g, row, _prev, mat_row, out| {
-                let mut d = [[0.0_f64; 6]; 6];
-                let v = elastic_constitutive_into(
-                    mat_row, &mat_idx, symmetry, operator, space_dim, &mut d,
-                )?;
-                match direction {
-                    Direction::Stress => {
-                        // Tensor strain → engineering Voigt, the convention `D` is in.
-                        let eps = voigt::read_voigt_strain(row, &in_idx);
-                        for (r, slot) in out.iter_mut().enumerate().take(v) {
-                            *slot = (0..v).map(|c| d[r][c] * eps[c]).sum();
-                        }
+        let modulus = |material: &[f64], d: &mut [[f64; 6]; 6]| {
+            elastic_constitutive_into(material, &mat_idx, symmetry, operator, space_dim, d)
+        };
+
+        // Neither direction reads a previous state; the driver wants a field,
+        // so it gets one it will never index.
+        let zone = match direction {
+            Direction::Stress => kernel::element_pointwise(
+                &fespace,
+                input,
+                input,
+                material,
+                writes,
+                |_geom, _g, row, _prev, mat_row, out| {
+                    let mut d = [[0.0_f64; 6]; 6];
+                    let v = modulus(mat_row, &mut d)?;
+                    // Tensor strain → engineering Voigt, the convention `D` is in.
+                    let eps = voigt::read_voigt_strain(row, &in_idx);
+                    for (slot, d_row) in out.iter_mut().zip(&d[..v]) {
+                        *slot = (0..v).map(|c| d_row[c] * eps[c]).sum();
                     }
-                    Direction::Strain => {
-                        let mut x = [0.0_f64; 6];
-                        for (r, &i) in in_idx.iter().enumerate() {
-                            x[r] = row[i];
-                        }
-                        solve_voigt(&mut d, &mut x, v)?;
-                        // Engineering shears back to tensor convention.
-                        for (r, slot) in out.iter_mut().enumerate().take(v) {
-                            *slot = if r < voigt::NORMAL_COUNT {
-                                x[r]
-                            } else {
-                                0.5 * x[r]
-                            };
-                        }
+                    Ok(())
+                },
+            ),
+            Direction::Strain => kernel::element_pointwise(
+                &fespace,
+                input,
+                input,
+                material,
+                writes,
+                |_geom, _g, row, _prev, mat_row, out| {
+                    let mut d = [[0.0_f64; 6]; 6];
+                    let v = modulus(mat_row, &mut d)?;
+                    let mut x = [0.0_f64; 6];
+                    for (x, &i) in x.iter_mut().zip(&in_idx) {
+                        *x = row[i];
                     }
-                }
-                Ok(())
-            },
-        )?;
+                    solve_voigt(&mut d, &mut x, v)?;
+                    out.copy_from_slice(&x[..v]);
+                    // Engineering shears back to tensor convention.
+                    for shear in &mut out[voigt::NORMAL_COUNT..] {
+                        *shear *= 0.5;
+                    }
+                    Ok(())
+                },
+            ),
+        }?;
         out.add_sub(Handle::new(zone))?;
     }
     Ok(out)

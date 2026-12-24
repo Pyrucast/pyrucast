@@ -971,6 +971,29 @@ impl Beam {
         }
         Ok(ratios)
     }
+
+    /// What a closed form reads for the shear: `E`, then the `G·A_s` of each
+    /// bending plane. `m` reads the material, in which `E` and `G` sit at `e`
+    /// and `g`, and the shear areas from `a_s` on. A beam without shear has
+    /// none of them to read: `E` comes out zero, as `Φ` is without it.
+    fn shear_section(
+        &self,
+        m: impl Fn(usize) -> f64,
+        e: usize,
+        g: usize,
+        a_s: usize,
+    ) -> Result<(f64, [Option<f64>; 2])> {
+        let areas: &[&str] = match (self.shear, self.model) {
+            (false, _) => return Ok((0.0, [None; 2])),
+            (true, BeamModel::Frame3d) => &["A_sy", "A_sz"],
+            (true, _) => &["A_s"],
+        };
+        let mut gas = [None; 2];
+        for (plane, name) in areas.iter().enumerate() {
+            gas[plane] = Some(shear_gas(m(g), m(a_s + plane), name, self.label())?);
+        }
+        Ok((m(e), gas))
+    }
 }
 
 impl SubModelKind for Beam {
@@ -1075,13 +1098,6 @@ impl SubModelKind for Beam {
         // the indices the zone resolved, in that order.
         let row = material.row(geom.cell, 0);
         let m = |k: usize| row[lay.material[k]];
-        let gas = |g: usize, a_s: usize, name: &str| -> Result<Option<f64>> {
-            if self.shear {
-                Ok(Some(shear_gas(m(g), m(a_s), name, self.label())?))
-            } else {
-                Ok(None)
-            }
-        };
         match self.model {
             // [E, I] (+ G, A_s), on `[w_A, θ_A, w_B, θ_B]`.
             BeamModel::Planar1d => {
@@ -1091,7 +1107,8 @@ impl SubModelKind for Beam {
                     geom.cell,
                     self.label(),
                 )?;
-                let block = bending_4x4(m(0) * m(1), gas(2, 3, "A_s")?, l);
+                let (_, [gas, _]) = self.shear_section(m, 0, 2, 3)?;
+                let block = bending_4x4(m(0) * m(1), gas, l);
                 for (out, v) in ke.iter_mut().zip(block.as_flattened()) {
                     *out += v;
                 }
@@ -1099,18 +1116,12 @@ impl SubModelKind for Beam {
             }
             // [E, A, I] (+ G, A_s)
             BeamModel::Frame2d => {
-                frame::element_stiffness(geom, m(0) * m(1), m(0) * m(2), gas(3, 4, "A_s")?, ke)
+                let (_, [gas, _]) = self.shear_section(m, 0, 3, 4)?;
+                frame::element_stiffness(geom, m(0) * m(1), m(0) * m(2), gas, ke)
             }
             // [E, A, I_y, I_z, J, G] (+ A_sy, A_sz)
             BeamModel::Frame3d => {
-                let gas = if self.shear {
-                    Some((
-                        shear_gas(m(5), m(6), "A_sy", self.label())?,
-                        shear_gas(m(5), m(7), "A_sz", self.label())?,
-                    ))
-                } else {
-                    None
-                };
+                let (_, gas) = self.shear_section(m, 0, 5, 6)?;
                 frame3d::element_stiffness(
                     geom,
                     m(0) * m(1),
@@ -1118,7 +1129,7 @@ impl SubModelKind for Beam {
                     m(0),
                     m(2),
                     m(3),
-                    gas,
+                    gas[0].zip(gas[1]),
                     ke,
                 )?;
                 Ok(())
@@ -1136,15 +1147,6 @@ impl SubModelKind for Beam {
         let geom = &cells[0].geom;
         let row = material.row(geom.cell, 0);
         let m = |k: usize| row[lay.material[k]];
-        let gas = |g: usize, a_s: usize, name: &str| -> Result<Option<f64>> {
-            if self.shear {
-                Ok(Some(shear_gas(m(g), m(a_s), name, self.label())?))
-            } else {
-                Ok(None)
-            }
-        };
-        // `E` enters through `Φ` alone, which is zero without shear.
-        let e = |k: usize| if self.shear { m(k) } else { 0.0 };
         let rho = m(0);
         match self.model {
             // [rho, A, I] (+ E, G, A_s), translations and rotary inertia on
@@ -1156,32 +1158,22 @@ impl SubModelKind for Beam {
                     geom.cell,
                     self.label(),
                 )?;
-                let block = mass_4x4(rho * m(1), rho * m(2), e(3) * m(2), gas(4, 5, "A_s")?, l);
+                let (e, [gas, _]) = self.shear_section(m, 3, 4, 5)?;
+                let block = mass_4x4(rho * m(1), rho * m(2), e * m(2), gas, l);
                 for (out, v) in ke.iter_mut().zip(block.as_flattened()) {
                     *out += v;
                 }
                 Ok(())
             }
             // [rho, A, I] (+ E, G, A_s)
-            BeamModel::Frame2d => frame::element_mass(
-                geom,
-                rho * m(1),
-                rho * m(2),
-                e(3) * m(2),
-                gas(4, 5, "A_s")?,
-                ke,
-            ),
+            BeamModel::Frame2d => {
+                let (e, [gas, _]) = self.shear_section(m, 3, 4, 5)?;
+                frame::element_mass(geom, rho * m(1), rho * m(2), e * m(2), gas, ke)
+            }
             // [rho, A, I_y, I_z] (+ E, G, A_sy, A_sz)
             BeamModel::Frame3d => {
-                let gas = if self.shear {
-                    Some((
-                        shear_gas(m(5), m(6), "A_sy", self.label())?,
-                        shear_gas(m(5), m(7), "A_sz", self.label())?,
-                    ))
-                } else {
-                    None
-                };
-                frame3d::element_mass(geom, rho, m(1), m(2), m(3), e(4), gas, ke)?;
+                let (e, gas) = self.shear_section(m, 4, 5, 6)?;
+                frame3d::element_mass(geom, rho, m(1), m(2), m(3), e, gas[0].zip(gas[1]), ke)?;
                 Ok(())
             }
         }

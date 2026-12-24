@@ -49,8 +49,8 @@
 //! has nothing left to lock.
 
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::error::Result;
+use crate::models::continuum::material::MatRead;
 use crate::models::shell::{
     accumulate, accumulate_scalar, b_into, local_frame, shear_b_into, to_global, BendingSetup,
     Section, ShearLaw, ShellB, ShellFormulation, ShellMatrix, MAX_SHELL_DOFS, SHEAR_ROW,
@@ -140,34 +140,22 @@ pub fn shear_law(e: f64, nu: f64, h: f64, k_s: f64) -> f64 {
 /// #               vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(),
 /// #                    "r_x".to_string(), "r_y".to_string(), "r_z".to_string()]);
 /// # use pyrucast::models::shell::thick;
-/// # use pyrucast::models::ElementLayout;
 /// # use pyrucast::containers::field::ABSENT_COMPONENT;
 /// // Without `k_s` in the material, the value of a homogeneous rectangular
 /// // section: 5/6. A thick shell's optional contract is `["rho", "k_s"]`, and
 /// // here both are missing.
-/// let without = ElementLayout {
-///     material: vec![0, 1, 2],
-///     optional_material: vec![ABSENT_COMPONENT, ABSENT_COMPONENT],
-///     state: vec![],
-/// };
+/// let without = [ABSENT_COMPONENT, ABSENT_COMPONENT];
 /// assert!((thick::shear_factor(mat.read().point_values(0, 0)?, &without) - 5.0 / 6.0).abs() < 1e-12);
 /// // With it, the material's value wins.
 /// # let own = SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["E".into(), "nu".into(), "h".into(), "k_s".into()],
 /// #     &[210_000.0, 0.3, 0.01, 0.85])?;
-/// let with = ElementLayout {
-///     material: vec![0, 1, 2],
-///     optional_material: vec![ABSENT_COMPONENT, 3],
-///     state: vec![],
-/// };
+/// let with = [ABSENT_COMPONENT, 3];
 /// assert!((thick::shear_factor(own.point_values(0, 0)?, &with) - 0.85).abs() < 1e-12);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn shear_factor(row: &[f64], lay: &ElementLayout) -> f64 {
-    match lay.optional_material[K_S_SLOT] {
-        ABSENT_COMPONENT => 5.0 / 6.0,
-        i => row[i],
-    }
+pub fn shear_factor(row: &[f64], optional_material: &[usize]) -> f64 {
+    MatRead::new(row, &[], optional_material).optional(K_S_SLOT, 5.0 / 6.0)
 }
 
 /// Position of `k_s` in a thick shell's optional material (`["rho", "k_s"]`).
@@ -209,9 +197,9 @@ const K_S_SLOT: usize = 1;
 /// // Two `KernelCell`: the **full** quadrature for membrane and bending, the
 /// // **reduced** one for transverse shear — that is what keeps a thin shell
 /// // from locking.
-/// # use pyrucast::models::ElementLayout;
 /// # use pyrucast::containers::field::ABSENT_COMPONENT;
 /// // `E`, `nu`, `h` in the contract's order; neither `rho` nor `k_s` here.
+/// # use pyrucast::models::ElementLayout;
 /// let lay = ElementLayout {
 ///     material: vec![0, 1, 2],
 ///     optional_material: vec![ABSENT_COMPONENT, ABSENT_COMPONENT],
@@ -248,7 +236,7 @@ pub fn element_stiffness(
     let dm = section.membrane();
     let db = section.bending();
     let kd = section.drilling();
-    let shear = section.shear(shear_factor(row, lay));
+    let shear = section.shear(shear_factor(row, &lay.optional_material));
 
     let frame = local_frame(geom)?;
     // The fibre rotation is a field in its own right: its curvature is its

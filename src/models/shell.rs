@@ -64,14 +64,15 @@ pub mod thick;
 
 use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::{
     Interpolation, QuadratureRule, SubFiniteElementSpace,
 };
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::{require_nodal_basis, value_matrix, MAX_CELL_DOFS, MAX_CELL_NODES};
+use crate::models::kernel::{
+    add_variable_block, require_nodal_basis, value_matrix, MAX_CELL_DOFS, MAX_CELL_NODES,
+};
 use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
@@ -587,7 +588,6 @@ impl SubModelKind for Shell {
         let cell = &cells[0];
         let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
-        let side = TRANSLATIONS * n_nodes;
         let (rho, h) = (lay.material[0], lay.material[1]);
         // `∫ ρh Nᵢ Nⱼ`, the same scalar block on each translation's diagonal.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
@@ -600,13 +600,8 @@ impl SubModelKind for Shell {
             },
             block,
         );
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                for a in 0..TRANSLATIONS {
-                    ke[(i * TRANSLATIONS + a) * side + j * TRANSLATIONS + a] +=
-                        block[i * n_nodes + j];
-                }
-            }
+        for a in 0..TRANSLATIONS {
+            add_variable_block(block, n_nodes, TRANSLATIONS, (a, a), ke);
         }
         Ok(())
     }
@@ -672,12 +667,7 @@ impl BehaviorSubModel for Shell {
         // strain is a single number.
         out[DRILL_ROW] = section.drilling() * d(DRILL_ROW);
         if self.formulation.has_transverse_shear() {
-            // `k_s` overrides the 5/6 of a homogeneous rectangular section; which
-            // of the two applies is a fact of the zone, settled in the layout.
-            let k_s = match lay.optional_material[1] {
-                ABSENT_COMPONENT => 5.0 / 6.0,
-                i => material[i],
-            };
+            let k_s = thick::shear_factor(material, &lay.optional_material);
             let gamma = [d(SHEAR_ROW), d(SHEAR_ROW + 1)];
             match section.shear(k_s) {
                 ShearLaw::Isotropic(ds) => {

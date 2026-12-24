@@ -1257,12 +1257,12 @@ impl ElementFieldView {
             let source = source.read();
             // From the last cell to the first: a cell listed twice finds its
             // first.
-            let table: HashMap<&[NodeId], u32> = source
+            let table: HashMap<&[NodeId], usize> = source
                 .connectivity()
                 .chunks_exact(npc)
                 .enumerate()
                 .rev()
-                .map(|(i, cell)| (cell, i as u32))
+                .map(|(i, cell)| (cell, i))
                 .collect();
             cells
                 .par_chunks_exact(npc)

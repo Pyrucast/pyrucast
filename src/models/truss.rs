@@ -27,6 +27,7 @@ use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::continuum::internal_force::voigt_stress_matrix;
 use crate::models::owned_components;
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::ZoneLayout;
@@ -388,18 +389,15 @@ impl BehaviorSubModel for Truss {
         // On the stack: this kernel runs at every Gauss point.
         let mut c = [0.0_f64; 3];
         cell_cosine(geom, d, &mut c)?;
-        // (i,j) → flat strain-component index (symmetric, i ≤ j), the order
-        // `strain_names` declares and therefore the order of `lay.deformation`.
-        let comp_index = |i: usize, j: usize| -> usize {
-            let (i, j) = if i <= j { (i, j) } else { (j, i) };
-            (0..i).map(|r| d - r).sum::<usize>() + (j - i)
-        };
+        // The strain comes in as its upper triangle, the order `strain_names`
+        // declares and therefore the order of `lay.deformation`.
+        let mut eps = [0.0_f64; 9]; // [i * d + j]
+        voigt_stress_matrix(end, &lay.deformation, d, &mut eps);
         let (e, a) = (material[lay.material[0]], material[lay.material[1]]);
         let mut eps_axial = 0.0;
         for i in 0..d {
             for j in 0..d {
-                let eps_ij = end[lay.deformation[comp_index(i, j)]];
-                eps_axial += c[i] * eps_ij * c[j];
+                eps_axial += c[i] * eps[i * d + j] * c[j];
             }
         }
         out[0] = e * a * eps_axial;

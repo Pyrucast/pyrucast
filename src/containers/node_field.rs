@@ -1760,7 +1760,7 @@ impl NodeFieldView {
             nodes
                 .par_iter()
                 .with_min_len(MIN_PARALLEL_LEN)
-                .map(|nid| index.get(nid).map_or(ABSENT_ROW, |&i| i as u32))
+                .map(|nid| index.get(nid).copied().unwrap_or(ABSENT_ROW))
                 .collect()
         })
     }
