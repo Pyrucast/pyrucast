@@ -241,7 +241,7 @@ impl DamageLaw {
     /// # let idx_mat: Vec<usize> = (0..material.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
-    /// // The law's state, beyond the `damage` reported for visualization.
+    /// // The law's state, after the reported `damage`.
     /// assert_eq!(DamageLaw::Mazars.internal_names(), vec!["kappa".to_string()]);
     /// // Damage-TC carries four: two thresholds and two damages.
     /// assert_eq!(DamageLaw::DamageTc.internal_names().len(), 4);

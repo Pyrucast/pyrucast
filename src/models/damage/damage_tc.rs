@@ -214,8 +214,7 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
         degraded[(0, 1)],
     ];
 
-    // The reported scalar is the worse of the two — a summary for
-    // visualisation, not the state, which is the four below.
+    // The reported `damage`, first component of the state, is the worse of the two.
     DamageUpdate::new(
         sigma,
         d_plus.max(d_minus),

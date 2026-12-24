@@ -149,7 +149,7 @@ pub const MATERIAL_3D: &[&str] = &[
 /// # let idx_mat: Vec<usize> = (0..material.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
-/// // One damage **per weaving direction**: the state carries six of them,
+/// // One damage **per weaving direction**: after `damage`, the state carries
 /// // three thresholds and three damages.
 /// let u = damage::sic_sic::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 7], &mat, 2)?;
 /// assert_eq!(u.internal().len(), 6);
@@ -227,7 +227,7 @@ pub fn update(
         sigma_global[(0, 1)],
     ];
 
-    // A scalar summary for visualisation; the state is the six below.
+    // The reported `damage`, first component of the state, is the worst of the three.
     Ok(DamageUpdate::new(
         sigma,
         damages.iter().cloned().fold(0.0_f64, f64::max),
