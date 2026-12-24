@@ -21,7 +21,7 @@
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::ElementField;
 use crate::containers::field::add_partials;
-use crate::containers::mesh::SubMesh;
+use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::{Model, SubModel};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
@@ -107,12 +107,13 @@ impl SubModel {
                     &kind.material_components(),
                     kind.optional_material_components(),
                 )?;
+                let support = SubFiniteElementSpace::nodal_support(fespace);
                 let guard = mat.read();
                 // Resolved once for the zone, before the parallel region.
                 let lay = self.stiffness_layout(&guard)?;
                 let zone = kernel::scatter_to_nodes(
                     std::slice::from_ref(fespace),
-                    &SubMesh::to_poi1(&fespace.read().submesh()),
+                    &support,
                     kind.dual_vars(),
                     |cells, fe| kind.external_force_element(cells, &guard, &lay, fe),
                 )?;

@@ -17,7 +17,7 @@
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::ElementField;
 use crate::containers::field::{add_partials, Field, SubField};
-use crate::containers::mesh::SubMesh;
+use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::node_field::NodeField;
 use crate::error::Result;
 use crate::models::kernel;
@@ -113,7 +113,7 @@ pub fn to_nodes(field: &ElementField, reduction: Reduction) -> Result<NodeField>
             (z.support(), z.components().to_vec())
         };
         let fit = CellFit::for_space(&fespace.read())?;
-        let support = SubMesh::to_poi1(&fespace.read().submesh());
+        let support = SubFiniteElementSpace::nodal_support(&fespace);
         let n_comp = components.len();
         let guard = zone.read();
         let block = guard.gauss_count() * n_comp;

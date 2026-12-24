@@ -66,7 +66,7 @@ use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeFieldView, SubNodeField};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuard};
+use crate::handle::{Handle, ReadGuard, ReadGuards};
 use crate::ops::coloring;
 use crate::parallel::*;
 use nalgebra::Matrix3;
@@ -1721,30 +1721,31 @@ pub fn cellwise(
     out_components: Vec<String>,
     cell: impl Fn(&CellGeom, &[f64], &mut [f64]) -> Result<()> + Sync,
 ) -> Result<SubElementField> {
-    let fe = subfespace.read();
-    let submesh = fe.submesh();
-    {
-        let t = target.read();
-        if !t.submesh().same_object(&submesh) || t.gauss_count() != 1 {
-            return Err(PyrucastError::Message(format!(
-                "cellwise: the target must be one point per cell of the same submesh — it \
-                 has {} point(s) per cell{}",
-                t.gauss_count(),
-                if t.submesh().same_object(&submesh) {
-                    ""
-                } else {
-                    ", on another submesh"
-                }
-            )));
-        }
-    }
     let out_stride = out_components.len();
     let mut out = SubElementField::new(target.clone(), out_components)?;
+
+    // One lock on each: a zone of one point per cell is its own target.
+    let guards = ReadGuards::read([subfespace, target]);
+    let (fe, target) = (&guards[0], &guards[1]);
+    let submesh = fe.submesh();
+    let same_submesh = target.submesh().same_object(&submesh);
+    if !same_submesh || target.gauss_count() != 1 {
+        return Err(PyrucastError::Message(format!(
+            "cellwise: the target must be one point per cell of the same submesh — it \
+             has {} point(s) per cell{}",
+            target.gauss_count(),
+            if same_submesh {
+                ""
+            } else {
+                ", on another submesh"
+            }
+        )));
+    }
 
     let sm = submesh.read();
     let coords_h = sm.coords();
     let coords = coords_h.read();
-    let zone = ZoneTables::of(&fe)?;
+    let zone = ZoneTables::of(fe)?;
     let n_gauss = zone.n_gauss;
     let n_cells = fe.cell_count();
     if input.cell_count() != n_cells || input.gauss_count() != n_gauss {
@@ -3060,5 +3061,59 @@ mod tests {
     #[should_panic(expected = "Cartesian geometry")]
     fn radius_is_a_programming_error_on_a_cartesian_geometry() {
         reduce_cells(&one_quad(1.0, 2.0, false), |cell| Ok(cell.geom.radius(0))).unwrap();
+    }
+
+    /// An operator reads its FE subspace once: asked again while a writer
+    /// waits, the lock would block both for ever.
+    #[test]
+    fn the_operators_lock_an_fe_subspace_once() {
+        use crate::atoms::{Interpolation, QuadratureRule};
+        use crate::containers::element_field::ElementField;
+        use crate::containers::node_field::NodeField;
+        use crate::handle::finish_among_writers;
+        use crate::ops::{element_field, matrix, model, node_field};
+
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[2.0, 0.0]).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        mesh.add_cell(&[a.id(), b.id()]).unwrap();
+        let embedded = [(Interpolation::ModelEmbedded, QuadratureRule::Gauss)];
+        let one_point = [(Interpolation::Lagrange1, QuadratureRule::Reduced)];
+        let spaces = [
+            FiniteElementSpace::with(&mesh, &embedded).unwrap(),
+            FiniteElementSpace::with(&mesh, &one_point).unwrap(),
+        ];
+        let written = spaces.iter().map(|s| s.get(0).unwrap()).collect();
+        let [fes, points] = spaces;
+
+        let beam = model::timoshenko(&fes).unwrap();
+        let load = model::flux(&fes, &beam, "f_x").unwrap();
+        let names: Vec<String> = ["E", "A", "I", "G", "A_s", "phi_f_x"]
+            .map(String::from)
+            .into();
+        let constants = |space: &FiniteElementSpace| {
+            let zone = space.get(0).unwrap();
+            ElementField::from_sub(
+                SubElementField::from_uniform_per_component(zone, names.clone(), &[1.0; 6])
+                    .unwrap(),
+            )
+        };
+        let (material, at_points) = (constants(&fes), constants(&points));
+        let u = NodeField::new(&mesh, ["u_x", "u_y", "r_z"].map(String::from).into()).unwrap();
+        finish_among_writers(
+            written,
+            vec![Box::new(move || {
+                let strain = element_field::strain(&beam, &u, &material).unwrap();
+                let state = element_field::initial_state(&beam, &material).unwrap();
+                let stress = beam
+                    .integrate_behavior(&state, &strain, &material, None)
+                    .unwrap();
+                node_field::internal_forces(&beam, &stress, &u, &material).unwrap();
+                node_field::external_forces(&load, &material).unwrap();
+                matrix::stiffness(&beam, &material).unwrap();
+                element_field::cell_integral(&at_points, &points).unwrap();
+            })],
+        );
     }
 }

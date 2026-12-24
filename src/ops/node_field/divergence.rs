@@ -26,7 +26,7 @@ use crate::aggregate::Aggregate;
 use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::add_partials;
 use crate::containers::field::SubField;
-use crate::containers::mesh::SubMesh;
+use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
@@ -123,12 +123,13 @@ pub fn divergence(field: &ElementField, prefix: &str) -> Result<NodeField> {
 /// Nothing is counted and nothing is positional, so the two never collide — not
 /// even in 1-D, where both carry one component.
 fn divergence_zone(field: &Handle<SubElementField>, prefix: &str) -> Result<SubNodeField> {
-    let f = field.read();
-    let fespace = f.support();
+    let fespace = field.read().support();
     kernel::require_nodal_basis(&fespace, "divergence")?;
-    let (submesh, space_dim, axisymmetric) = {
+    let support = SubFiniteElementSpace::nodal_support(&fespace);
+    let f = field.read();
+    let (space_dim, axisymmetric) = {
         let s = fespace.read();
-        (s.submesh(), s.space_dim(), s.is_axisymmetric())
+        (s.space_dim(), s.is_axisymmetric())
     };
 
     // The two sets of names looked for. On a revolution geometry the tensor also
@@ -178,26 +179,25 @@ fn divergence_zone(field: &Handle<SubElementField>, prefix: &str) -> Result<SubN
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let lay = f.resolve_components(&refs, prefix)?;
 
-    let support = SubMesh::to_poi1(&submesh);
     // The field guard is captured by the element closure (borrowed in place) and
     // held across the parallel scatter.
-    kernel::scatter_to_nodes(
-        std::slice::from_ref(&fespace),
-        &support,
-        duals,
-        |cells, fe| {
-            if is_vector {
-                // The weak divergence of a vector, `∫ ∇Nᵢ · F`: the transpose of
-                // the gradient, one output component `div_<prefix>` per node.
-                let cell = &cells[0];
-                kernel::gradient_vector(cell, |g, a| f.row(cell.geom.cell, g)[lay[a]], fe)
-            } else if is_full {
-                continuum_internal_force_element_full(cells, &f, &lay, fe)
-            } else {
-                continuum_internal_force_element(cells, &f, &lay, fe)
-            }
-        },
-    )
+    let fespaces = std::slice::from_ref(&fespace);
+    if is_vector {
+        // The weak divergence of a vector, `∫ ∇Nᵢ · F`: the transpose of the
+        // gradient, one output component `div_<prefix>` per node.
+        return kernel::scatter_to_nodes(fespaces, &support, duals, |cells, fe| {
+            let cell = &cells[0];
+            kernel::gradient_vector(cell, |g, a| f.row(cell.geom.cell, g)[lay[a]], fe)
+        });
+    }
+    let tensor_divergence = if is_full {
+        continuum_internal_force_element_full
+    } else {
+        continuum_internal_force_element
+    };
+    kernel::scatter_to_nodes(fespaces, &support, duals, |cells, fe| {
+        tensor_divergence(cells, &f, &lay, fe)
+    })
 }
 
 // ─── Unit tests ────────────────────────────────────────────────────────────

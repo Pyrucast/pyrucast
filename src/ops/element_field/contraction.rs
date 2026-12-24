@@ -15,7 +15,7 @@
 use nalgebra::Matrix3;
 
 use crate::aggregate::Aggregate;
-use crate::containers::element_field::{ElementField, SubElementField};
+use crate::containers::element_field::{rank_reading, ElementField, SubElementField};
 use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::error::{PyrucastError, Result};
@@ -25,8 +25,8 @@ use crate::models::kernel;
 
 /// One tensor of a product, on one FE subspace: the zone that carries it, and
 /// the entry of a 3×3 matrix each position of its layout fills.
-struct Operand {
-    zone: Handle<SubElementField>,
+struct Operand<'a> {
+    zone: &'a SubElementField,
     /// `(i, j, c)`: the entry `(i, j)` of the matrix takes the value at
     /// position `c` of a Gauss point's row.
     entries: Vec<(usize, usize, usize)>,
@@ -34,22 +34,22 @@ struct Operand {
     with_zz: bool,
 }
 
-impl Operand {
-    /// The tensor `prefix` read in the zone of `field` on `subfespace`.
+impl<'a> Operand<'a> {
+    /// The tensor `prefix` read in the one of `zones` on `subfespace`.
     ///
     /// Settled once per subspace: which zone, which names, where each one
     /// sits in the row, which entry of the matrix it fills.
     fn new(
-        field: &ElementField,
+        zones: &[&'a SubElementField],
         subfespace: &Handle<SubFiniteElementSpace>,
         prefix: &str,
-    ) -> Result<Operand> {
+    ) -> Result<Operand<'a>> {
         let (space_dim, axisymmetric) = {
             let s = subfespace.read();
             (s.space_dim(), s.is_axisymmetric())
         };
-        let zone = field.sub_for_fespace_reading(subfespace, &[format!("{prefix}_xx")])?;
-        let components = zone.read().components().to_vec();
+        let zone = zones[rank_reading(zones, subfespace, &[format!("{prefix}_xx")])?];
+        let components = zone.components();
         let zz = format!("{prefix}_zz");
         let with_zz = space_dim == 2 && (axisymmetric || components.contains(&zz));
         let names = |mut names: Vec<String>| {
@@ -119,20 +119,24 @@ impl Operand {
     }
 }
 
+/// An FE subspace and the two tensors read on it.
+type OperandPair<'a> = (Handle<SubFiniteElementSpace>, Operand<'a>, Operand<'a>);
+
 /// The FE subspaces both fields carry, in the order of `a`, each with its two
 /// operands. A subspace only one of them carries has no counterpart and is
 /// left out.
-fn operand_pairs(
-    a: &ElementField,
-    b: &ElementField,
+fn operand_pairs<'a>(
+    a: &[&'a SubElementField],
+    b: &[&'a SubElementField],
     a_prefix: &str,
     b_prefix: &str,
-) -> Result<Vec<(Handle<SubFiniteElementSpace>, Operand, Operand)>> {
-    let mut pairs: Vec<(Handle<SubFiniteElementSpace>, Operand, Operand)> = Vec::new();
+) -> Result<Vec<OperandPair<'a>>> {
+    let mut pairs: Vec<OperandPair> = Vec::new();
     for zone in a {
-        let fespace = zone.read().support();
+        let fespace = zone.support();
         let paired = pairs.iter().any(|(s, _, _)| s.same_object(&fespace));
-        if paired || b.subs_for_fespace(&fespace).is_empty() {
+        let carried = |z: &&SubElementField| z.support().same_object(&fespace);
+        if paired || !b.iter().any(carried) {
             continue;
         }
         let a_operand = Operand::new(a, &fespace, a_prefix)?;
@@ -200,7 +204,11 @@ pub fn tensor_dot(
     prefix: &str,
 ) -> Result<ElementField> {
     let mut result = ElementField::empty();
-    for (fespace, a_operand, b_operand) in operand_pairs(a, b, a_prefix, b_prefix)? {
+    // Every zone of both fields, held for the whole operation.
+    let guards = ReadGuards::read(a.into_iter().chain(b));
+    let zones: Vec<&SubElementField> = guards.iter().collect();
+    let (a_zones, b_zones) = zones.split_at(a.len());
+    for (fespace, a_operand, b_operand) in operand_pairs(a_zones, b_zones, a_prefix, b_prefix)? {
         let space_dim = fespace.read().space_dim();
         let mut names = full_matrix_reads(prefix, space_dim);
         let mut outputs: Vec<(usize, usize)> = (0..space_dim)
@@ -210,12 +218,11 @@ pub fn tensor_dot(
             names.push(format!("{prefix}_zz"));
             outputs.push((2, 2));
         }
-        let fields = ReadGuards::read([&a_operand.zone, &b_operand.zone]);
         let zone = kernel::element_pointwise(
             &fespace,
-            &fields[0],
-            &fields[1],
-            &fields[1],
+            a_operand.zone,
+            b_operand.zone,
+            b_operand.zone,
             names,
             |_, _, a_row, b_row, _, out| {
                 let product = a_operand.matrix(a_row) * b_operand.matrix(b_row);
@@ -287,13 +294,16 @@ pub fn tensor_ddot(
     b_prefix: &str,
 ) -> Result<ElementField> {
     let mut result = ElementField::empty();
-    for (fespace, a_operand, b_operand) in operand_pairs(a, b, a_prefix, b_prefix)? {
-        let fields = ReadGuards::read([&a_operand.zone, &b_operand.zone]);
+    // Every zone of both fields, held for the whole operation.
+    let guards = ReadGuards::read(a.into_iter().chain(b));
+    let zones: Vec<&SubElementField> = guards.iter().collect();
+    let (a_zones, b_zones) = zones.split_at(a.len());
+    for (fespace, a_operand, b_operand) in operand_pairs(a_zones, b_zones, a_prefix, b_prefix)? {
         let zone = kernel::element_pointwise(
             &fespace,
-            &fields[0],
-            &fields[1],
-            &fields[1],
+            a_operand.zone,
+            b_operand.zone,
+            b_operand.zone,
             vec!["tensor_ddot".into()],
             |_, _, a_row, b_row, _, out| {
                 out[0] = a_operand.matrix(a_row).dot(&b_operand.matrix(b_row));
