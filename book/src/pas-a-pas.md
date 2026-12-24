@@ -121,14 +121,16 @@ L'inconnue porte la température et les multiplicateurs des températures
 imposées. Le schéma θ itéré (`nonlinear`) résout
 
 \\[
-\Bigl(\theta K(T_n) + \tfrac{C}{\Delta t}\Bigr)\\,\delta T
-= F - F_{int}(T_\theta) - \tfrac{C}{\Delta t}(T - T_n),
+\Bigl(\theta K(T_n) + \tfrac{C(T_n)}{\Delta t}\Bigr)\\,\delta T
+= F - F_{int}(T_\theta) - \tfrac{C(T_\theta)}{\Delta t}(T - T_n),
 \qquad T_\theta = T_n + \theta (T - T_n),
 \\]
 
 l'opérateur étant figé à `T_n` (la tangente : conduction, et `4σεT³` pour le
 rayonnement, voir [Rayonnement](rayonnement.md#dans-un-calcul)), le résidu
-exact, les matériaux réévalués à `T_θ`. Arrêt quand la correction est sous
+exact, les matériaux réévalués à `T_θ`. Quand une loi donne `cp` ou `rho`,
+l'opérateur est refait à chaque itération, à `T_θ` : figé, il ne convergerait
+pas là où la capacité varie beaucoup dans un pas. Arrêt quand la correction est sous
 `precision` relativement à la température ; accélération d'Anderson non
 pondérée aux itérations paires à partir de la quatrième. Sans `cp`, le problème
 est stationnaire (`θ = 1`). `linear` fait une seule résolution, linéarisée à

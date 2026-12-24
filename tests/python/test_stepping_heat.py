@@ -81,6 +81,41 @@ def test_the_theta_scheme_is_its_recurrence(scheme, theta):
         assert got == pytest.approx(want, rel=1e-9, abs=1e-12)
 
 
+@pytest.mark.parametrize("theta", [1.0, 0.5])
+def test_a_capacity_law_is_read_within_the_step(theta):
+    # One insulated cell, rho = 1 and cp(T) = 1 + T, receives a heat of 2 in one
+    # step from T = 0: (1 + θT) T = 2, the capacity read at T_θ = θT.
+    coords = pc.Coords(2)
+    line = pc.mesh.line(coords.add_node([0.0, 0.0]), coords.add_node([1.0, 0.0]), 1)
+    cell = pc.mesh.extrude(line, [0.0, 1.0], 1)
+    fes = pc.FiniteElementSpace(cell)
+    heat = pc.model.heat_conduction(fes)
+    source = pc.model.flux(fes, heat, "q")
+    data = {
+        "model": heat,
+        "times": [0.0, 1.0],
+        "materials": pc.element_field.material_field(heat, [("k", 1.0), ("rho", 1.0)]),
+        "material_laws": pc.Evolution(
+            [(0.0, 1.0), (10.0, 11.0)],
+            abscissa_type="T",
+            ordinate_type="cp",
+            support=fes,
+        ),
+        "loads": pc.node_field.external_forces(
+            source, pc.element_field.material_field(source, [("phi_q", 2.0)])
+        ),
+        "initial": {"temperature": pc.NodeField(cell, ["T"])},
+        "heat_scheme": "nonlinear",
+        "theta": theta,
+        "precision": 1e-10,
+    }
+    pc.stepping.step_by_step(data)
+    exact = (math.sqrt(1.0 + 8.0 * theta) - 1.0) / (2.0 * theta)
+    reached = data["results"][-1]["temperature"]
+    assert reached.min("T") == pytest.approx(exact, rel=1e-9)
+    assert reached.max("T") == pytest.approx(exact, rel=1e-9)
+
+
 def test_dupont_is_its_three_level_recurrence():
     """(c/Δt + (½+λ)k) T₂ = (c/Δt + (2λ−½)k) T₁ − λk T₀, from the second step on —
     with the true previous temperature, step after step."""

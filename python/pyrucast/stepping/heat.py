@@ -30,6 +30,9 @@ __all__ = ["HeatOutcome", "heat_step", "heat_step_dupont", "heat_step_linear"]
 
 _TINY = 1e-300
 
+# The materials of the heat capacity.
+_CAPACITY = ("rho", "cp")
+
 
 @dataclass
 class HeatOutcome:
@@ -181,10 +184,12 @@ def heat_step(data, problem, state, t_end, options):
     """The heat problem from ``state.time`` to ``t_end`` by the θ-scheme,
     iterated.
 
-    The operator ``θK + C/Δt`` is built once at the start temperature; the
-    residual ``F − F_int(T_θ) − C(T − Tₙ)/Δt`` is exact at
+    The residual ``F − F_int(T_θ) − C(T_θ)(T − Tₙ)/Δt`` is exact at
     ``T_θ = Tₙ + θ(T − Tₙ)``, with the materials re-evaluated there at every
-    iteration. Converged when the correction is below ``precision`` relative
+    iteration. The operator ``θK + C/Δt`` is built once at the start
+    temperature, and again at every iteration when a material law gives the
+    capacity: frozen, it would not converge where ``C`` varies much within a
+    step. Converged when the correction is below ``precision`` relative
     to the temperature's size; Anderson's correction (unweighted) every other
     iteration from the fourth. A residual that is no longer finite ends the
     iterations: they diverged. A steady problem uses ``θ = 1``.
@@ -204,6 +209,9 @@ def heat_step(data, problem, state, t_end, options):
         state.heat_behaviour,
     )
     loads = _loads(data, problem, state, t_end, materials, options)
+    capacity_varies = any(
+        law.ordinate_type() in _CAPACITY for law in problem.laws or ()
+    )
     accelerator = None
     if options.acceleration:
         accelerator = Accelerator(None, False, None)
@@ -218,6 +226,20 @@ def heat_step(data, problem, state, t_end, options):
             if theta != 1.0
             else temperature["T"]
         )
+        if i > 1 and problem.laws is not None:
+            materials = _materials(
+                data, problem, state, evaluated, t_end, options, gradient
+            )
+            if capacity_varies:
+                capacity = _capacity(problem, materials, dt)
+                operator, _ = _operator(
+                    problem,
+                    materials,
+                    evaluated,
+                    theta,
+                    capacity,
+                    state.heat_behaviour,
+                )
         behaviour = _laws(problem, evaluated, materials, dt, state.heat_behaviour)
         moved = temperature["T"] - node_field.restrict_like(
             start["T"], temperature["T"]
@@ -264,10 +286,6 @@ def heat_step(data, problem, state, t_end, options):
                 materials,
                 _constraint_forces(problem, temperature, system, behaviour, materials),
                 i,
-            )
-        if problem.laws is not None:
-            materials = _materials(
-                data, problem, state, temperature, t_end, options, gradient
             )
     return HeatOutcome(
         False,
