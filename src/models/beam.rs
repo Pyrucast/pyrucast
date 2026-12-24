@@ -50,11 +50,13 @@
 //! forms, read no basis. `HERMITE3` carries the cubic Hermite basis, the exact
 //! interpolation when `Φ = 0`. With shear the interpolation depends on the
 //! material through `Φ`, so no space can tabulate it, and the space declares
-//! `MODEL_EMBEDDED`. The generic operators — a distributed load, a gradient, the
-//! integral of a nodal field — take one value per node and refuse both
-//! ([`require_nodal_basis`](crate::models::kernel::require_nodal_basis)): they
-//! work on a Lagrange space over the same mesh, where a distributed load gives
-//! `qL/2` at each node **without** the moments `±qL²/12`.
+//! `MODEL_EMBEDDED`. The generic operators — a gradient, the integral of a nodal
+//! field — take one value per node and refuse both
+//! ([`require_nodal_basis`](crate::models::kernel::require_nodal_basis)).
+//!
+//! A distributed load, on the other hand, is weighted by the beam's own shape
+//! functions, with and without shear: [`BeamFlux`](crate::models::flux::BeamFlux)
+//! gives the forces `qL/2` **and** the moments `±qL²/12`.
 //!
 //! ## The bending block
 //!
@@ -606,6 +608,86 @@ fn plane_rows(
     }
 }
 
+/// The nodal forces of a load `q` at one point, `fe += Nᵀ q`, at
+/// `ξ = x/L ∈ [0, 1]`.
+///
+/// `q` follows [`BeamModel::dual`], in the **global** axes, and only its
+/// leading `dofs_per_node` entries are read; `fe` holds the two nodes' forces,
+/// node-major and variable-minor. `N` is what the stiffness and the mass
+/// interpolate with: [`shape_functions`] in each bending plane, linear along
+/// the axis and in torsion. `phi` and the signs of the two planes are those of
+/// [`b_into`].
+pub(crate) fn load_into(
+    model: BeamModel,
+    xa: &[f64],
+    xb: &[f64],
+    phi: [f64; 2],
+    xi: f64,
+    q: &[f64; 6],
+    fe: &mut [f64],
+) {
+    // One bending plane, over `[w_A, θ_A, w_B, θ_B]`: a transverse force
+    // weighted by the deflection, a couple weighted by the rotation.
+    let plane = |phi: f64, l: f64, force: f64, couple: f64| -> [f64; 4] {
+        let (n_w, n_t) = shape_functions(phi, l, xi);
+        std::array::from_fn(|i| n_w[i] * force + n_t[i] * couple)
+    };
+    let linear = [1.0 - xi, xi];
+    match model {
+        BeamModel::Planar1d => {
+            let row = plane(phi[0], (xb[0] - xa[0]).abs(), q[0], q[1]);
+            for (out, v) in fe.iter_mut().zip(row) {
+                *out += v;
+            }
+        }
+        BeamModel::Frame2d => {
+            let (dx, dy) = (xb[0] - xa[0], xb[1] - xa[1]);
+            let l = (dx * dx + dy * dy).sqrt();
+            let (c, s) = (dx / l, dy / l);
+            let axial = c * q[0] + s * q[1];
+            let row = plane(phi[0], l, c * q[1] - s * q[0], q[2]);
+            for (a, n) in linear.into_iter().enumerate() {
+                fe[3 * a] += c * n * axial - s * row[2 * a];
+                fe[3 * a + 1] += s * n * axial + c * row[2 * a];
+                fe[3 * a + 2] += row[2 * a + 1];
+            }
+        }
+        BeamModel::Frame3d => {
+            let d = [xb[0] - xa[0], xb[1] - xa[1], xb[2] - xa[2]];
+            let l = norm(d);
+            let r = local_axes(d);
+            let force = r.map(|axis| (0..3).map(|j| axis[j] * q[j]).sum::<f64>());
+            let couple = r.map(|axis| (0..3).map(|j| axis[j] * q[3 + j]).sum::<f64>());
+            // The rotation of the x'-z' plane is `−θy'`, and so is the couple
+            // it works with.
+            let (mut xy, mut xz) = ([0.0_f64; 12], [0.0_f64; 12]);
+            plane_rows(
+                &plane(phi[0], l, force[1], couple[2]),
+                &r[1],
+                &r[2],
+                1.0,
+                &mut xy,
+            );
+            plane_rows(
+                &plane(phi[1], l, force[2], -couple[1]),
+                &r[2],
+                &r[1],
+                -1.0,
+                &mut xz,
+            );
+            for (out, (v, w)) in fe.iter_mut().zip(xy.into_iter().zip(xz)) {
+                *out += v + w;
+            }
+            for (a, n) in linear.into_iter().enumerate() {
+                for j in 0..3 {
+                    fe[6 * a + j] += n * force[0] * r[0][j];
+                    fe[6 * a + 3 + j] += n * couple[0] * r[0][j];
+                }
+            }
+        }
+    }
+}
+
 /// Internal forces of one beam cell, `f += Σ_g Bᵀ σ |J| w` — the transpose of
 /// [`b_into`], integrated against the section forces.
 ///
@@ -769,11 +851,11 @@ fn shear_ratios_of(model: BeamModel) -> &'static [&'static str] {
 /// ```
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Beam {
-    fespace: Handle<SubFiniteElementSpace>,
-    model: BeamModel,
+    pub(crate) fespace: Handle<SubFiniteElementSpace>,
+    pub(crate) model: BeamModel,
     /// Whether the section deforms in shear (Timoshenko) or not (Bernoulli,
     /// `Φ = 0`).
-    shear: bool,
+    pub(crate) shear: bool,
 }
 
 impl Beam {
@@ -861,6 +943,34 @@ impl Beam {
         } else {
             all - shear_ratios_of(self.model).len()
         }
+    }
+
+    /// The material the shape functions depend on, through `Φ`: `E` and `G`,
+    /// then the inertia and the shear area of each bending plane, in the order
+    /// [`b_into`] takes them. Empty without shear.
+    pub(crate) fn interpolation_components(&self) -> &'static [&'static str] {
+        match (self.shear, self.model) {
+            (false, _) => &[],
+            (true, BeamModel::Frame3d) => &["E", "G", "I_z", "A_sy", "I_y", "A_sz"],
+            (true, _) => &["E", "G", "I", "A_s"],
+        }
+    }
+
+    /// `Φ` of each bending plane on a span `l`, zero without shear. `m` reads
+    /// the material by position in
+    /// [`interpolation_components`](Self::interpolation_components).
+    pub(crate) fn interpolation_ratios(
+        &self,
+        m: impl Fn(usize) -> f64,
+        l: f64,
+    ) -> Result<[f64; 2]> {
+        let mut ratios = [0.0_f64; 2];
+        let names = self.interpolation_components();
+        for (plane, k) in (2..names.len()).step_by(2).enumerate() {
+            let gas = shear_gas(m(1), m(k + 1), names[k + 1], self.label())?;
+            ratios[plane] = phi(m(0) * m(k), Some(gas), l);
+        }
+        Ok(ratios)
     }
 }
 

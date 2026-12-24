@@ -7951,13 +7951,20 @@ def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Mode
     with respect to the solution is taken as **zero**: it feeds no matrix, only
     the right-hand side, read by `pyrucast.node_field.external_forces`.
     
+    A beam is loaded on its own space, `HERMITE3` or `MODEL_EMBEDDED`, by a
+    density per unit length. Its shape functions then give the moments beside the
+    forces, `qL/2` and `±qL²/12` for a uniform density, exactly; a density that
+    varies along the cell is approximated by its values at the Gauss points. The
+    shape functions of a Timoshenko beam depend on `Φ = 12EI/(G·A_s·L²)`, so its
+    load also reads `E, I, G, A_s` (`E, I_y, I_z, G, A_sy, A_sz` in 3-D).
+    
     # Parameters
     
     - `fespace`: the FE space the density lives on.
     - `target`: the model it loads.
     - `dual`: the dual row of `target` to load (`"q"` for a heat source, `"f_x"`
-      for a traction). The row `"n"` is the **normal** mode, a pressure: `phi_n`
-      acts along the normal of the cell, `∫ φ n N dΓ`, into every displacement
+      for a traction, `"m_z"` for a couple along a beam). The row `"n"` is the
+      **normal** mode, a pressure: `phi_n` acts along the normal of the cell, `∫ φ n N dΓ`, into every displacement
       row of `target`. The normal is that of the active configuration — on a
       configuration laid at `X + u` (`pyrucast.coords.displace_from`), the load
       follows the wall. For a contour travelled counter-clockwise the normal of a
@@ -7971,9 +7978,13 @@ def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Mode
     # Raises
     
     `RuntimeError` if `dual` is not a dual row of `target`, or on a
-    `HERMITE3` or `MODEL_EMBEDDED` subspace, which one value per node does not
-    interpolate. On a beam, a Lagrange space on the same mesh gives the nodal
-    forces only, `qL/2`, without the moments `±qL²/12`.
+    `HERMITE3` or `MODEL_EMBEDDED` subspace when `target` has no beam of that
+    interpolation.
+    
+    # Notes
+    
+    A Lagrange space on the mesh of a beam gives the nodal forces only, `qL/2`,
+    without the moments.
     """
 
 def from_arrays(coords: Coords, node_tags: typing.Any, node_coords: typing.Any, blocks: typing.Any, *, node_fields: typing.Sequence[typing.Any] = [], cell_fields: typing.Sequence[typing.Any] = [], order: builtins.str = 'pyrucast') -> tuple[dict, builtins.list[NodeField], builtins.list[ElementField]]:
