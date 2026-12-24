@@ -242,6 +242,8 @@ pub enum SubModel {
     /// Fluid–structure coupling on a wet wall — see
     /// [`fluid_structure::FluidStructure`].
     FluidStructure(fluid_structure::FluidStructure),
+    /// Distributed load on a beam — see [`flux::BeamFlux`].
+    BeamFlux(flux::BeamFlux),
 }
 
 impl SubModel {
@@ -293,6 +295,7 @@ impl SubModel {
             SubModel::Flux(p) => p,
             SubModel::AcousticFluid(p) => p,
             SubModel::FluidStructure(p) => p,
+            SubModel::BeamFlux(p) => p,
         }
     }
 
@@ -367,7 +370,9 @@ impl SubModel {
     }
 
     /// Distributed-load sub-model on an FE subspace: `∫ φ N dΓ` into the `dual`
-    /// row, the density supplied at assembly time as `phi_<dual>`.
+    /// row, the density supplied at assembly time as `phi_<dual>`. On the space
+    /// of a beam, when `target` has one, `N` is the beam's own and the moments
+    /// are loaded too.
     ///
     /// ```
     /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -397,7 +402,18 @@ impl SubModel {
         target: &Model,
         dual: &str,
     ) -> Result<Self> {
-        Ok(SubModel::Flux(flux::Flux::new(fespace, target, dual)?))
+        let interpolation = fespace.read().interpolation();
+        let on_beam = (interpolation.is_hermite() || interpolation.is_model_embedded())
+            && target
+                .into_iter()
+                .any(|h| matches!(&*h.read(), SubModel::Beam(_)));
+        if on_beam {
+            Ok(SubModel::BeamFlux(flux::BeamFlux::new(
+                fespace, target, dual,
+            )?))
+        } else {
+            Ok(SubModel::Flux(flux::Flux::new(fespace, target, dual)?))
+        }
     }
 
     /// Heat-conduction sub-model on an FE subspace.

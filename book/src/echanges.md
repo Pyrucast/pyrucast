@@ -203,6 +203,10 @@ toutes les lignes de déplacement (`f_x`, `f_y`, `f_z`). La normale est celle de
 la configuration active : sur une configuration déformée, la pression suit la
 paroi.
 
+Sur une [coque](mecanique/coques.md), la densité est une force par unité de
+surface ; sur une [poutre](mecanique/bernoulli.md#charge-répartie), par unité de
+longueur. Elle n'est jamais multipliée par l'épaisseur ni par la section.
+
 ### Théorie
 
 \\[
@@ -211,13 +215,16 @@ f_i = \int \varphi\\,N_i\\,d\Gamma ,
 f_{i,a} = \int \varphi\\,n_a\\,N_i\\,d\Gamma \\;\text{pour une pression.}
 \\]
 
+Sur une poutre, les \\(N_i\\) sont ses propres fonctions de forme : une force
+répartie charge aussi les moments.
+
 ### Variables
 
 | | |
 |---|---|
 | primale | aucune |
-| duale | `dual`, prise dans la cible |
-| matériau requis | `phi_<dual>` : `phi_q`, `phi_f_x`, `phi_n` |
+| duale | `dual`, prise dans la cible ; toutes celles de la poutre, sur une poutre |
+| matériau requis | `phi_<dual>` : `phi_q`, `phi_f_x`, `phi_n` ; en plus, pour une poutre de Timoshenko, `E`, `I`, `G`, `A_s` |
 | comportement | aucun |
 
 La densité est une composante du champ matériau : uniforme, ou variable d'un
@@ -272,6 +279,8 @@ lignes et les colonnes vivent sur deux sous-espaces différents.
 
 `Flux` (`src/models/flux.rs`) ne contribue à aucune matrice ; il déclare
 seulement son terme de forces externes : `load()` rend `Load::Cells`.
+`BeamFlux`, à côté, fait de même avec les fonctions de forme de la poutre ;
+`SubModel::flux` choisit l'un ou l'autre d'après l'espace.
 
 Le test de la fondation élastique compare le déplacement d'une barre poussée
 sur un ressort réparti à \\(u = q / (E/L + h)\\), sur quatre décades de

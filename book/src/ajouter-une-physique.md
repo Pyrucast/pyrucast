@@ -32,6 +32,7 @@ SubModel  (enum : les physiques, stockées et archivées)
 ├── Flux(Flux)
 ├── AcousticFluid(AcousticFluid)
 ├── FluidStructure(FluidStructure)
+├── BeamFlux(BeamFlux)                     charge répartie sur une poutre
 ├── as_kind(&self) -> &dyn SubModelKind    ← le seul match sur toutes les variantes
 └── les règles : has_behavior, requires_dt, matrix_layout, element_layout,
     stiffness_blocks, internal_forces, external_forces, et les Dump et
@@ -796,6 +797,7 @@ pub enum SubModel {
     Flux(flux::Flux),
     AcousticFluid(acoustic_fluid::AcousticFluid),
     FluidStructure(fluid_structure::FluidStructure),
+    BeamFlux(flux::BeamFlux),
 }
 
 impl SubModel {
@@ -804,7 +806,7 @@ impl SubModel {
             SubModel::ScalarDiffusion(p) => p,
             SubModel::BoundaryTransfer(p) => p,
             // une ligne par variante, dans le même ordre
-            SubModel::Flux(p) => p,
+            SubModel::BeamFlux(p) => p,
         }
     }
 }
