@@ -7964,12 +7964,12 @@ def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Mode
     - `target`: the model it loads.
     - `dual`: the dual row of `target` to load (`"q"` for a heat source, `"f_x"`
       for a traction, `"m_z"` for a couple along a beam). The row `"n"` is the
-      **normal** mode, a pressure: `phi_n` acts along the normal of the cell, `∫ φ n N dΓ`, into every displacement
-      row of `target`. The normal is that of the active configuration — on a
-      configuration laid at `X + u` (`pyrucast.coords.displace_from`), the load
-      follows the wall. For a contour travelled counter-clockwise the normal of a
-      segment points out of the material: a pressure `p` pushing on the wall is
-      then `phi_n = -p`.
+      **normal** mode, a pressure: `phi_n` acts along the normal of the cell,
+      `∫ φ n N dΓ`, into every displacement row of `target`. The normal is
+      that of the active configuration — on a configuration laid at `X + u`
+      (`pyrucast.coords.displace_from`), the load follows the wall. For a contour
+      travelled counter-clockwise the normal of a segment points out of the
+      material: a pressure `p` pushing on the wall is then `phi_n = -p`.
     
     # Returns
     
@@ -7979,7 +7979,8 @@ def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Mode
     
     `RuntimeError` if `dual` is not a dual row of `target`, or on a
     `HERMITE3` or `MODEL_EMBEDDED` subspace when `target` has no beam of that
-    interpolation.
+    interpolation, or when its quadrature is `REDUCED`: one point does not integrate
+    the shape functions of a beam.
     
     # Notes
     

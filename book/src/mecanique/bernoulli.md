@@ -124,7 +124,8 @@ m_A = \frac{q L^2}{12}, \qquad m_B = -\frac{q L^2}{12} .
 Avec ces moments, le déplacement et la rotation aux nœuds sont exacts sous une
 charge uniforme, un seul élément par barre compris. Une densité qui varie le
 long de la maille n'est lue qu'aux deux points de Gauss : le résultat est
-approché, et se corrige en raffinant.
+approché, et se corrige en raffinant. Un espace à un seul point (`"REDUCED"`)
+est refusé : il donnerait des moments faux.
 
 `dual` peut aussi être un moment (`"m_z"`), pour un couple réparti, ou `"n"`
 dans le plan, pour une pression selon la normale de la barre. L'espace chargé

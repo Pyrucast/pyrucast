@@ -31,7 +31,7 @@
 //! section.
 
 use crate::containers::element_field::SubElementField;
-use crate::containers::finite_element_space::SubFiniteElementSpace;
+use crate::containers::finite_element_space::{QuadratureRule, SubFiniteElementSpace};
 use crate::containers::model::{Model, SubModel};
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
@@ -319,6 +319,9 @@ pub struct BeamFlux {
     /// The beam of the loaded cells: their space, and its shape functions.
     beam: Beam,
     dual: String,
+    /// The position of `dual` among the rows of the beam; `None` for a load
+    /// along the normal of the cell.
+    row: Option<usize>,
 }
 
 impl BeamFlux {
@@ -352,8 +355,20 @@ impl BeamFlux {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn new(fespace: Handle<SubFiniteElementSpace>, target: &Model, dual: &str) -> Result<Self> {
-        let shear = fespace.read().interpolation().is_model_embedded();
+        let (interpolation, quadrature) = {
+            let s = fespace.read();
+            (s.interpolation(), s.quadrature())
+        };
+        let shear = interpolation.is_model_embedded();
         let beam = Beam::new(fespace, shear)?;
+        // The shape functions are cubic: a single point would give `qL²/8`.
+        if quadrature == QuadratureRule::Reduced {
+            return Err(PyrucastError::Message(format!(
+                "Flux: the {quadrature} quadrature does not integrate the shape functions of a \
+                 beam, which are cubic. Load it on a {} space of the same mesh",
+                QuadratureRule::Gauss
+            )));
+        }
         let loaded = target
             .into_iter()
             .any(|h| matches!(&*h.read(), SubModel::Beam(b) if b.shear == shear));
@@ -363,9 +378,10 @@ impl BeamFlux {
                 beam.label()
             )));
         }
+        let row = beam.model.dual().iter().position(|name| *name == dual);
         if dual == NORMAL {
             require_boundary(&beam.fespace)?;
-        } else if !beam.model.dual().contains(&dual) {
+        } else if row.is_none() {
             return Err(PyrucastError::Message(format!(
                 "Flux: \"{dual}\" is not a dual row of the beam it loads, which declares {:?}",
                 beam.model.dual()
@@ -374,6 +390,7 @@ impl BeamFlux {
         Ok(Self {
             beam,
             dual: dual.to_string(),
+            row,
         })
     }
 }
@@ -415,12 +432,9 @@ impl SubModelKind for BeamFlux {
             .interpolation_ratios(|k| row[lay.material[k] as usize], l)?;
         // The direction of the load, constant on a straight cell.
         let mut direction = [0.0_f64; 6];
-        if self.dual == NORMAL {
-            geom.normal(0, &mut direction[..geom.space_dim])?;
-        } else {
-            for (d, name) in direction.iter_mut().zip(self.beam.model.dual()) {
-                *d = f64::from(u8::from(*name == self.dual));
-            }
+        match self.row {
+            Some(row) => direction[row] = 1.0,
+            None => geom.normal(0, &mut direction[..geom.space_dim])?,
         }
         // The density closes the material contract.
         let phi = lay.material[lay.material.len() - 1] as usize;
@@ -530,5 +544,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn flux(fespace, target, dual: &str) via SubModel::flux;
-    python: "A distributed load: the consistent nodal forces `∫ φ N dΓ` of a density.\n\nIt brings no unknown and writes into the dual row of another physics, which\ngives it its kind and attests that the row is assembled by someone. Material:\n`phi_<dual>` — the density, uniform or varying per Gauss point. Its derivative\nwith respect to the solution is taken as **zero**: it feeds no matrix, only\nthe right-hand side, read by `pyrucast.node_field.external_forces`.\n\nA beam is loaded on its own space, `HERMITE3` or `MODEL_EMBEDDED`, by a\ndensity per unit length. Its shape functions then give the moments beside the\nforces, `qL/2` and `±qL²/12` for a uniform density, exactly; a density that\nvaries along the cell is approximated by its values at the Gauss points. The\nshape functions of a Timoshenko beam depend on `Φ = 12EI/(G·A_s·L²)`, so its\nload also reads `E, I, G, A_s` (`E, I_y, I_z, G, A_sy, A_sz` in 3-D).\n\n# Parameters\n\n- `fespace`: the FE space the density lives on.\n- `target`: the model it loads.\n- `dual`: the dual row of `target` to load (`\"q\"` for a heat source, `\"f_x\"`\n  for a traction, `\"m_z\"` for a couple along a beam). The row `\"n\"` is the\n  **normal** mode, a pressure: `phi_n` acts along the normal of the cell, `∫ φ n N dΓ`, into every displacement\n  row of `target`. The normal is that of the active configuration — on a\n  configuration laid at `X + u` (`pyrucast.coords.displace_from`), the load\n  follows the wall. For a contour travelled counter-clockwise the normal of a\n  segment points out of the material: a pressure `p` pushing on the wall is\n  then `phi_n = -p`.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if `dual` is not a dual row of `target`, or on a\n`HERMITE3` or `MODEL_EMBEDDED` subspace when `target` has no beam of that\ninterpolation.\n\n# Notes\n\nA Lagrange space on the mesh of a beam gives the nodal forces only, `qL/2`,\nwithout the moments."
+    python: "A distributed load: the consistent nodal forces `∫ φ N dΓ` of a density.\n\nIt brings no unknown and writes into the dual row of another physics, which\ngives it its kind and attests that the row is assembled by someone. Material:\n`phi_<dual>` — the density, uniform or varying per Gauss point. Its derivative\nwith respect to the solution is taken as **zero**: it feeds no matrix, only\nthe right-hand side, read by `pyrucast.node_field.external_forces`.\n\nA beam is loaded on its own space, `HERMITE3` or `MODEL_EMBEDDED`, by a\ndensity per unit length. Its shape functions then give the moments beside the\nforces, `qL/2` and `±qL²/12` for a uniform density, exactly; a density that\nvaries along the cell is approximated by its values at the Gauss points. The\nshape functions of a Timoshenko beam depend on `Φ = 12EI/(G·A_s·L²)`, so its\nload also reads `E, I, G, A_s` (`E, I_y, I_z, G, A_sy, A_sz` in 3-D).\n\n# Parameters\n\n- `fespace`: the FE space the density lives on.\n- `target`: the model it loads.\n- `dual`: the dual row of `target` to load (`\"q\"` for a heat source, `\"f_x\"`\n  for a traction, `\"m_z\"` for a couple along a beam). The row `\"n\"` is the\n  **normal** mode, a pressure: `phi_n` acts along the normal of the cell,\n  `∫ φ n N dΓ`, into every displacement row of `target`. The normal is\n  that of the active configuration — on a configuration laid at `X + u`\n  (`pyrucast.coords.displace_from`), the load follows the wall. For a contour\n  travelled counter-clockwise the normal of a segment points out of the\n  material: a pressure `p` pushing on the wall is then `phi_n = -p`.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n`RuntimeError` if `dual` is not a dual row of `target`, or on a\n`HERMITE3` or `MODEL_EMBEDDED` subspace when `target` has no beam of that\ninterpolation, or when its quadrature is `REDUCED`: one point does not integrate\nthe shape functions of a beam.\n\n# Notes\n\nA Lagrange space on the mesh of a beam gives the nodal forces only, `qL/2`,\nwithout the moments."
 }
