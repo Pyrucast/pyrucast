@@ -471,7 +471,7 @@ de la physique :
 
 | opérateur | ce qu'il interpole |
 |---|---|
-| `model.flux` | la fonction test d'une charge répartie |
+| `model.flux`, sauf sur une poutre | la fonction test d'une charge répartie |
 | `model.heat_conduction`, `model.fick`, `model.acoustic_fluid` | l'inconnue, sa fonction test et leurs gradients |
 | `model.boundary_transfer`, `model.interface_transfer`, `model.radiation`, `model.fluid_structure` | l'inconnue et sa fonction test sur le bord |
 | les lois d'un milieu continu, `model.shell` | le déplacement |
@@ -483,10 +483,13 @@ de la physique :
 | `measure.integral` | le champ intégré |
 
 Se rabattre sur la base géométrique donnerait un résultat plausible, et c'est ce
-qui serait dangereux : sur une poutre, la charge répartie cohérente vaut
-\\( qL/2 \\) **et** \\( qL^2/12 \\) en moment ; une base linéaire donne
-\\( qL/2 \\) sans moment. Qui s'en contente le demande : un espace `"LAGRANGE1"`
-sur le même maillage.
+qui serait dangereux.
+
+`model.flux` accepte l'espace d'une poutre quand sa cible contient cette poutre :
+les fonctions de forme sont alors les siennes, et une charge uniforme donne
+\\( qL/2 \\) **et** \\( qL^2/12 \\) en moment (voir
+[Charge répartie](mecanique/bernoulli.md#charge-répartie)). Un espace
+`"LAGRANGE1"` sur le même maillage ne donne que \\( qL/2 \\), sans moment.
 
 L'intégrale d'un champ aux points de Gauss, elle, n'interpole rien : elle
 accepte tous les espaces.
