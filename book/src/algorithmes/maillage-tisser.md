@@ -275,6 +275,8 @@ cohérentes entre elles, toutes retournées de la même façon.
 ```
 
 `revolve` fait d'un coup ce que `rotate` + `sweep` font tranche par
-tranche : une couche de `revolve` équivaut exactement à `sweep(face,
-rotate(face, angle, …), 1)`. Le passage par `sweep` reste utile quand
+tranche : quand la face regarde dans le sens du mouvement, une couche de
+`revolve` équivaut exactement à `sweep(face, rotate(face, angle, …), 1)`. Quand
+elle regarde de l'autre côté, `sweep` rend des mailles à l'endroit, alors que
+`revolve` les laisse à l'envers. Le passage par `sweep` reste utile quand
 les deux faces ne se déduisent pas l'une de l'autre par une rotation.

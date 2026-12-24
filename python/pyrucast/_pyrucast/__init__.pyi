@@ -3748,8 +3748,10 @@ class Model:
         - `model`: the physics to assemble.
         - `materials`: the material data, zone by zone. Only what the mass reads is
           asked for: `rho` for a solid, `rho` and `cp` for heat conduction, `rho` and
-          the section for a bar, a beam or a shell. `model[i].mass_components()` lists
-          it. A sub-model without a mass asks for nothing.
+          the section for a bar, a beam or a shell. A Timoshenko beam also asks for
+          `E`, `G` and its shear areas, on which its interpolation depends.
+          `model[i].mass_components()` lists it. A sub-model without a mass asks for
+          nothing.
         
         # Returns
         
@@ -8744,8 +8746,10 @@ def mass(model: Model, materials: ElementField) -> Matrix:
     - `model`: the physics to assemble.
     - `materials`: the material data, zone by zone. Only what the mass reads is
       asked for: `rho` for a solid, `rho` and `cp` for heat conduction, `rho` and
-      the section for a bar, a beam or a shell. `model[i].mass_components()` lists
-      it. A sub-model without a mass asks for nothing.
+      the section for a bar, a beam or a shell. A Timoshenko beam also asks for
+      `E`, `G` and its shear areas, on which its interpolation depends.
+      `model[i].mass_components()` lists it. A sub-model without a mass asks for
+      nothing.
     
     # Returns
     

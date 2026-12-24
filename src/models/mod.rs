@@ -773,7 +773,7 @@ pub trait SubModelKind: Sync {
     /// (`lay.material[k]` in [`element_mass`](Self::element_mass)) — `None` for a
     /// physics without a mass.
     ///
-    /// Apart from [`material_components`](Self::material_components), which the
+    /// Declared apart from [`material_components`](Self::material_components), which the
     /// other matrices and the law require: a mass wants the density and not the
     /// elastic constants, a stiffness the opposite. A physics that has
     /// [`Mass`](MatrixKind::Mass) among its [`matrices`](Self::matrices) and

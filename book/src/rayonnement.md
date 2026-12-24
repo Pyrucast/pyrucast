@@ -97,7 +97,8 @@ contient la tangente \\( K\_r \\), prise une fois au début du pas, puis
 recommence avec le résidu de la nouvelle température, jusqu'à ce que la
 correction tombe sous `precision` (\\( 10^{-4} \\) par défaut) relativement
 à la température. Le résidu suit donc la température à chaque itération ;
-l'opérateur, lui, reste celui du début du pas. Comme il contient la dérivée de
+l'opérateur, lui, reste celui du début du pas, sauf quand une loi donne `cp` ou
+`rho` : il est alors refait à chaque itération, tangente comprise. Comme il contient la dérivée de
 \\( T^4 \\), une ou deux corrections suffisent quand le pas de temps est
 raisonnable (algorithme détaillé dans [Calcul pas à pas](pas-a-pas.md),
 Algo 2).
