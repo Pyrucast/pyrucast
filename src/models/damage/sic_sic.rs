@@ -123,8 +123,9 @@ pub const MATERIAL_3D: &[&str] = &[
 
 /// One SiC/SiC step.
 ///
-/// `start` carries the three history variables `κ_i = max_t ⟨ε_i⟩₊`, then the
-/// three damages, one of each per material direction. None ever decreases.
+/// `start` is the state of the previous step, `[damage, κ₁, κ₂, κ₃, d₁, d₂, d₃]`:
+/// `κ_i = max_t ⟨ε_i⟩₊` and `d_i`, one of each per material direction, never
+/// decrease.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
