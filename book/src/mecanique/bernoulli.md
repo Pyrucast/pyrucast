@@ -143,7 +143,7 @@ La même console sous une charge répartie, avec un seul élément. La flèche e
 bout est exacte, \\(q\\,L^4/(8 E I)\\) :
 
 ```python
-{{#include ../../../tests/python/test_doc_mecanique.py:charge-repartie}}
+{{#include ../../../tests/python/test_doc_mecanique.py:charge_repartie}}
 ```
 
 ## Côté Rust
