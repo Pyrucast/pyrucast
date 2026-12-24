@@ -78,16 +78,19 @@ use crate::models::symmetry::{FRAME_2D, FRAME_3D};
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn rotate_frame(field: &ElementField, gradient: &ElementField) -> Result<ElementField> {
-    // Every zone of both fields, held for the whole operation.
+    // Every zone of both fields, held while the rotated ones are computed, then
+    // released: `add_sub` reads the zones it receives, shared ones included.
     let guards = ReadGuards::read(field.into_iter().chain(gradient));
     let zones: Vec<&SubElementField> = guards.iter().collect();
     let (zones, gradients) = zones.split_at(field.len());
+    let rotated = zones
+        .iter()
+        .map(|zone| rotate_zone(zone, gradients))
+        .collect::<Result<Vec<_>>>()?;
+    drop(guards);
     let mut out = ElementField::empty();
-    for (handle, zone) in field.into_iter().zip(zones) {
-        out.add_sub(match rotate_zone(zone, gradients)? {
-            Some(rotated) => Handle::new(rotated),
-            None => handle.clone(),
-        })?;
+    for (handle, zone) in field.into_iter().zip(rotated) {
+        out.add_sub(zone.map_or_else(|| handle.clone(), Handle::new))?;
     }
     Ok(out)
 }
@@ -273,5 +276,14 @@ mod tests {
 
         let partial = ElementField::new(&fes, vec!["k".into(), "V1X".into()]).unwrap();
         assert!(rotate_frame(&partial, &gradient).is_err());
+
+        // The shared zone is read again on its way out: with a writer waiting
+        // for it, a guard still held would block both for ever.
+        crate::handle::finish_among_writers(
+            vec![isotropic.get(0).unwrap()],
+            vec![Box::new(move || {
+                rotate_frame(&isotropic, &gradient).unwrap();
+            })],
+        );
     }
 }
