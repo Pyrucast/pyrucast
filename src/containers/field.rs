@@ -2962,13 +2962,22 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::atoms::{ElementType, Node};
+    use crate::atoms::{ElementType, Interpolation, Node, QuadratureRule};
     use crate::containers::element_field::ElementField;
     use crate::containers::finite_element_space::FiniteElementSpace;
     use crate::containers::mesh::{Mesh, SubMesh};
+    use crate::containers::model::Model;
     use crate::containers::node_field::{NodeField, SubNodeField};
     use crate::coords::Coords;
     use crate::handle::{finish_among_writers, Handle};
+    use crate::models::symmetry::MaterialSymmetry;
+    use crate::models::tensor::Kinematics;
+    use crate::ops::element_field::{
+        behavior, cell_integral, elastic_strain, material_field, StrainMeasure,
+    };
+    use crate::ops::matrix::stiffness;
+    use crate::ops::model;
+    use std::sync::Arc;
 
     fn make_node_field(values: &[f64]) -> SubNodeField {
         let coords = Handle::new(Coords::new(1).unwrap());
@@ -3910,36 +3919,53 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_element_kernel_and_a_reduction_lock_the_zones_in_one_order() {
-        use crate::containers::matrix::DofOrdering;
-        use crate::models::kernel::element_block_triplets_per_cell;
-        let (ef, zones) = by_decreasing_address(two_zones_on_one_support());
-        let (material, state) = (ef.get(0).unwrap(), ef.get(1).unwrap());
-        let fespace = material.read().support();
-        let nodes = SubMesh::to_poi1(&fespace.read().submesh());
+    /// An operation at the points of a material, beside an assembly that reads
+    /// it, with a writer waiting on the zone and another on the `Coords`: the two
+    /// finish when both lock the field first.
+    fn finishes_beside_an_assembly(op: impl Fn(&Model, &ElementField) + Send + 'static) {
+        let fes = one_tri3_fes();
+        let model = model::elasticity(
+            &fes,
+            Kinematics::PlaneStrain,
+            MaterialSymmetry::Isotropic,
+            StrainMeasure::Linear,
+        )
+        .unwrap();
+        let values = [("E", 1.0), ("nu", 0.0)];
+        let material = material_field(&model, &values).unwrap();
+        let zone = material.get(0).unwrap();
+        let coords = fes.get(0).unwrap().read().submesh().read().coords();
+        let given = Arc::new((model, material));
+        let same = given.clone();
         finish_among_writers(
-            zones,
+            vec![zone],
             vec![
+                Box::new(move || op(&same.0, &same.1)),
                 Box::new(move || {
-                    element_block_triplets_per_cell(
-                        std::slice::from_ref(&fespace),
-                        &nodes,
-                        &nodes,
-                        1,
-                        1,
-                        DofOrdering::NodesThenVars,
-                        &material,
-                        Some(&state),
-                        |_, _, _, _| Ok(()),
-                    )
-                    .unwrap();
+                    stiffness(&given.0, &given.1).unwrap();
                 }),
-                Box::new(move || {
-                    ef.xtx(None);
-                }),
+                Box::new(move || drop(coords.write())),
             ],
         );
+    }
+
+    #[test]
+    fn a_law_at_the_points_and_an_assembly_lock_the_field_first() {
+        finishes_beside_an_assembly(|model, material| {
+            let stress = behavior::initial_state(model, material).unwrap();
+            elastic_strain(model, &stress, material).unwrap();
+        });
+    }
+
+    #[test]
+    fn a_cell_integral_and_an_assembly_lock_the_field_first() {
+        finishes_beside_an_assembly(|_, material| {
+            let zone = material.get(0).unwrap().read().support();
+            let mesh = Mesh::from_zone(zone.read().submesh());
+            let reduced = [(Interpolation::Lagrange1, QuadratureRule::Reduced)];
+            let centres = FiniteElementSpace::with(&mesh, &reduced).unwrap();
+            cell_integral(material, &centres).unwrap();
+        });
     }
 
     #[test]

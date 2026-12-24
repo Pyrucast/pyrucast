@@ -26,7 +26,7 @@ use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::Model;
 use crate::error::Result;
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::models::kernel;
 use crate::models::tensor::Kinematics;
 use crate::ops::element_field::gradient::AXES;
@@ -190,18 +190,16 @@ fn dilation_zone(
     // `E`/`nu`/`alpha`) resolves the expansion zone without an explicit
     // consolidate.
     let mat_sub = material.sub_for_fespace_with(subfespace, &[ALPHA.to_string()], &[])?;
+    let fields = ReadGuards::read([&temp_sub, &mat_sub]);
+    let (temperature, material) = (&fields[0], &fields[1]);
     let space_dim = subfespace.read().space_dim();
 
     // Where the two values sit, resolved **once** for the zone — which is
     // also the check that they are there at all, with a message naming the
     // field rather than a bare component name.
-    let i_temp = temp_sub
-        .read()
-        .resolve_components(&[TEMPERATURE], "thermal_strain: temperature")?[0]
-        as usize;
-    let i_alpha = mat_sub
-        .read()
-        .resolve_components(&[ALPHA], "thermal_strain: material")?[0] as usize;
+    let i_temp =
+        temperature.resolve_components(&[TEMPERATURE], "thermal_strain: temperature")?[0] as usize;
+    let i_alpha = material.resolve_components(&[ALPHA], "thermal_strain: material")?[0] as usize;
 
     // Strain entries <prefix>_<ai><aj> for i ≤ j, then the 2-D `zz`, each with
     // the share of the dilation it takes: 1 on a normal component, 0 on a
@@ -228,12 +226,12 @@ fn dilation_zone(
 
     kernel::element_pointwise(
         subfespace,
-        &temp_sub,
+        temperature,
         // Thermal expansion reads no previous state: `α·ΔT` depends on the
         // temperature and the material, on nothing that happened before.
         // The driver wants a field, so it gets one it will never index.
-        &temp_sub,
-        &mat_sub,
+        temperature,
+        material,
         names,
         |_geom, _g, input, _prev, material, out| {
             let eps_th = dilation(material[i_alpha] * (input[i_temp] - t_ref));

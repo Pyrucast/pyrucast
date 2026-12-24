@@ -197,9 +197,9 @@ const K_S_SLOT: usize = 1;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
+/// # let mat = SubElementField::from_uniform_per_component(
 /// #     zone.clone(), vec!["E".into(), "nu".into(), "h".into()],
-/// #     &[210_000.0, 0.3, 0.01]).unwrap());
+/// #     &[210_000.0, 0.3, 0.01]).unwrap();
 /// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string(), "f_z".to_string(),
 /// #                    "m_x".to_string(), "m_y".to_string(), "m_z".to_string()],
 /// #               vec!["u_x".to_string(), "u_y".to_string(), "u_z".to_string(),

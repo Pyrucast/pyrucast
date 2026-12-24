@@ -298,8 +298,8 @@ pub(crate) fn target_pairs(
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["h_T".into()], &[2.0]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["h_T".into()], &[2.0]).unwrap();
 /// # use pyrucast::models::ElementLayout;
 /// // One `h_<primal>` coefficient per transferred pair, in the order
 /// // `material_components` declares — here only one, hence the identity.

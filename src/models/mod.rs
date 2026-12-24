@@ -1861,12 +1861,11 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
             .fespace()
             .expect("a sub-model with a law integrates on its FE subspace");
         let out_components = self.behavior_output_components();
+        let fields = ReadGuards::read([start, end, material]);
+        let (start, end, material) = (&fields[0], &fields[1], &fields[2]);
         // One resolution per zone, against the fields actually handed over —
         // which is also where a hand-built field is refused.
-        let lay = {
-            let guards = ReadGuards::read([start, end, material]);
-            self.zone_layout(&guards[0], &guards[1], &guards[2])?
-        };
+        let lay = self.zone_layout(start, end, material)?;
         kernel::element_pointwise(
             fespace,
             end,

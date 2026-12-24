@@ -26,7 +26,7 @@ use crate::containers::element_field::ElementField;
 use crate::containers::field::SubField;
 use crate::containers::model::Model;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::models::continuum::{elastic, voigt};
 use crate::models::kernel;
 use crate::models::symmetry::elastic_constitutive_into;
@@ -196,16 +196,14 @@ fn apply(
             .collect();
         let input = field.sub_for_fespace_with(&fespace, &reads, &[])?;
         let material = materials.sub_for_fespace_with(&fespace, &contract, &[])?;
+        let fields = ReadGuards::read([&input, &material]);
+        let (input, material) = (&fields[0], &fields[1]);
 
         // Where each value sits, resolved once for the zone.
         let read_refs: Vec<&str> = reads.iter().map(String::as_str).collect();
-        let in_idx = input
-            .read()
-            .resolve_components(&read_refs, "elastic: input")?;
+        let in_idx = input.resolve_components(&read_refs, "elastic: input")?;
         let contract_refs: Vec<&str> = contract.iter().map(String::as_str).collect();
-        let mat_idx = material
-            .read()
-            .resolve_components(&contract_refs, "elastic: material")?;
+        let mat_idx = material.resolve_components(&contract_refs, "elastic: material")?;
         // The operator each direction applies, chosen once for the zone. The
         // stress is the law's own `D`; the strain inverts the **full**
         // compliance — in plane stress the condensed `D` has a zero `zz` row
@@ -218,11 +216,11 @@ fn apply(
 
         let zone = kernel::element_pointwise(
             &fespace,
-            &input,
+            input,
             // The operator reads no previous state; the driver wants a field,
             // so it gets one it will never index.
-            &input,
-            &material,
+            input,
+            material,
             writes,
             |_geom, _g, row, _prev, mat_row, out| {
                 let mut d = [[0.0_f64; 6]; 6];

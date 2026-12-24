@@ -47,8 +47,12 @@
 //!   even for reading.** The lock is not reentrant, and it is task-fair: a
 //!   writer that starts waiting between the two guards makes the second reader
 //!   wait for it, while it waits for the first reader — forever.
-//! - **Nest locks in one order**: a `SubMesh` before its `Coords`, never the
-//!   reverse.
+//! - **Nest locks in one order**: the fields, then the FE subspace, then the
+//!   `SubMesh`, then its `Coords`, never the reverse. Two operations that nest
+//!   the same two locks in opposite orders wait for each other as soon as a
+//!   writer waits on both. The drivers of [`crate::models::kernel`] hold to it by
+//!   their signature: they receive the fields borrowed, already locked by their
+//!   caller, and lock the geometry themselves.
 //! - **Hold several zones of fields through one `ReadGuards`**, whether they
 //!   belong to one field or to several. It locks them by increasing address:
 //!   two threads that each held the zone the other wants next, with a writer

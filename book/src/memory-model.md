@@ -183,7 +183,12 @@ maillage pendant un assemblage. Trois règles, que le compilateur ne vérifie pa
    ne reconnaît pas le thread qui le tient : un second `read()` attend comme
    n'importe qui, et si un écrivain s'est mis en attente entre les deux, le
    second lecteur attend l'écrivain, qui attend le premier lecteur.
-2. **Verrouiller une zone avant son `Coords`**, jamais l'inverse.
+2. **Verrouiller toujours dans le même ordre** : les champs, puis le
+   sous-espace éléments finis, puis la zone du maillage, puis son `Coords`.
+   Deux opérations qui prennent les deux mêmes verrous en sens inverse
+   s'attendent dès qu'un écrivain patiente sur chacun. Une boucle de calcul
+   (`models::kernel`) reçoit donc des champs déjà verrouillés par l'opérateur
+   qui l'appelle, et ne verrouille elle-même que la géométrie.
 3. **Tenir plusieurs zones de champs par un seul `ReadGuards`**, qu'elles
    viennent d'un champ ou de plusieurs. Il verrouille chaque zone une fois, par
    adresse croissante. Sans cet ordre commun, deux threads peuvent tenir chacun
