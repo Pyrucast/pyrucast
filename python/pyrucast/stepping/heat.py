@@ -274,10 +274,17 @@ def heat_step(data, problem, state, t_end, solution, options):
         change = increment.norm(0, ["T"])
         size = 0.5 * (size_start + temperature.norm(0, ["T"]))
         if change <= options.precision * max(size, _TINY):
+            # The state kept is that of the end of the step: so are the
+            # materials it is computed with, not those read at T_θ.
+            reached = materials
+            if problem.laws is not None:
+                reached = _materials(
+                    data, problem, state, temperature["T"], t_end, options, gradient
+                )
             behaviour = _laws(
                 problem,
                 temperature["T"],
-                materials,
+                reached,
                 dt,
                 state.heat_behaviour,
             )

@@ -116,6 +116,44 @@ def test_a_capacity_law_is_read_within_the_step(theta):
     assert reached.max("T") == pytest.approx(exact, rel=1e-9)
 
 
+def test_the_flux_kept_is_that_of_the_end_of_the_step():
+    # k(T) = 1 + T and theta = 1/2: the step is solved with k at mid-step, the
+    # flux it keeps is k(T) grad T at the temperature reached.
+    coords = pc.Coords(2)
+    line = pc.mesh.line(coords.add_node([0.0, 0.0]), coords.add_node([0.0, 1.0]), 1)
+    cell = pc.mesh.extrude(line, [1.0, 0.0], 1)
+    right = pc.mesh.points_on_plane(cell, [1.0, 0.0], [1.0, 0.0])
+    fes = pc.FiniteElementSpace(cell)
+    heat = pc.model.heat_conduction(fes)
+    kept = []
+    data = {
+        "model": heat | pc.model.dirichlet(pc.mesh.to_poi1(line), heat, "T"),
+        "times": [0.0, 1.0],
+        "materials": pc.element_field.material_field(heat, [("rho", 1.0), ("cp", 1.0)]),
+        "material_laws": pc.Evolution(
+            [(0.0, 1.0), (10.0, 11.0)],
+            abscissa_type="T",
+            ordinate_type="k",
+            support=fes,
+        ),
+        "loads": pc.NodeField(right, ["q"]) + 0.5,
+        "initial": {"temperature": pc.NodeField(cell, ["T"])},
+        "heat_scheme": "nonlinear",
+        "theta": 0.5,
+        "precision": 1e-10,
+        "hooks": {"after_step": lambda data, state: kept.append(state.heat_behaviour)},
+    }
+    pc.stepping.step_by_step(data)
+    temperature = data["results"][-1]["temperature"]["T"]
+    slope = pc.element_field.gradient(temperature, fes)
+    at_gauss = pc.element_field.interp_to_gauss(temperature, fes)
+    for g in range(slope[0].gauss_count):
+        expected = (1.0 + at_gauss[0].value(0, g, "T")) * slope[0].value(
+            0, g, "grad_T_x"
+        )
+        assert kept[-1][0].value(0, g, "flux_x") == pytest.approx(expected, rel=1e-8)
+
+
 def test_dupont_is_its_three_level_recurrence():
     """(c/Δt + (½+λ)k) T₂ = (c/Δt + (2λ−½)k) T₁ − λk T₀, from the second step on —
     with the true previous temperature, step after step."""
