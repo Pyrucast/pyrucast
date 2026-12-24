@@ -22,15 +22,22 @@
 //!
 //! ```text
 //! τ⁺ = √(σ̃⁺ : ε)                          (tensile energy)
-//! τ⁻ = √(√3·(K·σ̃⁻_oct + τ̃⁻_oct))           (compressive, octahedral)
+//! τ⁻ = √(√3·⟨K·σ̃⁻_oct + τ̃⁻_oct⟩₊)         (compressive, octahedral)
 //! r⁺ = max(r₀⁺, max_t τ⁺)                 r⁻ = max(r₀⁻, max_t τ⁻)
 //! ```
 //!
 //! and each evolves by its own softening law — exponential in tension (a brittle
 //! crack), and with a hardening-then-softening shape in compression.
 //!
-//! `r₀⁺ = f_t/√E` and `r₀⁻ = f_c/√E` are the thresholds; `A_t` and `A_c` set how
-//! fast each branch softens.
+//! The thresholds are the drivers' values at the two strengths, `f_t` in simple
+//! tension and `f_c` in simple compression:
+//!
+//! ```text
+//! r₀⁺ = f_t/√E                            r₀⁻ = √((√2 − K)/√3·f_c)
+//! ```
+//!
+//! The positive part `⟨·⟩₊` leaves a confinement harmless: a uniform pressure has
+//! `τ̃⁻_oct = 0` and `σ̃⁻_oct < 0`. `A_t` and `A_c` set how fast each branch softens.
 
 use super::law::DirectUpdateLawKind;
 use crate::error::Result;
@@ -166,11 +173,14 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
     let dev = minus - Matrix3::identity() * oct_normal;
     let oct_shear = ((dev.component_mul(&dev)).sum() / 3.0).max(0.0).sqrt();
     let k_param = 0.171; // the usual value, from the biaxial/uniaxial strength ratio
-    let tau_minus = (3.0_f64.sqrt() * (k_param * oct_normal + oct_shear).abs()).sqrt();
+    let tau_minus = (3.0_f64.sqrt() * pos(k_param * oct_normal + oct_shear)).sqrt();
 
     // ── History variables: damage never heals ──────────────────────────────
     let r0_plus = (f_t / e.sqrt()).max(1e-30);
-    let r0_minus = (f_c / e.sqrt()).max(1e-30);
+    // `τ⁻` in simple compression at `f_c`: `σ_oct = −f_c/3`, `τ_oct = √2·f_c/3`.
+    let r0_minus = ((2.0_f64.sqrt() - k_param) / 3.0_f64.sqrt() * f_c)
+        .sqrt()
+        .max(1e-30);
     let r_plus = start
         .first()
         .copied()
