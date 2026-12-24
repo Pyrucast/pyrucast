@@ -341,8 +341,7 @@ impl SubModelKind for InterfaceTransfer {
             let dst = out.values_mut();
             for row in 0..rows {
                 for v in 0..nj {
-                    dst[row * nj + v] =
-                        vp[row * np + ip[v] as usize] - vm[row * nm + im[v] as usize];
+                    dst[row * nj + v] = vp[row * np + ip[v]] - vm[row * nm + im[v]];
                 }
             }
         }
@@ -361,9 +360,9 @@ impl SubModelKind for InterfaceTransfer {
         &self,
         cells: &[KernelCell],
         jump: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         material: &SubElementField,
-        mat: &[u32],
+        mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let cell = &cells[0];
@@ -372,7 +371,7 @@ impl SubModelKind for InterfaceTransfer {
             cell,
             |g, v| {
                 let (jump, h) = (jump.row(geom.cell, g), material.row(geom.cell, g));
-                h[mat[v] as usize] * jump[lay[v] as usize]
+                h[mat[v]] * jump[lay[v]]
             },
             fe,
         );

@@ -1228,7 +1228,7 @@ impl ElementFieldView {
     pub(crate) fn overlaps(
         &self,
         target: &Handle<SubFiniteElementSpace>,
-        reads: &[Vec<u32>],
+        reads: &[Vec<usize>],
     ) -> Overlaps {
         let (definition, target_mesh) = {
             let t = target.read();

@@ -322,7 +322,7 @@ fn convert_zone(
         }
         entries
     };
-    let f_entries: Vec<(usize, usize, u32)> = {
+    let f_entries: Vec<(usize, usize, usize)> = {
         let refs: Vec<&str> = f_names.iter().map(String::as_str).collect();
         let idx = f_zone.resolve_components(&refs, "gradient")?;
         f_slots
@@ -350,11 +350,11 @@ fn convert_zone(
             // otherwise; the stress is zero there unless it carries `zz`.
             let mut f = Matrix3::<f64>::identity();
             for &(i, j, c) in &f_entries {
-                f[(i, j)] = f_row[c as usize];
+                f[(i, j)] = f_row[c];
             }
             let mut tensor = Matrix3::<f64>::zeros();
             for &(i, j, c) in &stress_entries {
-                tensor[(i, j)] = row[c as usize];
+                tensor[(i, j)] = row[c];
             }
             let result = from_s(&to_s(&tensor, &f), &f);
             for (slot, &(i, j)) in out.iter_mut().zip(&write_slots) {
@@ -413,7 +413,7 @@ fn convert_bar_zone(
         let refs: Vec<&str> = f_names.iter().map(String::as_str).collect();
         f_zone.resolve_components(&refs, "gradient")?
     };
-    let s_idx = zone.resolve_components(&[AXIAL_PK2], "stress")?[0] as usize;
+    let s_idx = zone.resolve_components(&[AXIAL_PK2], "stress")?[0];
     let d = space_dim;
 
     kernel::element_pointwise(
@@ -429,7 +429,7 @@ fn convert_bar_zone(
             let mut a = [0.0_f64; 3];
             for (i, ai) in a[..d].iter_mut().enumerate() {
                 for (j, tj) in t0[..d].iter().enumerate() {
-                    *ai += f_row[f_idx[i * d + j] as usize] * tj;
+                    *ai += f_row[f_idx[i * d + j]] * tj;
                 }
             }
             convert(row[s_idx], &a[..d], out);

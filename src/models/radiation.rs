@@ -232,14 +232,14 @@ impl SubModelKind for Radiation {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        value_vector(cell, |g, _| stress.row(geom.cell, g)[lay[0] as usize], fe);
+        value_vector(cell, |g, _| stress.row(geom.cell, g)[lay[0]], fe);
         Ok(())
     }
 
@@ -290,10 +290,10 @@ impl SubModelKind for Radiation {
                 let row = material.row(geom.cell, g);
                 let sigma = match lay.optional_material[0] {
                     ABSENT_COMPONENT => STEFAN_BOLTZMANN,
-                    i => row[i as usize],
+                    i => row[i],
                 };
-                let emissivity = row[lay.material[0] as usize];
-                let t_inf = row[lay.material[1] as usize];
+                let emissivity = row[lay.material[0]];
+                let t_inf = row[lay.material[1]];
                 4.0 * sigma * emissivity * t_inf.powi(3)
             },
             ke,
@@ -372,11 +372,11 @@ impl BehaviorSubModel for Radiation {
         // in the layout, not a lookup.
         let sigma = match lay.optional_material[0] {
             ABSENT_COMPONENT => STEFAN_BOLTZMANN,
-            i => material[i as usize],
+            i => material[i],
         };
-        let emissivity = material[lay.material[0] as usize];
-        let t_inf = material[lay.material[1] as usize];
-        let t = end[lay.deformation[0] as usize];
+        let emissivity = material[lay.material[0]];
+        let t_inf = material[lay.material[1]];
+        let t = end[lay.deformation[0]];
         out[0] = sigma * emissivity * (t.powi(4) - t_inf.powi(4));
         Ok(())
     }
@@ -397,10 +397,10 @@ impl BehaviorSubModel for Radiation {
     ) -> Result<()> {
         let sigma = match lay.optional_material[0] {
             ABSENT_COMPONENT => STEFAN_BOLTZMANN,
-            i => material[i as usize],
+            i => material[i],
         };
-        let emissivity = material[lay.material[0] as usize];
-        let t = end[lay.deformation[0] as usize];
+        let emissivity = material[lay.material[0]];
+        let t = end[lay.deformation[0]];
         // A scalar transport: the "modulus" fits in a single slot.
         d[0][0] = 4.0 * sigma * emissivity * t.powi(3);
         Ok(())

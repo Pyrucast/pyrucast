@@ -255,7 +255,7 @@ impl SubModelKind for Flux {
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        let phi = lay.material[0] as usize;
+        let phi = lay.material[0];
         if !self.normal_rows.is_empty() {
             return normal_load(cell, material, phi, fe);
         }
@@ -429,7 +429,7 @@ impl SubModelKind for BeamFlux {
         let row = material.row(geom.cell, 0);
         let ratios = self
             .beam
-            .interpolation_ratios(|k| row[lay.material[k] as usize], l)?;
+            .interpolation_ratios(|k| row[lay.material[k]], l)?;
         // The direction of the load, constant on a straight cell.
         let mut direction = [0.0_f64; 6];
         match self.row {
@@ -437,7 +437,7 @@ impl SubModelKind for BeamFlux {
             None => geom.normal(0, &mut direction[..geom.space_dim])?,
         }
         // The density closes the material contract.
-        let phi = lay.material[lay.material.len() - 1] as usize;
+        let phi = lay.material[lay.material.len() - 1];
         for g in 0..geom.n_gauss {
             let w = geom.det_j_w(g) * material.row(geom.cell, g)[phi];
             // The `SEG2` reference runs over [−1, 1], the beam's own functions

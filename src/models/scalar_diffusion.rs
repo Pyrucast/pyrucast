@@ -316,12 +316,12 @@ impl SubModelKind for ScalarDiffusion {
                 let row = material.row(geom.cell, g);
                 Ok(if oriented {
                     GradientCoefficient::Tensor(symmetry::transport_tensor_from(
-                        |k| row[lay.material[k] as usize],
+                        |k| row[lay.material[k]],
                         self.symmetry,
                         geom.space_dim,
                     )?)
                 } else {
-                    GradientCoefficient::Scalar(row[lay.material[0] as usize])
+                    GradientCoefficient::Scalar(row[lay.material[0]])
                 })
             },
             ke,
@@ -343,7 +343,7 @@ impl SubModelKind for ScalarDiffusion {
             cell,
             |g| {
                 let row = material.row(geom.cell, g);
-                lay.material.iter().map(|&s| row[s as usize]).product()
+                lay.material.iter().map(|&s| row[s]).product()
             },
             ke,
         );
@@ -361,14 +361,14 @@ impl SubModelKind for ScalarDiffusion {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        gradient_vector(cell, |g, a| stress.row(geom.cell, g)[lay[a] as usize], fe)
+        gradient_vector(cell, |g, a| stress.row(geom.cell, g)[lay[a]], fe)
     }
 }
 
@@ -410,14 +410,14 @@ impl BehaviorSubModel for ScalarDiffusion {
     ) -> Result<()> {
         let space_dim = geom.space_dim;
         let k3 = symmetry::transport_tensor_from(
-            |k| material[lay.material[k] as usize],
+            |k| material[lay.material[k]],
             self.symmetry,
             space_dim,
         )?;
         for a in 0..space_dim {
             let mut acc = 0.0;
             for b in 0..space_dim {
-                acc += k3[(a, b)] * end[lay.deformation[b] as usize];
+                acc += k3[(a, b)] * end[lay.deformation[b]];
             }
             out[a] = acc;
         }

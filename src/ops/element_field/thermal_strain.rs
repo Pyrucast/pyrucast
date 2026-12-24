@@ -197,9 +197,8 @@ fn dilation_zone(
     // Where the two values sit, resolved **once** for the zone — which is
     // also the check that they are there at all, with a message naming the
     // field rather than a bare component name.
-    let i_temp =
-        temperature.resolve_components(&[TEMPERATURE], "thermal_strain: temperature")?[0] as usize;
-    let i_alpha = material.resolve_components(&[ALPHA], "thermal_strain: material")?[0] as usize;
+    let i_temp = temperature.resolve_components(&[TEMPERATURE], "thermal_strain: temperature")?[0];
+    let i_alpha = material.resolve_components(&[ALPHA], "thermal_strain: material")?[0];
 
     // Strain entries <prefix>_<ai><aj> for i ≤ j, then the 2-D `zz`, each with
     // the share of the dilation it takes: 1 on a normal component, 0 on a

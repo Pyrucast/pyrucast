@@ -1677,7 +1677,7 @@ impl NodeFieldView {
         &self,
         nid: NodeId,
         slot: usize,
-        reads: &[Vec<u32>],
+        reads: &[Vec<usize>],
     ) -> Option<f64> {
         self.inner
             .zones
@@ -1690,7 +1690,7 @@ impl NodeFieldView {
                     return None;
                 }
                 let ni = *support.node_index().get(&nid)?;
-                Some(zone.component_value_at_index(ni, ci as usize))
+                Some(zone.component_value_at_index(ni, ci))
             })
     }
 
@@ -1715,7 +1715,7 @@ impl NodeFieldView {
     /// [`NodeField::gather`](NodeField::gather) and
     /// [`crate::ops::node_field::restrict`]: a field defined on part of a mesh
     /// is a normal thing, not an error.
-    pub(crate) fn gather_cell(&self, nodes: &[NodeId], reads: &[Vec<u32>], out: &mut [f64]) {
+    pub(crate) fn gather_cell(&self, nodes: &[NodeId], reads: &[Vec<usize>], out: &mut [f64]) {
         let n = reads.first().map_or(0, |r| r.len());
         out.fill(0.0);
         for (k, &nid) in nodes.iter().enumerate() {
@@ -1727,7 +1727,7 @@ impl NodeFieldView {
                 let stride = zone.components.len();
                 for (c, &ci) in idx.iter().enumerate() {
                     if ci != crate::containers::field::ABSENT_COMPONENT {
-                        out[k * n + c] = zone.values[ni * stride + ci as usize];
+                        out[k * n + c] = zone.values[ni * stride + ci];
                     }
                 }
             }
@@ -1742,7 +1742,7 @@ impl NodeFieldView {
     /// is searched node by node of `target` in its support's `NodeId → row`
     /// map, in parallel, once per support. `target` stands on the `Coords` of
     /// the view: on another one, a node id names another node.
-    pub(crate) fn overlaps(&self, target: &Handle<SubMesh>, reads: &[Vec<u32>]) -> Overlaps {
+    pub(crate) fn overlaps(&self, target: &Handle<SubMesh>, reads: &[Vec<usize>]) -> Overlaps {
         let guard = target.read();
         // POI1: one node per cell, so the connectivity is the list of rows.
         let nodes = guard.connectivity();

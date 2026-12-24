@@ -190,7 +190,7 @@ fn divergence_zone(field: &Handle<SubElementField>, prefix: &str) -> Result<SubN
                 // The weak divergence of a vector, `∫ ∇Nᵢ · F`: the transpose of
                 // the gradient, one output component `div_<prefix>` per node.
                 let cell = &cells[0];
-                kernel::gradient_vector(cell, |g, a| f.row(cell.geom.cell, g)[lay[a] as usize], fe)
+                kernel::gradient_vector(cell, |g, a| f.row(cell.geom.cell, g)[lay[a]], fe)
             } else if is_full {
                 continuum_internal_force_element_full(cells, &f, &lay, fe)
             } else {

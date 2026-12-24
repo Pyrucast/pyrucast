@@ -705,8 +705,8 @@ fn internal_force_into(
     model: BeamModel,
     geom: &CellGeom,
     stress: &SubElementField,
-    forces: &[u32],
-    shear: &[u32],
+    forces: &[usize],
+    shear: &[usize],
     fe: &mut [f64],
 ) {
     let n_dof = 2 * model.dofs_per_node();
@@ -720,7 +720,7 @@ fn internal_force_into(
         // is no shear flexibility, not a fallback.
         let mut phi = [0.0_f64; 2];
         for (plane, &slot) in shear.iter().enumerate() {
-            phi[plane] = row[slot as usize];
+            phi[plane] = row[slot];
         }
         // The `SEG2` reference runs over [−1, 1], the beam's own functions
         // over [0, 1].
@@ -728,7 +728,7 @@ fn internal_force_into(
         b_into(model, xa, xb, phi, xi, &mut b);
         let w = geom.det_j_w(g);
         for (k, &slot) in forces.iter().enumerate() {
-            let s = row[slot as usize] * w;
+            let s = row[slot] * w;
             for i in 0..n_dof {
                 fe[i] += b[k][i] * s;
             }
@@ -1077,7 +1077,7 @@ impl SubModelKind for Beam {
         // Each configuration's contract (`material_components`), read through
         // the indices the zone resolved, in that order.
         let row = material.row(geom.cell, 0);
-        let m = |k: usize| row[lay.material[k] as usize];
+        let m = |k: usize| row[lay.material[k]];
         let gas = |g: usize, a_s: usize, name: &str| -> Result<Option<f64>> {
             if self.shear {
                 Ok(Some(shear_gas(m(g), m(a_s), name, self.label())?))
@@ -1138,7 +1138,7 @@ impl SubModelKind for Beam {
     ) -> Result<()> {
         let geom = &cells[0].geom;
         let row = material.row(geom.cell, 0);
-        let m = |k: usize| row[lay.material[k] as usize];
+        let m = |k: usize| row[lay.material[k]];
         let gas = |g: usize, a_s: usize, name: &str| -> Result<Option<f64>> {
             if self.shear {
                 Ok(Some(shear_gas(m(g), m(a_s), name, self.label())?))
@@ -1198,7 +1198,7 @@ impl SubModelKind for Beam {
         lay: &ElementLayout,
         ke: &mut [f64],
     ) -> Result<()> {
-        let n = stress.row(cells[0].geom.cell, 0)[lay.state[0] as usize];
+        let n = stress.row(cells[0].geom.cell, 0)[lay.state[0]];
         match self.model {
             BeamModel::Planar1d => Err(PyrucastError::Message(format!(
                 "{}: a pure-bending beam carries no axial force, so it has no \
@@ -1230,9 +1230,9 @@ impl SubModelKind for Beam {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let forces = self.section_count();
@@ -1306,8 +1306,8 @@ impl BehaviorSubModel for Beam {
         _dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
-        let m = |k: usize| material[lay.material[k] as usize];
-        let e = |k: usize| end[lay.deformation[k] as usize];
+        let m = |k: usize| material[lay.material[k]];
+        let e = |k: usize| end[lay.deformation[k]];
         match self.model {
             // [E, I] (+ G, A_s) × [κ] (+ γ). No test on the material: the
             // deformation operator, which produces this input, has already

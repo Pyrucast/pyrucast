@@ -157,7 +157,7 @@ pub fn von_mises(
         let slots: Vec<(usize, usize)> = reads
             .iter()
             .zip(&at)
-            .map(|(&(slot, _), &i)| (slot, i as usize))
+            .map(|(&(slot, _), &i)| (slot, i))
             .collect();
 
         let zone = kernel::element_pointwise(
