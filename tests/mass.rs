@@ -192,7 +192,7 @@ fn a_mass_asks_only_for_what_it_reads() -> Result<()> {
     }
     for m in &models {
         let sub = m.get(0)?;
-        let (label, names) = (sub.read().label(), sub.read().mass_components().unwrap());
+        let (label, names) = (sub.read().label(), sub.read().mass_components());
         // The material of the mass alone, with another component in the place
         // of `missing`.
         let alone = |missing: Option<&String>| -> Result<ElementField> {
@@ -227,7 +227,7 @@ fn a_model_without_a_mass_asks_for_no_material() -> Result<()> {
     let (fes, _) = unit_quad()?;
     let heat = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
     let exchange = model::boundary_transfer(&fes, &heat, vec!["T".into()])?;
-    assert_eq!(exchange.get(0)?.read().mass_components(), None);
+    assert!(exchange.get(0)?.read().mass_components().is_empty());
     let m = matrix::mass(&exchange, &ElementField::empty())?;
     assert_eq!(m.n_rows()?, 0);
     Ok(())

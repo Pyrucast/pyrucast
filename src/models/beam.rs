@@ -1027,21 +1027,18 @@ impl SubModelKind for Beam {
     }
 
     /// The density and the section, and with shear what `Φ` is made of.
-    fn mass_components(&self) -> Option<Vec<String>> {
-        Some(owned_components(match (self.model, self.shear) {
+    fn mass_components(&self) -> Vec<String> {
+        owned_components(match (self.model, self.shear) {
             (BeamModel::Frame3d, false) => &["rho", "A", "I_y", "I_z"],
             (BeamModel::Frame3d, true) => &["rho", "A", "I_y", "I_z", "E", "G", "A_sy", "A_sz"],
             (_, false) => &["rho", "A", "I"],
             (_, true) => &["rho", "A", "I", "E", "G", "A_s"],
-        }))
+        })
     }
 
     /// The beam's geometric stiffness reads its axial force.
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        match kind {
-            MatrixKind::Geometric => vec!["N".to_string()],
-            _ => Vec::new(),
-        }
+    fn geometric_reads(&self) -> Vec<String> {
+        vec!["N".to_string()]
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {

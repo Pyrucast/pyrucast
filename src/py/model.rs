@@ -88,9 +88,9 @@ impl PySubModel {
     }
 
     /// Names of the material components the mass matrix of this sub-model needs,
-    /// or `None` if it has none: all that `matrix.mass` asks of the material on
+    /// none if it has no mass: all that `matrix.mass` asks of the material on
     /// its FE subspace.
-    fn mass_components(&self) -> Option<Vec<String>> {
+    fn mass_components(&self) -> Vec<String> {
         self.handle.read().mass_components()
     }
 

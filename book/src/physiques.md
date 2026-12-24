@@ -51,7 +51,7 @@ Ce que les accesseurs d'un sous-modèle répondent :
 |---|---|---|---|
 | `label()` | le nom de la physique : `"HeatConduction"`, `"Radiation"`, `"Fick"`, `"Elasticity"`, `"Plasticity"`, `"Damage"`, `"Truss"`, `"Bernoulli"`, `"Timoshenko"`, `"Shell"` | `"BoundaryTransfer"`, `"InterfaceTransfer"`, `"Flux"` | `"Relations"`, `"Contact"` |
 | `material_components()` | les composantes matériau requises | les composantes requises | `None` |
-| `mass_components()` | les composantes que lit sa masse, ou `None` (rayonnement) | `None`, sauf le fluide acoustique et la paroi fluide-structure | `None` |
+| `mass_components()` | les composantes que lit sa masse ; vide s'il n'en a pas (rayonnement) | vide, sauf le fluide acoustique et la paroi fluide-structure | vide |
 | `fespace()` | le sous-espace où elle intègre | le sous-espace où elle intègre (le côté A d'un transfert d'interface) | `None` |
 | `has_behavior` | `True` | `False` | `False` |
 | `multiplier_mesh()` | vide | vide | les nœuds multiplicateurs, un par relation |

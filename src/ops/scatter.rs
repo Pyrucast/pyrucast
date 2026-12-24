@@ -472,7 +472,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     // the tables, so no cell ever compares a component name.
                     match (recipe.kind, &recipe.inputs) {
                         (MatrixKind::Stiffness, _) => {
-                            let lay = sm.element_layout(MatrixKind::Stiffness, material, None)?;
+                            let lay = sm.stiffness_layout(material)?;
                             let element = |cells: &[KernelCell], ke: &mut [f64]| {
                                 phys.element_stiffness(cells, material, &lay, ke)
                             };
@@ -485,7 +485,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                             )?;
                         }
                         (MatrixKind::Mass, _) => {
-                            let lay = sm.element_layout(MatrixKind::Mass, material, None)?;
+                            let lay = sm.mass_layout(material)?;
                             let element = |cells: &[KernelCell], ke: &mut [f64]| {
                                 phys.element_mass(cells, material, &lay, ke)
                             };
@@ -499,8 +499,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                         }
                         (MatrixKind::Geometric, KernelInputs::State(_)) => {
                             let stress = &guards[1];
-                            let lay =
-                                sm.element_layout(MatrixKind::Geometric, material, Some(stress))?;
+                            let lay = sm.geometric_layout(stress)?;
                             let element = |cells: &[KernelCell], ke: &mut [f64]| {
                                 phys.element_geometric(cells, stress, &lay, ke)
                             };
@@ -546,7 +545,7 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     // in parallel; only the scatter is serial, as for a literal
                     // block. An interface carries a boundary mesh's worth of
                     // cells, so this costs nothing worth a two-sided colouring.
-                    let lay = sm.element_layout(recipe.kind, material, None)?;
+                    let lay = sm.stiffness_layout(material)?;
                     let element =
                         |row_cells: &[KernelCell], col_cells: &[KernelCell], ke: &mut [f64]| {
                             phys.coupling_element(row_cells, col_cells, material, &lay, ke)

@@ -38,7 +38,8 @@ résolution non linéaire. Deux règles l'encadrent :
 La vérification n'est pas supprimée, elle est **déplacée** : un champ peut avoir
 été fabriqué à la main, on contrôle donc ses composantes *et leur ordre* une fois
 par zone, avant la région parallèle (`BehaviorRules::zone_layout` pour la voie
-point, la règle `element_layout` de `SubModel` pour la voie matrice,
+point, les règles `stiffness_layout`, `mass_layout` et `geometric_layout` de
+`SubModel` pour la voie matrice,
 `kernel::element_pointwise`), avec
 un message qui nomme le champ et l'écart. Le
 noyau reçoit alors **la ligne** de son point — une tranche empruntée du tampon —

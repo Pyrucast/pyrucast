@@ -34,8 +34,8 @@ SubModel  (enum : les physiques, stockées et archivées)
 ├── FluidStructure(FluidStructure)
 ├── BeamFlux(BeamFlux)                     charge répartie sur une poutre
 ├── as_kind(&self) -> &dyn SubModelKind    ← le seul match sur toutes les variantes
-└── les règles : has_behavior, requires_dt, matrix_layout, element_layout,
-    stiffness_blocks, internal_forces, external_forces, et les Dump et
+└── les règles : has_behavior, requires_dt, matrix_layout, stiffness_layout,
+    mass_layout, geometric_layout, stiffness_blocks, internal_forces, external_forces, et les Dump et
     Display du conteneur
 
 SubModelKind  (ce qui change d'une physique à l'autre)
@@ -43,8 +43,9 @@ SubModelKind  (ce qui change d'une physique à l'autre)
 ├── relations      -> Option<&Relations>                  (défaut : None)
 ├── as_behavior    -> Option<&dyn BehaviorRules>          (défaut : None)
 ├── detail         -> String     ce que l'affichage écrit entre parenthèses
-├── material_components / optional_material_components / element_state_reads
-├── mass_components -> Option<Vec<String>>   ce que lit la masse (défaut : None)
+├── material_components / optional_material_components
+├── mass_components    ce que lit la masse    (défaut : material_components)
+├── geometric_reads    ce que la raideur géométrique lit dans la contrainte
 ├── matrices       -> &'static [MatrixKind]   les matrices calculées maille par maille
 ├── layout(kind, galerkin)                    (défaut : galerkin)
 ├── element_stiffness / element_mass / element_geometric / element_tangent
@@ -206,11 +207,10 @@ pub trait SubModelKind: Sync {
     fn material_components(&self) -> Vec<String> { Vec::new() }
     fn optional_material_components(&self) -> &'static [&'static str] { &[] }
     // Les constantes que lit la masse, dans l'ordre où son noyau les lira ;
-    // à déclarer dès que `Mass` est dans `matrices()` :
-    fn mass_components(&self) -> Option<Vec<String>> { None }
-    // Ce que le noyau de `kind` lit dans l'état (défaut : rien ; la raideur
-    // géométrique lit la contrainte courante) :
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> { Vec::new() }
+    // à déclarer quand ce ne sont pas celles de la raideur :
+    fn mass_components(&self) -> Vec<String> { /* material_components() */ }
+    // Ce que la raideur géométrique lit dans la contrainte courante :
+    fn geometric_reads(&self) -> Vec<String> { Vec::new() }
 
     // Les matrices calculées maille par maille, et le layout de chacune :
     fn matrices(&self) -> &'static [MatrixKind] { &[] }
@@ -377,7 +377,7 @@ noyau indexe. Un noyau ne compare jamais un nom de composante.
 | | déclare | résout (1× par zone) | consomme |
 |---|---|---|---|
 | voie **point de Gauss** (`BehaviorSubModel`) | `deformation_reads` / `state_reads` / `material_components` | `zone_layout` → `ZoneLayout` | `integrate_point`, `tangent_point` |
-| voie **matrice** (`SubModelKind`) | `material_components` (`mass_components` pour la masse) / `element_state_reads` | la règle `element_layout` de `SubModel` → `ElementLayout` | `element_stiffness`, `element_mass`, `element_geometric`, `element_tangent`, `coupling_element` |
+| voie **matrice** (`SubModelKind`) | `material_components`, `mass_components` pour la masse, `geometric_reads` pour la raideur géométrique | `stiffness_layout`, `mass_layout`, `geometric_layout` de `SubModel` → `ElementLayout` | `element_stiffness`, `element_mass`, `element_geometric`, `element_tangent`, `coupling_element` |
 
 ### Ce qu'un noyau reçoit d'une maille
 
@@ -472,8 +472,8 @@ Conséquences pratiques :
   `matrices()` et écrire son noyau, `element_mass`, `element_geometric` ou
   `element_tangent` (voir ci-dessous). Une masse déclare aussi
   `mass_components()` : la densité, et ce qu'il faut de la section. C'est tout ce
-  que `ops::matrix::mass` demande au matériau ; l'oublier est une erreur au
-  premier assemblage, qui nomme la physique.
+  que `ops::matrix::mass` demande au matériau. Sans cette déclaration, la masse
+  demande les constantes de la raideur.
 - **Tangente d'une physique linéaire** : pas de noyau à écrire. Déclarer
   `tangent_is_stiffness()` à `true` suffit, et une demande de tangente assemble
   alors la raideur de ce sous-modèle, exactement. C'est le cas de la conduction,

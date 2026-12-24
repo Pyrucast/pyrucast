@@ -283,8 +283,8 @@ impl SubModelKind for ScalarDiffusion {
         }
     }
 
-    fn mass_components(&self) -> Option<Vec<String>> {
-        Some(owned_components(self.optional_material_components()))
+    fn mass_components(&self) -> Vec<String> {
+        owned_components(self.optional_material_components())
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {
