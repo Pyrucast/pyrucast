@@ -64,7 +64,8 @@ pub(super) fn line_row(conn: &[NodeId], et: ElementType, n_elems: usize) -> Vec<
 /// Node order per cell (`mesh_a` side first), with `(level, column)`:
 /// QUA4 `(k, j) (k, j+1) (k+1, j+1) (k+1, j)`; QUA8 the same corners on the
 /// even levels and columns, then the mid-nodes of the edges in the order of
-/// the QUA4 edges (`0-1`, `1-2`, `2-3`, `3-0`).
+/// the QUA4 edges (`0-1`, `1-2`, `2-3`, `3-0`). In 2-D, a cell this order
+/// would leave clockwise reads its two columns the other way round.
 pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<Mesh> {
     if n_layers == 0 {
         return Err(PyrucastError::Message("sweep: n_layers must be ≥ 1".into()));
@@ -199,11 +200,22 @@ pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<
 
     let npc = element_type.nodes_per_cell();
     let mut conn: Vec<NodeId> = Vec::with_capacity(n_layers * n_elems * npc);
+    // The columns `(c0, c1)` of a cell between two levels, right-handed in 2-D;
+    // a surface in 3-D has no handedness and keeps the lines' order.
+    let c = coords.read();
+    let columns = |l0: usize, l1: usize, c0: usize, c1: usize| -> Result<(usize, usize)> {
+        let (bottom, top) = ([at(l0, c0), at(l0, c1)], [at(l1, c0), at(l1, c1)]);
+        if dim == 2 && sweeps_left_handed(&c, line_type, &bottom, &top)? {
+            return Ok((c1, c0));
+        }
+        Ok((c0, c1))
+    };
     if quadratic {
         for k in 0..n_layers {
             let (l0, lm, l1) = (2 * k, 2 * k + 1, 2 * k + 2);
             for j in 0..n_elems {
-                let (c0, cm, c1) = (2 * j, 2 * j + 1, 2 * j + 2);
+                let cm = 2 * j + 1;
+                let (c0, c1) = columns(l0, l1, cm - 1, cm + 1)?;
                 conn.extend_from_slice(&[
                     at(l0, c0),
                     at(l0, c1),
@@ -219,10 +231,12 @@ pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<
     } else {
         for k in 0..n_layers {
             for j in 0..n_elems {
-                conn.extend_from_slice(&[at(k, j), at(k, j + 1), at(k + 1, j + 1), at(k + 1, j)]);
+                let (c0, c1) = columns(k, k + 1, j, j + 1)?;
+                conn.extend_from_slice(&[at(k, c0), at(k, c1), at(k + 1, c1), at(k + 1, c0)]);
             }
         }
     }
+    drop(c);
     let sm = SubMesh::from_connectivity(coords.clone(), element_type, conn)?;
     // The connectivity owns the fresh nodes now; hand back the unit
     // `add_nodes` handed us.
@@ -775,14 +789,9 @@ fn right_handed_source(mesh: &Mesh, direction: &[f64]) -> Result<Option<Mesh>> {
             let mut conn = s.connectivity().to_vec();
             let mut flipped = false;
             if et.topological_dim() + 1 == dim {
-                let perm = et.reversal_permutation();
-                let mut reversed = vec![NodeId(0); npc];
                 for cell in conn.chunks_mut(npc) {
                     if sweep_sign(&c, et, cell, direction)? < 0.0 {
-                        for (slot, &from) in reversed.iter_mut().zip(perm) {
-                            *slot = cell[from];
-                        }
-                        cell.copy_from_slice(&reversed);
+                        reverse(et, cell);
                         flipped = true;
                     }
                 }
@@ -807,6 +816,38 @@ fn right_handed_source(mesh: &Mesh, direction: &[f64]) -> Result<Option<Mesh>> {
         }
     }
     Ok(Some(out))
+}
+
+/// Whether the cell swept from a face `bottom` to the face `top` facing it, node
+/// by node, would come out left-handed: the [`sweep_sign`] of `bottom` along the
+/// way from the middle of its corners to the middle of those of `top`.
+fn sweeps_left_handed(
+    coords: &crate::coords::Coords,
+    face: ElementType,
+    bottom: &[NodeId],
+    top: &[NodeId],
+) -> Result<bool> {
+    let corners = face.as_kind().corner_count();
+    let mut way = [0.0; 3];
+    for (&a, &b) in bottom.iter().zip(top).take(corners) {
+        let ends = coords.position(a)?.iter().zip(coords.position(b)?);
+        for (w, (&from, &to)) in way.iter_mut().zip(ends) {
+            *w += (to - from) / corners as f64;
+        }
+    }
+    Ok(sweep_sign(coords, face, bottom, &way)? < 0.0)
+}
+
+/// Reverse the orientation of one cell, in place, mid-nodes included
+/// ([`ElementType::reversal_permutation`]).
+fn reverse(et: ElementType, cell: &mut [NodeId]) {
+    // HEX27 is the largest cell.
+    let mut old = [NodeId(0); 27];
+    let old = &mut old[..cell.len()];
+    old.copy_from_slice(cell);
+    for (slot, &from) in cell.iter_mut().zip(et.reversal_permutation()) {
+        *slot = old[from];
+    }
 }
 
 /// The orientation of a source cell against the sweep `d` (see
@@ -1055,6 +1096,9 @@ pub fn revolve(
 /// - QUA4 → HEX8: `bot[0..4], top[0..4]`
 /// - TRI6 → PENTA15: `bot[0..3], top[0..3], bot[3..6], top[3..6], v[0..3]`
 /// - QUA8 → HEX20: `bot[0..4], top[0..4], bot[4..8], top[4..8], v[0..4]`
+///
+/// A cell that would come out left-handed is swept from its reversed faces, as
+/// [`extrude`] does.
 pub fn volume_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<Mesh> {
     if n_layers == 0 {
         return Err(PyrucastError::Message("sweep: n_layers must be ≥ 1".into()));
@@ -1198,8 +1242,19 @@ pub fn volume_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<M
 
     let pattern = sweep_pattern(et_a);
     let mut out: Vec<NodeId> = Vec::with_capacity(n_layers * n_cells * pattern.len());
+    let c = coords.read();
+    let mut bottom = vec![NodeId(0); npc];
+    let mut top = vec![NodeId(0); npc];
+    let mut cell = vec![NodeId(0); npc];
     for k in 0..n_layers {
-        for cell in conn_a.chunks(npc) {
+        for source in conn_a.chunks(npc) {
+            cell.copy_from_slice(source);
+            for (i, &id) in source.iter().enumerate() {
+                (bottom[i], top[i]) = (whole(k, col(id)), whole(k + 1, col(id)));
+            }
+            if sweeps_left_handed(&c, et_a, &bottom, &top)? {
+                reverse(et_a, &mut cell);
+            }
             out.extend(pattern.iter().map(|&(level, i)| {
                 let c = col(cell[i]);
                 match level {
@@ -1210,6 +1265,7 @@ pub fn volume_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<M
             }));
         }
     }
+    drop(c);
     let sm_out = SubMesh::from_connectivity(coords.clone(), solid_et, out)?;
     // The solid owns the fresh nodes now; hand back the unit `add_nodes`
     // handed us.

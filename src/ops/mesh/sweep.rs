@@ -28,6 +28,10 @@ use crate::ops::mesh::sweep_kernel::{surface_between, swept_types, unsweepable, 
 ///   give `PENTA6`, `HEX8`, `PENTA15` and `HEX20`, the one `element_type`
 ///   they allow.
 ///
+/// Cells that fill the space — a surface in 2-D, a volume in 3-D — come out
+/// **right-handed**, whichever mesh is given first and whichever way its cells
+/// turn: one that would not is reversed. A surface in 3-D has no handedness.
+///
 /// `element_type` is checked against the type of `mesh_a` before any node is
 /// created (`check_element_type`).
 ///
@@ -622,7 +626,8 @@ mod tests {
     #[test]
     fn sweep_of_two_surfaces_matches_extrude() {
         // A face and its translated copy, swept, give the cells the face
-        // extruded gives: the same patterns, the same half levels.
+        // extruded gives: the same patterns, the same half levels, and
+        // right-handed on both sides of the face.
         use crate::ops::mesh::{extrude, to_quadratic, translate};
         let coords = Handle::new(Coords::new(3).unwrap());
         let p = |x: &[f64]| Node::create_in(coords.clone(), x).unwrap().id();
@@ -634,24 +639,49 @@ mod tests {
             p(&[1.1, 1.1, 0.0]),
             p(&[2.1, 1.3, 0.0]),
         ];
-        // Counter-clockwise seen from +z: the extrusion along +z keeps the
-        // cells as they are.
+        // Counter-clockwise seen from +z: the sweep along +z keeps the cells as
+        // they are, the one along -z reverses them.
         let mut quads = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::QUA4));
         quads.add_cell(&[n[0], n[1], n[4], n[3]]).unwrap();
         quads.add_cell(&[n[1], n[2], n[5], n[4]]).unwrap();
         let mut tris = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::TRI3));
         tris.add_cell(&[n[0], n[1], n[4]]).unwrap();
         tris.add_cell(&[n[0], n[4], n[3]]).unwrap();
-        let d = [0.0, 0.0, 1.5];
         for linear in [tris, quads] {
             let quadratic = to_quadratic(&linear).unwrap();
-            for face in [&linear, &quadratic] {
+            for (face, height) in [
+                (&linear, 1.5),
+                (&linear, -1.5),
+                (&quadratic, 1.5),
+                (&quadratic, -1.5),
+            ] {
+                let d = [0.0, 0.0, height];
                 let source = face.unit().unwrap().read().element_type();
                 let solid = swept_types(source)[0];
                 let swept = sweep(face, &translate(face, &d).unwrap(), 3, solid).unwrap();
                 let extruded = extrude(face, &d, 3, None).unwrap();
                 assert_eq!(swept.element_types().unwrap(), vec![solid]);
                 assert_same_cells(&swept, &extruded);
+            }
+        }
+    }
+
+    /// In 2-D a line and its translated copy, swept, give the cells the line
+    /// extruded gives, on both sides of the line.
+    #[test]
+    fn sweep_of_two_lines_matches_extrude() {
+        use crate::ops::mesh::{extrude, translate};
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let p = |x: &[f64]| Node::create_in(coords.clone(), x).unwrap();
+        let (start, end) = (p(&[0.0, 0.0]), p(&[2.0, 0.5]));
+        for (degree, swept_type) in [
+            (ElementType::SEG2, ElementType::QUA4),
+            (ElementType::SEG3, ElementType::QUA8),
+        ] {
+            let base = line(&start, &end, 2, degree).unwrap();
+            for d in [[0.2, 1.5], [0.2, -1.5]] {
+                let swept = sweep(&base, &translate(&base, &d).unwrap(), 3, swept_type).unwrap();
+                assert_same_cells(&swept, &extrude(&base, &d, 3, None).unwrap());
             }
         }
     }

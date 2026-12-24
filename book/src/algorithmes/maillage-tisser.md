@@ -126,6 +126,11 @@ ouverte est une erreur.
 {{#include ../../../tests/python/test_doc_ops_maillage.py:sweep_anneau}}
 ```
 
+**L'ordre des deux lignes est libre.** En 2D, une maille qui tournerait dans le
+sens des aiguilles d'une montre est retournée : le jacobien est positif quelle
+que soit la ligne donnée en premier, et quel que soit son sens. En 3D, une
+surface n'a pas d'endroit ni d'envers : l'ordre des lignes est gardé.
+
 ## Surface entre 4 côtés : `transfinite`
 
 {{#pyalgo mesh.transfinite}}
@@ -196,6 +201,10 @@ correspondance de nœuds cohérente, sur le **même** `Coords`. Les `n_layers`
 couches de nœuds intermédiaires sont interpolées linéairement ; les nœuds des
 deux faces d'extrémité sont réutilisés. Une face quadratique donne aussi les
 nœuds milieux des arêtes qui vont d'une face à l'autre, à mi-couche.
+
+L'ordre des deux faces et le sens de leur normale sont libres : une maille qui
+sortirait à l'envers (jacobien négatif) est retournée, chacune selon la
+direction qui va de sa face du bas à sa face du haut.
 
 Associé à `translate` / `rotate`, il construit une tranche de solide entre une
 surface et sa copie déplacée ; entre une face et sa copie translatée, il donne
