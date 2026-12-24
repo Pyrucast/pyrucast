@@ -737,9 +737,9 @@ impl<'a> CellGeom<'a> {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
     /// # let zone = fes.get(0)?;
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-    /// # let dummy_material = Handle::new(
+    /// # let dummy_material =
     /// #     pyrucast::containers::element_field::SubElementField::from_uniform_per_component(
-    /// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// assemble_block(
     ///     std::slice::from_ref(&zone), &support, &support,
     ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
@@ -1535,12 +1535,11 @@ pub fn gradient_vector(
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let dummy_material = Handle::new(
+/// # let dummy_material =
 /// #     pyrucast::containers::element_field::SubElementField::from_uniform_per_component(
-/// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap();
 /// # let mut input = SubElementField::new(zone.clone(), vec!["eps".into()])?;
 /// # input.set_uniform("eps", 2.0)?;
-/// # let input = Handle::new(input);
 /// // A kernel **at the Gauss point**: a behaviour law is one — read the
 /// // strain and the material, write the stress. This kernel reads neither
 /// // previous state nor material: we pass it some that will go unused,
@@ -1873,9 +1872,9 @@ pub(crate) const MAX_CELL_NODES: usize = 32;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let dummy_material = Handle::new(
+/// # let dummy_material =
 /// #     pyrucast::containers::element_field::SubElementField::from_uniform_per_component(
-/// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap();
 /// // The driver calls a **pure, sequential** kernel per cell; the
 /// // parallelism, the zero-copy borrow and the COO layout are its own.
 /// // Here, a local identity matrix.
