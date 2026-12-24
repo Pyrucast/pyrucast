@@ -69,11 +69,15 @@ use crate::models::{kernel, Load};
 pub fn external_forces(model: &Model, materials: &ElementField) -> Result<NodeField> {
     let mut out = NodeField::empty();
     for sub_h in model {
-        // Built under a read guard, dropped before `add_partials`.
-        let zones = sub_h.read().external_forces(materials)?;
-        for zone in zones {
-            out = add_partials(&out, &zone)?;
-        }
+        // Bound first: the sub-model's guard ends here, and neither the support
+        // nor `add_partials` runs under it.
+        let load = sub_h.read().as_kind().load();
+        let zone = match load {
+            Load::None => continue,
+            Load::Literal(field) => field,
+            Load::Cells => integrated_load(sub_h, materials)?,
+        };
+        out = add_partials(&out, &zone)?;
     }
     // `r = Σ rᵢ` is a **sum**, not a stack: two terms may load the same node in
     // the same component, and `add_partials` only adds zones that share a
@@ -82,46 +86,40 @@ pub fn external_forces(model: &Model, materials: &ElementField) -> Result<NodeFi
     out.summed()
 }
 
-impl SubModel {
-    /// This sub-model's term on the right of `Σ f_int = Σ f_ext`, one field
-    /// per zone, by its [`load`](crate::models::SubModelKind::load): nothing,
-    /// a density integrated on its cells, or the field it filled in itself.
-    pub(crate) fn external_forces(&self, materials: &ElementField) -> Result<Vec<NodeField>> {
-        let kind = self.as_kind();
-        let fields = match kind.load() {
-            Load::None => Vec::new(),
-            Load::Literal(field) => vec![field],
-            Load::Cells => {
-                // The operator resolves what the term reads, as `assemble_kind`
-                // resolves the material before asking for a block. The
-                // sub-model resolved nothing.
-                let fespace = kind.fespace().ok_or_else(|| {
-                    PyrucastError::Message(format!(
-                        "{}: declares an integrated external term but no material \
-                         subspace to read its density on",
-                        kind.label()
-                    ))
-                })?;
-                let mat = materials.sub_for_fespace_with(
-                    fespace,
-                    &kind.material_components(),
-                    kind.optional_material_components(),
-                )?;
-                let support = SubFiniteElementSpace::nodal_support(fespace);
-                let guard = mat.read();
-                // Resolved once for the zone, before the parallel region.
-                let lay = self.stiffness_layout(&guard)?;
-                let zone = kernel::scatter_to_nodes(
-                    std::slice::from_ref(fespace),
-                    &support,
-                    kind.dual_vars(),
-                    |cells, fe| kind.external_force_element(cells, &guard, &lay, fe),
-                )?;
-                let mut one = NodeField::empty();
-                one.add_sub(Handle::new(zone))?;
-                vec![one]
-            }
-        };
-        Ok(fields)
-    }
+/// The density of a sub-model that declares [`Load::Cells`], integrated on its
+/// cells.
+fn integrated_load(sub_h: &Handle<SubModel>, materials: &ElementField) -> Result<NodeField> {
+    let fespace = {
+        let sub = sub_h.read();
+        let kind = sub.as_kind();
+        kind.fespace().cloned().ok_or_else(|| {
+            PyrucastError::Message(format!(
+                "{}: declares an integrated external term but no material \
+                 subspace to read its density on",
+                kind.label()
+            ))
+        })?
+    };
+    // Built before the sub-model is held: it writes the `Coords`.
+    let support = SubFiniteElementSpace::nodal_support(&fespace);
+
+    let sub = sub_h.read();
+    let kind = sub.as_kind();
+    // The operator resolves what the term reads, as `assemble_kind` resolves the
+    // material before asking for a block. The sub-model resolved nothing.
+    let mat = materials.sub_for_fespace_with(
+        &fespace,
+        &kind.material_components(),
+        kind.optional_material_components(),
+    )?;
+    let guard = mat.read();
+    // Resolved once for the zone, before the parallel region.
+    let lay = sub.stiffness_layout(&guard)?;
+    let zone = kernel::scatter_to_nodes(
+        std::slice::from_ref(&fespace),
+        &support,
+        kind.dual_vars(),
+        |cells, fe| kind.external_force_element(cells, &guard, &lay, fe),
+    )?;
+    Ok(NodeField::from_sub(zone))
 }
