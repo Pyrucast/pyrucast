@@ -73,8 +73,8 @@ impl LawKind for DamageLaw {
         names
     }
 
-    /// The law's own internal variables — `κ` for Mazars, one per direction for
-    /// a woven composite — read back from what this physics wrote last step.
+    /// What the law reads back from the last step: its history variables and its
+    /// damages ([`DirectUpdateLawKind::state_reads`]).
     fn state_reads(&self, _c: &Continuum) -> Vec<String> {
         self.as_law().state_reads()
     }

@@ -202,8 +202,8 @@ couches de nœuds intermédiaires sont interpolées linéairement ; les nœuds d
 deux faces d'extrémité sont réutilisés. Une face quadratique donne aussi les
 nœuds milieux des arêtes qui vont d'une face à l'autre, à mi-couche.
 
-L'ordre des deux faces et le sens de leur normale sont libres : une maille qui
-sortirait à l'envers (jacobien négatif) est retournée, chacune selon la
+L'ordre des deux faces et le sens de leur normale sont libres : les mailles
+qui sortiraient à l'envers (jacobien négatif) sont retournées, chacune selon la
 direction qui va de sa face du bas à sa face du haut.
 
 Associé à `translate` / `rotate`, il construit une tranche de solide entre une
