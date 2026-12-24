@@ -459,8 +459,8 @@ pub(crate) fn cell_cosine(geom: &CellGeom, space_dim: usize, out: &mut [f64; 3])
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["E".into(), "A".into()], &[210000.0, 0.01]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["E".into(), "A".into()], &[210000.0, 0.01]).unwrap();
 /// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
 /// // `E` then `A`: the field follows the declared order, the table is the identity.
@@ -530,8 +530,8 @@ pub fn element_stiffness(
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["rho".into(), "A".into()], &[3.0, 0.01]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["rho".into(), "A".into()], &[3.0, 0.01]).unwrap();
 /// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
 /// // The mass reads `rho` and `A`; `E` does not enter, and is not in this field.
@@ -601,8 +601,8 @@ pub fn element_mass(
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["n".into()], &[100.0]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["n".into()], &[100.0]).unwrap();
 /// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
 /// // The geometric stiffness reads the axial force `n` only.

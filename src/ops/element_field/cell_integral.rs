@@ -64,18 +64,17 @@ pub fn cell_integral(field: &ElementField, target: &FiniteElementSpace) -> Resul
         let submesh = target_zone.read().submesh();
         let mut found = false;
         for zone in field {
-            let (fespace, components) = {
-                let z = zone.read();
-                (z.support(), z.components().to_vec())
-            };
+            let zone = zone.read();
+            let fespace = zone.support();
             if !fespace.read().submesh().same_object(&submesh) {
                 continue;
             }
             found = true;
+            let components = zone.components().to_vec();
             let n = components.len();
             let integral = kernel::cellwise(
                 &fespace,
-                zone,
+                &zone,
                 target_zone,
                 components,
                 |geom, rows, out| {

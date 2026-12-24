@@ -2022,7 +2022,8 @@ impl SubModel {
         };
         // Resolved once for the zone, before the parallel region: the closure
         // below captures the table, so no cell ever matches a component name.
-        let lay = self.element_layout(MatrixKind::Stiffness, &material.read(), None)?;
+        let material = material.read();
+        let lay = self.element_layout(MatrixKind::Stiffness, &material, None)?;
         let support =
             crate::containers::mesh::SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
         let block = crate::models::kernel::assemble_block(
@@ -2033,7 +2034,7 @@ impl SubModel {
             layout.primal_vars,
             layout.ordering,
             layout.symmetry,
-            material,
+            &material,
             None,
             |cells, m, _state, ke| phys.element_stiffness(cells, m, &lay, ke),
         )?;

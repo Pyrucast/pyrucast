@@ -891,8 +891,8 @@ impl SubModelKind for Continuum {
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
     /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
     /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?;
     /// # use pyrucast::models::{ElementLayout, SubModelKind};
     /// let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // The element kernel, as the driver calls it. The stiffness matrix of
@@ -974,8 +974,8 @@ impl SubModelKind for Continuum {
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
     /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
     /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["rho".into()], &[2.0])?);
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["rho".into()], &[2.0])?;
     /// # use pyrucast::models::{ElementLayout, SubModelKind};
     /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // The mass reads only `rho`.
@@ -1058,14 +1058,14 @@ impl SubModelKind for Continuum {
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
     /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
     /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let stress = Handle::new(SubElementField::from_uniform_per_component(
+    /// # let stress = SubElementField::from_uniform_per_component(
     /// #     zone.clone(),
     /// #     vec!["sigma_xx".into(), "sigma_yy".into(), "sigma_xy".into()],
-    /// #     &[100.0, 0.0, 0.0])?);
+    /// #     &[100.0, 0.0, 0.0])?;
     /// # // The geometric stiffness reads no material; the assembler wants one,
     /// # // so it is given a useless one rather than an Option.
-    /// # let dummy = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
+    /// # let dummy = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?;
     /// # use pyrucast::models::{ElementLayout, SubModelKind};
     /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // The convention reads `[σ_xx, σ_xy, σ_yy]`; the field above is stored

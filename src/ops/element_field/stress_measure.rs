@@ -22,7 +22,7 @@ use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::models::continuum::finite_strain;
 use crate::models::continuum::internal_force::{full_matrix_reads, voigt_matrix_reads};
 use crate::models::kernel;
@@ -305,12 +305,14 @@ fn convert_zone(
         f_slots.push((2, 2));
     }
     let f_zone = gradient.sub_for_fespace_reading(&fespace, &f_names)?;
+    let fields = ReadGuards::read([zone, &f_zone]);
+    let (zone, f_zone) = (&fields[0], &fields[1]);
     // Where each matrix entry is read: `(i, j, column)`, the lower triangle of
     // a symmetric stress pointing at the same column as the upper one. The
     // Gauss loop below walks these tables and tests nothing.
     let stress_entries = {
         let refs: Vec<&str> = reads.iter().map(String::as_str).collect();
-        let idx = zone.read().resolve_components(&refs, "stress")?;
+        let idx = zone.resolve_components(&refs, "stress")?;
         let mut entries = Vec::with_capacity(9);
         for (&(i, j), &c) in read_slots.iter().zip(&idx) {
             entries.push((i, j, c));
@@ -322,7 +324,7 @@ fn convert_zone(
     };
     let f_entries: Vec<(usize, usize, u32)> = {
         let refs: Vec<&str> = f_names.iter().map(String::as_str).collect();
-        let idx = f_zone.read().resolve_components(&refs, "gradient")?;
+        let idx = f_zone.resolve_components(&refs, "gradient")?;
         f_slots
             .iter()
             .zip(&idx)
@@ -340,8 +342,8 @@ fn convert_zone(
     kernel::element_pointwise(
         &fespace,
         zone,
-        &f_zone,
-        &f_zone,
+        f_zone,
+        f_zone,
         writes,
         |_geom, _g, row, f_row, _, out| {
             // F is the identity outside the plane unless the gradient says
@@ -405,18 +407,20 @@ fn convert_bar_zone(
     };
     let f_names = full_matrix_reads("F", space_dim);
     let f_zone = gradient.sub_for_fespace_reading(subfespace, &f_names)?;
+    let fields = ReadGuards::read([zone, &f_zone]);
+    let (zone, f_zone) = (&fields[0], &fields[1]);
     let f_idx = {
         let refs: Vec<&str> = f_names.iter().map(String::as_str).collect();
-        f_zone.read().resolve_components(&refs, "gradient")?
+        f_zone.resolve_components(&refs, "gradient")?
     };
-    let s_idx = zone.read().resolve_components(&[AXIAL_PK2], "stress")?[0] as usize;
+    let s_idx = zone.resolve_components(&[AXIAL_PK2], "stress")?[0] as usize;
     let d = space_dim;
 
     kernel::element_pointwise(
         subfespace,
         zone,
-        &f_zone,
-        &f_zone,
+        f_zone,
+        f_zone,
         writes,
         |geom, _g, row, f_row, _, out| {
             let mut t0 = [0.0_f64; 3];
