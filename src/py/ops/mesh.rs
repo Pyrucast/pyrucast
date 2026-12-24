@@ -1004,7 +1004,9 @@ pub fn arc(
 ///
 /// # Returns
 ///
-/// A new `Mesh` sharing the nodes of `mesh_a` and `mesh_b`.
+/// A new `Mesh` sharing the nodes of `mesh_a` and `mesh_b`. Its cells are
+/// right-handed where they fill the space (a surface in 2-D, a volume in 3-D),
+/// whichever mesh is given first.
 ///
 /// # Raises
 ///
