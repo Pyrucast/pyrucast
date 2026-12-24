@@ -47,13 +47,17 @@ pas rendre. Chaque variable a son moteur et son histoire :
 
 \\[
 \tau^+ = \sqrt{\tilde\sigma^+ : \varepsilon}, \qquad
-\tau^- = \sqrt{\sqrt3\\,\big|K\\,\tilde\sigma^-\_\text{oct} + \tilde\tau^-\_\text{oct}\big|}, \qquad
-r_0^+ = \frac{f_t}{\sqrt E}, \quad r_0^- = \frac{f_c}{\sqrt E},
+\tau^- = \sqrt{\sqrt3\\,\big\langle K\\,\tilde\sigma^-\_\text{oct} + \tilde\tau^-\_\text{oct}\big\rangle_+}, \qquad
+r_0^+ = \frac{f_t}{\sqrt E}, \quad r_0^- = \sqrt{\frac{\sqrt2 - K}{\sqrt3}\\,f_c},
 \\]
 
 l'énergie élastique de la part positive en traction, une mesure octaédrique
 (contrainte normale \\(\tfrac13\operatorname{tr}\tilde\sigma^-\\) et
-cisaillement) sensible au confinement en compression, avec \\(K = 0{,}171\\).
+cisaillement) sensible au confinement en compression, avec \\(K = 0{,}171\\). Les
+seuils sont les valeurs de ces moteurs à la résistance : l'endommagement commence
+à \\(f_t\\) en traction simple, à \\(f_c\\) en compression simple. Une pression
+uniforme n'endommage pas : la partie positive \\(\langle\cdot\rangle_+\\) y est
+nulle.
 L'adoucissement est exponentiel en traction, durcissant puis adoucissant en
 compression :
 

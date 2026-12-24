@@ -78,14 +78,41 @@ fn a_closed_crack_carries_load_again() -> Result<()> {
 #[test]
 fn crushing_leaves_the_tensile_damage_untouched() -> Result<()> {
     let cube = Cube::damage(DamageLaw::DamageTc, TC)?;
-    // Confined compression, so the compressive driver is large.
-    let crushed = cube.step(&hydrostatic(-3e-3), &cube.rest()?)?;
+    let crushed = cube.step(&uniaxial(-3e-3), &cube.rest()?)?;
     let d_minus = crushed.var("d_minus")?;
     let d_plus = crushed.var("d_plus")?;
     assert!(d_minus > 0.0, "compression must damage (d⁻ = {d_minus})");
     assert!(d_plus < 1e-12, "tension must stay intact (d⁺ = {d_plus})");
     // …and the two histories are separate objects, not one.
     assert!(crushed.var("r_minus")? > crushed.var("r_plus")? * 0.0);
+    Ok(())
+}
+
+/// In simple compression the damage starts at `f_c`, neither before nor after.
+#[test]
+fn the_compressive_damage_starts_at_the_compressive_strength() -> Result<()> {
+    let cube = Cube::damage(DamageLaw::DamageTc, TC)?;
+    let (e, nu, f_c) = (30_000.0, 0.2, 30.0);
+    for (share, damaged) in [(0.999, false), (1.001, true)] {
+        // The sides are free: `ε = −σ/E·(1, −ν, −ν)`.
+        let axial = -share * f_c / e;
+        let u: Vec<f64> = CORNERS
+            .iter()
+            .flat_map(|c| [axial * c[0], -nu * axial * c[1], -nu * axial * c[2]])
+            .collect();
+        let step = cube.step(&u, &cube.rest()?)?;
+        assert_eq!(step.var("d_minus")? > 0.0, damaged, "at {share}·f_c");
+    }
+    Ok(())
+}
+
+/// A uniform pressure, however large, does not damage.
+#[test]
+fn a_uniform_pressure_does_not_damage() -> Result<()> {
+    let cube = Cube::damage(DamageLaw::DamageTc, TC)?;
+    let pressed = cube.step(&hydrostatic(-3e-3), &cube.rest()?)?;
+    assert!(pressed.sigma[0] < -100.0, "the pressure is far above f_c");
+    assert_eq!(pressed.var("d_minus")?, 0.0);
     Ok(())
 }
 
