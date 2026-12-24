@@ -121,6 +121,8 @@ pub(crate) fn beam_deformation_zone(
     components: &[String],
     material: &Handle<SubElementField>,
 ) -> Result<SubElementField> {
+    // The field before the subspace: the lock order.
+    let mat = material.read();
     // One read guard on the subspace, held for every property we read off it.
     let s = subfespace.read();
     let space_dim = s.space_dim();
@@ -149,7 +151,6 @@ pub(crate) fn beam_deformation_zone(
 
     // Hold the mesh guard over the whole loop and read the connectivity in
     // place (sequential loop ⇒ no need to copy it out).
-    let mat = material.read();
     let submesh = s.submesh();
     let mesh = submesh.read();
     let conn = mesh.connectivity();

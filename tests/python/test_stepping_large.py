@@ -334,7 +334,7 @@ def test_a_stretched_bar_conducts_as_the_longer_bar_it_is():
 def test_coherence_conducts_through_the_shape_reached_in_the_step():
     # A bar of length 1 stretched to 1.5 in one step, a heat of 1 on its end:
     # T = q L / k with the length reached, not that of the start of the step.
-    _, bar, fes, node, _ = _grid(4, 1, 1.0, 1.0)
+    _, _, fes, node, _ = _grid(4, 1, 1.0, 1.0)
     left = [node(0, j) for j in range(2)]
     right = [node(4, j) for j in range(2)]
     every = [node(i, j) for i in range(5) for j in range(2)]
