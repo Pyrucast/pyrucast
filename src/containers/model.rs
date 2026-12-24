@@ -2021,12 +2021,11 @@ impl SubModel {
                 phys.label()
             )));
         };
+        let support = SubFiniteElementSpace::nodal_support(&layout.fespaces[0]);
         // Resolved once for the zone, before the parallel region: the closure
         // below captures the table, so no cell ever matches a component name.
         let material = material.read();
         let lay = self.stiffness_layout(&material)?;
-        let support =
-            crate::containers::mesh::SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
         let block = crate::models::kernel::assemble_block(
             &layout.fespaces,
             &support,

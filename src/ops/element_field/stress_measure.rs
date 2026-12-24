@@ -18,7 +18,7 @@
 use nalgebra::Matrix3;
 
 use crate::aggregate::Aggregate;
-use crate::containers::element_field::{ElementField, SubElementField};
+use crate::containers::element_field::{rank_reading, ElementField, SubElementField};
 use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::error::{PyrucastError, Result};
@@ -235,29 +235,30 @@ pub fn stress_measure(
     gradient: &ElementField,
     target: StressMeasure,
 ) -> Result<ElementField> {
+    // Every zone of both fields, held for the whole operation.
+    let guards = ReadGuards::read(stress.into_iter().chain(gradient));
+    let zones: Vec<&SubElementField> = guards.iter().collect();
+    let (zones, gradients) = zones.split_at(stress.len());
     let mut out = ElementField::empty();
-    for zone in stress {
-        out.add_sub(Handle::new(convert_zone(zone, gradient, target)?))?;
+    for zone in zones {
+        out.add_sub(Handle::new(convert_zone(zone, gradients, target)?))?;
     }
     Ok(out)
 }
 
 fn convert_zone(
-    zone: &Handle<SubElementField>,
-    gradient: &ElementField,
+    zone: &SubElementField,
+    gradients: &[&SubElementField],
     target: StressMeasure,
 ) -> Result<SubElementField> {
     // Everything is settled here, once per zone: which measure comes in, which
     // components are read and written, which conversion runs.
-    let (fespace, space_dim, axisymmetric, components) = {
-        let z = zone.read();
-        let fespace = z.support();
-        let (space_dim, axisymmetric) = {
-            let s = fespace.read();
-            (s.space_dim(), s.is_axisymmetric())
-        };
-        (fespace, space_dim, axisymmetric, z.components().to_vec())
+    let fespace = zone.support();
+    let (space_dim, axisymmetric) = {
+        let s = fespace.read();
+        (s.space_dim(), s.is_axisymmetric())
     };
+    let components = zone.components();
     let carries = |names: &[String]| names.iter().all(|n| components.contains(n));
     let found: Vec<StressMeasure> = StressMeasure::VALUES
         .iter()
@@ -267,7 +268,7 @@ fn convert_zone(
     let bar = components.iter().any(|c| c == AXIAL_PK2);
     let source = match (found.as_slice(), bar) {
         ([one], false) => *one,
-        ([], true) => return convert_bar_zone(zone, &fespace, space_dim, gradient, target),
+        ([], true) => return convert_bar_zone(zone, &fespace, space_dim, gradients, target),
         ([], false) => {
             return Err(PyrucastError::Message(format!(
                 "stress_measure: no stress among sigma_*, tau_*, P_*, S_*, T_* nor a bar's \
@@ -304,9 +305,7 @@ fn convert_zone(
         f_names.push("F_zz".to_string());
         f_slots.push((2, 2));
     }
-    let f_zone = gradient.sub_for_fespace_reading(&fespace, &f_names)?;
-    let fields = ReadGuards::read([zone, &f_zone]);
-    let (zone, f_zone) = (&fields[0], &fields[1]);
+    let f_zone = gradients[rank_reading(gradients, &fespace, &f_names)?];
     // Where each matrix entry is read: `(i, j, column)`, the lower triangle of
     // a symmetric stress pointing at the same column as the upper one. The
     // Gauss loop below walks these tables and tests nothing.
@@ -386,10 +385,10 @@ fn bar_cauchy(s: f64, a: &[f64], out: &mut [f64]) {
 /// A bar's second Piola–Kirchhoff axial force `S_n` carried to `target`,
 /// along the current chord `a = F t₀` of each point.
 fn convert_bar_zone(
-    zone: &Handle<SubElementField>,
+    zone: &SubElementField,
     subfespace: &Handle<SubFiniteElementSpace>,
     space_dim: usize,
-    gradient: &ElementField,
+    gradients: &[&SubElementField],
     target: StressMeasure,
 ) -> Result<SubElementField> {
     let (writes, convert): (Vec<String>, BarConvert) = match target {
@@ -406,9 +405,7 @@ fn convert_bar_zone(
         }
     };
     let f_names = full_matrix_reads("F", space_dim);
-    let f_zone = gradient.sub_for_fespace_reading(subfespace, &f_names)?;
-    let fields = ReadGuards::read([zone, &f_zone]);
-    let (zone, f_zone) = (&fields[0], &fields[1]);
+    let f_zone = gradients[rank_reading(gradients, subfespace, &f_names)?];
     let f_idx = {
         let refs: Vec<&str> = f_names.iter().map(String::as_str).collect();
         f_zone.resolve_components(&refs, "gradient")?

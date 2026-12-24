@@ -148,6 +148,14 @@ pub struct SubFiniteElementSpace {
 }
 
 impl SubFiniteElementSpace {
+    /// The nodes of a subspace, one `POI1` cell each: the support of the nodal
+    /// fields and matrix blocks it gives. No guard on the subspace is left
+    /// open while [`SubMesh::to_poi1`] writes the `Coords`, nor afterwards.
+    pub(crate) fn nodal_support(fespace: &Handle<SubFiniteElementSpace>) -> Handle<SubMesh> {
+        let submesh = fespace.read().submesh();
+        SubMesh::to_poi1(&submesh)
+    }
+
     /// Build a subspace over `submesh` with the given interpolation and
     /// quadrature.
     ///

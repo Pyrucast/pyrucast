@@ -28,7 +28,7 @@ use crate::aggregate::Aggregate;
 use crate::containers::element_field::ElementField;
 use crate::containers::field::add_partials;
 use crate::containers::field::SubField;
-use crate::containers::mesh::SubMesh;
+use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::{Model, SubModel};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
@@ -162,6 +162,7 @@ impl SubModel {
                         Some(_) => state.sub_for_fespace_reading(fespace, &names)?,
                         None => kind.residual_input(&layout.fespaces[0], solution)?,
                     };
+                    let support = SubFiniteElementSpace::nodal_support(&layout.fespaces[0]);
                     let guards = ReadGuards::read([&per_point, &material]);
                     let (input, mat_zone) = (&guards[0], &guards[1]);
                     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -171,7 +172,7 @@ impl SubModel {
                     let mat = mat_zone.resolve_components(&mat_refs, "material")?;
                     let zone = kernel::scatter_to_nodes(
                         &layout.fespaces,
-                        &SubMesh::to_poi1(&layout.fespaces[0].read().submesh()),
+                        &support,
                         layout.dual_vars,
                         |cells, fe| {
                             kind.internal_force_element(cells, input, &lay, mat_zone, &mat, fe)
