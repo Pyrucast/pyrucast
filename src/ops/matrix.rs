@@ -242,7 +242,16 @@ pub fn assemble_kind(
                     // own zone without an explicit consolidate.
                     let phys = sub.as_kind();
                     let (required, optional) = match sub_kind {
-                        MatrixKind::Mass => (phys.mass_components(), Default::default()),
+                        MatrixKind::Mass => {
+                            let names = phys.mass_components();
+                            if names.is_empty() {
+                                return Err(PyrucastError::Message(format!(
+                                    "{}: a mass matrix, but no `mass_components` to say what it reads",
+                                    phys.label()
+                                )));
+                            }
+                            (names, Default::default())
+                        }
                         _ => (
                             phys.material_components(),
                             phys.optional_material_components(),
