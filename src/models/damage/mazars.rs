@@ -57,7 +57,7 @@ const B_C: usize = 6;
 /// // Mazars's parameters, read once per cell: the threshold `eps_d0` and the
 /// // two branches, tension and compression. They are not exposed field by
 /// // field — `update` is what uses them.
-/// let u = damage::mazars::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0], &mat);
+/// let u = damage::mazars::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0, 0.0], &mat);
 /// assert!(u.damage > 0.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -78,8 +78,14 @@ fn damage_branch(kappa: f64, eps_d0: f64, a: f64, b: f64) -> f64 {
     d.clamp(0.0, 1.0 - 1e-12)
 }
 
-/// Mazars point update. Returns `(stress, damage, kappa)` (stress full 3-D Voigt).
-fn mazars_update(eps: &[f64; 6], kappa_old: f64, p: &MazarsParams) -> ([f64; 6], f64, f64) {
+/// Mazars point update from the previous `kappa` and `damage`. Returns
+/// `(stress, damage, kappa)` (stress full 3-D Voigt).
+fn mazars_update(
+    eps: &[f64; 6],
+    kappa_old: f64,
+    damage_old: f64,
+    p: &MazarsParams,
+) -> ([f64; 6], f64, f64) {
     let (lambda, mu) = lame(p.e, p.nu);
     let sigma_eff = elastic_stress(eps, lambda, mu);
 
@@ -96,7 +102,8 @@ fn mazars_update(eps: &[f64; 6], kappa_old: f64, p: &MazarsParams) -> ([f64; 6],
 
     // History variable: never below the threshold, never decreasing.
     let kappa = kappa_old.max(p.eps_d0).max(eps_eq);
-    if kappa <= p.eps_d0 {
+
+    if kappa <= p.eps_d0 && damage_old == 0.0 {
         return (sigma_eff, 0.0, kappa); // undamaged
     }
 
@@ -130,8 +137,11 @@ fn mazars_update(eps: &[f64; 6], kappa_old: f64, p: &MazarsParams) -> ([f64; 6],
 
     let d_t = damage_branch(kappa, p.eps_d0, p.a_t, p.b_t);
     let d_c = damage_branch(kappa, p.eps_d0, p.a_c, p.b_c);
-    // β fixed to 1 (no shear correction).
-    let damage = (alpha_t * d_t + alpha_c * d_c).clamp(0.0, 1.0 - 1e-12);
+    // β fixed to 1 (no shear correction). The weights follow the current strain,
+    // so the blend may fall; the damage does not.
+    let damage = (alpha_t * d_t + alpha_c * d_c)
+        .max(damage_old)
+        .clamp(0.0, 1.0 - 1e-12);
 
     let sigma: [f64; 6] = std::array::from_fn(|i| (1.0 - damage) * sigma_eff[i]);
     (sigma, damage, kappa)
@@ -168,7 +178,8 @@ fn mazars_update(eps: &[f64; 6], kappa_old: f64, p: &MazarsParams) -> ([f64; 6],
 /// ```
 pub const MATERIAL: &[&str] = &["E", "nu", "eps_d0", "A_t", "B_t", "A_c", "B_c"];
 
-/// One Mazars step: `(σ, D, κ)` from the strain and the previous history.
+/// One Mazars step: `(σ, D, κ)` from the strain and the previous history,
+/// `start = [κ, D]`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -192,15 +203,15 @@ pub const MATERIAL: &[&str] = &["E", "nu", "eps_d0", "A_t", "B_t", "A_c", "B_c"]
 /// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
-/// // `kappa` is the law's memory: it **does not decrease**. Unloading after
-/// // damaging repairs nothing.
+/// // `kappa` and `damage` are the law's memory: they **do not decrease**.
+/// // Unloading after damaging repairs nothing.
 /// let large = [1e-3, 0.0, 0.0, 0.0, 0.0, 0.0];
-/// let loading = damage::mazars::update(&large, &[0.0], &mat);
+/// let loading = damage::mazars::update(&large, &[0.0, 0.0], &mat);
 /// let small = [1e-5, 0.0, 0.0, 0.0, 0.0, 0.0];
-/// let unloading = damage::mazars::update(&small, &loading.vars, &mat);
+/// let start = [loading.internal()[0], loading.damage];
+/// let unloading = damage::mazars::update(&small, &start, &mat);
 /// assert_eq!(unloading.internal()[0], loading.internal()[0]);
-/// // `damage` is recomputed from κ, hence equality up to rounding.
-/// assert!((unloading.damage - loading.damage).abs() < 1e-12);
+/// assert_eq!(unloading.damage, loading.damage);
 /// // The stress, for its part, falls back: the stiffness is the damaged
 /// // material's, not the sound material's.
 /// assert!(unloading.sigma[0] < loading.sigma[0]);
@@ -216,8 +227,7 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
         a_c: mat.get(A_C),
         b_c: mat.get(B_C),
     };
-    let kappa_old = start.first().copied().unwrap_or(0.0);
-    let (sigma, damage, kappa) = mazars_update(eps, kappa_old, &p);
+    let (sigma, damage, kappa) = mazars_update(eps, start[0], start[1], &p);
     DamageUpdate::new(sigma, damage, &[kappa])
 }
 
@@ -231,6 +241,10 @@ impl DirectUpdateLawKind for Mazars {
 
     fn internal_names(&self) -> Vec<String> {
         vec!["kappa".into()]
+    }
+
+    fn state_reads(&self) -> Vec<String> {
+        vec!["kappa".into(), "damage".into()]
     }
 
     fn update(
@@ -250,7 +264,8 @@ crate::physics_operator! {
     /// `"axisymmetric"` (2-D) or `"full_3d"` (3-D). Same DOFs as elasticity; material
     /// (`E`, `nu`, `eps_d0`, `A_t`, `B_t`, `A_c`, `B_c`) is supplied at
     /// assembly / integration time. The behaviour integration (`COMP`) carries
-    /// the scalar history variable `kappa` (`VAR0`→`VAR1`) and outputs `damage`.
+    /// the history variable `kappa` and the scalar `damage`, which never decrease
+    /// (`VAR0`→`VAR1`).
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -273,5 +288,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn mazars(fespace, kinematics: Kinematics) = crate::ops::model::damage, DamageLaw::Mazars;
-    python: "Mazars isotropic damage of a quasi-brittle material, such as concrete.\n\nSame unknowns as `pyrucast.model.elasticity`. Material `E`, `nu`, `eps_d0`,\n`A_t`, `B_t`, `A_c`, `B_c`. The state carries the scalar history variable\n`kappa` and the output `damage`."
+    python: "Mazars isotropic damage of a quasi-brittle material, such as concrete.\n\nSame unknowns as `pyrucast.model.elasticity`. Material `E`, `nu`, `eps_d0`,\n`A_t`, `B_t`, `A_c`, `B_c`. The state carries the history variable\n`kappa` and the scalar `damage`: neither ever decreases."
 }

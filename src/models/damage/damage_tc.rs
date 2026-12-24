@@ -90,8 +90,8 @@ pub const MATERIAL: &[&str] = &["E", "nu", "f_t", "f_c", "A_t", "A_c"];
 
 /// One Damage-TC step.
 ///
-/// `start` carries `[r⁺, r⁻]`; the update returns them alongside the two damages
-/// and the degraded stress.
+/// `start` carries `[r⁺, r⁻, d⁺, d⁻]`, none of which ever decreases; the update
+/// returns them alongside the degraded stress.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -181,18 +181,10 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
     let r0_minus = ((2.0_f64.sqrt() - k_param) / 3.0_f64.sqrt() * f_c)
         .sqrt()
         .max(1e-30);
-    let r_plus = start
-        .first()
-        .copied()
-        .unwrap_or(0.0)
-        .max(r0_plus)
-        .max(tau_plus);
-    let r_minus = start
-        .get(1)
-        .copied()
-        .unwrap_or(0.0)
-        .max(r0_minus)
-        .max(tau_minus);
+    // Each damage is kept with its driver's history: a strength that changes
+    // with the temperature would otherwise lower it.
+    let r_plus = start[0].max(r0_plus).max(tau_plus);
+    let r_minus = start[1].max(r0_minus).max(tau_minus);
 
     // ── The two softening laws ─────────────────────────────────────────────
     // Tension: exponential softening, the brittle response of a crack.
@@ -200,14 +192,16 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
         (1.0 - (r0_plus / r_plus) * (a_t * (1.0 - r_plus / r0_plus)).exp()).clamp(0.0, 1.0 - 1e-12)
     } else {
         0.0
-    };
+    }
+    .max(start[2]);
     // Compression: hardening then softening — concrete crushes, it does not snap.
     let d_minus = if r_minus > r0_minus {
         (1.0 - (r0_minus / r_minus) * (1.0 - a_c) - a_c * (2.0 * (1.0 - r_minus / r0_minus)).exp())
             .clamp(0.0, 1.0 - 1e-12)
     } else {
         0.0
-    };
+    }
+    .max(start[3]);
 
     // ── The degraded stress: each part by its own damage ───────────────────
     let degraded = plus * (1.0 - d_plus) + minus * (1.0 - d_minus);

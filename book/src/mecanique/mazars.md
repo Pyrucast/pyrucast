@@ -37,13 +37,16 @@ branche de compression,
 \\[
 D_t = 1 - \frac{\varepsilon_{d0}(1 - A_t)}{\kappa} - \frac{A_t}{e^{B_t(\kappa - \varepsilon_{d0})}},
 \qquad
-D = \alpha_t\\,D_t + \alpha_c\\,D_c ,
+D = \max\big(D_\text{ancien},\ \alpha_t\\,D_t + \alpha_c\\,D_c\big) ,
 \\]
 
 \\(D_c\\) s'écrivant de même avec \\(A_c\\) et \\(B_c\\). Les poids
 \\(\alpha_t\\), \\(\alpha_c\\) viennent du partage de la contrainte effective
 \\(D_\text{el} : \varepsilon\\) en parts positive et négative, sur ses valeurs
-principales.
+principales. Ils changent quand la charge change de signe ; \\(D\\), lui, garde
+sa plus grande valeur : un béton fissuré en traction reste affaibli quand on le
+comprime. [Damage TC](endommagement.md), avec ses deux variables, rend sa raideur
+à une fissure refermée.
 
 Le calcul est mené sur le tenseur 3-D : en déformations planes,
 \\(\varepsilon_{zz} = 0\\) ; en contraintes planes,
@@ -76,12 +79,12 @@ La sortie du comportement est la contrainte, suivie de l'état :
 | matériau requis | `E`, `nu`, `eps_d0`, `A_t`, `B_t`, `A_c`, `B_c` |
 | matériau facultatif | `rho`, `alpha` |
 | état, écrit après la contrainte | `damage`, `kappa` |
-| état relu (`start`) | `kappa` |
+| état relu (`start`) | `kappa`, `damage` |
 
-La contrainte ne dépend que de la déformation totale et de \\(\kappa\\) : il
-n'y a pas d'incrément. Au premier pas, `start` est l'état de repos,
-`element_field.initial_state(modele, materiaux)`, où `kappa` vaut 0 : la loi
-prenant le maximum avec le seuil, cela revient à
+La contrainte ne dépend que de la déformation totale, de \\(\kappa\\) et de
+\\(D\\) : il n'y a pas d'incrément. Au premier pas, `start` est l'état de repos,
+`element_field.initial_state(modele, materiaux)`, où `kappa` et `damage` valent
+0 : la loi prenant le maximum avec le seuil, cela revient à
 \\(\kappa = \varepsilon_{d0}\\).
 
 ## Ce qu'elle produit

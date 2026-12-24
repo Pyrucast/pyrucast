@@ -15,16 +15,18 @@
 //! ```text
 //! D_t = 1 − eps_d0(1−A_t)/κ − A_t / exp(B_t (κ − eps_d0))
 //! D_c = 1 − eps_d0(1−A_c)/κ − A_c / exp(B_c (κ − eps_d0))
-//! D   = α_t D_t + α_c D_c            (shear coefficient β fixed to 1)
+//! D   = max(D(A), α_t D_t + α_c D_c) (shear coefficient β fixed to 1)
 //! σ   = (1 − D) · D_el : ε
 //! ```
 //!
 //! Material components `E`, `nu`, `eps_d0`, `A_t`, `B_t`, `A_c`, `B_c`. The
-//! single internal variable `kappa` comes in as the previous-step state `start`
-//! (`κ(A)`, floored at `eps_d0` in the update, so the zero of the rest state is
-//! fine) and out as the updated `VAR1`, alongside the scalar `damage`. The
-//! effective stress is a function of the current total strain `ε(B)` — damage
-//! mechanics has no strain increment; only `κ` is history.
+//! history variable `kappa` and the scalar `damage` come in as the previous-step
+//! state `start` (`κ(A)`, floored at `eps_d0` in the update, so the zero of the
+//! rest state is fine, and `D(A)`) and out as the updated `VAR1`. The effective
+//! stress is a function of the current total strain `ε(B)` — damage mechanics has
+//! no strain increment; only `κ` and `D` are history. `D` is history too because
+//! the weights follow the current strain: without it, a compression after a
+//! tension would heal the material.
 //!
 //! The equivalent strain is built from the **principal strains of the full 3-D
 //! tensor**, so the 2-D models differ only in how that tensor is reconstructed
@@ -74,7 +76,7 @@ impl LawKind for DamageLaw {
     /// The law's own internal variables — `κ` for Mazars, one per direction for
     /// a woven composite — read back from what this physics wrote last step.
     fn state_reads(&self, _c: &Continuum) -> Vec<String> {
-        (*self).internal_names()
+        self.as_law().state_reads()
     }
 
     /// The damage law.
