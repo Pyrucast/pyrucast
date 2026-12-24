@@ -10,7 +10,7 @@
 
 use pyrucast::aggregate::Aggregate;
 use pyrucast::archive::{self, ArchiveRoot};
-use pyrucast::atoms::{ElementType, Interpolation, Node};
+use pyrucast::atoms::{ElementType, Interpolation, Node, QuadratureRule};
 use pyrucast::containers::finite_element_space::FiniteElementSpace;
 use pyrucast::containers::mesh::{Mesh, SubMesh};
 use pyrucast::containers::model::Model;
@@ -198,6 +198,32 @@ fn a_pressure_is_a_force_along_the_normal() -> Result<()> {
     assert_close(&b, &[nx * l / 2.0, ny * l / 2.0, -moment], "B");
     // In pure bending the mesh fills its space: it has no normal.
     assert!(unit_load([l, 0.0, 0.0], 1, false, "n", &SECTION).is_err());
+    Ok(())
+}
+
+/// One Gauss point would give the moments `qL²/8`: the reduced rule is refused
+/// for the load of either theory, and a full one on the same mesh loads a beam
+/// that has it.
+#[test]
+fn a_reduced_quadrature_is_refused() -> Result<()> {
+    let coords = Handle::new(Coords::new(2)?);
+    let a = node(&coords, [0.0; 3], 2)?;
+    let b = node(&coords, [2.0, 0.0, 0.0], 2)?;
+    let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+    mesh.add_cell(&[a.id(), b.id()])?;
+    for (interpolation, theory) in [
+        (Interpolation::Hermite3, model::bernoulli as fn(&_) -> _),
+        (Interpolation::ModelEmbedded, model::timoshenko),
+    ] {
+        let reduced = FiniteElementSpace::with(&mesh, &[(interpolation, QuadratureRule::Reduced)])?;
+        let beams: Model = theory(&reduced)?;
+        let Err(err) = model::flux(&reduced, &beams, "f_y") else {
+            panic!("a load accepted a reduced {interpolation} space");
+        };
+        assert!(err.to_string().contains("REDUCED"), "{err}");
+        let full = FiniteElementSpace::new(&mesh, interpolation)?;
+        assert!(model::flux(&full, &beams, "f_y").is_ok());
+    }
     Ok(())
 }
 
