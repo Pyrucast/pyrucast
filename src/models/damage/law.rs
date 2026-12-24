@@ -283,13 +283,13 @@ impl DamageLaw {
     /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
     /// // Below the `eps_d0` threshold, nothing is damaged.
     /// let petit = [1e-5, 0.0, 0.0, 0.0, 0.0, 0.0];
-    /// let u = DamageLaw::Mazars.update(&petit, &[0.0], &mat, 2)?;
+    /// let u = DamageLaw::Mazars.update(&petit, &[0.0, 0.0], &mat, 2)?;
     /// assert_eq!(u.damage, 0.0);
     ///
     /// // Beyond it, damage grows and the stress is **degraded**: it falls below
     /// // the corresponding elastic stress.
     /// let grand = [1e-3, 0.0, 0.0, 0.0, 0.0, 0.0];
-    /// let u = DamageLaw::Mazars.update(&grand, &[0.0], &mat, 2)?;
+    /// let u = DamageLaw::Mazars.update(&grand, &[0.0, 0.0], &mat, 2)?;
     /// assert!(u.damage > 0.0 && u.damage < 1.0);
     /// let (lambda, mu) = elastic::lame(30_000.0, 0.2);
     /// assert!(u.sigma[0] < elastic::elastic_stress(&grand, lambda, mu)[0]);
@@ -348,7 +348,7 @@ impl std::fmt::Display for DamageLaw {
 /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // `damage` is a **summary** for visualization; the state is `vars`.
 /// // A law with several damages reports the worst one there.
-/// let u = DamageLaw::Mazars.update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0], &mat, 2)?;
+/// let u = DamageLaw::Mazars.update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0, 0.0], &mat, 2)?;
 /// assert_eq!(u.internal().len(), DamageLaw::Mazars.internal_names().len());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
