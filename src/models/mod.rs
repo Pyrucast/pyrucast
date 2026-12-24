@@ -770,18 +770,13 @@ pub trait SubModelKind: Sync {
     }
 
     /// The material components the mass kernel reads, in the order it reads them
-    /// (`lay.material[k]` in [`element_mass`](Self::element_mass)); none for a
-    /// physics without a mass.
+    /// (`lay.material[k]` in [`element_mass`](Self::element_mass)).
     ///
-    /// Default: the [`material_components`](Self::material_components). A physics
-    /// whose stiffness reads other constants declares its own list: the mass of
-    /// a solid wants the density and not the elastic constants.
+    /// Default: none, for a physics without a mass. One that lists
+    /// [`MatrixKind::Mass`] in its [`matrices`](Self::matrices) declares them:
+    /// assembling its mass is refused otherwise.
     fn mass_components(&self) -> Vec<String> {
-        if self.matrices().contains(&MatrixKind::Mass) {
-            self.material_components()
-        } else {
-            Vec::new()
-        }
+        Vec::new()
     }
 
     /// The components of the current stress the geometric stiffness reads, in

@@ -44,7 +44,7 @@ SubModelKind  (ce qui change d'une physique à l'autre)
 ├── as_behavior    -> Option<&dyn BehaviorRules>          (défaut : None)
 ├── detail         -> String     ce que l'affichage écrit entre parenthèses
 ├── material_components / optional_material_components
-├── mass_components    ce que lit la masse    (défaut : material_components)
+├── mass_components    ce que lit la masse    (défaut : rien)
 ├── geometric_reads    ce que la raideur géométrique lit dans la contrainte
 ├── matrices       -> &'static [MatrixKind]   les matrices calculées maille par maille
 ├── layout(kind, galerkin)                    (défaut : galerkin)
@@ -207,8 +207,8 @@ pub trait SubModelKind: Sync {
     fn material_components(&self) -> Vec<String> { Vec::new() }
     fn optional_material_components(&self) -> &'static [&'static str] { &[] }
     // Les constantes que lit la masse, dans l'ordre où son noyau les lira ;
-    // à déclarer quand ce ne sont pas celles de la raideur :
-    fn mass_components(&self) -> Vec<String> { /* material_components() */ }
+    // à déclarer dès que `Mass` est dans `matrices()` :
+    fn mass_components(&self) -> Vec<String> { Vec::new() }
     // Ce que la raideur géométrique lit dans la contrainte courante :
     fn geometric_reads(&self) -> Vec<String> { Vec::new() }
 
@@ -472,8 +472,8 @@ Conséquences pratiques :
   `matrices()` et écrire son noyau, `element_mass`, `element_geometric` ou
   `element_tangent` (voir ci-dessous). Une masse déclare aussi
   `mass_components()` : la densité, et ce qu'il faut de la section. C'est tout ce
-  que `ops::matrix::mass` demande au matériau. Sans cette déclaration, la masse
-  demande les constantes de la raideur.
+  que `ops::matrix::mass` demande au matériau ; l'oublier est une erreur au
+  premier assemblage, qui nomme la physique.
 - **Tangente d'une physique linéaire** : pas de noyau à écrire. Déclarer
   `tangent_is_stiffness()` à `true` suffit, et une demande de tangente assemble
   alors la raideur de ce sous-modèle, exactement. C'est le cas de la conduction,
