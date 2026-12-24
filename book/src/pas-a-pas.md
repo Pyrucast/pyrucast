@@ -288,7 +288,8 @@ contact : mis à jour en X + u à chaque construction de l'opérateur
           jour au dernier itéré : l'équilibre doit tenir avec lui, sinon
           l'opérateur est reconstruit là et l'on continue
 thermique : conduction, échanges, rayonnement et flux sur « current »,
-            en x = X + uₙ (début de pas), axes matériau tournés par R ;
+            en x = X + u, le dernier u atteint par la mécanique (début du
+            pas, puis passe précédente avec coherence), axes matériau tournés par R ;
             capacité sur la référence (ρ₀ c dV₀) ; l'opérateur additionne
             les matrices des deux
 résultats : "behaviour" garde S (ou T) ; σ, à la demande, par stress_measure
