@@ -28,9 +28,11 @@ Damage TC et SiC/SiC sont des lois d'endommagement, comme
 la même déformation ; la contrainte est sa version dégradée. Un moteur
 scalaire \\(\tau\\), construit sur \\(\varepsilon\\) ou \\(\tilde\sigma\\),
 alimente une variable d'histoire \\(r = \max(r_0, \max_t \tau)\\), qui ne
-décroît jamais, et l'endommagement est une fonction croissante de \\(r\\). Il
-n'y a pas de déformation permanente, et la mise à jour se fait en un pas, sans
-itérer.
+décroît jamais, et l'endommagement est une fonction croissante de \\(r\\).
+L'endommagement est lui aussi transmis d'un pas à l'autre : la loi garde la plus
+grande de l'ancienne et de la nouvelle valeur, si bien que le matériau ne guérit
+pas, même si sa résistance augmente avec la température. Il n'y a pas de
+déformation permanente, et la mise à jour se fait en un pas, sans itérer.
 
 ### Damage TC
 

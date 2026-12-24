@@ -123,8 +123,8 @@ pub const MATERIAL_3D: &[&str] = &[
 
 /// One SiC/SiC step.
 ///
-/// `start` carries the three history variables `κ_i = max_t ⟨ε_i⟩₊`, one per
-/// material direction.
+/// `start` carries the three history variables `κ_i = max_t ⟨ε_i⟩₊`, then the
+/// three damages, one of each per material direction. None ever decreases.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -182,7 +182,7 @@ pub fn update(
     let mut kappas = [0.0_f64; 3];
     for i in 0..3 {
         let driver = pos(eps_mat[(i, i)]);
-        let kappa = start.get(i).copied().unwrap_or(0.0).max(driver);
+        let kappa = start[i].max(driver);
         kappas[i] = kappa;
         // The i-th `(eps_0, eps_c, d_max)` triplet, right after `E`, `nu`.
         let triplet = 2 + 3 * i;
@@ -193,7 +193,9 @@ pub fn update(
             (d_max * (1.0 - (-(kappa - eps_0) / eps_c).exp())).clamp(0.0, 1.0 - 1e-12)
         } else {
             0.0
-        };
+        }
+        // A threshold that changes with the temperature does not heal.
+        .max(start[3 + i]);
     }
 
     // Degrade the stiffness **in the material axes**, direction by direction.
