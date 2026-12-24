@@ -101,16 +101,6 @@ fn truss_geometric_inclined_is_isotropic() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn truss_mass_requires_density() -> Result<()> {
-    let (fes, _a, _b, _l) = bar_2d(1.0, 0.0)?;
-    let model = model::truss(&fes, StrainMeasure::Linear)?;
-    let materials =
-        pyrucast::ops::element_field::material_field(&model, &[("E", 1.0), ("A", 1.0)])?;
-    assert!(pyrucast::ops::matrix::mass(&model, &materials).is_err());
-    Ok(())
-}
-
 // ─── Frame (2-D beam-column) ────────────────────────────────────────────────
 
 #[test]

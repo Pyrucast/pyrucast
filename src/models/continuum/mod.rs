@@ -28,7 +28,6 @@ pub mod material;
 pub mod voigt;
 
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::Symmetry;
 use crate::error::{PyrucastError, Result};
@@ -620,7 +619,7 @@ pub(crate) trait LawKind: Sync {
     fn material_components(&self, c: &Continuum) -> Vec<String>;
 
     /// The material components the law accepts without requiring them: `rho`
-    /// first, which the mass matrix reads by its rank ([`RHO_SLOT`]), then
+    /// first ([`RHO_SLOT`]), which only the mass matrix reads, then
     /// `alpha` if [`thermal_strain`](fn@crate::ops::element_field::thermal_strain)
     /// is to write the dilation of this law. Default: that pair.
     fn optional_material_components(&self) -> &'static [&'static str] {
@@ -775,6 +774,10 @@ impl SubModelKind for Continuum {
 
     fn optional_material_components(&self) -> &'static [&'static str] {
         self.law.as_kind().optional_material_components()
+    }
+
+    fn mass_components(&self) -> Option<Vec<String>> {
+        Some(vec![OPTIONAL_COMPONENTS[RHO_SLOT].to_string()])
     }
 
     /// The geometric stiffness reads the current stress; the tangent reads
@@ -974,13 +977,11 @@ impl SubModelKind for Continuum {
     /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
     /// #     zone.clone(), vec!["rho".into()], &[2.0])?);
     /// # use pyrucast::models::{ElementLayout, SubModelKind};
-    /// # use pyrucast::containers::field::ABSENT_COMPONENT;
     /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
-    /// // Mass reads only `rho`, the first **optional** component of the
-    /// // continuum's contract (`["rho", "alpha"]`): `alpha` is absent here.
+    /// // The mass reads only `rho`.
     /// let lay = ElementLayout {
-    ///     material: vec![],
-    ///     optional_material: vec![0, ABSENT_COMPONENT],
+    ///     material: vec![0],
+    ///     optional_material: vec![],
     ///     state: vec![],
     /// };
     /// // The total mass is found in the sum of the entries, once per
@@ -1007,18 +1008,11 @@ impl SubModelKind for Continuum {
         let n_nodes = geom.n_nodes;
         let space_dim = geom.space_dim;
         let dofs = space_dim * n_nodes;
-        // `rho` is the first optional component of every continuum law:
-        // absent, there is no mass to integrate.
-        let i_rho = lay.optional_material[RHO_SLOT];
-        if i_rho == ABSENT_COMPONENT {
-            return Err(PyrucastError::Message(
-                "Continuum mass matrix: material component `rho` (density) is required".into(),
-            ));
-        }
+        let rho = lay.material[0] as usize;
         // `∫ ρ Nᵢ Nⱼ`, the same scalar block on every component's diagonal.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
-        value_matrix(cell, |g| material.row(geom.cell, g)[i_rho as usize], block);
+        value_matrix(cell, |g| material.row(geom.cell, g)[rho], block);
         for i in 0..n_nodes {
             for j in 0..n_nodes {
                 for a in 0..space_dim {

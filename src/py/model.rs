@@ -87,6 +87,13 @@ impl PySubModel {
             .map(|c| c.iter().map(|s| s.to_string()).collect())
     }
 
+    /// Names of the material components the mass matrix of this sub-model needs,
+    /// or `None` if it has none: all that `matrix.mass` asks of the material on
+    /// its FE subspace.
+    fn mass_components(&self) -> Option<Vec<String>> {
+        self.handle.read().mass_components()
+    }
+
     /// Whether this sub-model carries a constitutive behaviour that can be
     /// integrated with `strain` / `integrate_behavior`: `True` for the
     /// physics with a law, `False` for constraints like Dirichlet and for the

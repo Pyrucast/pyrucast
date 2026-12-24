@@ -79,7 +79,6 @@
 
 use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
@@ -306,7 +305,7 @@ const GAUSS_01: [(f64, f64); 4] = [
 /// uses, and four Gauss points make the quadrature exact.
 ///
 /// `gas = None` drops the shear compliance (`Φ = 0`) and yields the classical
-/// Euler-Bernoulli consistent mass.
+/// Euler-Bernoulli consistent mass, which does not read `ei`.
 ///
 /// ```
 /// # use pyrucast::models::beam::{self, BeamModel};
@@ -917,6 +916,16 @@ impl SubModelKind for Beam {
         }
     }
 
+    /// The density and the section, and with shear what `Φ` is made of.
+    fn mass_components(&self) -> Option<Vec<String>> {
+        Some(owned_components(match (self.model, self.shear) {
+            (BeamModel::Frame3d, false) => &["rho", "A", "I_y", "I_z"],
+            (BeamModel::Frame3d, true) => &["rho", "A", "I_y", "I_z", "E", "G", "A_sy", "A_sz"],
+            (_, false) => &["rho", "A", "I"],
+            (_, true) => &["rho", "A", "I", "E", "G", "A_s"],
+        }))
+    }
+
     /// The beam's geometric stiffness reads its axial force.
     fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
         match kind {
@@ -1027,42 +1036,35 @@ impl SubModelKind for Beam {
                 Ok(None)
             }
         };
-        // `rho` closes each configuration's list of optional components;
-        // without it there is no mass to integrate.
-        let rho = optional(
-            row,
-            lay,
-            lay.optional_material.len() - 1,
-            "rho",
-            self.label(),
-        )?;
+        // `E` enters through `Φ` alone, which is zero without shear.
+        let e = |k: usize| if self.shear { m(k) } else { 0.0 };
+        let rho = m(0);
         match self.model {
-            // [E, I] (+ G, A_s) + optional [A, rho], translations and rotary
-            // inertia on `[w_A, θ_A, w_B, θ_B]`.
+            // [rho, A, I] (+ E, G, A_s), translations and rotary inertia on
+            // `[w_A, θ_A, w_B, θ_B]`.
             BeamModel::Planar1d => {
-                let a = optional(row, lay, 0, "A", self.label())?;
                 let l = guarded_span(
                     geom.node_coord(0),
                     geom.node_coord(1),
                     geom.cell,
                     self.label(),
                 )?;
-                let block = mass_4x4(rho * a, rho * m(1), m(0) * m(1), gas(2, 3, "A_s")?, l);
+                let block = mass_4x4(rho * m(1), rho * m(2), e(3) * m(2), gas(4, 5, "A_s")?, l);
                 for (out, v) in ke.iter_mut().zip(block.as_flattened()) {
                     *out += v;
                 }
                 Ok(())
             }
-            // [E, A, I] (+ G, A_s)
+            // [rho, A, I] (+ E, G, A_s)
             BeamModel::Frame2d => frame::element_mass(
                 geom,
                 rho * m(1),
                 rho * m(2),
-                m(0) * m(2),
-                gas(3, 4, "A_s")?,
+                e(3) * m(2),
+                gas(4, 5, "A_s")?,
                 ke,
             ),
-            // [E, A, I_y, I_z, J, G] (+ A_sy, A_sz)
+            // [rho, A, I_y, I_z] (+ E, G, A_sy, A_sz)
             BeamModel::Frame3d => {
                 let gas = if self.shear {
                     Some((
@@ -1072,7 +1074,7 @@ impl SubModelKind for Beam {
                 } else {
                     None
                 };
-                frame3d::element_mass(geom, rho, m(1), m(2), m(3), m(0), gas, ke)?;
+                frame3d::element_mass(geom, rho, m(1), m(2), m(3), e(4), gas, ke)?;
                 Ok(())
             }
         }
@@ -1240,17 +1242,6 @@ impl BehaviorSubModel for Beam {
             }
         }
         Ok(())
-    }
-}
-
-/// An optional component, read through the index the zone resolved — when
-/// missing, it names itself in the error rather than silently being zero.
-fn optional(row: &[f64], lay: &ElementLayout, slot: usize, name: &str, label: &str) -> Result<f64> {
-    match lay.optional_material[slot] {
-        ABSENT_COMPONENT => Err(PyrucastError::Message(format!(
-            "{label} mass matrix: material component `{name}` is required"
-        ))),
-        i => Ok(row[i as usize]),
     }
 }
 
