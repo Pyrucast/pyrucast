@@ -35,8 +35,8 @@ SubModel  (enum : les physiques, stockées et archivées)
 ├── BeamFlux(BeamFlux)                     charge répartie sur une poutre
 ├── as_kind(&self) -> &dyn SubModelKind    ← le seul match sur toutes les variantes
 └── les règles : has_behavior, requires_dt, matrix_layout, stiffness_layout,
-    mass_layout, geometric_layout, stiffness_blocks, internal_forces, external_forces, et les Dump et
-    Display du conteneur
+    mass_layout, geometric_layout, stiffness_blocks, et les Dump et Display du
+    conteneur
 
 SubModelKind  (ce qui change d'une physique à l'autre)
 ├── label / primal_vars / dual_vars / physics / fespace   (requis)
@@ -825,9 +825,9 @@ de `detail()`, ce que la physique ajoute entre parenthèses.
   sélectionne le matériau sur `fespace()`. Aucun `match` par variante.
 - `src/ops/element_field/behavior.rs` et `material_field.rs`, avec leur wrapper
   `src/py/ops/element_field.rs`.
-- `src/ops/node_field/internal_forces.rs` et `external_forces.rs` : les règles
-  `internal_forces` et `external_forces` de `SubModel`, qui passent par
-  `internal_force_contribution()` et `load()`.
+- `src/ops/node_field/internal_forces.rs` et `external_forces.rs` : les
+  opérateurs lisent ce que chaque sous-modèle déclare par
+  `internal_force_contribution()` et `load()`. Aucun `match` par physique.
 - `src/py/ops/matrix.rs` : les assembleurs délèguent à `model.inner`.
 
 ## Pour finir
