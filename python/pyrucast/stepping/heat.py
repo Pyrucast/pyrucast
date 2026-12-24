@@ -7,7 +7,8 @@ from integrating the laws — conduction, radiation — at the current
 temperature. A model without heat capacity (no ``cp``) is solved steady.
 
 In large displacements the heat runs through the deformed part, laid at
-``X + uₙ`` once per step: the conduction, the exchanges, the radiation and the
+``X + u`` before each heat step, ``u`` being the displacement the mechanics last
+reached: the conduction, the exchanges, the radiation and the
 fluxes are computed there, each evaluation in an ``in_config`` block — the
 reference stays active. The material is the material as it is; its axes, when
 it has some, turn with the part, by the rotation ``R`` of ``F = R U``
@@ -78,13 +79,13 @@ def _loads(data, problem, state, t, materials, options):
     return [load for load in loads if load is not None]
 
 
-def _frame_gradient(problem, state):
-    """The gradient ``F`` of the configuration the step runs on, ``X + uₙ``,
+def _frame_gradient(problem, solution):
+    """The gradient ``F`` of the configuration the step runs on, ``X + u``,
     where the laws read material axes — computed on the reference, which is
     active; ``None`` when there is nothing to turn."""
     if problem.configurations is None or problem.frame_fespace is None:
         return None
-    displacement = state.solution[problem.displacement_names]
+    displacement = solution[problem.displacement_names]
     return element_field.deformation(displacement, problem.frame_fespace, "gradient")
 
 
@@ -180,9 +181,10 @@ def _capacity(problem, materials, dt):
     return matrix.mass(problem.heat_domain, materials) * (1.0 / dt)
 
 
-def heat_step(data, problem, state, t_end, options):
+def heat_step(data, problem, state, t_end, solution, options):
     """The heat problem from ``state.time`` to ``t_end`` by the θ-scheme,
-    iterated.
+    iterated — in large displacements, on the shape of ``solution``, the
+    mechanical solution last reached.
 
     The residual ``F − F_int(T_θ) − C(T_θ)(T − Tₙ)/Δt`` is exact at
     ``T_θ = Tₙ + θ(T − Tₙ)``, with the materials re-evaluated there at every
@@ -197,7 +199,7 @@ def heat_step(data, problem, state, t_end, options):
     dt = t_end - state.time
     theta = options.theta if problem.transient_heat else 1.0
     start = state.temperature
-    gradient = _frame_gradient(problem, state)
+    gradient = _frame_gradient(problem, solution)
     materials = _materials(data, problem, state, start, t_end, options, gradient)
     capacity = _capacity(problem, materials, dt)
     operator, _ = _operator(
@@ -298,7 +300,7 @@ def heat_step(data, problem, state, t_end, options):
     )
 
 
-def heat_step_linear(data, problem, state, t_end, options):
+def heat_step_linear(data, problem, state, t_end, solution, options):
     """The heat problem in a single solve, materials frozen at the start:
     ``(θK + C/Δt) ΔT = F − K Tₙ`` linearised at ``Tₙ`` — radiation included
     through its tangent."""
@@ -312,7 +314,7 @@ def heat_step_linear(data, problem, state, t_end, options):
         start,
         state.time,
         options,
-        _frame_gradient(problem, state),
+        _frame_gradient(problem, solution),
     )
     capacity = _capacity(problem, materials, dt)
     operator, _ = _operator(
@@ -352,7 +354,7 @@ def heat_step_linear(data, problem, state, t_end, options):
     )
 
 
-def heat_step_dupont(data, problem, state, t_end, options):
+def heat_step_dupont(data, problem, state, t_end, solution, options):
     """The heat problem by Dupont's three-level scheme.
 
     ``(C/Δt + (½+λ)K) T₂ = (C/Δt + (2λ−½)K) T₁ − λK T₀ + F``, linearised at
@@ -370,7 +372,7 @@ def heat_step_dupont(data, problem, state, t_end, options):
         or state.dt_before <= 0.0
         or abs(dt - state.dt_before) > 1e-5 * dt
     ):
-        return heat_step(data, problem, state, t_end, options)
+        return heat_step(data, problem, state, t_end, solution, options)
     lam = options.dupont_relaxation
     middle = state.time + 0.5 * dt
     t1 = state.temperature["T"]
@@ -383,7 +385,7 @@ def heat_step_dupont(data, problem, state, t_end, options):
         extrapolated,
         middle,
         options,
-        _frame_gradient(problem, state),
+        _frame_gradient(problem, solution),
     )
     capacity = _capacity(problem, materials, dt)
     operator, tangent = _operator(
