@@ -90,8 +90,8 @@ pub const MATERIAL: &[&str] = &["E", "nu", "f_t", "f_c", "A_t", "A_c"];
 
 /// One Damage-TC step.
 ///
-/// `start` carries `[r⁺, r⁻, d⁺, d⁻]`, none of which ever decreases; the update
-/// returns them alongside the degraded stress.
+/// `start` is the state of the previous step, `[damage, r⁺, r⁻, d⁺, d⁻]`. The last
+/// four never decrease; the update returns them alongside the degraded stress.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;

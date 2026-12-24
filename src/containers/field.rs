@@ -389,8 +389,7 @@ impl Overlaps {
 /// [`SubField::resolve_optional_components`].
 ///
 /// `usize::MAX` and not `Option<usize>`: the table is read in the innermost loop of
-/// every physics, and a sentinel keeps it a flat `&[usize]` — one cache line for a
-/// whole tensor's worth of slots.
+/// every physics, and a sentinel keeps it a flat `&[usize]`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;

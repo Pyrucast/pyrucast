@@ -253,6 +253,10 @@ impl DamageLaw {
 
     /// One step of the law, at a Gauss point.
     ///
+    /// `start` is the state of the previous step: the reported `damage`, then the
+    /// [`internal_names`](Self::internal_names) in their order. Zeros are the
+    /// state at rest.
+    ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
@@ -341,8 +345,8 @@ impl std::fmt::Display for DamageLaw {
 /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
-/// // `damage` is a **summary** for visualization; the state is `vars`.
-/// // A law with several damages reports the worst one there.
+/// // The state is `damage`, then `vars`. A law with several damages reports
+/// // the worst one in `damage` and keeps each of them in `vars`.
 /// let u = DamageLaw::Mazars.update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0, 0.0], &mat, 2)?;
 /// assert_eq!(u.internal().len(), DamageLaw::Mazars.internal_names().len());
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -350,8 +354,8 @@ impl std::fmt::Display for DamageLaw {
 pub struct DamageUpdate {
     /// The degraded stress, full 3-D Voigt.
     pub sigma: [f64; 6],
-    /// A scalar summary of the damage, for visualisation. The **state** is
-    /// `vars`; a law with several damages reports the worst here.
+    /// The damage, first component of the state. A law with several damages
+    /// reports the worst here and keeps each of them in `vars`.
     pub damage: f64,
     /// The law's internal variables, in [`DamageLaw::internal_names`] order.
     pub vars: [f64; MAX_INTERNAL_VARS],

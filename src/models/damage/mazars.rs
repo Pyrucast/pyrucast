@@ -9,7 +9,7 @@
 //! `α_c` derived from the split of the effective stress — which is what lets one
 //! law describe a material an order of magnitude stronger in compression.
 //!
-//! The single history variable is `κ = max_t ε̃`: damage never heals.
+//! The history is `κ = max_t ε̃` and `D` itself: damage never heals.
 
 use super::law::DirectUpdateLawKind;
 use crate::error::Result;
@@ -178,8 +178,8 @@ fn mazars_update(
 /// ```
 pub const MATERIAL: &[&str] = &["E", "nu", "eps_d0", "A_t", "B_t", "A_c", "B_c"];
 
-/// One Mazars step: `(σ, D, κ)` from the strain and the previous history,
-/// `κ` then `D`.
+/// One Mazars step: `(σ, D, κ)` from the strain and the state of the previous
+/// step, `start = [damage, κ]`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;

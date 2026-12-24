@@ -461,7 +461,8 @@ fn build_contribution(
 /// Mechanics contributes `M = ∫ ρ Nᵀ N` (material `rho`); heat conduction
 /// contributes `C = ∫ ρ cp Nᵀ N` (material `rho`, `cp`). A physics with no mass
 /// term (a boundary Robin/convection term, or a Lagrange constraint) contributes
-/// nothing. `materials` supplies them zone-wise, and nothing more is asked of it:
+/// nothing. `materials` supplies these components zone by zone, and nothing more
+/// is asked of it:
 /// [`SubModel::mass_components`](crate::containers::model::SubModel::mass_components)
 /// lists what each sub-model's mass reads. The constants of the stiffness (`k`,
 /// `E`, `nu`) are not part of it, except for a Timoshenko beam: its interpolation
