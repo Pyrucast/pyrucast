@@ -117,9 +117,9 @@ pub const MATERIAL: &[&str] = &["E", "nu", "f_t", "f_c", "A_t", "A_c"];
 /// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // Two distinct damages: tension drives one, compression the other — that
 /// // is what **restores the stiffness** when a crack closes again.
-/// let traction = damage::damage_tc::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 4], &mat);
+/// let traction = damage::damage_tc::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 5], &mat);
 /// let compression =
-///     damage::damage_tc::update(&[-1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 4], &mat);
+///     damage::damage_tc::update(&[-1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 5], &mat);
 /// assert_eq!(traction.internal().len(), 4); // r⁺, r⁻, d⁺, d⁻
 /// assert!(traction.internal()[2] > compression.internal()[2]); // d⁺: tension only
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -183,8 +183,8 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
         .max(1e-30);
     // Each damage is kept with its driver's history: a strength that changes
     // with the temperature would otherwise lower it.
-    let r_plus = start[0].max(r0_plus).max(tau_plus);
-    let r_minus = start[1].max(r0_minus).max(tau_minus);
+    let r_plus = start[1].max(r0_plus).max(tau_plus);
+    let r_minus = start[2].max(r0_minus).max(tau_minus);
 
     // ── The two softening laws ─────────────────────────────────────────────
     // Tension: exponential softening, the brittle response of a crack.
@@ -193,7 +193,7 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
     } else {
         0.0
     }
-    .max(start[2]);
+    .max(start[3]);
     // Compression: hardening then softening — concrete crushes, it does not snap.
     let d_minus = if r_minus > r0_minus {
         (1.0 - (r0_minus / r_minus) * (1.0 - a_c) - a_c * (2.0 * (1.0 - r_minus / r0_minus)).exp())
@@ -201,7 +201,7 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
     } else {
         0.0
     }
-    .max(start[3]);
+    .max(start[4]);
 
     // ── The degraded stress: each part by its own damage ───────────────────
     let degraded = plus * (1.0 - d_plus) + minus * (1.0 - d_minus);

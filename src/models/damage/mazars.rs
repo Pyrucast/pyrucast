@@ -179,7 +179,7 @@ fn mazars_update(
 pub const MATERIAL: &[&str] = &["E", "nu", "eps_d0", "A_t", "B_t", "A_c", "B_c"];
 
 /// One Mazars step: `(σ, D, κ)` from the strain and the previous history,
-/// `start = [κ, D]`.
+/// `κ` then `D`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -208,7 +208,7 @@ pub const MATERIAL: &[&str] = &["E", "nu", "eps_d0", "A_t", "B_t", "A_c", "B_c"]
 /// let large = [1e-3, 0.0, 0.0, 0.0, 0.0, 0.0];
 /// let loading = damage::mazars::update(&large, &[0.0, 0.0], &mat);
 /// let small = [1e-5, 0.0, 0.0, 0.0, 0.0, 0.0];
-/// let start = [loading.internal()[0], loading.damage];
+/// let start = [loading.damage, loading.internal()[0]];
 /// let unloading = damage::mazars::update(&small, &start, &mat);
 /// assert_eq!(unloading.internal()[0], loading.internal()[0]);
 /// assert_eq!(unloading.damage, loading.damage);
@@ -227,7 +227,7 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
         a_c: mat.get(A_C),
         b_c: mat.get(B_C),
     };
-    let (sigma, damage, kappa) = mazars_update(eps, start[0], start[1], &p);
+    let (sigma, damage, kappa) = mazars_update(eps, start[1], start[0], &p);
     DamageUpdate::new(sigma, damage, &[kappa])
 }
 
@@ -241,10 +241,6 @@ impl DirectUpdateLawKind for Mazars {
 
     fn internal_names(&self) -> Vec<String> {
         vec!["kappa".into()]
-    }
-
-    fn state_reads(&self) -> Vec<String> {
-        vec!["kappa".into(), "damage".into()]
     }
 
     fn update(

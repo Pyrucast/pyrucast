@@ -73,10 +73,9 @@ impl LawKind for DamageLaw {
         names
     }
 
-    /// What the law reads back from the last step: its history variables and its
-    /// damages ([`DirectUpdateLawKind::state_reads`]).
-    fn state_reads(&self, _c: &Continuum) -> Vec<String> {
-        self.as_law().state_reads()
+    /// A law reads back the state it wrote at the last step.
+    fn state_reads(&self, c: &Continuum) -> Vec<String> {
+        self.state_names(c)
     }
 
     /// The damage law.
@@ -102,13 +101,13 @@ impl LawKind for DamageLaw {
         let eps = read_strain(end, &lay.deformation, d, read.get(1), c.kinematics());
         // Always present: the state at rest is materialized once, before the
         // first step, so no law has to recognise « no state yet » here.
-        let mut vars = [0.0_f64; MAX_INTERNAL_VARS];
-        let n_vars = lay.state.len();
-        for (k, v) in vars[..n_vars].iter_mut().enumerate() {
+        let mut before = [0.0_f64; 1 + MAX_INTERNAL_VARS];
+        let n_state = lay.state.len();
+        for (k, v) in before[..n_state].iter_mut().enumerate() {
             *v = start[lay.state[k]];
         }
 
-        let update = self.update(&eps, &vars[..n_vars], &read, d)?;
+        let update = self.update(&eps, &before[..n_state], &read, d)?;
         let v = stress_count(d);
         for r in 0..v {
             out[r] = voigt_stress(&update.sigma, d, r);

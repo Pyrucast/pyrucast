@@ -84,6 +84,10 @@ pub(crate) trait DirectUpdateLawKind: Sync {
     fn material_components(&self, space_dim: usize) -> &'static [&'static str];
 
     /// Advance the law by one strain increment, for one Gauss point.
+    ///
+    /// `start` is the state the law wrote at the previous step: the reported
+    /// `damage`, then the [`internal_names`](Self::internal_names). A damage is
+    /// irreversible: the update keeps the larger of the old and new values.
     fn update(
         &self,
         eps: &[f64; 6],
@@ -94,15 +98,6 @@ pub(crate) trait DirectUpdateLawKind: Sync {
 
     /// The law's internal variables, beyond the reported `damage`.
     fn internal_names(&self) -> Vec<String>;
-
-    /// What [`update`](Self::update) reads of the previous state, in the order
-    /// of `start`. A damage is irreversible: it is among them, and the update
-    /// keeps the larger of the old and new values. The default holds for a law
-    /// whose damages are internal variables; the one whose damage is the
-    /// reported scalar adds `damage`.
-    fn state_reads(&self) -> Vec<String> {
-        self.internal_names()
-    }
 }
 
 impl DamageLaw {

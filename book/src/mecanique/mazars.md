@@ -79,7 +79,7 @@ La sortie du comportement est la contrainte, suivie de l'état :
 | matériau requis | `E`, `nu`, `eps_d0`, `A_t`, `B_t`, `A_c`, `B_c` |
 | matériau facultatif | `rho`, `alpha` |
 | état, écrit après la contrainte | `damage`, `kappa` |
-| état relu (`start`) | `kappa`, `damage` |
+| état relu (`start`) | `damage`, `kappa` |
 
 La contrainte ne dépend que de la déformation totale, de \\(\kappa\\) et de
 \\(D\\) : il n'y a pas d'incrément. Au premier pas, `start` est l'état de repos,
