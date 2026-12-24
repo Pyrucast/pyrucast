@@ -107,8 +107,6 @@ fn thickness_slot(symmetry: MaterialSymmetry, formulation: ShellFormulation) -> 
     }
 }
 
-/// Where the density sits among the optional components, in both formulations.
-const RHO_SLOT: usize = 0;
 /// The translations, first three of [`PRIMAL`] / [`DUAL`]: the only unknowns a
 /// shell's mass reads.
 const TRANSLATIONS: usize = 3;
@@ -530,6 +528,10 @@ impl SubModelKind for Shell {
         }
     }
 
+    fn mass_components(&self) -> Option<Vec<String>> {
+        Some(owned_components(&["rho", THICKNESS]))
+    }
+
     fn matrices(&self) -> &'static [MatrixKind] {
         &[MatrixKind::Stiffness, MatrixKind::Mass]
     }
@@ -574,8 +576,7 @@ impl SubModelKind for Shell {
 
     /// `M[(i,a),(j,a)] = Σ_g ρ h N_i N_j |J|_g w_g` on each translation `a`,
     /// node-major over `u_x, u_y, u_z` (the layout of
-    /// the mass [`layout`](SubModelKind::layout)). `rho` is optional in the
-    /// contract — a stiffness never reads it — and required here.
+    /// the mass [`layout`](SubModelKind::layout)).
     fn element_mass(
         &self,
         cells: &[KernelCell],
@@ -587,14 +588,7 @@ impl SubModelKind for Shell {
         let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let side = TRANSLATIONS * n_nodes;
-        let i_rho = lay.optional_material[RHO_SLOT];
-        if i_rho == ABSENT_COMPONENT {
-            return Err(PyrucastError::Message(
-                "Shell mass matrix: material component `rho` (density) is required".into(),
-            ));
-        }
-        let h = lay.material[thickness_slot(self.symmetry, self.formulation)] as usize;
-        let rho = i_rho as usize;
+        let (rho, h) = (lay.material[0] as usize, lay.material[1] as usize);
         // `∫ ρh Nᵢ Nⱼ`, the same scalar block on each translation's diagonal.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];

@@ -44,6 +44,7 @@ SubModelKind  (ce qui change d'une physique à l'autre)
 ├── as_behavior    -> Option<&dyn BehaviorRules>          (défaut : None)
 ├── detail         -> String     ce que l'affichage écrit entre parenthèses
 ├── material_components / optional_material_components / element_state_reads
+├── mass_components -> Option<Vec<String>>   ce que lit la masse (défaut : None)
 ├── matrices       -> &'static [MatrixKind]   les matrices calculées maille par maille
 ├── layout(kind, galerkin)                    (défaut : galerkin)
 ├── element_stiffness / element_mass / element_geometric / element_tangent
@@ -204,6 +205,9 @@ pub trait SubModelKind: Sync {
     // acceptées sans être exigées (voir plus bas) :
     fn material_components(&self) -> Vec<String> { Vec::new() }
     fn optional_material_components(&self) -> &'static [&'static str] { &[] }
+    // Les constantes que lit la masse, dans l'ordre où son noyau les lira ;
+    // à déclarer dès que `Mass` est dans `matrices()` :
+    fn mass_components(&self) -> Option<Vec<String>> { None }
     // Ce que le noyau de `kind` lit dans l'état (défaut : rien ; la raideur
     // géométrique lit la contrainte courante) :
     fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> { Vec::new() }
@@ -373,7 +377,7 @@ noyau indexe. Un noyau ne compare jamais un nom de composante.
 | | déclare | résout (1× par zone) | consomme |
 |---|---|---|---|
 | voie **point de Gauss** (`BehaviorSubModel`) | `deformation_reads` / `state_reads` / `material_components` | `zone_layout` → `ZoneLayout` | `integrate_point`, `tangent_point` |
-| voie **matrice** (`SubModelKind`) | `material_components` / `element_state_reads` | la règle `element_layout` de `SubModel` → `ElementLayout` | `element_stiffness`, `element_mass`, `element_geometric`, `element_tangent`, `coupling_element` |
+| voie **matrice** (`SubModelKind`) | `material_components` (`mass_components` pour la masse) / `element_state_reads` | la règle `element_layout` de `SubModel` → `ElementLayout` | `element_stiffness`, `element_mass`, `element_geometric`, `element_tangent`, `coupling_element` |
 
 ### Ce qu'un noyau reçoit d'une maille
 
@@ -400,7 +404,8 @@ Conséquences pratiques :
 
 - **Un terme intégré sur un espace EF** : `fespace()` rend son sous-espace —
   l'assembleur (`src/ops/matrix.rs`) y sélectionne et valide le
-  `SubElementField` de matériau d'après `material_components()` —, `matrices()`
+  `SubElementField` de matériau d'après `material_components()`, ou
+  `mass_components()` pour une masse —, `matrices()`
   dit quelles matrices il calcule, et il écrit le noyau de chacune, une méthode
   par genre. Ceux de la barre (`src/models/truss.rs`) :
 
@@ -465,7 +470,10 @@ Conséquences pratiques :
   découlent.
 - **Terme de masse, raideur géométrique, tangente cohérente** : l'ajouter à
   `matrices()` et écrire son noyau, `element_mass`, `element_geometric` ou
-  `element_tangent` (voir ci-dessous).
+  `element_tangent` (voir ci-dessous). Une masse déclare aussi
+  `mass_components()` : la densité, et ce qu'il faut de la section. C'est tout ce
+  que `ops::matrix::mass` demande au matériau ; l'oublier est une erreur au
+  premier assemblage, qui nomme la physique.
 - **Tangente d'une physique linéaire** : pas de noyau à écrire. Déclarer
   `tangent_is_stiffness()` à `true` suffit, et une demande de tangente assemble
   alors la raideur de ce sous-modèle, exactement. C'est le cas de la conduction,

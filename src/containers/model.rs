@@ -1660,6 +1660,66 @@ impl SubModel {
         kind.fespace().map(|_| kind.material_components())
     }
 
+    /// Names of the material components the **mass** matrix of this sub-model
+    /// needs, or `None` if it has none: all that
+    /// [`matrix::mass`](fn@crate::ops::matrix::mass) asks of the material on its
+    /// subspace.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::element_field::{ElementField, SubElementField};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::ops::{matrix, model};
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// let solid = model::elasticity(&fes, Kinematics::PlaneStrain, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+    /// let names = solid.get(0)?.read().mass_components().unwrap();
+    /// assert_eq!(names, ["rho"]);
+    /// // A field of density alone is enough: ρ × area, once per direction.
+    /// let density = SubElementField::from_uniform_per_component(fes.get(0)?, names, &[2.0])?;
+    /// let mass = matrix::mass(&solid, &ElementField::from_sub(density))?;
+    /// let total = mass.to_dmatrix()?.sum();
+    /// assert!((total - 2.0 * 0.5 * 2.0).abs() < 1e-12);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn mass_components(&self) -> Option<Vec<String>> {
+        self.as_kind().mass_components()
+    }
+
+    /// The material components the matrix of `kind` requires, then those it
+    /// accepts. Errors on a physics that computes a mass without declaring what
+    /// it reads.
+    pub(crate) fn matrix_material(
+        &self,
+        kind: MatrixKind,
+    ) -> Result<(Vec<String>, &'static [&'static str])> {
+        let phys = self.as_kind();
+        if kind != MatrixKind::Mass {
+            return Ok((
+                phys.material_components(),
+                phys.optional_material_components(),
+            ));
+        }
+        match phys.mass_components() {
+            Some(names) => Ok((names, &[])),
+            None => Err(PyrucastError::Message(format!(
+                "{}: a mass matrix, but no `mass_components` to say what it reads",
+                phys.label()
+            ))),
+        }
+    }
+
     /// Optional material component names this sub-model accepts (never required).
     /// Thin pass-through of
     /// [`SubModelKind::optional_material_components`].
@@ -1933,7 +1993,7 @@ impl SubModel {
         state: Option<&SubElementField>,
     ) -> Result<ElementLayout> {
         let phys = self.as_kind();
-        let mat_names = phys.material_components();
+        let (mat_names, optional) = self.matrix_material(kind)?;
         let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
         let state_names = phys.element_state_reads(kind);
         let state_refs: Vec<&str> = state_names.iter().map(String::as_str).collect();
@@ -1952,8 +2012,7 @@ impl SubModel {
         };
         Ok(ElementLayout {
             material: material.resolve_components(&mat_refs, "material")?,
-            optional_material: material
-                .resolve_optional_components(phys.optional_material_components()),
+            optional_material: material.resolve_optional_components(optional),
             state: state_lay,
         })
     }

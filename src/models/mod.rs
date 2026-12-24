@@ -769,6 +769,19 @@ pub trait SubModelKind: Sync {
         &[]
     }
 
+    /// The material components the mass kernel reads, in the order it reads them
+    /// (`lay.material[k]` in [`element_mass`](Self::element_mass)) — `None` for a
+    /// physics without a mass.
+    ///
+    /// Apart from [`material_components`](Self::material_components), which the
+    /// other matrices and the law require: a mass wants the density and not the
+    /// elastic constants, a stiffness the opposite. A physics that has
+    /// [`Mass`](MatrixKind::Mass) among its [`matrices`](Self::matrices) and
+    /// declares nothing here is refused at the first assembly.
+    fn mass_components(&self) -> Option<Vec<String>> {
+        None
+    }
+
     /// Components the **matrix** kernel of `kind` reads from the state field, in
     /// the slot order its indices assume — the counterpart of
     /// [`state_reads`](BehaviorSubModel::state_reads) on the element side.
@@ -776,8 +789,8 @@ pub trait SubModelKind: Sync {
     /// Default: none. A stiffness or a mass reads only the material, so only the
     /// two state-consuming kinds — `Geometric` (the current stress) and
     /// `Tangent` (the algorithmic moduli) — declare anything here. The material
-    /// side needs no declaration at all: [`material_components`](Self::material_components)
-    /// already is it.
+    /// side is [`mass_components`](Self::mass_components) for the mass, and
+    /// [`material_components`](Self::material_components) for the others.
     fn element_state_reads(&self, _kind: MatrixKind) -> Vec<String> {
         Vec::new()
     }
@@ -1406,12 +1419,13 @@ pub struct ZoneLayout {
 /// ```
 pub struct ElementLayout {
     /// Position of each **required** material component, in
-    /// [`SubModelKind::material_components`] order.
+    /// [`SubModelKind::material_components`] order — for a mass, in
+    /// [`SubModelKind::mass_components`] order.
     pub material: Vec<u32>,
     /// Position of each **optional** material component, in
     /// [`SubModelKind::optional_material_components`] order;
     /// [`ABSENT_COMPONENT`](crate::containers::field::ABSENT_COMPONENT) where
-    /// the caller supplied none.
+    /// the caller supplied none. Empty for a mass, which requires all it reads.
     pub optional_material: Vec<u32>,
     /// Position of each [`SubModelKind::element_state_reads`] component in the state
     /// row — empty for the kinds that read no state (stiffness, mass).

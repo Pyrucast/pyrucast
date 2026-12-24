@@ -229,24 +229,22 @@ pub fn assemble_kind(
             } else {
                 kind
             };
+            let contributions = sub.as_kind().contributions(sub_kind)?;
             // Generic over the physics: a sub-model needs material data iff it
-            // declares a material FE subspace. No per-variant match.
+            // has a block of this kind and a material FE subspace. No
+            // per-variant match.
             let material = match sub.fespace() {
-                Some(fespace) => {
-                    // Resolve the material zone by the components this physics
-                    // needs, so a shared fespace carrying several
+                Some(fespace) if !contributions.is_empty() => {
+                    // Resolve the material zone by the components this matrix
+                    // reads, so a shared fespace carrying several
                     // component-disjoint material zones (e.g. thermal `k` +
                     // mechanical `E`/`nu` on one mesh) resolves each physics'
                     // own zone without an explicit consolidate.
-                    Some(materials.sub_for_fespace_with(
-                        fespace,
-                        &sub.as_kind().material_components(),
-                        sub.optional_material_components(),
-                    )?)
+                    let (required, optional) = sub.matrix_material(sub_kind)?;
+                    Some(materials.sub_for_fespace_with(fespace, &required, optional)?)
                 }
-                None => None,
+                _ => None,
             };
-            let contributions = sub.as_kind().contributions(sub_kind)?;
             // Resolve the sub-model's own state sub-field (stress / tangent) the
             // same way, when a state aggregate is supplied and the physics reads
             // material on a cell fespace. A sub-model with no block of this kind
@@ -447,8 +445,10 @@ fn build_contribution(
 /// Mechanics contributes `M = ∫ ρ Nᵀ N` (material `rho`); heat conduction
 /// contributes `C = ∫ ρ cp Nᵀ N` (material `rho`, `cp`). A physics with no mass
 /// term (a boundary Robin/convection term, or a Lagrange constraint) contributes
-/// nothing. `materials` supplies the density/heat coefficients zone-wise, exactly
-/// like [`stiffness`].
+/// nothing. `materials` supplies them zone-wise, and nothing more is asked of it:
+/// [`SubModel::mass_components`](crate::containers::model::SubModel::mass_components)
+/// lists what each sub-model's mass reads, which the constants of its stiffness
+/// (`k`, `E`, `nu`) are not part of.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;

@@ -23,7 +23,6 @@
 
 use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
@@ -301,6 +300,10 @@ impl SubModelKind for Truss {
         &["rho"]
     }
 
+    fn mass_components(&self) -> Option<Vec<String>> {
+        Some(owned_components(&["rho", "A"]))
+    }
+
     /// The bar's geometric stiffness reads its true axial force, whatever the
     /// measure its law reads.
     fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
@@ -531,12 +534,10 @@ pub fn element_stiffness(
 /// #     zone.clone(), vec!["rho".into(), "A".into()], &[3.0, 0.01]).unwrap());
 /// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
-/// # use pyrucast::containers::field::ABSENT_COMPONENT;
-/// // The mass reads `A` (the second required component) and `rho` (the only
-/// // optional one); `E` does not enter, and is not in this field.
+/// // The mass reads `rho` and `A`; `E` does not enter, and is not in this field.
 /// let lay = ElementLayout {
-///     material: vec![ABSENT_COMPONENT, 1],
-///     optional_material: vec![0],
+///     material: vec![0, 1],
+///     optional_material: vec![],
 ///     state: vec![],
 /// };
 /// let (duals, primals) = dof_names();
@@ -561,16 +562,7 @@ pub fn element_mass(
     let mut c = [0.0_f64; 3];
     let len = cell_cosine(geom, sd, &mut c)?;
     let row = material.row(geom.cell, 0);
-    // `rho` is the bar's only optional component: without it there is no mass.
-    let rho = match lay.optional_material[0] {
-        ABSENT_COMPONENT => {
-            return Err(crate::error::PyrucastError::Message(
-                "Truss mass matrix: material component `rho` (density) is required".into(),
-            ))
-        }
-        i => row[i as usize],
-    };
-    let a = row[lay.material[1] as usize];
+    let (rho, a) = (row[lay.material[0] as usize], row[lay.material[1] as usize]);
     let m = rho * a * len / 6.0;
     for ii in 0..2 {
         for jj in 0..2 {
