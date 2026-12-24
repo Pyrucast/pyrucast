@@ -51,6 +51,7 @@ use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::coords::Coords;
 use crate::error::{err, Result};
 use crate::handle::Handle;
+use crate::models::kernel::MAX_CELL_NODES;
 use crate::ops::mesh::gauss_map::match_gauss;
 use std::collections::HashMap;
 
@@ -525,7 +526,7 @@ pub fn from_arrays<T: Tag>(
     for (block, conn) in blocks.iter().zip(&mut block_conn) {
         let npc = block.element_type.nodes_per_cell();
         let perm = order.permutation(block.element_type);
-        let mut cell = [NodeId(0); 27];
+        let mut cell = [NodeId(0); MAX_CELL_NODES];
         for chunk in conn.chunks_exact_mut(npc) {
             cell[..npc].copy_from_slice(chunk);
             for (slot, &p) in chunk.iter_mut().zip(perm) {
