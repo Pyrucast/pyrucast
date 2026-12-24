@@ -447,8 +447,9 @@ fn build_contribution(
 /// term (a boundary Robin/convection term, or a Lagrange constraint) contributes
 /// nothing. `materials` supplies them zone-wise, and nothing more is asked of it:
 /// [`SubModel::mass_components`](crate::containers::model::SubModel::mass_components)
-/// lists what each sub-model's mass reads, which the constants of its stiffness
-/// (`k`, `E`, `nu`) are not part of.
+/// lists what each sub-model's mass reads. The constants of the stiffness (`k`,
+/// `E`, `nu`) are not part of it, except for a Timoshenko beam: its interpolation
+/// depends on `E`, `G` and its shear areas, so its mass reads them too.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
