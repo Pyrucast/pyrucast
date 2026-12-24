@@ -29,7 +29,7 @@ struct Operand {
     zone: Handle<SubElementField>,
     /// `(i, j, c)`: the entry `(i, j)` of the matrix takes the value at
     /// position `c` of a Gauss point's row.
-    entries: Vec<(usize, usize, u32)>,
+    entries: Vec<(usize, usize, usize)>,
     /// Whether the tensor carries its out-of-plane term `zz` (2-D only).
     with_zz: bool,
 }
@@ -58,10 +58,10 @@ impl Operand {
             }
             names
         };
-        let positions = |names: &[String]| -> Option<Vec<u32>> {
+        let positions = |names: &[String]| -> Option<Vec<usize>> {
             names
                 .iter()
-                .map(|n| components.iter().position(|c| c == n).map(|i| i as u32))
+                .map(|n| components.iter().position(|c| c == n))
                 .collect()
         };
         // Read whole when every entry is there — in 1-D both lists are the
@@ -113,7 +113,7 @@ impl Operand {
     fn matrix(&self, row: &[f64]) -> Matrix3<f64> {
         let mut m = Matrix3::zeros();
         for &(i, j, c) in &self.entries {
-            m[(i, j)] = row[c as usize];
+            m[(i, j)] = row[c];
         }
         m
     }

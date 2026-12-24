@@ -689,7 +689,7 @@ pub(crate) trait LawKind: Sync {
     fn elastic(
         &self,
         c: &Continuum,
-        idx: &[u32],
+        idx: &[usize],
         material: &[f64],
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
@@ -1008,7 +1008,7 @@ impl SubModelKind for Continuum {
         let n_nodes = geom.n_nodes;
         let space_dim = geom.space_dim;
         let dofs = space_dim * n_nodes;
-        let rho = lay.material[0] as usize;
+        let rho = lay.material[0];
         // `∫ ρ Nᵢ Nⱼ`, the same scalar block on every component's diagonal.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
@@ -1136,7 +1136,7 @@ impl SubModelKind for Continuum {
         // closes the read list, exactly as it does for `Bᵀσ`.
         if geom.axisymmetric {
             block.fill(0.0);
-            let hoop = lay[lay.len() - 1] as usize;
+            let hoop = lay[lay.len() - 1];
             value_matrix(
                 cell,
                 |g| {
@@ -1243,9 +1243,9 @@ impl SubModelKind for Continuum {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         if self.measure == StrainMeasure::Linear {

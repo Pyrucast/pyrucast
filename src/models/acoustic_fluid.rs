@@ -159,9 +159,9 @@ impl SubModelKind for AcousticFluid {
         &self,
         cells: &[KernelCell],
         primal: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         material: &SubElementField,
-        mat: &[u32],
+        mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let cell = &cells[0];
@@ -170,8 +170,8 @@ impl SubModelKind for AcousticFluid {
             cell,
             |g, _| {
                 let row = material.row(geom.cell, g);
-                let (rho, c) = (row[mat[RHO] as usize], row[mat[SOUND_SPEED] as usize]);
-                primal.row(geom.cell, g)[lay[0] as usize] / (rho * c * c)
+                let (rho, c) = (row[mat[RHO]], row[mat[SOUND_SPEED]]);
+                primal.row(geom.cell, g)[lay[0]] / (rho * c * c)
             },
             fe,
         );
@@ -229,10 +229,7 @@ impl SubModelKind for AcousticFluid {
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        let (rho, c) = (
-            lay.material[RHO] as usize,
-            lay.material[SOUND_SPEED] as usize,
-        );
+        let (rho, c) = (lay.material[RHO], lay.material[SOUND_SPEED]);
         value_matrix(
             cell,
             |g| {
@@ -258,10 +255,7 @@ impl SubModelKind for AcousticFluid {
         let geom = &cell.geom;
         let n = geom.n_nodes;
         let side = 2 * n;
-        let (rho, c) = (
-            lay.material[RHO] as usize,
-            lay.material[SOUND_SPEED] as usize,
-        );
+        let (rho, c) = (lay.material[RHO], lay.material[SOUND_SPEED]);
         // The three sub-blocks are scalar cell matrices, integrated apart and
         // then placed in `ke`, where `p` and `φ` interleave node by node.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];

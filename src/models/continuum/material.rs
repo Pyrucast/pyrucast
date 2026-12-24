@@ -45,13 +45,13 @@ pub struct MatRead<'a> {
     pub row: &'a [f64],
     /// Where each component of the law's contract sits in it, resolved once for
     /// the zone.
-    pub idx: &'a [u32],
+    pub idx: &'a [usize],
     /// Where each **optional** component sits, in
     /// [`SubModelKind::optional_material_components`](crate::models::SubModelKind::optional_material_components)
     /// order, [`ABSENT_COMPONENT`] where the caller supplied none. Empty for a
     /// law that declares no optional component — an empty slice, never an
     /// `Option`: there is nothing to unwrap about « this law has none ».
-    pub opt_idx: &'a [u32],
+    pub opt_idx: &'a [usize],
 }
 
 impl<'a> MatRead<'a> {
@@ -84,7 +84,7 @@ impl<'a> MatRead<'a> {
     /// assert!(mat.opt_idx.is_empty());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn new(row: &'a [f64], idx: &'a [u32], opt_idx: &'a [u32]) -> Self {
+    pub fn new(row: &'a [f64], idx: &'a [usize], opt_idx: &'a [usize]) -> Self {
         Self { row, idx, opt_idx }
     }
 
@@ -119,7 +119,7 @@ impl<'a> MatRead<'a> {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn get(&self, k: usize) -> f64 {
-        self.row[self.idx[k] as usize]
+        self.row[self.idx[k]]
     }
 
     /// The `k`-th **optional** component, or `default` where the caller supplied
@@ -159,7 +159,7 @@ impl<'a> MatRead<'a> {
     pub fn optional(&self, k: usize, default: f64) -> f64 {
         match self.opt_idx[k] {
             ABSENT_COMPONENT => default,
-            i => self.row[i as usize],
+            i => self.row[i],
         }
     }
 }

@@ -105,7 +105,7 @@ impl LawKind for DamageLaw {
         let mut vars = [0.0_f64; MAX_INTERNAL_VARS];
         let n_vars = lay.state.len();
         for (k, v) in vars[..n_vars].iter_mut().enumerate() {
-            *v = start[lay.state[k] as usize];
+            *v = start[lay.state[k]];
         }
 
         let update = self.update(&eps, &vars[..n_vars], &read, d)?;
@@ -136,14 +136,14 @@ impl LawKind for DamageLaw {
 /// implies (there is no law solve here — damage is secant).
 fn read_strain(
     deformation: &[f64],
-    idx: &[u32],
+    idx: &[usize],
     space_dim: usize,
     nu: f64,
     kinematics: Kinematics,
 ) -> [f64; 6] {
     let mut eps = [0.0; 6];
     for (r, &slot) in voigt_slots(space_dim).iter().enumerate() {
-        eps[slot] = deformation[idx[r] as usize];
+        eps[slot] = deformation[idx[r]];
     }
     if space_dim == 2 && kinematics == Kinematics::PlaneStress {
         eps[2] = -nu / (1.0 - nu) * (eps[0] + eps[1]);

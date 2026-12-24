@@ -227,16 +227,13 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
     /// Without this, a gather compares component *names* at every node or point
     /// of every cell, which is the same string comparison repeated for a
     /// property of the zone.
-    pub(crate) fn resolve_reads(&self, components: &[String]) -> Vec<Vec<u32>> {
+    pub(crate) fn resolve_reads(&self, components: &[String]) -> Vec<Vec<usize>> {
         self.zones
             .iter()
             .map(|zone| {
                 components
                     .iter()
-                    .map(|c| {
-                        zone.component_index(c)
-                            .map_or(ABSENT_COMPONENT, |i| i as u32)
-                    })
+                    .map(|c| zone.component_index(c).unwrap_or(ABSENT_COMPONENT))
                     .collect()
             })
             .collect()
@@ -258,7 +255,7 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
     pub(crate) fn gather_rows(
         &self,
         overlaps: &Overlaps,
-        reads: &[Vec<u32>],
+        reads: &[Vec<usize>],
         points: usize,
         out: &mut [f64],
     ) {
@@ -279,7 +276,7 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
                     .iter()
                     .enumerate()
                     .filter(|&(_, &ci)| ci != ABSENT_COMPONENT)
-                    .map(|(c, &ci)| (ci as usize, c))
+                    .map(|(c, &ci)| (ci, c))
                     .collect();
                 (!columns.is_empty()).then(|| Source {
                     values: self.zones[z].values(),
@@ -391,8 +388,8 @@ impl Overlaps {
 /// Marks a slot a field does not carry, in a table built by
 /// [`SubField::resolve_optional_components`].
 ///
-/// `u32::MAX` and not `Option<u32>`: the table is read in the innermost loop of
-/// every physics, and a sentinel keeps it a flat `&[u32]` — one cache line for a
+/// `usize::MAX` and not `Option<usize>`: the table is read in the innermost loop of
+/// every physics, and a sentinel keeps it a flat `&[usize]` — one cache line for a
 /// whole tensor's worth of slots.
 ///
 /// ```
@@ -417,7 +414,7 @@ impl Overlaps {
 /// assert_eq!(table[0], pyrucast::containers::field::ABSENT_COMPONENT);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub const ABSENT_COMPONENT: u32 = u32::MAX;
+pub const ABSENT_COMPONENT: usize = usize::MAX;
 
 /// One homogeneous block of field values.
 ///
@@ -539,11 +536,11 @@ pub trait SubField {
     /// assert!(format!("{err}").contains("sigma_y"));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn resolve_components(&self, canonical: &[&str], what: &str) -> Result<Vec<u32>> {
+    fn resolve_components(&self, canonical: &[&str], what: &str) -> Result<Vec<usize>> {
         canonical
             .iter()
             .map(|name| {
-                self.component_index(name).map(|i| i as u32).ok_or_else(|| {
+                self.component_index(name).ok_or_else(|| {
                     PyrucastError::Message(format!(
                         "{what}: missing component '{name}' — expected {canonical:?}, \
                              this field carries {:?}",
@@ -587,13 +584,10 @@ pub trait SubField {
     /// assert_eq!(table[1], ABSENT_COMPONENT);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn resolve_optional_components(&self, canonical: &[&str]) -> Vec<u32> {
+    fn resolve_optional_components(&self, canonical: &[&str]) -> Vec<usize> {
         canonical
             .iter()
-            .map(|name| {
-                self.component_index(name)
-                    .map_or(ABSENT_COMPONENT, |i| i as u32)
-            })
+            .map(|name| self.component_index(name).unwrap_or(ABSENT_COMPONENT))
             .collect()
     }
 

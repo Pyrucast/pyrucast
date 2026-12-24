@@ -1006,9 +1006,9 @@ pub trait SubModelKind: Sync {
         &self,
         _cells: &[KernelCell],
         _stress: &SubElementField,
-        _lay: &[u32],
+        _lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         _fe: &mut [f64],
     ) -> Result<()> {
         Err(PyrucastError::Message(format!(
@@ -1378,21 +1378,21 @@ pub fn owned_components(names: &[&str]) -> Vec<String> {
 /// };
 /// let row = [10.0, 20.0, 30.0];
 /// // The convention's first component sits in third position.
-/// assert_eq!(row[lay.deformation[0] as usize], 30.0);
+/// assert_eq!(row[lay.deformation[0]], 30.0);
 /// ```
 pub struct ZoneLayout {
     /// Position of each [`BehaviorSubModel::deformation_reads`] component.
-    pub deformation: Vec<u32>,
+    pub deformation: Vec<usize>,
     /// Position of each [`BehaviorSubModel::state_reads`] component in the `start` row.
-    pub state: Vec<u32>,
+    pub state: Vec<usize>,
     /// Position of each **required** material component, in
     /// [`SubModelKind::material_components`] order.
-    pub material: Vec<u32>,
+    pub material: Vec<usize>,
     /// Position of each **optional** material component, in
     /// [`SubModelKind::optional_material_components`] order;
     /// [`ABSENT_COMPONENT`](crate::containers::field::ABSENT_COMPONENT) where
     /// the caller supplied none.
-    pub optional_material: Vec<u32>,
+    pub optional_material: Vec<usize>,
 }
 
 /// What a **matrix** kernel reads, resolved once per zone — the counterpart of
@@ -1415,21 +1415,21 @@ pub struct ZoneLayout {
 /// };
 /// let row = [0.3, 210_000.0];
 /// // `E` is declared first, but stored second in that particular field.
-/// assert_eq!(row[lay.material[0] as usize], 210_000.0);
+/// assert_eq!(row[lay.material[0]], 210_000.0);
 /// ```
 pub struct ElementLayout {
     /// Position of each **required** material component, in
     /// [`SubModelKind::material_components`] order — for a mass, in
     /// [`SubModelKind::mass_components`] order.
-    pub material: Vec<u32>,
+    pub material: Vec<usize>,
     /// Position of each **optional** material component, in
     /// [`SubModelKind::optional_material_components`] order;
     /// [`ABSENT_COMPONENT`](crate::containers::field::ABSENT_COMPONENT) where
     /// the caller supplied none. Empty for a mass, which requires all it reads.
-    pub optional_material: Vec<u32>,
+    pub optional_material: Vec<usize>,
     /// Position of each [`SubModelKind::element_state_reads`] component in the state
     /// row — empty for the kinds that read no state (stiffness, mass).
-    pub state: Vec<u32>,
+    pub state: Vec<usize>,
 }
 
 /// The error of a cell kernel a physics does not write. The assembler asks a

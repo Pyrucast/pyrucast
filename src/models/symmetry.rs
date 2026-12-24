@@ -896,13 +896,13 @@ pub fn elastic_constitutive(
 /// ```
 pub fn elastic_constitutive_into(
     material: &[f64],
-    idx: &[u32],
+    idx: &[usize],
     symmetry: MaterialSymmetry,
     kinematics: Kinematics,
     space_dim: usize,
     out: &mut [[f64; 6]; 6],
 ) -> Result<usize> {
-    let v = |k: usize| material[idx[k] as usize];
+    let v = |k: usize| material[idx[k]];
     if symmetry == MaterialSymmetry::Isotropic {
         return Ok(elastic::constitutive_into(
             v(0),

@@ -206,7 +206,7 @@ impl SubModelKind for BoundaryTransfer {
             cell,
             |g, v| {
                 let row = material.row(geom.cell, g);
-                row[lay.material[v] as usize] * row[lay.material[n + v] as usize]
+                row[lay.material[v]] * row[lay.material[n + v]]
             },
             fe,
         );
@@ -229,9 +229,9 @@ impl SubModelKind for BoundaryTransfer {
         &self,
         cells: &[KernelCell],
         primal: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         material: &SubElementField,
-        mat: &[u32],
+        mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let cell = &cells[0];
@@ -240,7 +240,7 @@ impl SubModelKind for BoundaryTransfer {
             cell,
             |g, v| {
                 let (a, h) = (primal.row(geom.cell, g), material.row(geom.cell, g));
-                h[mat[v] as usize] * a[lay[v] as usize]
+                h[mat[v]] * a[lay[v]]
             },
             fe,
         );

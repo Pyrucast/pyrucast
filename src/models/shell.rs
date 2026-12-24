@@ -431,9 +431,9 @@ impl SubModelKind for Shell {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let full = &cells[0];
@@ -450,7 +450,7 @@ impl SubModelKind for Shell {
             let w = b_into(full, &frame, &setup, g, &mut b)?;
             let row = stress.row(cell, g);
             for (k, brow) in b[..SHEAR_ROW].iter().enumerate() {
-                let s = row[lay[k] as usize] * w;
+                let s = row[lay[k]] * w;
                 for i in 0..side {
                     local[i] += brow[i] * s;
                 }
@@ -461,7 +461,7 @@ impl SubModelKind for Shell {
             for g in 0..reduced.geom.n_gauss {
                 let w = shear_b_into(reduced, &frame, g, &mut b)?;
                 for (k, brow) in b[SHEAR_ROW..].iter().enumerate() {
-                    let s = row[lay[SHEAR_ROW + k] as usize] * w;
+                    let s = row[lay[SHEAR_ROW + k]] * w;
                     for i in 0..side {
                         local[i] += brow[i] * s;
                     }
@@ -588,7 +588,7 @@ impl SubModelKind for Shell {
         let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let side = TRANSLATIONS * n_nodes;
-        let (rho, h) = (lay.material[0] as usize, lay.material[1] as usize);
+        let (rho, h) = (lay.material[0], lay.material[1]);
         // `∫ ρh Nᵢ Nⱼ`, the same scalar block on each translation's diagonal.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
@@ -660,7 +660,7 @@ impl BehaviorSubModel for Shell {
         )?;
         let dm = section.membrane();
         let db = section.bending();
-        let d = |k: usize| end[lay.deformation[k] as usize];
+        let d = |k: usize| end[lay.deformation[k]];
 
         let eps = [d(0), d(1), d(2)];
         let kappa = [d(3), d(4), d(5)];
@@ -676,7 +676,7 @@ impl BehaviorSubModel for Shell {
             // of the two applies is a fact of the zone, settled in the layout.
             let k_s = match lay.optional_material[1] {
                 ABSENT_COMPONENT => 5.0 / 6.0,
-                i => material[i as usize],
+                i => material[i],
             };
             let gamma = [d(SHEAR_ROW), d(SHEAR_ROW + 1)];
             match section.shear(k_s) {
@@ -874,10 +874,10 @@ impl Section {
         symmetry: MaterialSymmetry,
         formulation: ShellFormulation,
         row: &[f64],
-        slots: &[u32],
+        slots: &[usize],
         geom: &CellGeom,
     ) -> Result<Self> {
-        let v = |k: usize| row[slots[k] as usize];
+        let v = |k: usize| row[slots[k]];
         if symmetry == MaterialSymmetry::Isotropic {
             return Ok(Self::Isotropic {
                 e: v(0),

@@ -245,7 +245,7 @@ pub trait SubModelKind: Sync {
     // chaque composante lue se trouve dans l'état et dans le matériau :
     fn internal_force_reads(&self) -> Vec<String> { Vec::new() }
     fn internal_force_element(&self, cells: &[KernelCell], stress: &SubElementField,
-        lay: &[u32], material: &SubElementField, mat: &[u32],
+        lay: &[usize], material: &SubElementField, mat: &[usize],
         fe: &mut [f64]) -> Result<()> { /* erreur */ }
     // Ce à quoi le terme applique son Bᵀ quand il n'a pas de loi (défaut : le
     // primal interpolé aux points de Gauss) :

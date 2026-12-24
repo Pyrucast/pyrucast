@@ -166,7 +166,7 @@ pub fn shear_law(e: f64, nu: f64, h: f64, k_s: f64) -> f64 {
 pub fn shear_factor(row: &[f64], lay: &ElementLayout) -> f64 {
     match lay.optional_material[K_S_SLOT] {
         ABSENT_COMPONENT => 5.0 / 6.0,
-        i => row[i as usize],
+        i => row[i],
     }
 }
 

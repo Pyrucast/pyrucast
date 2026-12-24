@@ -248,9 +248,9 @@ impl SubModelKind for Truss {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let geom = &cells[0].geom;
@@ -258,7 +258,7 @@ impl SubModelKind for Truss {
         let row = stress.row(geom.cell, 0);
         if self.finite() {
             for a in 0..d {
-                let p = row[lay[a] as usize];
+                let p = row[lay[a]];
                 fe[a] = -p; // node A
                 fe[d + a] = p; // node B
             }
@@ -266,7 +266,7 @@ impl SubModelKind for Truss {
         }
         let mut c = [0.0_f64; 3];
         cell_cosine(geom, d, &mut c)?;
-        let n = row[lay[0] as usize];
+        let n = row[lay[0]];
         for a in 0..d {
             fe[a] = -n * c[a]; // node A
             fe[d + a] = n * c[a]; // node B
@@ -397,14 +397,11 @@ impl BehaviorSubModel for Truss {
             let (i, j) = if i <= j { (i, j) } else { (j, i) };
             (0..i).map(|r| d - r).sum::<usize>() + (j - i)
         };
-        let (e, a) = (
-            material[lay.material[0] as usize],
-            material[lay.material[1] as usize],
-        );
+        let (e, a) = (material[lay.material[0]], material[lay.material[1]]);
         let mut eps_axial = 0.0;
         for i in 0..d {
             for j in 0..d {
-                let eps_ij = end[lay.deformation[comp_index(i, j)] as usize];
+                let eps_ij = end[lay.deformation[comp_index(i, j)]];
                 eps_axial += c[i] * eps_ij * c[j];
             }
         }
@@ -491,7 +488,7 @@ pub fn element_stiffness(
     let len = cell_cosine(geom, sd, &mut c)?;
     // `E` then `A`, in the order `MATERIAL_COMPONENTS` declares.
     let row = material.row(geom.cell, 0);
-    let k_ax = row[lay.material[0] as usize] * row[lay.material[1] as usize] / len;
+    let k_ax = row[lay.material[0]] * row[lay.material[1]] / len;
     for ii in 0..2 {
         for jj in 0..2 {
             let sign = if ii == jj { 1.0 } else { -1.0 };
@@ -562,7 +559,7 @@ pub fn element_mass(
     let mut c = [0.0_f64; 3];
     let len = cell_cosine(geom, sd, &mut c)?;
     let row = material.row(geom.cell, 0);
-    let (rho, a) = (row[lay.material[0] as usize], row[lay.material[1] as usize]);
+    let (rho, a) = (row[lay.material[0]], row[lay.material[1]]);
     let m = rho * a * len / 6.0;
     for ii in 0..2 {
         for jj in 0..2 {
@@ -631,7 +628,7 @@ pub fn element_geometric(
     let side = 2 * sd;
     let mut c = [0.0_f64; 3];
     let len = cell_cosine(geom, sd, &mut c)?;
-    let k = state.row(geom.cell, 0)[lay.state[0] as usize] / len;
+    let k = state.row(geom.cell, 0)[lay.state[0]] / len;
     for ii in 0..2 {
         for jj in 0..2 {
             let sign = if ii == jj { 1.0 } else { -1.0 };

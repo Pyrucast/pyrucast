@@ -324,7 +324,7 @@ pub(crate) fn target_pairs(
 pub fn exchange_matrix(
     cell: &KernelCell,
     material: &SubElementField,
-    coefficients: &[u32],
+    coefficients: &[usize],
     sign: f64,
     ke: &mut [f64],
 ) {
@@ -333,7 +333,7 @@ pub fn exchange_matrix(
     // zone. Taken as a slice rather than read off the whole material layout: a
     // boundary transfer also declares its ambient there, and the exchange is
     // not the only term that reads material.
-    let h = |g: usize, comp: u32| sign * material.row(geom.cell, g)[comp as usize];
+    let h = |g: usize, comp: usize| sign * material.row(geom.cell, g)[comp];
     // A single pair, the common case, is laid out as `value_matrix` writes.
     if let &[comp] = coefficients {
         value_matrix(cell, |g| h(g, comp), ke);

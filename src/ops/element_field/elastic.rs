@@ -238,7 +238,7 @@ fn apply(
                     Direction::Strain => {
                         let mut x = [0.0_f64; 6];
                         for (r, &i) in in_idx.iter().enumerate() {
-                            x[r] = row[i as usize];
+                            x[r] = row[i];
                         }
                         solve_voigt(&mut d, &mut x, v)?;
                         // Engineering shears back to tensor convention.

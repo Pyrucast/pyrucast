@@ -39,7 +39,7 @@ const VOIGT_AXES: [&str; 3] = ["x", "y", "z"];
 pub(crate) fn continuum_internal_force_element(
     cells: &[KernelCell],
     stress: &SubElementField,
-    lay: &[u32],
+    lay: &[usize],
     fe: &mut [f64],
 ) -> Result<()> {
     tensor_internal_force(cells, stress, lay, fe, voigt_stress_matrix)
@@ -53,7 +53,7 @@ pub(crate) fn continuum_internal_force_element(
 pub(crate) fn continuum_internal_force_element_full(
     cells: &[KernelCell],
     stress: &SubElementField,
-    lay: &[u32],
+    lay: &[usize],
     fe: &mut [f64],
 ) -> Result<()> {
     tensor_internal_force(cells, stress, lay, fe, full_stress_matrix)
@@ -65,9 +65,9 @@ pub(crate) fn continuum_internal_force_element_full(
 fn tensor_internal_force(
     cells: &[KernelCell],
     stress: &SubElementField,
-    lay: &[u32],
+    lay: &[usize],
     fe: &mut [f64],
-    read: impl Fn(&[f64], &[u32], usize, &mut [f64; 9]),
+    read: impl Fn(&[f64], &[usize], usize, &mut [f64; 9]),
 ) -> Result<()> {
     let cell = &cells[0];
     let geom = &cell.geom;
@@ -85,7 +85,7 @@ fn tensor_internal_force(
             Some((
                 cell.field.n(g),
                 // The hoop closes the continuum's read list.
-                row[lay[lay.len() - 1] as usize] / geom.radius(g),
+                row[lay[lay.len() - 1]] / geom.radius(g),
             ))
         } else {
             None
@@ -129,11 +129,11 @@ pub(crate) fn voigt_matrix_reads(prefix: &str, space_dim: usize) -> Vec<String> 
 /// per zone; the tensor lands in a caller-owned `d × d` buffer. Neither the
 /// names nor the buffer are built here: this runs once per Gauss point of every
 /// cell.
-pub(crate) fn voigt_stress_matrix(row: &[f64], idx: &[u32], d: usize, sig: &mut [f64; 9]) {
+pub(crate) fn voigt_stress_matrix(row: &[f64], idx: &[usize], d: usize, sig: &mut [f64; 9]) {
     let mut k = 0;
     for i in 0..d {
         for j in i..d {
-            let v = row[idx[k] as usize];
+            let v = row[idx[k]];
             k += 1;
             sig[i * d + j] = v;
             sig[j * d + i] = v; // symmetric
@@ -157,8 +157,8 @@ pub(crate) fn full_matrix_reads(prefix: &str, space_dim: usize) -> Vec<String> {
 
 /// The full tensor of one Gauss point, from its row — the non-symmetric
 /// counterpart of [`voigt_stress_matrix`]; `idx` follows [`full_matrix_reads`].
-pub(crate) fn full_stress_matrix(row: &[f64], idx: &[u32], d: usize, sig: &mut [f64; 9]) {
+pub(crate) fn full_stress_matrix(row: &[f64], idx: &[usize], d: usize, sig: &mut [f64; 9]) {
     for k in 0..d * d {
-        sig[k] = row[idx[k] as usize];
+        sig[k] = row[idx[k]];
     }
 }
