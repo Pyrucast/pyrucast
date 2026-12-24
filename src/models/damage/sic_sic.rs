@@ -41,7 +41,7 @@ use crate::models::continuum::material::MatRead;
 use crate::models::damage::law::DamageLaw;
 use crate::models::damage::law::{pos, DamageUpdate};
 use crate::models::symmetry;
-use crate::models::tensor::Kinematics;
+use crate::models::tensor::{symmetric_components, symmetric_matrix, Kinematics};
 use nalgebra::Matrix3;
 
 /// Positions in this law's material contract, [`MATERIAL_2D`] / [`MATERIAL_3D`]:
@@ -172,10 +172,7 @@ pub fn update(
     let r = symmetry::frame_rotation(|k| mat.get(k), FRAME_AT, space_dim)?;
 
     // The strain in the material axes: `ε_mat = Rᵀ ε R`.
-    let eps_global = Matrix3::new(
-        eps[0], eps[5], eps[4], eps[5], eps[1], eps[3], eps[4], eps[3], eps[2],
-    );
-    let eps_mat = r.transpose() * eps_global * r;
+    let eps_mat = r.transpose() * symmetric_matrix(eps) * r;
 
     // One damage per direction, driven by the **positive** normal strain there:
     // a matrix crack opens in extension and closes in compression.
@@ -217,15 +214,7 @@ pub fn update(
     }
 
     // …then back to the global axes.
-    let sigma_global = r * sigma_mat * r.transpose();
-    let sigma = [
-        sigma_global[(0, 0)],
-        sigma_global[(1, 1)],
-        sigma_global[(2, 2)],
-        sigma_global[(1, 2)],
-        sigma_global[(0, 2)],
-        sigma_global[(0, 1)],
-    ];
+    let sigma = symmetric_components(&(r * sigma_mat * r.transpose()));
 
     // The reported `damage`, first component of the state, is the worst of the three.
     Ok(DamageUpdate::new(

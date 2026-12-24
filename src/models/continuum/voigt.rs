@@ -51,9 +51,11 @@ pub(crate) fn strain_reads(prefix: &str, space_dim: usize) -> Vec<String> {
 /// the three normal components, are doubled.
 pub(crate) fn read_voigt_strain(deformation: &[f64], idx: &[usize]) -> [f64; 6] {
     let mut eps = [0.0_f64; 6];
-    for (r, &i) in idx.iter().enumerate() {
-        let v = deformation[i];
-        eps[r] = if r < NORMAL_COUNT { v } else { 2.0 * v };
+    for (e, &i) in eps.iter_mut().zip(idx) {
+        *e = deformation[i];
+    }
+    for shear in &mut eps[NORMAL_COUNT..] {
+        *shear *= 2.0;
     }
     eps
 }

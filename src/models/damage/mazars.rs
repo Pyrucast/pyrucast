@@ -17,8 +17,7 @@ use crate::models::continuum::elastic::{elastic_stress, lame};
 use crate::models::continuum::material::MatRead;
 use crate::models::damage::law::DamageLaw;
 use crate::models::damage::law::{pos, DamageUpdate};
-use crate::models::tensor::Kinematics;
-use nalgebra::Matrix3;
+use crate::models::tensor::{symmetric_matrix, Kinematics};
 
 /// Positions in this law's material contract, [`MATERIAL`].
 const E: usize = 0;
@@ -90,12 +89,7 @@ fn mazars_update(
     let sigma_eff = elastic_stress(eps, lambda, mu);
 
     // Principal strains (coaxial with the effective stress, isotropic elasticity).
-    let tensor = Matrix3::new(
-        eps[0], eps[5], eps[4], // [εxx, εxy, εxz]
-        eps[5], eps[1], eps[3], // [εxy, εyy, εyz]
-        eps[4], eps[3], eps[2], // [εxz, εyz, εzz]
-    );
-    let e_pr = tensor.symmetric_eigenvalues();
+    let e_pr = symmetric_matrix(eps).symmetric_eigenvalues();
 
     // Equivalent strain ε̃ = √(Σ ⟨ε_I⟩₊²).
     let eps_eq = (e_pr.iter().map(|&x| pos(x).powi(2)).sum::<f64>()).sqrt();

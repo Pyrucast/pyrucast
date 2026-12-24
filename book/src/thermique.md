@@ -121,8 +121,8 @@ Une conductivité orthotrope, d'axe principal `(0,6 ; 0,8)` :
 La conduction est un `ScalarDiffusion` (`src/models/scalar_diffusion.rs`) de la
 chaleur, `Quantity::Heat`, qui garde son sous-espace et sa
 `MaterialSymmetry`. Ses calculs par maille passent par les fonctions communes de
-`models::kernel` : `gradient_matrix` pour la conductivité, `value_matrix` pour
-la capacité et `gradient_vector` pour les forces internes. La conduction ne leur
+`models::kernel` : `gradient_matrix` pour la conductivité
+(`gradient_tensor_matrix` si elle est orientée), `value_matrix` pour la capacité et `gradient_vector` pour les forces internes. La conduction ne leur
 donne que son coefficient, lu au point de Gauss par les indices résolus une fois
 par zone (`ElementLayout`). Le tenseur orienté est construit par
 `src/models/symmetry.rs`, le même code que pour la diffusion et l'élasticité.

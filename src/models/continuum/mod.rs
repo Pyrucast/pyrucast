@@ -35,7 +35,7 @@ use crate::handle::Handle;
 use crate::models::damage::law::DamageLaw;
 use crate::models::elasticity::law::ElasticLaw;
 use crate::models::kernel::{
-    gradient_matrix, require_nodal_basis, value_matrix, GradientCoefficient, MAX_CELL_DOFS,
+    add_variable_block, gradient_tensor_matrix, require_nodal_basis, value_matrix, MAX_CELL_DOFS,
     MAX_CELL_NODES,
 };
 use crate::models::mfront::MFrontLaw;
@@ -990,18 +990,13 @@ impl SubModelKind for Continuum {
         let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let space_dim = geom.space_dim;
-        let dofs = space_dim * n_nodes;
         let rho = lay.material[0];
         // `∫ ρ Nᵢ Nⱼ`, the same scalar block on every component's diagonal.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
         value_matrix(cell, |g| material.row(geom.cell, g)[rho], block);
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                for a in 0..space_dim {
-                    ke[(i * space_dim + a) * dofs + j * space_dim + a] += block[i * n_nodes + j];
-                }
-            }
+        for a in 0..space_dim {
+            add_variable_block(block, n_nodes, space_dim, (a, a), ke);
         }
         Ok(())
     }
@@ -1083,7 +1078,6 @@ impl SubModelKind for Continuum {
         let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let d = geom.space_dim;
-        let dofs = d * n_nodes;
         // `lay.state` is the Voigt stress in `voigt_matrix_reads` order, closed
         // by the hoop `σ_θθ` on a body of revolution — resolved once for the zone.
         let lay = &lay.state;
@@ -1091,27 +1085,23 @@ impl SubModelKind for Continuum {
         // diagonal (δ_ab).
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
-        gradient_matrix(
+        gradient_tensor_matrix(
             cell,
             |g| {
                 let mut sig = [0.0_f64; 9]; // [c * d + e]
                 internal_force::voigt_stress_matrix(stress.row(geom.cell, g), lay, d, &mut sig);
-                Ok(GradientCoefficient::Tensor(Matrix3::from_fn(|c, e| {
-                    if c < d && e < d {
-                        sig[c * d + e]
-                    } else {
-                        0.0
+                let mut tensor = Matrix3::zeros();
+                for c in 0..d {
+                    for e in 0..d {
+                        tensor[(c, e)] = sig[c * d + e];
                     }
-                })))
+                }
+                Ok(tensor)
             },
             block,
         )?;
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                for a in 0..d {
-                    ke[(i * d + a) * dofs + (j * d + a)] += block[i * n_nodes + j];
-                }
-            }
+        for a in 0..d {
+            add_variable_block(block, n_nodes, d, (a, a), ke);
         }
         // On a body of revolution the hoop strain's own non-linear part,
         // ½(u_r/r)², contributes `∫ σ_θθ Nᵢ Nⱼ / r²` on the radial diagonal —
@@ -1128,11 +1118,7 @@ impl SubModelKind for Continuum {
                 },
                 block,
             );
-            for i in 0..n_nodes {
-                for j in 0..n_nodes {
-                    ke[(i * d) * dofs + (j * d)] += block[i * n_nodes + j];
-                }
-            }
+            add_variable_block(block, n_nodes, d, (0, 0), ke);
         }
         Ok(())
     }

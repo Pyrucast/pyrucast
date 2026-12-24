@@ -66,7 +66,7 @@ use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::{
-    gradient_matrix, gradient_vector, require_nodal_basis, value_matrix, GradientCoefficient,
+    gradient_matrix, gradient_tensor_matrix, gradient_vector, require_nodal_basis, value_matrix,
 };
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::{
@@ -309,20 +309,19 @@ impl SubModelKind for ScalarDiffusion {
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        let oriented = self.symmetry.has_frame();
-        gradient_matrix(
+        if !self.symmetry.has_frame() {
+            let k = lay.material[0];
+            return gradient_matrix(cell, |g| material.row(geom.cell, g)[k], ke);
+        }
+        gradient_tensor_matrix(
             cell,
             |g| {
                 let row = material.row(geom.cell, g);
-                Ok(if oriented {
-                    GradientCoefficient::Tensor(symmetry::transport_tensor_from(
-                        |k| row[lay.material[k]],
-                        self.symmetry,
-                        geom.space_dim,
-                    )?)
-                } else {
-                    GradientCoefficient::Scalar(row[lay.material[0]])
-                })
+                symmetry::transport_tensor_from(
+                    |k| row[lay.material[k]],
+                    self.symmetry,
+                    geom.space_dim,
+                )
             },
             ke,
         )

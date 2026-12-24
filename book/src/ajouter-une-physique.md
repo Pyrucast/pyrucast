@@ -522,11 +522,12 @@ coefficient :
 |---|---|---|
 | `value_matrix(geom, c, ke)` | `∫ Nᵢ c Nⱼ` | capacités et masses, échanges, rayonnement, fluide acoustique |
 | `value_vector(geom, s, fe)` | `∫ s_v Nᵢ` | forces internes des échanges, du rayonnement et du fluide acoustique ; charge répartie |
-| `gradient_matrix(geom, k, ke)` | `∫ ∇Nᵢᵀ K ∇Nⱼ` | conduction et Fick, fluide acoustique, raideur géométrique du continuum |
+| `gradient_matrix(geom, k, ke)` | `∫ k ∇Nᵢ · ∇Nⱼ` | conduction et Fick isotropes, fluide acoustique |
+| `gradient_tensor_matrix(geom, k, ke)` | `∫ ∇Nᵢᵀ K ∇Nⱼ` | conduction et Fick orientés, raideur géométrique du continuum |
 | `gradient_vector(geom, q, fe)` | `∫ q · ∇Nᵢ` | forces internes de la conduction et de Fick, opérateur `divergence` |
 
 Le coefficient est une fonction du point de Gauss `g` : un appelant qui lit un
-champ passe `|g| champ.row(geom.cell, g)[lay[k] as usize]`.
+champ passe `|g| champ.row(geom.cell, g)[lay[k]]`.
 
 ### La nature : `physics()`
 

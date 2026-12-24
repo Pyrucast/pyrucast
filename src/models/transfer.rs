@@ -43,7 +43,7 @@
 use crate::containers::element_field::SubElementField;
 use crate::containers::model::{Model, SubModel};
 use crate::error::{PyrucastError, Result};
-use crate::models::kernel::{value_matrix, MAX_CELL_NODES};
+use crate::models::kernel::{add_variable_block, value_matrix, MAX_CELL_NODES};
 use crate::models::{KernelCell, Physics};
 
 /// The material component carrying the exchange coefficient of one transferred
@@ -347,10 +347,6 @@ pub fn exchange_matrix(
     for (v, &comp) in coefficients.iter().enumerate() {
         block.fill(0.0);
         value_matrix(cell, |g| h(g, comp), block);
-        for i in 0..n {
-            for j in 0..n {
-                ke[(i * m + v) * n * m + j * m + v] += block[i * n + j];
-            }
-        }
+        add_variable_block(block, n, m, (v, v), ke);
     }
 }

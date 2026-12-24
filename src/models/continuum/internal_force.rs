@@ -80,16 +80,6 @@ fn tensor_internal_force(
         let row = stress.row(geom.cell, g);
         let mut sig = [0.0_f64; 9]; // [a * d + b]
         read(row, lay, d, &mut sig);
-        // `zz` is the hoop component and only exists on a body of revolution.
-        let hoop = if geom.axisymmetric {
-            Some((
-                cell.field.n(g),
-                // The hoop closes the continuum's read list.
-                row[lay[lay.len() - 1]] / geom.radius(g),
-            ))
-        } else {
-            None
-        };
         for i in 0..n_nodes {
             for a in 0..d {
                 let mut s = 0.0;
@@ -98,8 +88,17 @@ fn tensor_internal_force(
                 }
                 fe[i * d + a] += s * w;
             }
-            if let Some((n, s_hoop)) = hoop {
-                fe[i * d] += n[i] * s_hoop * w;
+        }
+    }
+    // `zz` is the hoop component and only exists on a body of revolution, where
+    // it closes the continuum's read list.
+    if geom.axisymmetric {
+        let hoop = lay[lay.len() - 1];
+        for g in 0..geom.n_gauss {
+            let n = cell.field.n(g);
+            let s = stress.row(geom.cell, g)[hoop] / geom.radius(g) * geom.det_j_w(g);
+            for i in 0..n_nodes {
+                fe[i * d] += n[i] * s;
             }
         }
     }

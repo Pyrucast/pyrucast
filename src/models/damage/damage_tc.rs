@@ -45,7 +45,7 @@ use crate::models::continuum::elastic::{elastic_stress, lame};
 use crate::models::continuum::material::MatRead;
 use crate::models::damage::law::DamageLaw;
 use crate::models::damage::law::{pos, DamageUpdate};
-use crate::models::tensor::Kinematics;
+use crate::models::tensor::{symmetric_components, symmetric_matrix, Kinematics};
 use nalgebra::Matrix3;
 
 /// Positions in this law's material contract, [`MATERIAL`].
@@ -81,7 +81,7 @@ const A_C: usize = 5;
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // Two strengths and two brittlenesses: tension and compression are
-/// // suivies séparément.
+/// // followed separately.
 /// assert!(damage::damage_tc::MATERIAL.contains(&"f_t"));
 /// assert!(damage::damage_tc::MATERIAL.contains(&"f_c"));
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -136,18 +136,7 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
     // Principal effective stresses, and the tension/compression split. Isotropic
     // elasticity keeps stress and strain coaxial, so the split can be done in
     // the principal frame and rotated back.
-    let tensor = Matrix3::new(
-        sigma_eff[0],
-        sigma_eff[5],
-        sigma_eff[4],
-        sigma_eff[5],
-        sigma_eff[1],
-        sigma_eff[3],
-        sigma_eff[4],
-        sigma_eff[3],
-        sigma_eff[2],
-    );
-    let eig = tensor.symmetric_eigen();
+    let eig = symmetric_matrix(&sigma_eff).symmetric_eigen();
     let principal = eig.eigenvalues;
     let vectors = eig.eigenvectors;
 
@@ -162,10 +151,7 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
 
     // ── The two equivalent stresses ────────────────────────────────────────
     // Tensile: the elastic energy stored by the positive part.
-    let eps_tensor = Matrix3::new(
-        eps[0], eps[5], eps[4], eps[5], eps[1], eps[3], eps[4], eps[3], eps[2],
-    );
-    let tau_plus = pos((plus.component_mul(&eps_tensor)).sum()).sqrt();
+    let tau_plus = pos(plus.dot(&symmetric_matrix(eps))).sqrt();
 
     // Compressive: the octahedral measure, which is what makes the compressive
     // branch respond to confinement rather than to extension alone.
@@ -205,18 +191,10 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
 
     // ── The degraded stress: each part by its own damage ───────────────────
     let degraded = plus * (1.0 - d_plus) + minus * (1.0 - d_minus);
-    let sigma = [
-        degraded[(0, 0)],
-        degraded[(1, 1)],
-        degraded[(2, 2)],
-        degraded[(1, 2)],
-        degraded[(0, 2)],
-        degraded[(0, 1)],
-    ];
 
     // The reported `damage`, first component of the state, is the worse of the two.
     DamageUpdate::new(
-        sigma,
+        symmetric_components(&degraded),
         d_plus.max(d_minus),
         &[r_plus, r_minus, d_plus, d_minus],
     )
