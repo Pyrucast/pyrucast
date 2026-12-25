@@ -219,29 +219,10 @@ def heat_step(data, problem, state, t_end, solution, options):
         accelerator = Accelerator(None, False, None)
     size_start = start.norm(0, ["T"])
     temperature = start
+    evaluated = start["T"]
     pause = 0
     for i in range(1, options.max_iterations + 1):
         pause -= 1
-        evaluated = (
-            node_field.restrict_like(start["T"] * (1.0 - theta), temperature["T"])
-            + temperature["T"] * theta
-            if theta != 1.0
-            else temperature["T"]
-        )
-        if i > 1 and problem.laws is not None:
-            materials = _materials(
-                data, problem, state, evaluated, t_end, options, gradient
-            )
-            if capacity_varies:
-                capacity = _capacity(problem, materials, dt)
-                operator, _ = _operator(
-                    problem,
-                    materials,
-                    evaluated,
-                    theta,
-                    capacity,
-                    state.heat_behaviour,
-                )
         behaviour = _laws(problem, evaluated, materials, dt, state.heat_behaviour)
         moved = temperature["T"] - node_field.restrict_like(
             start["T"], temperature["T"]
@@ -296,6 +277,27 @@ def heat_step(data, problem, state, t_end, solution, options):
                 _constraint_forces(problem, temperature, system, behaviour, materials),
                 i,
             )
+        # What the next iteration reads, at the new T_θ.
+        evaluated = temperature["T"]
+        if theta != 1.0:
+            evaluated = (
+                node_field.restrict_like(start["T"] * (1.0 - theta), evaluated)
+                + evaluated * theta
+            )
+        if problem.laws is not None:
+            materials = _materials(
+                data, problem, state, evaluated, t_end, options, gradient
+            )
+            if capacity_varies:
+                capacity = _capacity(problem, materials, dt)
+                operator, _ = _operator(
+                    problem,
+                    materials,
+                    evaluated,
+                    theta,
+                    capacity,
+                    state.heat_behaviour,
+                )
     return HeatOutcome(
         False,
         temperature,
