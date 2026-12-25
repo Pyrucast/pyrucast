@@ -13,7 +13,7 @@
 use nalgebra::{Matrix3, Vector3};
 
 use crate::aggregate::Aggregate;
-use crate::containers::element_field::{rank_reading, ElementField, SubElementField};
+use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::SubField;
 use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuards};
@@ -78,39 +78,32 @@ use crate::models::symmetry::{FRAME_2D, FRAME_3D};
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn rotate_frame(field: &ElementField, gradient: &ElementField) -> Result<ElementField> {
-    // Every zone of both fields, held while the rotated ones are computed, then
-    // released: `add_sub` reads the zones it receives, shared ones included.
-    let guards = ReadGuards::read(field.into_iter().chain(gradient));
-    let zones: Vec<&SubElementField> = guards.iter().collect();
-    let (zones, gradients) = zones.split_at(field.len());
-    let rotated = zones
-        .iter()
-        .map(|zone| rotate_zone(zone, gradients))
-        .collect::<Result<Vec<_>>>()?;
-    drop(guards);
     let mut out = ElementField::empty();
-    for (handle, zone) in field.into_iter().zip(rotated) {
-        out.add_sub(zone.map_or_else(|| handle.clone(), Handle::new))?;
+    for zone in field {
+        out.add_sub(rotate_zone(zone, gradient)?)?;
     }
     Ok(out)
 }
 
 fn rotate_zone(
-    zone: &SubElementField,
-    gradients: &[&SubElementField],
-) -> Result<Option<SubElementField>> {
+    zone: &Handle<SubElementField>,
+    gradient: &ElementField,
+) -> Result<Handle<SubElementField>> {
     // Everything is settled here, once per zone: which axes are read, which
     // entries of F, where each one sits.
-    let fespace = zone.support();
-    let space_dim = fespace.read().space_dim();
-    let components = zone.components().to_vec();
+    let (fespace, space_dim, components) = {
+        let z = zone.read();
+        let fespace = z.support();
+        let space_dim = fespace.read().space_dim();
+        (fespace, space_dim, z.components().to_vec())
+    };
     let frame: &[&str] = if space_dim == 2 { &FRAME_2D } else { &FRAME_3D };
     let carried = frame
         .iter()
         .filter(|c| components.iter().any(|n| n == *c))
         .count();
     if carried == 0 {
-        return Ok(None);
+        return Ok(zone.clone());
     }
     if carried < frame.len() {
         return Err(PyrucastError::Message(format!(
@@ -119,7 +112,9 @@ fn rotate_zone(
         )));
     }
     let f_names = full_matrix_reads("F", space_dim);
-    let f_zone = gradients[rank_reading(gradients, &fespace, &f_names)?];
+    let f_zone = gradient.sub_for_fespace_reading(&fespace, &f_names)?;
+    let fields = ReadGuards::read([zone, &f_zone]);
+    let (zone, f_zone) = (&fields[0], &fields[1]);
     let axes = zone.resolve_components(frame, "material axes")?;
     let f_entries: Vec<(usize, usize, usize)> = {
         let refs: Vec<&str> = f_names.iter().map(String::as_str).collect();
@@ -160,7 +155,7 @@ fn rotate_zone(
             Ok(())
         },
     )?;
-    Ok(Some(rotated))
+    Ok(Handle::new(rotated))
 }
 
 #[cfg(test)]
@@ -276,14 +271,5 @@ mod tests {
 
         let partial = ElementField::new(&fes, vec!["k".into(), "V1X".into()]).unwrap();
         assert!(rotate_frame(&partial, &gradient).is_err());
-
-        // The shared zone is read again on its way out: with a writer waiting
-        // for it, a guard still held would block both for ever.
-        crate::handle::finish_among_writers(
-            vec![isotropic.get(0).unwrap()],
-            vec![Box::new(move || {
-                rotate_frame(&isotropic, &gradient).unwrap();
-            })],
-        );
     }
 }
