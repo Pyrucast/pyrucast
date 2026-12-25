@@ -95,7 +95,7 @@ use crate::containers::field::{Overlaps, SubField, ABSENT_COMPONENT, ABSENT_ROW}
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::mesh::SubMesh;
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuards};
+use crate::handle::Handle;
 use crate::parallel::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -1034,9 +1034,29 @@ impl ElementField {
         subfespace: &Handle<SubFiniteElementSpace>,
         names: &[String],
     ) -> Result<Handle<SubElementField>> {
-        let guards = ReadGuards::read(self);
-        let zones: Vec<&SubElementField> = guards.iter().collect();
-        self.get(rank_reading(&zones, subfespace, names)?)
+        let zones = self.subs_for_fespace(subfespace);
+        if zones.len() <= 1 || names.is_empty() {
+            return self.sub_for_fespace(subfespace);
+        }
+        let n_zones = zones.len();
+        let mut carrying: Vec<Handle<SubElementField>> = zones
+            .into_iter()
+            .filter(|h| {
+                let z = h.read();
+                names.iter().all(|n| z.components().contains(n))
+            })
+            .collect();
+        match carrying.len() {
+            1 => Ok(carrying.pop().expect("length checked to be 1")),
+            0 => Err(PyrucastError::Message(format!(
+                "{n_zones} zones live on the FE space {subfespace} and none carries all of \
+                 {names:?}"
+            ))),
+            n => Err(PyrucastError::Message(format!(
+                "{n} zones on the FE space {subfespace} each carry all of {names:?}; the zone \
+                 is ambiguous — fuse them with element_field::consolidate"
+            ))),
+        }
     }
 
     /// Build an `ElementField` with an explicit `components` list per
@@ -1162,40 +1182,6 @@ impl ElementField {
             save,
             title,
         )
-    }
-}
-
-/// The rank, among `zones`, of the one an operator reads on `subfespace`: the
-/// rule of [`ElementField::sub_for_fespace_reading`], for an operator that
-/// already holds every zone.
-pub(crate) fn rank_reading(
-    zones: &[&SubElementField],
-    subfespace: &Handle<SubFiniteElementSpace>,
-    names: &[String],
-) -> Result<usize> {
-    let mut ranks: Vec<usize> = (0..zones.len())
-        .filter(|&z| zones[z].support().same_object(subfespace))
-        .collect();
-    let n_zones = ranks.len();
-    if n_zones == 0 {
-        return Err(PyrucastError::Message(format!(
-            "no SubElementField in this ElementField matches the FE space {subfespace}"
-        )));
-    }
-    if n_zones > 1 {
-        ranks.retain(|&z| names.iter().all(|n| zones[z].components().contains(n)));
-    }
-    match ranks[..] {
-        [z] => Ok(z),
-        [] => Err(PyrucastError::Message(format!(
-            "{n_zones} zones live on the FE space {subfespace} and none carries all of \
-             {names:?}"
-        ))),
-        _ => Err(PyrucastError::Message(format!(
-            "{} zones on the FE space {subfespace} each carry all of {names:?}; the zone \
-             is ambiguous — fuse them with element_field::consolidate",
-            ranks.len()
-        ))),
     }
 }
 
