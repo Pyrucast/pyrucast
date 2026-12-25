@@ -192,7 +192,8 @@ pub fn update(
         } else {
             0.0
         }
-        // A threshold that changes with the temperature does not heal.
+        // A threshold that changes with the temperature does not heal the
+        // material.
         .max(start[4 + i]);
     }
 
