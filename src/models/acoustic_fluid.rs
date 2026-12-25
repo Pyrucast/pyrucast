@@ -40,7 +40,7 @@ use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::{
-    gradient_matrix, require_nodal_basis, value_matrix, value_vector, GradientCoefficient,
+    add_variable_block, gradient_matrix, require_nodal_basis, value_matrix, value_vector,
     MAX_CELL_NODES,
 };
 use crate::models::owned_components;
@@ -159,9 +159,9 @@ impl SubModelKind for AcousticFluid {
         &self,
         cells: &[KernelCell],
         primal: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         material: &SubElementField,
-        mat: &[u32],
+        mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let cell = &cells[0];
@@ -170,8 +170,8 @@ impl SubModelKind for AcousticFluid {
             cell,
             |g, _| {
                 let row = material.row(geom.cell, g);
-                let (rho, c) = (row[mat[RHO] as usize], row[mat[SOUND_SPEED] as usize]);
-                primal.row(geom.cell, g)[lay[0] as usize] / (rho * c * c)
+                let (rho, c) = (row[mat[RHO]], row[mat[SOUND_SPEED]]);
+                primal.row(geom.cell, g)[lay[0]] / (rho * c * c)
             },
             fe,
         );
@@ -197,6 +197,10 @@ impl SubModelKind for AcousticFluid {
 
     fn material_components(&self) -> Vec<String> {
         owned_components(&MATERIAL_COMPONENTS)
+    }
+
+    fn mass_components(&self) -> Vec<String> {
+        self.material_components()
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {
@@ -225,10 +229,7 @@ impl SubModelKind for AcousticFluid {
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        let (rho, c) = (
-            lay.material[RHO] as usize,
-            lay.material[SOUND_SPEED] as usize,
-        );
+        let (rho, c) = (lay.material[RHO], lay.material[SOUND_SPEED]);
         value_matrix(
             cell,
             |g| {
@@ -253,11 +254,7 @@ impl SubModelKind for AcousticFluid {
         let cell = &cells[0];
         let geom = &cell.geom;
         let n = geom.n_nodes;
-        let side = 2 * n;
-        let (rho, c) = (
-            lay.material[RHO] as usize,
-            lay.material[SOUND_SPEED] as usize,
-        );
+        let (rho, c) = (lay.material[RHO], lay.material[SOUND_SPEED]);
         // The three sub-blocks are scalar cell matrices, integrated apart and
         // then placed in `ke`, where `p` and `φ` interleave node by node.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
@@ -271,28 +268,12 @@ impl SubModelKind for AcousticFluid {
             },
             block,
         );
-        for i in 0..n {
-            for j in 0..n {
-                ke[2 * i * side + 2 * j + 1] += block[i * n + j];
-                ke[(2 * i + 1) * side + 2 * j] += block[i * n + j];
-            }
-        }
+        add_variable_block(block, n, 2, (0, 1), ke);
+        add_variable_block(block, n, 2, (1, 0), ke);
         // `−ρ ∫ ∇Nᵢ · ∇Nⱼ`: `φ` row and `φ` column.
         block.fill(0.0);
-        gradient_matrix(
-            cell,
-            |g| {
-                Ok(GradientCoefficient::Scalar(
-                    -material.row(geom.cell, g)[rho],
-                ))
-            },
-            block,
-        )?;
-        for i in 0..n {
-            for j in 0..n {
-                ke[(2 * i + 1) * side + 2 * j + 1] += block[i * n + j];
-            }
-        }
+        gradient_matrix(cell, |g| -material.row(geom.cell, g)[rho], block)?;
+        add_variable_block(block, n, 2, (1, 1), ke);
         Ok(())
     }
 }

@@ -41,7 +41,7 @@ use crate::models::continuum::material::MatRead;
 use crate::models::damage::law::DamageLaw;
 use crate::models::damage::law::{pos, DamageUpdate};
 use crate::models::symmetry;
-use crate::models::tensor::Kinematics;
+use crate::models::tensor::{symmetric_components, symmetric_matrix, Kinematics};
 use nalgebra::Matrix3;
 
 /// Positions in this law's material contract, [`MATERIAL_2D`] / [`MATERIAL_3D`]:
@@ -74,7 +74,7 @@ const FRAME_AT: usize = 11;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let materiau = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_0_1".into(), "eps_c_1".into(), "d_max_1".into(), "eps_0_2".into(), "eps_c_2".into(), "d_max_2".into(), "eps_0_3".into(), "eps_c_3".into(), "d_max_3".into(), "V1X".into(), "V1Y".into()], &[200000.0, 0.2, 0.0001, 0.01, 0.9, 0.0001, 0.01, 0.9, 0.0001, 0.01, 0.9, 1.0, 0.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // Three weaving directions, each with its threshold, its saturation and its
@@ -108,7 +108,7 @@ pub const MATERIAL_2D: &[&str] = &[
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let materiau = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_0_1".into(), "eps_c_1".into(), "d_max_1".into(), "eps_0_2".into(), "eps_c_2".into(), "d_max_2".into(), "eps_0_3".into(), "eps_c_3".into(), "d_max_3".into(), "V1X".into(), "V1Y".into()], &[200000.0, 0.2, 0.0001, 0.01, 0.9, 0.0001, 0.01, 0.9, 0.0001, 0.01, 0.9, 1.0, 0.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // In 3-D, the frame asks for two axes; the third is V1 × V2.
@@ -123,8 +123,9 @@ pub const MATERIAL_3D: &[&str] = &[
 
 /// One SiC/SiC step.
 ///
-/// `start` carries the three history variables `κ_i = max_t ⟨ε_i⟩₊`, one per
-/// material direction.
+/// `start` is the state of the previous step, `[damage, κ₁, κ₂, κ₃, d₁, d₂, d₃]`:
+/// `κ_i = max_t ⟨ε_i⟩₊` and `d_i`, one of each per material direction, never
+/// decrease.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -145,12 +146,12 @@ pub const MATERIAL_3D: &[&str] = &[
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let material = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_0_1".into(), "eps_c_1".into(), "d_max_1".into(), "eps_0_2".into(), "eps_c_2".into(), "d_max_2".into(), "eps_0_3".into(), "eps_c_3".into(), "d_max_3".into(), "V1X".into(), "V1Y".into()], &[200000.0, 0.2, 0.0001, 0.01, 0.9, 0.0001, 0.01, 0.9, 0.0001, 0.01, 0.9, 1.0, 0.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..material.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
-/// // One damage **per weaving direction**: the state carries six of them,
-/// // trois seuils et trois endommagements.
-/// let u = damage::sic_sic::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 6], &mat, 2)?;
+/// // One damage **per weaving direction**: after `damage`, the state carries
+/// // three thresholds and three damages.
+/// let u = damage::sic_sic::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 7], &mat, 2)?;
 /// assert_eq!(u.internal().len(), 6);
 /// // A tension along the first axis damages that one only.
 /// assert!(u.internal()[3] > 0.0);
@@ -171,10 +172,7 @@ pub fn update(
     let r = symmetry::frame_rotation(|k| mat.get(k), FRAME_AT, space_dim)?;
 
     // The strain in the material axes: `ε_mat = Rᵀ ε R`.
-    let eps_global = Matrix3::new(
-        eps[0], eps[5], eps[4], eps[5], eps[1], eps[3], eps[4], eps[3], eps[2],
-    );
-    let eps_mat = r.transpose() * eps_global * r;
+    let eps_mat = r.transpose() * symmetric_matrix(eps) * r;
 
     // One damage per direction, driven by the **positive** normal strain there:
     // a matrix crack opens in extension and closes in compression.
@@ -182,7 +180,7 @@ pub fn update(
     let mut kappas = [0.0_f64; 3];
     for i in 0..3 {
         let driver = pos(eps_mat[(i, i)]);
-        let kappa = start.get(i).copied().unwrap_or(0.0).max(driver);
+        let kappa = start[1 + i].max(driver);
         kappas[i] = kappa;
         // The i-th `(eps_0, eps_c, d_max)` triplet, right after `E`, `nu`.
         let triplet = 2 + 3 * i;
@@ -193,7 +191,10 @@ pub fn update(
             (d_max * (1.0 - (-(kappa - eps_0) / eps_c).exp())).clamp(0.0, 1.0 - 1e-12)
         } else {
             0.0
-        };
+        }
+        // A threshold that changes with the temperature does not heal the
+        // material.
+        .max(start[4 + i]);
     }
 
     // Degrade the stiffness **in the material axes**, direction by direction.
@@ -214,17 +215,9 @@ pub fn update(
     }
 
     // …then back to the global axes.
-    let sigma_global = r * sigma_mat * r.transpose();
-    let sigma = [
-        sigma_global[(0, 0)],
-        sigma_global[(1, 1)],
-        sigma_global[(2, 2)],
-        sigma_global[(1, 2)],
-        sigma_global[(0, 2)],
-        sigma_global[(0, 1)],
-    ];
+    let sigma = symmetric_components(&(r * sigma_mat * r.transpose()));
 
-    // A scalar summary for visualisation; the state is the six below.
+    // The reported `damage`, first component of the state, is the worst of the three.
     Ok(DamageUpdate::new(
         sigma,
         damages.iter().cloned().fold(0.0_f64, f64::max),

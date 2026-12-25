@@ -121,14 +121,16 @@ L'inconnue porte la température et les multiplicateurs des températures
 imposées. Le schéma θ itéré (`nonlinear`) résout
 
 \\[
-\Bigl(\theta K(T_n) + \tfrac{C}{\Delta t}\Bigr)\\,\delta T
-= F - F_{int}(T_\theta) - \tfrac{C}{\Delta t}(T - T_n),
+\Bigl(\theta K(T_n) + \tfrac{C(T_n)}{\Delta t}\Bigr)\\,\delta T
+= F - F_{int}(T_\theta) - \tfrac{C(T_\theta)}{\Delta t}(T - T_n),
 \qquad T_\theta = T_n + \theta (T - T_n),
 \\]
 
 l'opérateur étant figé à `T_n` (la tangente : conduction, et `4σεT³` pour le
 rayonnement, voir [Rayonnement](rayonnement.md#dans-un-calcul)), le résidu
-exact, les matériaux réévalués à `T_θ`. Arrêt quand la correction est sous
+exact, les matériaux réévalués à `T_θ`. Quand une loi donne `cp` ou `rho`,
+l'opérateur est refait à chaque itération, à `T_θ` : figé, il ne convergerait
+pas là où la capacité varie beaucoup dans un pas. Arrêt quand la correction est sous
 `precision` relativement à la température ; accélération d'Anderson non
 pondérée aux itérations paires à partir de la quatrième. Sans `cp`, le problème
 est stationnaire (`θ = 1`). `linear` fait une seule résolution, linéarisée à
@@ -286,7 +288,8 @@ contact : mis à jour en X + u à chaque construction de l'opérateur
           jour au dernier itéré : l'équilibre doit tenir avec lui, sinon
           l'opérateur est reconstruit là et l'on continue
 thermique : conduction, échanges, rayonnement et flux sur « current »,
-            en x = X + uₙ (début de pas), axes matériau tournés par R ;
+            en x = X + u, le dernier u atteint par la mécanique (début du
+            pas, puis passe précédente avec coherence), axes matériau tournés par R ;
             capacité sur la référence (ρ₀ c dV₀) ; l'opérateur additionne
             les matrices des deux
 résultats : "behaviour" garde S (ou T) ; σ, à la demande, par stress_measure

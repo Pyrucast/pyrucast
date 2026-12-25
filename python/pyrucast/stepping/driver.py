@@ -22,15 +22,18 @@ def _one_step(data, problem, state, instant, options):
     hook = options.hook
     heat = mechanics = None
     temperature = state.temperature
+    solution = state.solution
     previous = None
     for k in range(options.coupling_passes):
         if problem.heat is not None:
-            # In large displacements, on the configuration the mechanics reached
-            # at the start of the step, X + uₙ, laid here; the reference stays
-            # active.
+            # In large displacements, on the configuration X + u the mechanics
+            # last reached — at the start of the step, then in the pass before —
+            # laid here; the reference stays active.
             if problem.configurations is not None:
-                problem.configurations.lay(state.solution[problem.displacement_names])
-            heat = _HEAT[options.heat_scheme](data, problem, state, instant, options)
+                problem.configurations.lay(solution[problem.displacement_names])
+            heat = _HEAT[options.heat_scheme](
+                data, problem, state, instant, solution, options
+            )
             temperature = heat.temperature
             hook("after_heat")(data, state, heat)
             # No mechanics at a temperature that is not the solution.
@@ -41,6 +44,10 @@ def _one_step(data, problem, state, instant, options):
                 data, problem, state, instant, temperature, options
             )
             hook("after_mechanics")(data, state, mechanics)
+            # No heat on a shape that is not the solution.
+            if not mechanics.converged:
+                break
+            solution = mechanics.solution
         # Without a thermal model there is no temperature to agree on.
         if options.coupling_passes == 1 or problem.heat is None:
             break

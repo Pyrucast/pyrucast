@@ -119,7 +119,7 @@ pub const MAX_INTERNAL_VARS: usize = 8;
 /// #     fes.get(0).unwrap(),
 /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
 /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
 /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -475,7 +475,7 @@ impl PlasticLaw {
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
     /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -524,7 +524,7 @@ impl PlasticLaw {
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
     /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -569,7 +569,7 @@ impl PlasticLaw {
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
     /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -608,7 +608,7 @@ impl PlasticLaw {
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
     /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -646,7 +646,7 @@ impl PlasticLaw {
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
     /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -686,7 +686,7 @@ impl PlasticLaw {
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
     /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -773,7 +773,7 @@ impl std::fmt::Display for PlasticLaw {
 /// // The elastic constants are **pre-computed** — every law needs them —
 /// // the rest is looked up by name, so that adding a law adds no plumbing
 /// // here.
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// let m = MatParams::new(materiau.point_values(0, 0)?, &idx_mat, &opt_mat);
 /// assert_eq!((m.lambda, m.mu), elastic::lame(210_000.0, 0.3));
@@ -827,8 +827,8 @@ impl<'a> MatParams<'a> {
     /// assert_eq!(m.get(2), 250.0); // σ_y, third of the contract
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn new(row: &'a [f64], idx: &'a [u32], opt_idx: &'a [u32]) -> Self {
-        let (lambda, mu) = lame(row[idx[0] as usize], row[idx[1] as usize]);
+    pub fn new(row: &'a [f64], idx: &'a [usize], opt_idx: &'a [usize]) -> Self {
+        let (lambda, mu) = lame(row[idx[0]], row[idx[1]]);
         Self {
             lambda,
             mu,
@@ -929,7 +929,7 @@ impl<'a> MatParams<'a> {
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
     /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -967,7 +967,7 @@ impl<'a> MatParams<'a> {
 /// #     fes.get(0).unwrap(),
 /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
 /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
 /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -1021,7 +1021,7 @@ impl PrevState<'_> {
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
     /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -1059,7 +1059,7 @@ impl PrevState<'_> {
 /// #     fes.get(0).unwrap(),
 /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
 /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatParams::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
 /// # let repos = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -1108,7 +1108,7 @@ impl PlasticStep {
     /// #     fes.get(0).unwrap(),
     /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
     /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..material.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatParams::new(material.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
     /// # let rest = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,
@@ -1197,7 +1197,7 @@ impl PlasticStep {
 /// #     fes.get(0).unwrap(),
 /// #     vec!["E".into(), "nu".into(), "sigma_y".into()],
 /// #     &[210_000.0, 0.3, 250.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..material.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatParams::new(material.point_values(0, 0).unwrap(), &idx_mat, &opt_mat);
 /// # let rest = PrevState { eps: [0.0; 6], sigma: [0.0; 6], eps_p: [0.0; 6], p: 0.0,

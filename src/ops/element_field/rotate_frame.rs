@@ -16,7 +16,7 @@ use crate::aggregate::Aggregate;
 use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::SubField;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::models::continuum::finite_strain;
 use crate::models::continuum::internal_force::full_matrix_reads;
 use crate::models::kernel;
@@ -111,12 +111,14 @@ fn rotate_zone(
              it carries {components:?}"
         )));
     }
-    let axes = zone.read().resolve_components(frame, "material axes")?;
     let f_names = full_matrix_reads("F", space_dim);
     let f_zone = gradient.sub_for_fespace_reading(&fespace, &f_names)?;
-    let f_entries: Vec<(usize, usize, u32)> = {
+    let fields = ReadGuards::read([zone, &f_zone]);
+    let (zone, f_zone) = (&fields[0], &fields[1]);
+    let axes = zone.resolve_components(frame, "material axes")?;
+    let f_entries: Vec<(usize, usize, usize)> = {
         let refs: Vec<&str> = f_names.iter().map(String::as_str).collect();
-        let idx = f_zone.read().resolve_components(&refs, "gradient")?;
+        let idx = f_zone.resolve_components(&refs, "gradient")?;
         (0..space_dim)
             .flat_map(|i| (0..space_dim).map(move |j| (i, j)))
             .zip(idx)
@@ -124,30 +126,30 @@ fn rotate_zone(
             .collect()
     };
     // One vector per `space_dim` columns: V1 alone in 2-D, V1 then V2 in 3-D.
-    let vectors: Vec<&[u32]> = axes.chunks(space_dim).collect();
+    let vectors: Vec<&[usize]> = axes.chunks(space_dim).collect();
 
     let rotated = kernel::element_pointwise(
         &fespace,
         zone,
-        &f_zone,
-        &f_zone,
+        f_zone,
+        f_zone,
         components,
         |_geom, _g, row, f_row, _, out| {
             out.copy_from_slice(row);
             // F is the identity outside the plane: the in-plane rotation.
             let mut f = Matrix3::<f64>::identity();
             for &(i, j, c) in &f_entries {
-                f[(i, j)] = f_row[c as usize];
+                f[(i, j)] = f_row[c];
             }
             let r = finite_strain::polar_rotation(&f);
             for columns in &vectors {
                 let mut v = Vector3::zeros();
                 for (a, &c) in columns.iter().enumerate() {
-                    v[a] = row[c as usize];
+                    v[a] = row[c];
                 }
                 let turned = r * v;
                 for (a, &c) in columns.iter().enumerate() {
-                    out[c as usize] = turned[a];
+                    out[c] = turned[a];
                 }
             }
             Ok(())

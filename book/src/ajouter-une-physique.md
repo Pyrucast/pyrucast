@@ -32,17 +32,20 @@ SubModel  (enum : les physiques, stockées et archivées)
 ├── Flux(Flux)
 ├── AcousticFluid(AcousticFluid)
 ├── FluidStructure(FluidStructure)
+├── BeamFlux(BeamFlux)                     charge répartie sur une poutre
 ├── as_kind(&self) -> &dyn SubModelKind    ← le seul match sur toutes les variantes
-└── les règles : has_behavior, requires_dt, matrix_layout, element_layout,
-    stiffness_blocks, internal_forces, external_forces, et les Dump et
-    Display du conteneur
+└── les règles : has_behavior, requires_dt, matrix_layout, stiffness_layout,
+    mass_layout, geometric_layout, stiffness_blocks, et les Dump et Display du
+    conteneur
 
 SubModelKind  (ce qui change d'une physique à l'autre)
 ├── label / primal_vars / dual_vars / physics / fespace   (requis)
 ├── relations      -> Option<&Relations>                  (défaut : None)
 ├── as_behavior    -> Option<&dyn BehaviorRules>          (défaut : None)
 ├── detail         -> String     ce que l'affichage écrit entre parenthèses
-├── material_components / optional_material_components / element_state_reads
+├── material_components / optional_material_components
+├── mass_components    ce que lit la masse    (défaut : rien)
+├── geometric_reads    ce que la raideur géométrique lit dans la contrainte
 ├── matrices       -> &'static [MatrixKind]   les matrices calculées maille par maille
 ├── layout(kind, galerkin)                    (défaut : galerkin)
 ├── element_stiffness / element_mass / element_geometric / element_tangent
@@ -203,9 +206,11 @@ pub trait SubModelKind: Sync {
     // acceptées sans être exigées (voir plus bas) :
     fn material_components(&self) -> Vec<String> { Vec::new() }
     fn optional_material_components(&self) -> &'static [&'static str] { &[] }
-    // Ce que le noyau de `kind` lit dans l'état (défaut : rien ; la raideur
-    // géométrique lit la contrainte courante) :
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> { Vec::new() }
+    // Les constantes que lit la masse, dans l'ordre où son noyau les lira ;
+    // à déclarer dès que `Mass` est dans `matrices()` :
+    fn mass_components(&self) -> Vec<String> { Vec::new() }
+    // Ce que la raideur géométrique lit dans la contrainte courante :
+    fn geometric_reads(&self) -> Vec<String> { Vec::new() }
 
     // Les matrices calculées maille par maille, et le layout de chacune :
     fn matrices(&self) -> &'static [MatrixKind] { &[] }
@@ -240,7 +245,7 @@ pub trait SubModelKind: Sync {
     // chaque composante lue se trouve dans l'état et dans le matériau :
     fn internal_force_reads(&self) -> Vec<String> { Vec::new() }
     fn internal_force_element(&self, cells: &[KernelCell], stress: &SubElementField,
-        lay: &[u32], material: &SubElementField, mat: &[u32],
+        lay: &[usize], material: &SubElementField, mat: &[usize],
         fe: &mut [f64]) -> Result<()> { /* erreur */ }
     // Ce à quoi le terme applique son Bᵀ quand il n'a pas de loi (défaut : le
     // primal interpolé aux points de Gauss) :
@@ -372,7 +377,7 @@ noyau indexe. Un noyau ne compare jamais un nom de composante.
 | | déclare | résout (1× par zone) | consomme |
 |---|---|---|---|
 | voie **point de Gauss** (`BehaviorSubModel`) | `deformation_reads` / `state_reads` / `material_components` | `zone_layout` → `ZoneLayout` | `integrate_point`, `tangent_point` |
-| voie **matrice** (`SubModelKind`) | `material_components` / `element_state_reads` | la règle `element_layout` de `SubModel` → `ElementLayout` | `element_stiffness`, `element_mass`, `element_geometric`, `element_tangent`, `coupling_element` |
+| voie **matrice** (`SubModelKind`) | `material_components`, `mass_components` pour la masse, `geometric_reads` pour la raideur géométrique | `stiffness_layout`, `mass_layout`, `geometric_layout` de `SubModel` → `ElementLayout` | `element_stiffness`, `element_mass`, `element_geometric`, `element_tangent`, `coupling_element` |
 
 ### Ce qu'un noyau reçoit d'une maille
 
@@ -399,7 +404,8 @@ Conséquences pratiques :
 
 - **Un terme intégré sur un espace EF** : `fespace()` rend son sous-espace —
   l'assembleur (`src/ops/matrix.rs`) y sélectionne et valide le
-  `SubElementField` de matériau d'après `material_components()` —, `matrices()`
+  `SubElementField` de matériau d'après `material_components()`, ou
+  `mass_components()` pour une masse —, `matrices()`
   dit quelles matrices il calcule, et il écrit le noyau de chacune, une méthode
   par genre. Ceux de la barre (`src/models/truss.rs`) :
 
@@ -464,7 +470,10 @@ Conséquences pratiques :
   découlent.
 - **Terme de masse, raideur géométrique, tangente cohérente** : l'ajouter à
   `matrices()` et écrire son noyau, `element_mass`, `element_geometric` ou
-  `element_tangent` (voir ci-dessous).
+  `element_tangent` (voir ci-dessous). Une masse déclare aussi
+  `mass_components()` : la densité, et ce qu'il faut de la section. C'est tout ce
+  que `ops::matrix::mass` demande au matériau ; l'oublier est une erreur au
+  premier assemblage, qui nomme la physique.
 - **Tangente d'une physique linéaire** : pas de noyau à écrire. Déclarer
   `tangent_is_stiffness()` à `true` suffit, et une demande de tangente assemble
   alors la raideur de ce sous-modèle, exactement. C'est le cas de la conduction,
@@ -513,11 +522,12 @@ coefficient :
 |---|---|---|
 | `value_matrix(geom, c, ke)` | `∫ Nᵢ c Nⱼ` | capacités et masses, échanges, rayonnement, fluide acoustique |
 | `value_vector(geom, s, fe)` | `∫ s_v Nᵢ` | forces internes des échanges, du rayonnement et du fluide acoustique ; charge répartie |
-| `gradient_matrix(geom, k, ke)` | `∫ ∇Nᵢᵀ K ∇Nⱼ` | conduction et Fick, fluide acoustique, raideur géométrique du continuum |
+| `gradient_matrix(geom, k, ke)` | `∫ k ∇Nᵢ · ∇Nⱼ` | conduction et Fick isotropes, fluide acoustique |
+| `gradient_tensor_matrix(geom, k, ke)` | `∫ ∇Nᵢᵀ K ∇Nⱼ` | conduction et Fick orientés, raideur géométrique du continuum |
 | `gradient_vector(geom, q, fe)` | `∫ q · ∇Nᵢ` | forces internes de la conduction et de Fick, opérateur `divergence` |
 
 Le coefficient est une fonction du point de Gauss `g` : un appelant qui lit un
-champ passe `|g| champ.row(geom.cell, g)[lay[k] as usize]`.
+champ passe `|g| champ.row(geom.cell, g)[lay[k]]`.
 
 ### La nature : `physics()`
 
@@ -788,6 +798,7 @@ pub enum SubModel {
     Flux(flux::Flux),
     AcousticFluid(acoustic_fluid::AcousticFluid),
     FluidStructure(fluid_structure::FluidStructure),
+    BeamFlux(flux::BeamFlux),
 }
 
 impl SubModel {
@@ -796,7 +807,7 @@ impl SubModel {
             SubModel::ScalarDiffusion(p) => p,
             SubModel::BoundaryTransfer(p) => p,
             // une ligne par variante, dans le même ordre
-            SubModel::Flux(p) => p,
+            SubModel::BeamFlux(p) => p,
         }
     }
 }
@@ -814,9 +825,9 @@ de `detail()`, ce que la physique ajoute entre parenthèses.
   sélectionne le matériau sur `fespace()`. Aucun `match` par variante.
 - `src/ops/element_field/behavior.rs` et `material_field.rs`, avec leur wrapper
   `src/py/ops/element_field.rs`.
-- `src/ops/node_field/internal_forces.rs` et `external_forces.rs` : les règles
-  `internal_forces` et `external_forces` de `SubModel`, qui passent par
-  `internal_force_contribution()` et `load()`.
+- `src/ops/node_field/internal_forces.rs` et `external_forces.rs` : les
+  opérateurs lisent ce que chaque sous-modèle déclare par
+  `internal_force_contribution()` et `load()`. Aucun `match` par physique.
 - `src/py/ops/matrix.rs` : les assembleurs délèguent à `model.inner`.
 
 ## Pour finir

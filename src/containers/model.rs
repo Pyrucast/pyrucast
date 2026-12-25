@@ -242,6 +242,8 @@ pub enum SubModel {
     /// Fluid–structure coupling on a wet wall — see
     /// [`fluid_structure::FluidStructure`].
     FluidStructure(fluid_structure::FluidStructure),
+    /// Distributed load on a beam — see [`flux::BeamFlux`].
+    BeamFlux(flux::BeamFlux),
 }
 
 impl SubModel {
@@ -293,6 +295,7 @@ impl SubModel {
             SubModel::Flux(p) => p,
             SubModel::AcousticFluid(p) => p,
             SubModel::FluidStructure(p) => p,
+            SubModel::BeamFlux(p) => p,
         }
     }
 
@@ -367,7 +370,9 @@ impl SubModel {
     }
 
     /// Distributed-load sub-model on an FE subspace: `∫ φ N dΓ` into the `dual`
-    /// row, the density supplied at assembly time as `phi_<dual>`.
+    /// row, the density supplied at assembly time as `phi_<dual>`. On the space
+    /// of a beam, when `target` has one, `N` is the beam's own and the moments
+    /// are loaded too.
     ///
     /// ```
     /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -397,7 +402,18 @@ impl SubModel {
         target: &Model,
         dual: &str,
     ) -> Result<Self> {
-        Ok(SubModel::Flux(flux::Flux::new(fespace, target, dual)?))
+        let interpolation = fespace.read().interpolation();
+        let on_beam = (interpolation.is_hermite() || interpolation.is_model_embedded())
+            && target
+                .into_iter()
+                .any(|h| matches!(&*h.read(), SubModel::Beam(_)));
+        if on_beam {
+            Ok(SubModel::BeamFlux(flux::BeamFlux::new(
+                fespace, target, dual,
+            )?))
+        } else {
+            Ok(SubModel::Flux(flux::Flux::new(fespace, target, dual)?))
+        }
     }
 
     /// Heat-conduction sub-model on an FE subspace.
@@ -433,11 +449,11 @@ impl SubModel {
     /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?;
     /// // The material does not enter here: the model stays immutable and matterless.
-    /// assert_eq!(m.material_components(), Some(vec!["k".to_string()]));
+    /// assert_eq!(m.material_components(), ["k"]);
     /// // An orthotropic conductivity carries its constants **and its axes** in
     /// // the material field — hence a wider material contract.
     /// let ortho = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Orthotropic)?;
-    /// assert!(ortho.material_components().unwrap().len() > 1);
+    /// assert!(ortho.material_components().len() > 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn heat_conduction(
@@ -493,7 +509,7 @@ impl SubModel {
     /// // couple straight into it.
     /// let m = SubModel::boundary_transfer(boundary_fes.get(0)?, &target, vec!["T".into()])?;
     /// assert_eq!(m.primal_vars(), vec!["T".to_string()]);
-    /// assert!(m.material_components().unwrap().contains(&"h_T".to_string()));
+    /// assert!(m.material_components().contains(&"h_T".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn boundary_transfer(
@@ -538,7 +554,7 @@ impl SubModel {
     /// # let bars = FiniteElementSpace::lagrange1(&Mesh::from_submesh(b))?;
     /// # use pyrucast::ops::element_field::StrainMeasure;
     /// let m = SubModel::truss(bars.get(0)?, StrainMeasure::Linear)?;
-    /// assert_eq!(m.material_components(), Some(vec!["E".to_string(), "A".to_string()]));
+    /// assert_eq!(m.material_components(), ["E", "A"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn truss(
@@ -583,7 +599,7 @@ impl SubModel {
     ///     StrainMeasure::Linear)?;
     /// assert_eq!(m.primal_vars(), vec!["u_x".to_string(), "u_y".to_string()]);
     /// assert_eq!(m.dual_vars(), vec!["f_x".to_string(), "f_y".to_string()]);
-    /// assert_eq!(m.material_components().unwrap(), ["E", "nu"]);
+    /// assert_eq!(m.material_components(), ["E", "nu"]);
     /// // Thermal expansion is **optional**: without `alpha`, the model assembles
     /// // without it.
     /// assert!(m.optional_material_components().contains(&"alpha"));
@@ -592,7 +608,7 @@ impl SubModel {
     /// let ortho = SubModel::elasticity(
     ///     zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Orthotropic,
     ///     StrainMeasure::Linear)?;
-    /// assert!(ortho.material_components().unwrap().len() > 2);
+    /// assert!(ortho.material_components().len() > 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn elasticity(
@@ -860,7 +876,7 @@ impl SubModel {
     ///     zone.clone(), Kinematics::PlaneStrain, PlasticLaw::Perfect, StrainMeasure::Linear)?;
     /// assert!(m.has_behavior());
     /// // Von Mises without hardening: `sigma_y` on top of elasticity.
-    /// assert_eq!(m.material_components().unwrap(), ["E", "nu", "sigma_y"]);
+    /// assert_eq!(m.material_components(), ["E", "nu", "sigma_y"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn plasticity(
@@ -910,12 +926,12 @@ impl SubModel {
     ///     zone.clone(), Kinematics::PlaneStress, DamageLaw::Mazars, StrainMeasure::Linear)?;
     /// assert_eq!(m.physics(), &[Physics::Mechanical]);
     /// // Mazars reads its damage threshold on top of elasticity.
-    /// assert!(m.material_components().unwrap().contains(&"eps_d0".to_string()));
+    /// assert!(m.material_components().contains(&"eps_d0".to_string()));
     /// // Damage-TC tracks two damages, hence demands two strengths where
     /// // Mazars asks for only one.
     /// let tc = SubModel::damage(
     ///     zone.clone(), Kinematics::PlaneStress, DamageLaw::DamageTc, StrainMeasure::Linear)?;
-    /// assert!(tc.material_components().unwrap().contains(&"f_t".to_string()));
+    /// assert!(tc.material_components().contains(&"f_t".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn damage(
@@ -1608,8 +1624,8 @@ impl SubModel {
         self.as_kind().fespace()
     }
 
-    /// Material component names this sub-model expects, or `None` if it
-    /// doesn't need material data. Thin pass-through of
+    /// Material component names this sub-model expects, empty if it needs
+    /// no material data. Thin pass-through of
     /// [`SubModelKind::material_components`].
     ///
     /// ```
@@ -1636,12 +1652,48 @@ impl SubModel {
     /// # let zone = fes.get(0).unwrap();
     /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = SubModel::elasticity(zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// assert_eq!(m.material_components(), Some(vec!["E".to_string(), "nu".to_string()]));
+    /// assert_eq!(m.material_components(), ["E", "nu"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn material_components(&self) -> Option<Vec<String>> {
-        let kind = self.as_kind();
-        kind.fespace().map(|_| kind.material_components())
+    pub fn material_components(&self) -> Vec<String> {
+        self.as_kind().material_components()
+    }
+
+    /// Names of the material components the **mass** matrix of this sub-model
+    /// needs, empty if it has none: all that
+    /// [`matrix::mass`](fn@crate::ops::matrix::mass) asks of the material on its
+    /// subspace.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::element_field::{ElementField, SubElementField};
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::models::tensor::Kinematics;
+    /// # use pyrucast::models::symmetry::MaterialSymmetry;
+    /// # use pyrucast::ops::element_field::StrainMeasure;
+    /// # use pyrucast::ops::{matrix, model};
+    /// # let coords = Handle::new(Coords::new(2).unwrap());
+    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
+    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
+    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+    /// let solid = model::elasticity(&fes, Kinematics::PlaneStrain, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+    /// let names = solid.get(0)?.read().mass_components();
+    /// assert_eq!(names, ["rho"]);
+    /// // A field of density alone is enough: ρ × area, once per direction.
+    /// let density = SubElementField::from_uniform_per_component(fes.get(0)?, names, &[2.0])?;
+    /// let mass = matrix::mass(&solid, &ElementField::from_sub(density))?;
+    /// let total = mass.to_dmatrix()?.sum();
+    /// assert!((total - 2.0 * 0.5 * 2.0).abs() < 1e-12);
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn mass_components(&self) -> Vec<String> {
+        self.as_kind().mass_components()
     }
 
     /// Optional material component names this sub-model accepts (never required).
@@ -1903,42 +1955,49 @@ impl SubModel {
         crate::models::matrix_layout(self.as_kind(), kind)
     }
 
-    /// Resolve this sub-model's matrix conventions against the fields it will be
-    /// handed — **the upstream half of index-based reading**, and the only place
-    /// a matrix kernel's component names are matched at all.
+    /// Where the stiffness reads each material component: the names of this
+    /// sub-model resolved against the field it will be handed — **the upstream
+    /// half of index-based reading**.
     ///
-    /// The mirror of [`zone_layout`](crate::models::BehaviorRules::zone_layout).
-    /// The driver calls it once per zone, before the parallel region, and
-    /// hands the result to every cell.
-    pub(crate) fn element_layout(
-        &self,
-        kind: MatrixKind,
-        material: &SubElementField,
-        state: Option<&SubElementField>,
-    ) -> Result<ElementLayout> {
+    /// The mirror of [`zone_layout`](crate::models::BehaviorRules::zone_layout),
+    /// as [`mass_layout`](Self::mass_layout) and
+    /// [`geometric_layout`](Self::geometric_layout) are for the other two
+    /// matrices: whoever builds a matrix calls its own once per zone, before
+    /// the parallel region, and hands the result to every cell. No other place
+    /// matches the component names of a matrix kernel.
+    pub(crate) fn stiffness_layout(&self, material: &SubElementField) -> Result<ElementLayout> {
         let phys = self.as_kind();
-        let mat_names = phys.material_components();
-        let mat_refs: Vec<&str> = mat_names.iter().map(String::as_str).collect();
-        let state_names = phys.element_state_reads(kind);
-        let state_refs: Vec<&str> = state_names.iter().map(String::as_str).collect();
-        let state_lay = match (state, state_refs.is_empty()) {
-            (_, true) => Vec::new(),
-            (Some(s), false) => s.resolve_components(&state_refs, "state")?,
-            // The assembler supplies a state for exactly the kinds that read
-            // one; a kernel declaring reads without one is a wiring mistake,
-            // caught here rather than at a Gauss point.
-            (None, false) => {
-                return Err(PyrucastError::Message(format!(
-                    "{kind:?}: this kernel reads {state_refs:?} from the state field, \
-                     and none was supplied"
-                )))
-            }
-        };
+        let names = phys.material_components();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
         Ok(ElementLayout {
-            material: material.resolve_components(&mat_refs, "material")?,
+            material: material.resolve_components(&names, "material")?,
             optional_material: material
                 .resolve_optional_components(phys.optional_material_components()),
-            state: state_lay,
+            state: Vec::new(),
+        })
+    }
+
+    /// Where the mass reads each of its
+    /// [`mass_components`](Self::mass_components), all required.
+    pub(crate) fn mass_layout(&self, material: &SubElementField) -> Result<ElementLayout> {
+        let names = self.mass_components();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        Ok(ElementLayout {
+            material: material.resolve_components(&names, "material")?,
+            optional_material: Vec::new(),
+            state: Vec::new(),
+        })
+    }
+
+    /// Where the geometric stiffness reads the current stress; it reads no
+    /// material.
+    pub(crate) fn geometric_layout(&self, stress: &SubElementField) -> Result<ElementLayout> {
+        let names = self.as_kind().geometric_reads();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        Ok(ElementLayout {
+            material: Vec::new(),
+            optional_material: Vec::new(),
+            state: stress.resolve_components(&names, "stress")?,
         })
     }
 
@@ -1961,11 +2020,11 @@ impl SubModel {
                 phys.label()
             )));
         };
+        let support = SubFiniteElementSpace::nodal_support(&layout.fespaces[0]);
         // Resolved once for the zone, before the parallel region: the closure
         // below captures the table, so no cell ever matches a component name.
-        let lay = self.element_layout(MatrixKind::Stiffness, &material.read(), None)?;
-        let support =
-            crate::containers::mesh::SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
+        let material = material.read();
+        let lay = self.stiffness_layout(&material)?;
         let block = crate::models::kernel::assemble_block(
             &layout.fespaces,
             &support,
@@ -1974,7 +2033,7 @@ impl SubModel {
             layout.primal_vars,
             layout.ordering,
             layout.symmetry,
-            material,
+            &material,
             None,
             |cells, m, _state, ke| phys.element_stiffness(cells, m, &lay, ke),
         )?;
@@ -2640,7 +2699,7 @@ mod tests {
     use crate::containers::mesh::SubMesh;
     use crate::coords::Coords;
     use crate::handle::Handle;
-    use crate::models::{owned_components, IMPOSED};
+    use crate::models::IMPOSED;
     use crate::ops::model;
 
     /// Returns `(coords, a_id, b_id, model, materials)`.
@@ -3086,13 +3145,13 @@ mod tests {
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
         let sub = fes.get(0).unwrap();
         let hc = SubModel::heat_conduction(sub, MaterialSymmetry::Isotropic).unwrap();
-        assert_eq!(hc.material_components(), Some(owned_components(&["k"])));
+        assert_eq!(hc.material_components(), ["k"]);
 
         let imposed =
             Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&a)).unwrap());
         let target = target_conduction(&coords, &a);
         let dir = SubModel::dirichlet(&imposed, &target, "T", Default::default()).unwrap();
-        assert!(dir.material_components().is_none());
+        assert!(dir.material_components().is_empty());
     }
 
     /// `crate::ops::matrix::stiffness` must fail with a clear error when no

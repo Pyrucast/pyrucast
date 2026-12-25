@@ -11,14 +11,18 @@
 //!   powers point maps like the thermal strain;
 //! - an **element kernel** ([`assemble_block`]): the local stiffness matrix of
 //!   one cell from its geometry, the basis of its unknown and its material. It
-//!   receives **one [`KernelCell`] per FE subspace** of the block — a single one for a plain volumetric physics, or
-//!   several (sharing one mesh, differing by quadrature) for a multi-quadrature
-//!   element such as a shear-deformable beam or a shell.
+//!   receives **one [`KernelCell`] per FE subspace** of the block — a single one
+//!   for a plain volumetric physics, or several (sharing one mesh, differing by
+//!   quadrature) for a multi-quadrature element such as a shear-deformable beam
+//!   or a shell.
 //!
 //! These drivers own the fan-out (rayon), the zero-copy borrowing of the data
 //! (read guards held across the parallel region, slices borrowed in place — no
-//! per-cell snapshot copies), and the deterministic write-back / scatter. See
-//! the book chapter *« Parallélisme »* and *« Ajouter une physique »*.
+//! per-cell snapshot copies), and the deterministic write-back / scatter. The
+//! **fields** they read come in already locked and borrowed: the caller holds
+//! them for its whole operation, and a driver locks the geometry alone, so the
+//! order is always the fields first, the `Coords` last. See the book chapters
+//! *« Parallélisme »* and *« Ajouter une physique »*.
 //!
 //! # Integration measure
 //!
@@ -62,7 +66,7 @@ use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeFieldView, SubNodeField};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuard};
+use crate::handle::{Handle, ReadGuard, ReadGuards};
 use crate::ops::coloring;
 use crate::parallel::*;
 use nalgebra::Matrix3;
@@ -198,8 +202,8 @@ impl<'a> FieldBasis<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&KernelCell) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -244,8 +248,8 @@ impl<'a> FieldBasis<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&KernelCell) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -379,8 +383,8 @@ impl<'a> ZoneTables<'a> {
 /// # // kernel reads no material, but the assembler wants one: we hand it a
 /// # // useless one rather than an `Option`.
 /// # use pyrucast::containers::element_field::SubElementField;
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
 /// # let on_cell = |check: &(dyn Fn(&CellGeom) -> pyrucast::Result<()> + Sync)| {
 /// #     assemble_block(
 /// #         std::slice::from_ref(&zone), &support, &support,
@@ -458,8 +462,8 @@ impl<'a> CellGeom<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&CellGeom) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -503,8 +507,8 @@ impl<'a> CellGeom<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&CellGeom) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -567,8 +571,8 @@ impl<'a> CellGeom<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&CellGeom) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -616,8 +620,8 @@ impl<'a> CellGeom<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&CellGeom) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -677,8 +681,8 @@ impl<'a> CellGeom<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&CellGeom) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -735,9 +739,9 @@ impl<'a> CellGeom<'a> {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
     /// # let zone = fes.get(0)?;
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-    /// # let dummy_material = Handle::new(
+    /// # let dummy_material =
     /// #     pyrucast::containers::element_field::SubElementField::from_uniform_per_component(
-    /// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// assemble_block(
     ///     std::slice::from_ref(&zone), &support, &support,
     ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
@@ -802,8 +806,8 @@ impl<'a> CellGeom<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&CellGeom) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -867,8 +871,8 @@ impl<'a> CellGeom<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&CellGeom) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -1020,8 +1024,8 @@ impl<'a> CellGeom<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&CellGeom) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -1138,8 +1142,8 @@ impl<'a> KernelCell<'a> {
     /// # // kernel reads no material, but the assembler wants one: we hand it a
     /// # // useless one rather than an `Option`.
     /// # use pyrucast::containers::element_field::SubElementField;
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
     /// # let on_cell = |check: &(dyn Fn(&KernelCell) -> pyrucast::Result<()> + Sync)| {
     /// #     assemble_block(
     /// #         std::slice::from_ref(&zone), &support, &support,
@@ -1205,8 +1209,8 @@ impl<'a> KernelCell<'a> {
 /// # let zone = fes.get(0).unwrap();
 /// # let support = SubMesh::to_poi1(&zone.read().submesh());
 /// # // This kernel reads no material; the assembler wants one.
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
 /// // `c = 3` on a triangle of area ½: the shape functions sum to one, so the
 /// // entries sum to 3 × ½.
 /// let block = assemble_block(
@@ -1287,11 +1291,16 @@ pub fn value_vector(cell: &KernelCell, s: impl Fn(usize, usize) -> f64, fe: &mut
     }
 }
 
-/// What `K` is at one Gauss point of [`gradient_matrix`]: `k·I`, or a full
-/// tensor.
+/// `ke[i·n + j] += ∫ k ∇Nᵢ · ∇Nⱼ`, the coefficient `k(g)` being the same in
+/// every direction.
 ///
-/// The scalar costs a dot product per pair of nodes, the tensor a full
-/// contraction: a physics passes the scalar when its material is isotropic.
+/// `n` is the cell's node count. A coefficient that depends on the direction
+/// goes through [`gradient_tensor_matrix`], which costs a full contraction per
+/// pair of nodes instead of a dot product.
+///
+/// # Errors
+///
+/// A degenerate cell (`dn_dx`).
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -1302,7 +1311,7 @@ pub fn value_vector(cell: &KernelCell, s: impl Fn(usize, usize) -> f64, fe: &mut
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel::{self, assemble_block, GradientCoefficient};
+/// # use pyrucast::models::kernel::{self, assemble_block};
 /// # use nalgebra::Matrix3;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -1312,34 +1321,51 @@ pub fn value_vector(cell: &KernelCell, s: impl Fn(usize, usize) -> f64, fe: &mut
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
-/// let entries = |k: GradientCoefficient| -> pyrucast::Result<Vec<f64>> {
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
+/// type Kernel<'a> = &'a (dyn Fn(&kernel::KernelCell, &mut [f64]) -> pyrucast::Result<()> + Sync);
+/// let entries = |kernel: Kernel| -> pyrucast::Result<Vec<f64>> {
 ///     let block = assemble_block(
 ///         std::slice::from_ref(&zone), &support, &support,
 ///         vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
 ///         &mat, None,
-///         |cells, _m, _s, ke| kernel::gradient_matrix(&cells[0], |_g| Ok(k), ke),
+///         |cells, _m, _s, ke| kernel(&cells[0], ke),
 ///     )?;
 ///     Ok(block.iter_entries()?.into_iter().map(|e| e.4).collect())
 /// };
-/// // `Scalar(k)` is `Tensor(k·I)`.
-/// let scalar = entries(GradientCoefficient::Scalar(2.0))?;
-/// let tensor = entries(GradientCoefficient::Tensor(Matrix3::identity() * 2.0))?;
+/// // The coefficient `k` is the tensor `k·I`.
+/// let scalar = entries(&|cell, ke| kernel::gradient_matrix(cell, |_g| 2.0, ke))?;
+/// let tensor = entries(&|cell, ke| {
+///     kernel::gradient_tensor_matrix(cell, |_g| Ok(Matrix3::identity() * 2.0), ke)
+/// })?;
 /// for (a, b) in scalar.iter().zip(&tensor) {
 ///     assert!((a - b).abs() < 1e-12);
 /// }
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-#[derive(Clone, Copy, Debug)]
-pub enum GradientCoefficient {
-    /// `K = k·I`.
-    Scalar(f64),
-    /// `K` in the global axes; its upper-left `d × d` block is read in `d`-D.
-    Tensor(Matrix3<f64>),
+pub fn gradient_matrix(cell: &KernelCell, k: impl Fn(usize) -> f64, ke: &mut [f64]) -> Result<()> {
+    let geom = &cell.geom;
+    let (n, d) = (geom.n_nodes, geom.space_dim);
+    let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
+    let dn = &mut dn_buf[..n * d]; // [i * d + a]
+    for g in 0..geom.n_gauss {
+        let w = cell.dn_dx(g, dn)?;
+        let k = k(g);
+        for i in 0..n {
+            for j in 0..n {
+                let mut grad_dot = 0.0;
+                for a in 0..d {
+                    grad_dot += dn[i * d + a] * dn[j * d + a];
+                }
+                ke[i * n + j] += k * grad_dot * w;
+            }
+        }
+    }
+    Ok(())
 }
 
-/// `ke[i·n + j] += ∫ ∇Nᵢᵀ K ∇Nⱼ`, `K = k(g)`.
+/// `ke[i·n + j] += ∫ ∇Nᵢᵀ K ∇Nⱼ`, `K = k(g)` a tensor in the global axes, whose
+/// upper-left `d × d` block is read in `d`-D.
 ///
 /// `n` is the cell's node count.
 ///
@@ -1356,7 +1382,7 @@ pub enum GradientCoefficient {
 /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel::{self, assemble_block, GradientCoefficient};
+/// # use pyrucast::models::kernel::{self, assemble_block};
 /// # use nalgebra::{Matrix3, Vector3};
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
@@ -1366,16 +1392,16 @@ pub enum GradientCoefficient {
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
 /// // A conductivity along x only. At (1, 0), `∇N₁ = (1, 0)`: its diagonal
 /// // entry is the area of the triangle, ½.
-/// let k = GradientCoefficient::Tensor(Matrix3::from_diagonal(&Vector3::new(1.0, 0.0, 0.0)));
+/// let k = Matrix3::from_diagonal(&Vector3::new(1.0, 0.0, 0.0));
 /// let block = assemble_block(
 ///     std::slice::from_ref(&zone), &support, &support,
 ///     vec!["q".into()], vec!["T".into()], DofOrdering::NodesThenVars, Symmetry::Full,
 ///     &mat, None,
-///     |cells, _m, _s, ke| kernel::gradient_matrix(&cells[0], |_g| Ok(k), ke),
+///     |cells, _m, _s, ke| kernel::gradient_tensor_matrix(&cells[0], |_g| Ok(k), ke),
 /// )?;
 /// let k11 = block.iter_entries()?.into_iter()
 ///     .find(|e| e.0 == n[1].id() && e.2 == n[1].id())
@@ -1383,45 +1409,50 @@ pub enum GradientCoefficient {
 /// assert_eq!(k11, Some(0.5));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn gradient_matrix(
+pub fn gradient_tensor_matrix(
     cell: &KernelCell,
-    k: impl Fn(usize) -> Result<GradientCoefficient>,
+    k: impl Fn(usize) -> Result<Matrix3<f64>>,
     ke: &mut [f64],
 ) -> Result<()> {
     let geom = &cell.geom;
     let (n, d) = (geom.n_nodes, geom.space_dim);
     let mut dn_buf = [0.0_f64; MAX_CELL_DOFS];
+    let dn = &mut dn_buf[..n * d]; // [i * d + a]
     for g in 0..geom.n_gauss {
-        let dn = &mut dn_buf[..n * d]; // [i * d + a]
         let w = cell.dn_dx(g, dn)?;
-        match k(g)? {
-            GradientCoefficient::Scalar(k) => {
-                for i in 0..n {
-                    for j in 0..n {
-                        let mut grad_dot = 0.0;
-                        for a in 0..d {
-                            grad_dot += dn[i * d + a] * dn[j * d + a];
-                        }
-                        ke[i * n + j] += k * grad_dot * w;
+        let k = k(g)?;
+        for i in 0..n {
+            for j in 0..n {
+                let mut acc = 0.0;
+                for a in 0..d {
+                    for b in 0..d {
+                        acc += dn[i * d + a] * k[(a, b)] * dn[j * d + b];
                     }
                 }
-            }
-            GradientCoefficient::Tensor(k) => {
-                for i in 0..n {
-                    for j in 0..n {
-                        let mut acc = 0.0;
-                        for a in 0..d {
-                            for b in 0..d {
-                                acc += dn[i * d + a] * k[(a, b)] * dn[j * d + b];
-                            }
-                        }
-                        ke[i * n + j] += acc * w;
-                    }
-                }
+                ke[i * n + j] += acc * w;
             }
         }
     }
     Ok(())
+}
+
+/// Add a scalar cell matrix to the entries of one pair of variables:
+/// `ke[(row, i), (col, j)] += block[i·n + j]`.
+///
+/// `ke` carries `n_vars` variables per node, node by node, on its rows and on
+/// its columns; `(row, col)` are the ranks of the variables the block couples.
+pub(crate) fn add_variable_block(
+    block: &[f64],
+    n: usize,
+    n_vars: usize,
+    (row, col): (usize, usize),
+    ke: &mut [f64],
+) {
+    for i in 0..n {
+        for j in 0..n {
+            ke[(i * n_vars + row) * n * n_vars + j * n_vars + col] += block[i * n + j];
+        }
+    }
 }
 
 /// `fe[i] += ∫ q · ∇Nᵢ`, `q_a = q(g, a)` on each axis `a`.
@@ -1533,12 +1564,11 @@ pub fn gradient_vector(
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let dummy_material = Handle::new(
+/// # let dummy_material =
 /// #     pyrucast::containers::element_field::SubElementField::from_uniform_per_component(
-/// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap();
 /// # let mut input = SubElementField::new(zone.clone(), vec!["eps".into()])?;
 /// # input.set_uniform("eps", 2.0)?;
-/// # let input = Handle::new(input);
 /// // A kernel **at the Gauss point**: a behaviour law is one — read the
 /// // strain and the material, write the stress. This kernel reads neither
 /// // previous state nor material: we pass it some that will go unused,
@@ -1555,25 +1585,23 @@ pub fn gradient_vector(
 /// ```
 pub fn element_pointwise(
     subfespace: &Handle<SubFiniteElementSpace>,
-    input: &Handle<SubElementField>,
-    prev: &Handle<SubElementField>,
-    material: &Handle<SubElementField>,
+    input: &SubElementField,
+    prev: &SubElementField,
+    material: &SubElementField,
     out_components: Vec<String>,
     point: impl Fn(&CellGeom, usize, &[f64], &[f64], &[f64], &mut [f64]) -> Result<()> + Sync,
 ) -> Result<SubElementField> {
     let out_stride = out_components.len();
     let mut out = SubElementField::new(subfespace.clone(), out_components)?;
 
-    // Guards held for the whole parallel region — slices borrowed, not copied.
-    // Reference tables borrowed, checked once: nothing inside the loop validates.
+    // Geometry guards held for the whole parallel region: slices borrowed, not
+    // copied. Reference tables borrowed, checked once: nothing inside the loop
+    // validates.
     let fe = subfespace.read();
     let submesh = fe.submesh();
     let sm = submesh.read();
     let coords_h = sm.coords();
     let coords = coords_h.read();
-    let fin = input.read();
-    let prev_guard = prev.read();
-    let mat_guard = material.read();
 
     let zone = ZoneTables::of(&fe)?;
     let n_gauss = zone.n_gauss;
@@ -1606,9 +1634,9 @@ pub fn element_pointwise(
         }
         Ok((f.values(), f.component_count()))
     }
-    let (in_vals, in_stride) = rows(&fin, "deformation", n_cells, n_gauss)?;
-    let (prev_vals, prev_stride) = rows(&prev_guard, "previous state", n_cells, n_gauss)?;
-    let (mat_vals, mat_stride) = rows(&mat_guard, "material", n_cells, n_gauss)?;
+    let (in_vals, in_stride) = rows(input, "deformation", n_cells, n_gauss)?;
+    let (prev_vals, prev_stride) = rows(prev, "previous state", n_cells, n_gauss)?;
+    let (mat_vals, mat_stride) = rows(material, "material", n_cells, n_gauss)?;
 
     // The row of `(cell, g)`: contiguous, so a start offset and a stride. A
     // stride of zero (an absent input) lands on the empty range of an empty
@@ -1676,7 +1704,7 @@ pub fn element_pointwise(
 /// let zone = FiniteElementSpace::lagrange1(&mesh)?.get(0)?;
 /// let centroid = FiniteElementSpace::with(
 ///     &mesh, &[(Interpolation::Lagrange1, QuadratureRule::Reduced)])?.get(0)?;
-/// let ones = Handle::new(SubElementField::from_uniform_per_component(zone.clone(), vec!["ones".into()], &[1.0])?);
+/// let ones = SubElementField::from_uniform_per_component(zone.clone(), vec!["ones".into()], &[1.0])?;
 /// // The integral of 1 over each cell: its area, one value per cell.
 /// let area = kernel::cellwise(&zone, &ones, &centroid, vec!["area".into()], |geom, rows, out| {
 ///     out[0] = (0..geom.n_gauss).map(|g| rows[g] * geom.det_j_w(g)).sum();
@@ -1688,43 +1716,43 @@ pub fn element_pointwise(
 /// ```
 pub fn cellwise(
     subfespace: &Handle<SubFiniteElementSpace>,
-    input: &Handle<SubElementField>,
+    input: &SubElementField,
     target: &Handle<SubFiniteElementSpace>,
     out_components: Vec<String>,
     cell: impl Fn(&CellGeom, &[f64], &mut [f64]) -> Result<()> + Sync,
 ) -> Result<SubElementField> {
-    let fe = subfespace.read();
-    let submesh = fe.submesh();
-    {
-        let t = target.read();
-        if !t.submesh().same_object(&submesh) || t.gauss_count() != 1 {
-            return Err(PyrucastError::Message(format!(
-                "cellwise: the target must be one point per cell of the same submesh — it \
-                 has {} point(s) per cell{}",
-                t.gauss_count(),
-                if t.submesh().same_object(&submesh) {
-                    ""
-                } else {
-                    ", on another submesh"
-                }
-            )));
-        }
-    }
     let out_stride = out_components.len();
     let mut out = SubElementField::new(target.clone(), out_components)?;
+
+    // One lock on each: a zone of one point per cell is its own target.
+    let guards = ReadGuards::read([subfespace, target]);
+    let (fe, target) = (&guards[0], &guards[1]);
+    let submesh = fe.submesh();
+    let same_submesh = target.submesh().same_object(&submesh);
+    if !same_submesh || target.gauss_count() != 1 {
+        return Err(PyrucastError::Message(format!(
+            "cellwise: the target must be one point per cell of the same submesh — it \
+             has {} point(s) per cell{}",
+            target.gauss_count(),
+            if same_submesh {
+                ""
+            } else {
+                ", on another submesh"
+            }
+        )));
+    }
 
     let sm = submesh.read();
     let coords_h = sm.coords();
     let coords = coords_h.read();
-    let fin = input.read();
-    let zone = ZoneTables::of(&fe)?;
+    let zone = ZoneTables::of(fe)?;
     let n_gauss = zone.n_gauss;
     let n_cells = fe.cell_count();
-    if fin.cell_count() != n_cells || fin.gauss_count() != n_gauss {
+    if input.cell_count() != n_cells || input.gauss_count() != n_gauss {
         return Err(PyrucastError::Message(format!(
             "cellwise: the input has {} cells × {} Gauss points, but its FE subspace has {} × {}",
-            fin.cell_count(),
-            fin.gauss_count(),
+            input.cell_count(),
+            input.gauss_count(),
             n_cells,
             n_gauss
         )));
@@ -1733,8 +1761,8 @@ pub fn cellwise(
     coords.ensure_all_alive(conn)?;
     let zone_ref: &ZoneTables = &zone;
     let coords_ref: &Coords = &coords;
-    let in_vals = fin.values();
-    let block = n_gauss * fin.component_count();
+    let in_vals = input.values();
+    let block = n_gauss * input.component_count();
 
     out.values_mut()
         .par_chunks_mut(out_stride.max(1))
@@ -1771,6 +1799,32 @@ pub(crate) fn nodal_pointwise(
     out_components: Vec<String>,
     point: impl Fn(&KernelCell, usize, &[f64], &mut [f64]) -> Result<()> + Sync,
 ) -> Result<SubElementField> {
+    let stride = out_components.len();
+    nodal_cellwise(
+        subfespace,
+        field,
+        reads,
+        out_components,
+        |cell, dofs, out| {
+            for (g, slot) in out.chunks_exact_mut(stride).enumerate() {
+                point(cell, g, dofs, slot)?;
+            }
+            Ok(())
+        },
+    )
+}
+
+/// [`nodal_pointwise`] for a kernel that has something to settle once per
+/// **cell**, before its Gauss points: `cell(cell, dofs, out)` receives the
+/// cell's nodal values, node by node, and fills the outputs of all its points,
+/// `out_components.len()` per point.
+pub(crate) fn nodal_cellwise(
+    subfespace: &Handle<SubFiniteElementSpace>,
+    field: &NodeFieldView,
+    reads: &[String],
+    out_components: Vec<String>,
+    cell: impl Fn(&KernelCell, &[f64], &mut [f64]) -> Result<()> + Sync,
+) -> Result<SubElementField> {
     let out_stride = out_components.len();
     let mut out = SubElementField::new(subfespace.clone(), out_components)?;
 
@@ -1801,7 +1855,7 @@ pub(crate) fn nodal_pointwise(
     let n_dofs = zone.n_nodes * reads.len();
     if n_dofs > MAX_CELL_DOFS {
         return Err(PyrucastError::Message(format!(
-            "nodal_pointwise: {} nodes × {} components exceeds the {MAX_CELL_DOFS} \
+            "nodal_cellwise: {} nodes × {} components exceeds the {MAX_CELL_DOFS} \
              values a cell's gather buffer holds",
             zone.n_nodes,
             reads.len()
@@ -1812,17 +1866,13 @@ pub(crate) fn nodal_pointwise(
         .par_chunks_mut(n_gauss * out_stride)
         .with_min_len((MIN_PARALLEL_LEN / n_gauss.max(1)).max(1))
         .enumerate()
-        .try_for_each(|(cell, ochunk)| -> Result<()> {
-            let kernel_cell = KernelCell::new(zone_ref, coords_ref, conn, cell);
+        .try_for_each(|(c, ochunk)| -> Result<()> {
+            let kernel_cell = KernelCell::new(zone_ref, coords_ref, conn, c);
             // The cell's nodal values, read **once** — they do not change from
             // one Gauss point of the cell to the next.
             let mut dofs = [0.0_f64; MAX_CELL_DOFS];
             field.gather_cell(kernel_cell.geom.node_ids(), &reads_idx, &mut dofs[..n_dofs]);
-            for g in 0..n_gauss {
-                let slot = &mut ochunk[g * out_stride..(g + 1) * out_stride];
-                point(&kernel_cell, g, &dofs[..n_dofs], slot)?;
-            }
-            Ok(())
+            cell(&kernel_cell, &dofs[..n_dofs], ochunk)
         })?;
     Ok(out)
 }
@@ -1874,9 +1924,9 @@ pub(crate) const MAX_CELL_NODES: usize = 32;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let dummy_material = Handle::new(
+/// # let dummy_material =
 /// #     pyrucast::containers::element_field::SubElementField::from_uniform_per_component(
-/// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// #         zone.clone(), vec!["k".into()], &[1.0]).unwrap();
 /// // The driver calls a **pure, sequential** kernel per cell; the
 /// // parallelism, the zero-copy borrow and the COO layout are its own.
 /// // Here, a local identity matrix.
@@ -1905,8 +1955,8 @@ pub fn assemble_block(
     primal_vars: Vec<String>,
     ordering: DofOrdering,
     symmetry: Symmetry,
-    material: &Handle<SubElementField>,
-    state: Option<&Handle<SubElementField>>,
+    material: &SubElementField,
+    state: Option<&SubElementField>,
     element: impl Fn(&[KernelCell], &SubElementField, Option<&SubElementField>, &mut [f64]) -> Result<()>
         + Sync,
 ) -> Result<SubMatrix> {
@@ -1966,8 +2016,8 @@ pub fn assemble_block(
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
 /// # // This kernel reads no material; the assembler wants one, so we hand
 /// # // it a useless one rather than an `Option` to unwrap.
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
 /// // What `element_block_triplets` returns: the block size and its
 /// // triplets, in numbering **local** to the block.
 /// let (nr, nc, trips): kernel::BlockTriplets = kernel::element_block_triplets(
@@ -1987,123 +2037,10 @@ pub type BlockTriplets = (usize, usize, Vec<(usize, usize, f64)>);
 /// both [`assemble_block`] (which wraps these in a [`SubMatrix`]) and the global
 /// computed-block assembler (which remaps them to global indices).
 ///
-/// Cells are computed in parallel and their triplets concatenated **in cell
-/// order** (within a cell: `li, di, lj, pj`), so the stream is identical to a
-/// sequential run — the assembled values are reproducible. Returns
+/// Cells are computed in parallel, each writing its triplets at its own place in
+/// **cell order** (within a cell: `li, di, lj, pj`), so the stream is identical
+/// to a sequential run — the assembled values are reproducible. Returns
 /// `(nrows, ncols, triplets)`.
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::{ElementField, SubElementField};
-/// # use pyrucast::containers::field::SubField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::matrix::DofOrdering;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [2.0, 0.0], [0.0, 2.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # // This kernel reads no material; the assembler wants one, so we hand
-/// # // it a useless one rather than an `Option` to unwrap.
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
-/// // What `element_block_triplets` returns: the block size and its
-/// // triplets, in numbering **local** to the block.
-/// let (nr, nc, trips): kernel::BlockTriplets = kernel::element_block_triplets(
-///     std::slice::from_ref(&zone), &support, &support, 1, 1,
-///     DofOrdering::NodesThenVars, &mat, None,
-///     |cells, _m, _s, ke| { ke[0] = cells[0].geom.det_j_w(0); Ok(()) },
-/// )?;
-/// assert_eq!((nr, nc), (3, 3));
-/// assert!(!trips.is_empty());
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-#[allow(clippy::too_many_arguments)]
-pub fn element_block_triplets(
-    fespaces: &[Handle<SubFiniteElementSpace>],
-    row_support: &Handle<SubMesh>,
-    col_support: &Handle<SubMesh>,
-    n_dual: usize,
-    n_primal: usize,
-    ordering: DofOrdering,
-    material: &Handle<SubElementField>,
-    state: Option<&Handle<SubElementField>>,
-    element: impl Fn(&[KernelCell], &SubElementField, Option<&SubElementField>, &mut [f64]) -> Result<()>
-        + Sync,
-) -> Result<BlockTriplets> {
-    let (nrows, ncols, per_cell) = element_block_triplets_per_cell(
-        fespaces,
-        row_support,
-        col_support,
-        n_dual,
-        n_primal,
-        ordering,
-        material,
-        state,
-        element,
-    )?;
-    let total: usize = per_cell.iter().map(|v| v.len()).sum();
-    let mut trips = Vec::with_capacity(total);
-    for cell_trips in per_cell {
-        trips.extend(cell_trips);
-    }
-    Ok((nrows, ncols, trips))
-}
-
-/// `(nrows, ncols, per-cell local (row, col, value) triplets)` — the shape
-/// returned by [`element_block_triplets_per_cell`].
-///
-/// ```
-/// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
-/// # use pyrucast::containers::element_field::{ElementField, SubElementField};
-/// # use pyrucast::containers::field::SubField;
-/// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
-/// # use pyrucast::containers::matrix::DofOrdering;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-/// # use pyrucast::coords::Coords;
-/// # use pyrucast::handle::Handle;
-/// # use pyrucast::models::kernel;
-/// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let n: Vec<Node> = [[0.0, 0.0], [2.0, 0.0], [0.0, 2.0]]
-/// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let zone = fes.get(0).unwrap();
-/// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # // This kernel reads no material; the assembler wants one, so we hand
-/// # // it a useless one rather than an `Option` to unwrap.
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
-/// // The same thing, **grouped per cell**: what the global assembler
-/// // consumes to pour straight into the CSR without materializing values.
-/// let (nr, nc, per_cell): kernel::BlockTripletsPerCell =
-///     kernel::element_block_triplets_per_cell(
-///         std::slice::from_ref(&zone), &support, &support, 1, 1,
-///         DofOrdering::NodesThenVars, &mat, None,
-///         |cells, _m, _s, ke| { ke[0] = cells[0].geom.det_j_w(0); Ok(()) },
-///     )?;
-/// assert_eq!((nr, nc), (3, 3));
-/// assert_eq!(per_cell.len(), 1); // one cell
-/// # Ok::<(), pyrucast::PyrucastError>(())
-/// ```
-pub type BlockTripletsPerCell = (usize, usize, Vec<Vec<(usize, usize, f64)>>);
-
-/// Same as [`element_block_triplets`] but keeps each cell's triplets in its own
-/// `Vec` **instead of concatenating** them. Cells are still computed in parallel
-/// and their triplets ordered `li, di, lj, pj` within a cell, so the per-cell
-/// lists are reproducible. The grouping lets a colour-driven scatter process one
-/// colour's cells (which touch disjoint DOFs) in parallel without write
-/// conflicts.
 ///
 /// `fespaces` is the block's FE subspaces: usually one, but several for a
 /// multi-quadrature element. They must **share one submesh** (same connectivity,
@@ -2133,44 +2070,42 @@ pub type BlockTripletsPerCell = (usize, usize, Vec<Vec<(usize, usize, f64)>>);
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
 /// # // This kernel reads no material; the assembler wants one, so we hand
 /// # // it a useless one rather than an `Option` to unwrap.
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap());
-/// // The same thing, **grouped per cell**: what the global assembler
-/// // consumes to pour straight into the CSR without materializing values.
-/// let (nr, nc, per_cell): kernel::BlockTripletsPerCell =
-///     kernel::element_block_triplets_per_cell(
-///         std::slice::from_ref(&zone), &support, &support, 1, 1,
-///         DofOrdering::NodesThenVars, &mat, None,
-///         |cells, _m, _s, ke| { ke[0] = cells[0].geom.det_j_w(0); Ok(()) },
-///     )?;
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["k".into()], &[1.0]).unwrap();
+/// // What `element_block_triplets` returns: the block size and its
+/// // triplets, in numbering **local** to the block.
+/// let (nr, nc, trips): kernel::BlockTriplets = kernel::element_block_triplets(
+///     std::slice::from_ref(&zone), &support, &support, 1, 1,
+///     DofOrdering::NodesThenVars, &mat, None,
+///     |cells, _m, _s, ke| { ke[0] = cells[0].geom.det_j_w(0); Ok(()) },
+/// )?;
 /// assert_eq!((nr, nc), (3, 3));
-/// assert_eq!(per_cell.len(), 1); // one cell
+/// assert!(!trips.is_empty());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[allow(clippy::too_many_arguments)]
-pub fn element_block_triplets_per_cell(
+pub fn element_block_triplets(
     fespaces: &[Handle<SubFiniteElementSpace>],
     row_support: &Handle<SubMesh>,
     col_support: &Handle<SubMesh>,
     n_dual: usize,
     n_primal: usize,
     ordering: DofOrdering,
-    material: &Handle<SubElementField>,
-    state: Option<&Handle<SubElementField>>,
+    material: &SubElementField,
+    state: Option<&SubElementField>,
     element: impl Fn(&[KernelCell], &SubElementField, Option<&SubElementField>, &mut [f64]) -> Result<()>
         + Sync,
-) -> Result<BlockTripletsPerCell> {
+) -> Result<BlockTriplets> {
     let guards: Vec<_> = fespaces.iter().map(|h| h.read()).collect();
-    let fe = guards.first().ok_or_else(|| {
-        PyrucastError::Message("element_block_triplets_per_cell: no FE subspace".into())
-    })?;
+    let fe = guards
+        .first()
+        .ok_or_else(|| PyrucastError::Message("element_block_triplets: no FE subspace".into()))?;
     let submesh = fe.submesh();
     let sm = submesh.read();
     let coords_h = sm.coords();
     let coords = coords_h.read();
-    let mat_guard = material.read();
 
-    let zones = ZoneTables::of_block("element_block_triplets_per_cell", &guards)?;
+    let zones = ZoneTables::of_block("element_block_triplets", &guards)?;
 
     let n_cells = fe.cell_count();
     let n_nodes = zones[0].n_nodes;
@@ -2180,12 +2115,8 @@ pub fn element_block_triplets_per_cell(
     coords.ensure_all_alive(conn)?;
     let zones_ref: &[ZoneTables] = &zones;
     let coords_ref: &Coords = &coords;
-    let state_guard = state.map(|h| h.read());
-    let state_ref: Option<&SubElementField> = state_guard.as_deref();
-    let mat_ref: &SubElementField = &mat_guard;
 
-    let n_cols_loc = n_nodes * n_primal;
-    let ke_len = (n_nodes * n_dual) * n_cols_loc;
+    let ke_len = (n_nodes * n_dual) * (n_nodes * n_primal);
 
     // Support → local position maps (first occurrence wins), and the block's
     // local row/col dimensions — all known up front, so the whole loop runs in
@@ -2201,19 +2132,21 @@ pub fn element_block_triplets_per_cell(
     // before the parallel region: a fact of the zone, not of the cell.
     let row_slot = local_positions(conn, &position_map(row_nodes), "row")?;
     let col_slot = local_positions(conn, &position_map(col_nodes), "column")?;
-    let (row_slot, col_slot): (&[u32], &[u32]) = (&row_slot, &col_slot);
+    let (row_slot, col_slot): (&[usize], &[usize]) = (&row_slot, &col_slot);
 
-    // Per cell, in parallel: compute the element matrix, then emit its triplets
-    // in **local** indices. Order within a cell is li,di,lj,pj; cells are
-    // concatenated in order below ⇒ identical triplet stream regardless of
-    // thread count (bit-for-bit result). The cell list and the element matrix
-    // are per-thread scratch, reused from one cell to the next.
-    let per_cell: Vec<Vec<(usize, usize, f64)>> = (0..n_cells)
-        .into_par_iter()
+    // Per cell, in parallel: compute the element matrix, then write its triplets
+    // in **local** indices, at the cell's own place in the buffer. Order within
+    // a cell is li,di,lj,pj ⇒ identical triplet stream regardless of thread
+    // count (bit-for-bit result). The cell list and the element matrix are
+    // per-thread scratch, reused from one cell to the next.
+    let mut trips = vec![(0, 0, 0.0); n_cells * ke_len];
+    trips
+        .par_chunks_mut(ke_len.max(1))
         .with_min_len((MIN_PARALLEL_LEN / n_nodes.max(1)).max(1))
-        .map_init(
+        .enumerate()
+        .try_for_each_init(
             || (Vec::with_capacity(zones_ref.len()), vec![0.0_f64; ke_len]),
-            |(cells, ke), cell| -> Result<Vec<(usize, usize, f64)>> {
+            |(cells, ke), (cell, out)| -> Result<()> {
                 cells.clear();
                 cells.extend(
                     zones_ref
@@ -2221,33 +2154,31 @@ pub fn element_block_triplets_per_cell(
                         .map(|zone| KernelCell::new(zone, coords_ref, conn, cell)),
                 );
                 ke.fill(0.0);
-                element(cells, mat_ref, state_ref, ke)?;
+                element(cells, material, state, ke)?;
 
                 let base = cell * n_nodes;
                 let rpos = &row_slot[base..base + n_nodes];
                 let cpos = &col_slot[base..base + n_nodes];
 
-                let mut trips = Vec::with_capacity(ke_len);
-                for li in 0..n_nodes {
+                // `ke` is stored row by row, in the very order of the triplets.
+                let mut at = 0;
+                for &row in rpos {
                     for di in 0..n_dual {
-                        let r = li * n_dual + di;
-                        let ri = ordering.to_index(rpos[li] as usize, di, n_row_nodes, n_dual);
-                        for lj in 0..n_nodes {
+                        let ri = ordering.to_index(row, di, n_row_nodes, n_dual);
+                        for &col in cpos {
                             for pj in 0..n_primal {
-                                let c = lj * n_primal + pj;
-                                let ci =
-                                    ordering.to_index(cpos[lj] as usize, pj, n_col_nodes, n_primal);
-                                trips.push((ri, ci, ke[r * n_cols_loc + c]));
+                                let ci = ordering.to_index(col, pj, n_col_nodes, n_primal);
+                                out[at] = (ri, ci, ke[at]);
+                                at += 1;
                             }
                         }
                     }
                 }
-                Ok(trips)
+                Ok(())
             },
-        )
-        .collect::<Result<_>>()?;
+        )?;
 
-    Ok((nrows, ncols, per_cell))
+    Ok((nrows, ncols, trips))
 }
 
 /// The **symbolic** structure of a computed block, in compact form.
@@ -2302,10 +2233,10 @@ pub struct BlockPattern {
     pub n_cells: usize,
     /// Row-support position of each entry of the row connectivity,
     /// `n_cells × row_nodes_per_cell`.
-    pub row_slot: Vec<u32>,
+    pub row_slot: Vec<usize>,
     /// Column-support position of each entry of the column connectivity,
     /// `n_cells × col_nodes_per_cell`.
-    pub col_slot: Vec<u32>,
+    pub col_slot: Vec<usize>,
     /// Nodes per cell on the row side.
     pub row_nodes_per_cell: usize,
     /// Nodes per cell on the column side (equal to the row count except on an
@@ -2353,7 +2284,7 @@ impl BlockPattern {
     /// ```
     #[inline]
     pub fn row_index(&self, cell: usize, li: usize, di: usize) -> usize {
-        let p = self.row_slot[cell * self.row_nodes_per_cell + li] as usize;
+        let p = self.row_slot[cell * self.row_nodes_per_cell + li];
         self.ordering
             .to_index(p, di, self.n_row_support, self.n_dual)
     }
@@ -2386,7 +2317,7 @@ impl BlockPattern {
     /// ```
     #[inline]
     pub fn col_index(&self, cell: usize, lj: usize, pj: usize) -> usize {
-        let p = self.col_slot[cell * self.col_nodes_per_cell + lj] as usize;
+        let p = self.col_slot[cell * self.col_nodes_per_cell + lj];
         self.ordering
             .to_index(p, pj, self.n_col_support, self.n_primal)
     }
@@ -2780,16 +2711,16 @@ fn support_guards(
 }
 
 /// Node → position in a support (first occurrence wins).
-fn position_map(nodes: &[NodeId]) -> HashMap<NodeId, u32> {
+fn position_map(nodes: &[NodeId]) -> HashMap<NodeId, usize> {
     let mut m = HashMap::with_capacity(nodes.len());
     for (i, &n) in nodes.iter().enumerate() {
-        m.entry(n).or_insert(i as u32);
+        m.entry(n).or_insert(i);
     }
     m
 }
 
 /// Positions of a cell's nodes in a support, erroring by name on a stray node.
-fn local_positions(ids: &[NodeId], pos: &HashMap<NodeId, u32>, side: &str) -> Result<Vec<u32>> {
+fn local_positions(ids: &[NodeId], pos: &HashMap<NodeId, usize>, side: &str) -> Result<Vec<usize>> {
     ids.iter()
         .map(|nid| {
             pos.get(nid).copied().ok_or_else(|| {
@@ -3130,5 +3061,59 @@ mod tests {
     #[should_panic(expected = "Cartesian geometry")]
     fn radius_is_a_programming_error_on_a_cartesian_geometry() {
         reduce_cells(&one_quad(1.0, 2.0, false), |cell| Ok(cell.geom.radius(0))).unwrap();
+    }
+
+    /// An operator reads its FE subspace once: asked again while a writer
+    /// waits, the lock would block both for ever.
+    #[test]
+    fn the_operators_lock_an_fe_subspace_once() {
+        use crate::atoms::{Interpolation, QuadratureRule};
+        use crate::containers::element_field::ElementField;
+        use crate::containers::node_field::NodeField;
+        use crate::handle::finish_among_writers;
+        use crate::ops::{element_field, matrix, model, node_field};
+
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[2.0, 0.0]).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        mesh.add_cell(&[a.id(), b.id()]).unwrap();
+        let embedded = [(Interpolation::ModelEmbedded, QuadratureRule::Gauss)];
+        let one_point = [(Interpolation::Lagrange1, QuadratureRule::Reduced)];
+        let spaces = [
+            FiniteElementSpace::with(&mesh, &embedded).unwrap(),
+            FiniteElementSpace::with(&mesh, &one_point).unwrap(),
+        ];
+        let written = spaces.iter().map(|s| s.get(0).unwrap()).collect();
+        let [fes, points] = spaces;
+
+        let beam = model::timoshenko(&fes).unwrap();
+        let load = model::flux(&fes, &beam, "f_x").unwrap();
+        let names: Vec<String> = ["E", "A", "I", "G", "A_s", "phi_f_x"]
+            .map(String::from)
+            .into();
+        let constants = |space: &FiniteElementSpace| {
+            let zone = space.get(0).unwrap();
+            ElementField::from_sub(
+                SubElementField::from_uniform_per_component(zone, names.clone(), &[1.0; 6])
+                    .unwrap(),
+            )
+        };
+        let (material, at_points) = (constants(&fes), constants(&points));
+        let u = NodeField::new(&mesh, ["u_x", "u_y", "r_z"].map(String::from).into()).unwrap();
+        finish_among_writers(
+            written,
+            vec![Box::new(move || {
+                let strain = element_field::strain(&beam, &u, &material).unwrap();
+                let state = element_field::initial_state(&beam, &material).unwrap();
+                let stress = beam
+                    .integrate_behavior(&state, &strain, &material, None)
+                    .unwrap();
+                node_field::internal_forces(&beam, &stress, &u, &material).unwrap();
+                node_field::external_forces(&load, &material).unwrap();
+                matrix::stiffness(&beam, &material).unwrap();
+                element_field::cell_integral(&at_points, &points).unwrap();
+            })],
+        );
     }
 }

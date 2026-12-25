@@ -277,13 +277,13 @@ fn with_law_inputs<R>(
     let mut vars = [0.0_f64; MAX_INTERNAL_VARS];
     let n_vars = lay.state.len() - i_vars;
     for (k, v) in vars[..n_vars].iter_mut().enumerate() {
-        *v = start[lay.state[i_vars + k] as usize];
+        *v = start[lay.state[i_vars + k]];
     }
     let prev_state = PrevState {
         eps: read_tensor(start, &lay.state[..6], &[0, 1, 2, 3, 4, 5]),
         sigma: read_tensor(start, &lay.state[i_sigma..], slots),
         eps_p: read_tensor(start, &lay.state[i_eps_p..], &[0, 1, 2, 3, 4, 5]),
-        p: start[lay.state[i_p] as usize],
+        p: start[lay.state[i_p]],
         vars: &vars[..n_vars],
     };
     f(&params, &eps_b, &prev_state)
@@ -301,10 +301,10 @@ fn with_law_inputs<R>(
 ///
 /// The one shape every state read takes: `idx` says where each component sits in
 /// the row (resolved once for the zone), `slots` where it belongs in the tensor.
-fn read_tensor(row: &[f64], idx: &[u32], slots: &[usize]) -> [f64; 6] {
+fn read_tensor(row: &[f64], idx: &[usize], slots: &[usize]) -> [f64; 6] {
     let mut t = [0.0_f64; 6];
     for (r, &slot) in slots.iter().enumerate() {
-        t[slot] = row[idx[r] as usize];
+        t[slot] = row[idx[r]];
     }
     t
 }

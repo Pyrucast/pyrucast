@@ -335,6 +335,29 @@ print(round(u.value(b, "u_y"), 12))  # -1.333333333333 = F·L³/(3EI), exacte
 
 assert abs(u.value(b, "u_y") + 10.0 * 8.0 / (3.0 * 200e3 * 1e-4)) < 1e-12
 
+# ANCHOR: charge_repartie
+# The same cantilever, one element, under q = −10 per unit length.
+barre = pyrucast.mesh.line(a, b, 1)
+espace = pyrucast.FiniteElementSpace(barre, interpolation="HERMITE3")
+poutre = pyrucast.model.bernoulli(espace)
+charge = pyrucast.model.flux(espace, poutre, "f_y")
+modele = poutre | charge
+for v in ("u_x", "u_y", "r_z"):
+    modele = modele | pyrucast.model.dirichlet(encastrement, poutre, v)
+materiaux = pyrucast.element_field.material_field(
+    modele, [("E", 200e3), ("A", 1e-2), ("I", 1e-4), ("phi_f_y", -10.0)]
+)
+forces = pyrucast.node_field.external_forces(modele, materiaux)
+print(round(forces.value(b, "f_y"), 12))  # -10.0 = q·L/2
+print(round(forces.value(b, "m_z"), 12))  # 3.333333333333 = −q·L²/12
+u = pyrucast.matrix.stiffness(modele, materiaux).solve(forces)
+print(round(u.value(b, "u_y"), 12))  # -1.0 = q·L⁴/(8EI), exact
+# ANCHOR_END: charge_repartie
+
+assert abs(forces.value(b, "f_y") + 10.0) < 1e-12
+assert abs(forces.value(b, "m_z") - 10.0 / 3.0) < 1e-12
+assert abs(u.value(b, "u_y") + 1.0) < 1e-12
+
 # ANCHOR: model-timoshenko
 poutre = pyrucast.model.timoshenko(
     pyrucast.FiniteElementSpace(ligne, interpolation="MODEL_EMBEDDED")

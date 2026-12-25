@@ -14,11 +14,15 @@
 //! - [`swept_types`] — the cell types a sweep of a given type can give.
 
 use crate::aggregate::Aggregate;
+use crate::atoms::point::pad3;
 use crate::atoms::ElementType;
 use crate::atoms::NodeId;
+use crate::atoms::Vector3;
 use crate::containers::mesh::{Mesh, SubMesh};
+use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::kernel::MAX_CELL_NODES;
 
 /// The node row of a line mesh, read in order along it.
 ///
@@ -64,7 +68,8 @@ pub(super) fn line_row(conn: &[NodeId], et: ElementType, n_elems: usize) -> Vec<
 /// Node order per cell (`mesh_a` side first), with `(level, column)`:
 /// QUA4 `(k, j) (k, j+1) (k+1, j+1) (k+1, j)`; QUA8 the same corners on the
 /// even levels and columns, then the mid-nodes of the edges in the order of
-/// the QUA4 edges (`0-1`, `1-2`, `2-3`, `3-0`).
+/// the QUA4 edges (`0-1`, `1-2`, `2-3`, `3-0`). In 2-D, a cell this order
+/// would leave clockwise reads its two columns the other way round.
 pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<Mesh> {
     if n_layers == 0 {
         return Err(PyrucastError::Message("sweep: n_layers must be ≥ 1".into()));
@@ -144,16 +149,14 @@ pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<
     let n_levels = if quadratic { 2 * n_layers } else { n_layers };
 
     // The two rows' positions, flat, `dim` numbers per column.
-    let dim = coords.read().dim() as usize;
-    let mut pos_a: Vec<f64> = Vec::with_capacity(n_cols * dim);
-    let mut pos_b: Vec<f64> = Vec::with_capacity(n_cols * dim);
-    {
+    let (dim, pos_a, pos_b) = {
         let c = coords.read();
-        for col in 0..n_cols {
-            pos_a.extend_from_slice(c.position(row_a[col])?);
-            pos_b.extend_from_slice(c.position(row_b[col])?);
-        }
-    }
+        (
+            c.dim() as usize,
+            positions(&c, &row_a[..n_cols])?,
+            positions(&c, &row_b[..n_cols])?,
+        )
+    };
 
     // The fine grid of the strip, `width` columns per level: every node the
     // cells will read, decided once, so the cell loop below only indexes.
@@ -167,7 +170,6 @@ pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<
     grid[..n_cols].copy_from_slice(&row_a[..n_cols]);
     grid[n_levels * width..n_levels * width + n_cols].copy_from_slice(&row_b[..n_cols]);
     let mut flat: Vec<f64> = Vec::with_capacity(n_levels.saturating_sub(1) * n_cols * dim);
-    let mut created: u32 = 0;
     for level in 1..n_levels {
         let t = level as f64 / n_levels as f64;
         let stride = if quadratic && level % 2 == 1 { 2 } else { 1 };
@@ -177,16 +179,16 @@ pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<
                 &pos_b[col * dim..(col + 1) * dim],
             );
             flat.extend(a.iter().zip(b).map(|(&ca, &cb)| ca + t * (cb - ca)));
-            // The rank among the created nodes, turned into an id below.
-            grid[level * width + col] = NodeId(created);
-            created += 1;
         }
     }
-    let first = coords.write().add_nodes(&flat)?.start;
+    let created = create_nodes(&coords, &flat)?;
+    // The created nodes come out in the order their positions went in.
+    let mut fresh = created.iter();
     for level in 1..n_levels {
         let stride = if quadratic && level % 2 == 1 { 2 } else { 1 };
-        for col in (0..n_cols).step_by(stride) {
-            grid[level * width + col].0 += first;
+        let row = &mut grid[level * width..level * width + n_cols];
+        for (slot, &id) in row.iter_mut().step_by(stride).zip(&mut fresh) {
+            *slot = id;
         }
     }
     // A closed strip's last column is its first.
@@ -199,11 +201,22 @@ pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<
 
     let npc = element_type.nodes_per_cell();
     let mut conn: Vec<NodeId> = Vec::with_capacity(n_layers * n_elems * npc);
+    // The columns `(c0, c1)` of a cell between two levels, right-handed in 2-D;
+    // a surface in 3-D has no handedness and keeps the lines' order.
+    let c = coords.read();
+    let columns = |l0: usize, l1: usize, c0: usize, c1: usize| -> Result<(usize, usize)> {
+        let (bottom, top) = ([at(l0, c0), at(l0, c1)], [at(l1, c0), at(l1, c1)]);
+        if dim == 2 && sweeps_left_handed(&c, line_type, &bottom, &top)? {
+            return Ok((c1, c0));
+        }
+        Ok((c0, c1))
+    };
     if quadratic {
         for k in 0..n_layers {
             let (l0, lm, l1) = (2 * k, 2 * k + 1, 2 * k + 2);
             for j in 0..n_elems {
-                let (c0, cm, c1) = (2 * j, 2 * j + 1, 2 * j + 2);
+                let cm = 2 * j + 1;
+                let (c0, c1) = columns(l0, l1, cm - 1, cm + 1)?;
                 conn.extend_from_slice(&[
                     at(l0, c0),
                     at(l0, c1),
@@ -219,21 +232,37 @@ pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<
     } else {
         for k in 0..n_layers {
             for j in 0..n_elems {
-                conn.extend_from_slice(&[at(k, j), at(k, j + 1), at(k + 1, j + 1), at(k + 1, j)]);
+                let (c0, c1) = columns(k, k + 1, j, j + 1)?;
+                conn.extend_from_slice(&[at(k, c0), at(k, c1), at(k + 1, c1), at(k + 1, c0)]);
             }
         }
     }
+    drop(c);
     let sm = SubMesh::from_connectivity(coords.clone(), element_type, conn)?;
     // The connectivity owns the fresh nodes now; hand back the unit
-    // `add_nodes` handed us.
-    let owned: Vec<NodeId> = (first..first + created).map(NodeId).collect();
-    coords.write().decref_all(&owned)?;
+    // `create_nodes` handed us.
+    coords.write().decref_all(&created)?;
     Ok(Mesh::from_submesh(sm))
 }
 
 // ---------------------------------------------------------------------------
 // Layered sweeps (`extrude`, `revolve`)
 // ---------------------------------------------------------------------------
+
+/// The positions of `ids`, flat: `dim` numbers per node.
+fn positions(coords: &Coords, ids: &[NodeId]) -> Result<Vec<f64>> {
+    let mut flat = Vec::with_capacity(ids.len() * coords.dim() as usize);
+    for &id in ids {
+        flat.extend_from_slice(coords.position(id)?);
+    }
+    Ok(flat)
+}
+
+/// Create the nodes whose positions `flat` holds, in its order, in one locked
+/// pass. Each comes with one reference, to hand back once a mesh owns them.
+fn create_nodes(coords: &Handle<Coords>, flat: &[f64]) -> Result<Vec<NodeId>> {
+    Ok(coords.write().add_nodes(flat)?.map(NodeId).collect())
+}
 
 /// The node columns of a mesh: every distinct node, once.
 ///
@@ -245,8 +274,8 @@ struct Columns {
     ids: Vec<NodeId>,
     /// Column index of each id.
     index: std::collections::HashMap<NodeId, usize>,
-    /// Current position of each column.
-    positions: Vec<Vec<f64>>,
+    /// Position of each column, flat: `dim` numbers per column.
+    positions: Vec<f64>,
 }
 
 impl Columns {
@@ -273,10 +302,7 @@ fn columns(mesh: &Mesh, op: &str) -> Result<Columns> {
     if ids.is_empty() {
         return Err(PyrucastError::Message(format!("{op}: mesh has no cells")));
     }
-    let positions: Vec<Vec<f64>> = ids
-        .iter()
-        .map(|&id| -> Result<Vec<f64>> { Ok(coords.read().position(id)?.to_vec()) })
-        .collect::<Result<_>>()?;
+    let positions = positions(&coords.read(), &ids)?;
     Ok(Columns {
         ids,
         index,
@@ -366,8 +392,8 @@ fn layered(
     // corners: only those get a node at the half levels.
     let mut swept: Vec<(ElementType, ElementType)> = Vec::new();
     let mut quadratic: Option<bool> = None;
-    let mut corner_rank: Vec<u32> = vec![u32::MAX; n_cols];
-    let mut n_corner_cols: u32 = 0;
+    let mut is_corner = vec![false; n_cols];
+    let mut corner_cols: Vec<usize> = Vec::new();
     for sm_handle in mesh {
         let s = sm_handle.read();
         let et = s.element_type();
@@ -410,9 +436,9 @@ fn layered(
             }
             for &id in &cell[..corners] {
                 let col = cols.of(id);
-                if corner_rank[col] == u32::MAX && !fixed[col] {
-                    corner_rank[col] = n_corner_cols;
-                    n_corner_cols += 1;
+                if !is_corner[col] && !fixed[col] {
+                    is_corner[col] = true;
+                    corner_cols.push(col);
                 }
             }
         }
@@ -424,92 +450,53 @@ fn layered(
     // for the corner columns — laid out flat and created in one locked pass:
     // a swept solid is where a node-at-a-time creation costs the most.
     // A fixed column gets no node of its own: its source node stands at every
-    // level. `free_rank` numbers the others, the ones a level creates.
-    let mut free_rank: Vec<u32> = vec![u32::MAX; n_cols];
-    let mut free_cols: Vec<usize> = Vec::with_capacity(n_cols);
-    for (col, rank) in free_rank.iter_mut().enumerate() {
-        if !fixed[col] {
-            *rank = free_cols.len() as u32;
-            free_cols.push(col);
-        }
-    }
+    // level. `free_cols` are the others, the ones a level creates.
+    let free_cols: Vec<usize> = (0..n_cols).filter(|&col| !fixed[col]).collect();
     let n_free = free_cols.len();
     let last_created = if closed { n_layers - 1 } else { n_layers };
-    let n_created = last_created * n_free + n_half * n_corner_cols as usize;
+    let n_created = last_created * n_free + n_half * corner_cols.len();
     let mut flat: Vec<f64> = Vec::with_capacity(n_created * dim);
+    let position = |col: usize| &cols.positions[col * dim..(col + 1) * dim];
     for k in 1..=last_created {
         for &c in &free_cols {
-            place(&cols.positions[c], k as f64, &mut flat);
-        }
-    }
-    let mut corners_in_order: Vec<usize> = vec![0; n_corner_cols as usize];
-    for (col, &rank) in corner_rank.iter().enumerate() {
-        if rank != u32::MAX {
-            corners_in_order[rank as usize] = col;
+            place(position(c), k as f64, &mut flat);
         }
     }
     for k in 0..n_half {
-        for &c in &corners_in_order {
-            place(&cols.positions[c], k as f64 + 0.5, &mut flat);
+        for &c in &corner_cols {
+            place(position(c), k as f64 + 0.5, &mut flat);
         }
     }
-    let first = coords.write().add_nodes(&flat)?.start;
+    let created = create_nodes(&coords, &flat)?;
+    let (whole_nodes, half_nodes) = created.split_at(last_created * n_free);
 
     // The node of every column at every level, decided once, so the cell
     // loop below only indexes: `whole` at the whole levels 0..=n_layers (a
     // closed sweep's last level is its first), `halves` at the half levels
-    // k + ½, for the corner columns.
-    // Each column's node at a level is `base + level · step`, decided once per
-    // column: a fixed column's source node at every level (step 0), a free
-    // one's created node. The level loops below only add.
-    let first_half = first + (last_created * n_free) as u32;
-    let whole_base: Vec<u32> = (0..n_cols)
-        .map(|col| {
-            if fixed[col] {
-                cols.ids[col].0
-            } else {
-                first + free_rank[col]
-            }
-        })
-        .collect();
-    let whole_step: Vec<u32> = fixed
-        .iter()
-        .map(|&f| if f { 0 } else { n_free as u32 })
-        .collect();
-    // Half levels: the corner columns' created nodes, a fixed column's source
-    // node, and no node for a mid-node column (never read).
-    let half_base: Vec<u32> = (0..n_cols)
-        .map(|col| match (corner_rank[col], fixed[col]) {
-            (rank, _) if rank != u32::MAX => first_half + rank,
-            (_, true) => cols.ids[col].0,
-            _ => u32::MAX,
-        })
-        .collect();
-    let half_step: Vec<u32> = corner_rank
-        .iter()
-        .map(|&rank| if rank != u32::MAX { n_corner_cols } else { 0 })
-        .collect();
-
+    // k + ½. Each level starts from the source nodes, which a fixed column
+    // keeps, and takes the created ones. A mid-node column has no node at a
+    // half level: no cell reads it there.
+    let push_level = |levels: &mut Vec<NodeId>, moved: &[usize], nodes: &[NodeId]| {
+        let start = levels.len();
+        levels.extend_from_slice(&cols.ids);
+        for (&col, &id) in moved.iter().zip(nodes) {
+            levels[start + col] = id;
+        }
+    };
     let mut whole: Vec<NodeId> = Vec::with_capacity((n_layers + 1) * n_cols);
-    whole.extend_from_slice(&cols.ids);
-    for k in 0..last_created as u32 {
-        whole.extend(
-            whole_base
-                .iter()
-                .zip(&whole_step)
-                .map(|(&base, &step)| NodeId(base + k * step)),
-        );
+    push_level(&mut whole, &[], &[]);
+    for k in 0..last_created {
+        push_level(&mut whole, &free_cols, &whole_nodes[k * n_free..]);
     }
     if closed {
-        whole.extend_from_slice(&cols.ids);
+        push_level(&mut whole, &[], &[]);
     }
     let mut halves: Vec<NodeId> = Vec::with_capacity(n_half * n_cols);
-    for k in 0..n_half as u32 {
-        halves.extend(
-            half_base
-                .iter()
-                .zip(&half_step)
-                .map(|(&base, &step)| NodeId(base + k * step)),
+    for k in 0..n_half {
+        push_level(
+            &mut halves,
+            &corner_cols,
+            &half_nodes[k * corner_cols.len()..],
         );
     }
 
@@ -580,10 +567,9 @@ fn layered(
         }
     }
 
-    // The swept zones own the fresh nodes now; hand back the unit `add_nodes`
-    // handed us.
-    let owned: Vec<NodeId> = (first..first + n_created as u32).map(NodeId).collect();
-    coords.write().decref_all(&owned)?;
+    // The swept zones own the fresh nodes now; hand back the unit
+    // `create_nodes` handed us.
+    coords.write().decref_all(&created)?;
     Ok(result)
 }
 
@@ -764,6 +750,7 @@ pub fn extrude(mesh: &Mesh, vector: &[f64], n_layers: usize) -> Result<Mesh> {
 fn right_handed_source(mesh: &Mesh, direction: &[f64]) -> Result<Option<Mesh>> {
     let coords = mesh.coords()?;
     let dim = coords.read().dim() as usize;
+    let way = pad3(direction).coords;
     let mut zones: Vec<(ElementType, Vec<NodeId>, bool)> = Vec::new();
     let mut any = false;
     {
@@ -775,14 +762,9 @@ fn right_handed_source(mesh: &Mesh, direction: &[f64]) -> Result<Option<Mesh>> {
             let mut conn = s.connectivity().to_vec();
             let mut flipped = false;
             if et.topological_dim() + 1 == dim {
-                let perm = et.reversal_permutation();
-                let mut reversed = vec![NodeId(0); npc];
                 for cell in conn.chunks_mut(npc) {
-                    if sweep_sign(&c, et, cell, direction)? < 0.0 {
-                        for (slot, &from) in reversed.iter_mut().zip(perm) {
-                            *slot = cell[from];
-                        }
-                        cell.copy_from_slice(&reversed);
+                    if sweep_sign(&c, et, cell, &way)? < 0.0 {
+                        reverse(et, cell);
                         flipped = true;
                     }
                 }
@@ -809,41 +791,49 @@ fn right_handed_source(mesh: &Mesh, direction: &[f64]) -> Result<Option<Mesh>> {
     Ok(Some(out))
 }
 
-/// The orientation of a source cell against the sweep `d` (see
+/// Whether the cell swept from a face `bottom` to the face `top` facing it, node
+/// by node, would come out left-handed: the [`sweep_sign`] of `bottom` along the
+/// way from the middle of its corners to the middle of those of `top`.
+fn sweeps_left_handed(
+    coords: &Coords,
+    face: ElementType,
+    bottom: &[NodeId],
+    top: &[NodeId],
+) -> Result<bool> {
+    let corners = face.as_kind().corner_count();
+    let mut way = Vector3::zeros();
+    for (&a, &b) in bottom.iter().zip(top).take(corners) {
+        way += (pad3(coords.position(b)?) - pad3(coords.position(a)?)) / corners as f64;
+    }
+    Ok(sweep_sign(coords, face, bottom, &way)? < 0.0)
+}
+
+/// Reverse the orientation of one cell, in place, mid-nodes included
+/// ([`ElementType::reversal_permutation`]).
+fn reverse(et: ElementType, cell: &mut [NodeId]) {
+    let mut old = [NodeId(0); MAX_CELL_NODES];
+    let old = &mut old[..cell.len()];
+    old.copy_from_slice(cell);
+    for (slot, &from) in cell.iter_mut().zip(et.reversal_permutation()) {
+        *slot = old[from];
+    }
+}
+
+/// The orientation of a source cell against the sweep `way` (see
 /// [`right_handed_source`]): positive for a right-handed swept cell.
-fn sweep_sign(
-    coords: &crate::coords::Coords,
-    et: ElementType,
-    cell: &[NodeId],
-    d: &[f64],
-) -> Result<f64> {
-    let p = |i: usize| coords.position(cell[i]);
-    let sub = |a: &[f64], b: &[f64]| {
-        [
-            a[0] - b[0],
-            a[1] - b[1],
-            a.get(2).map_or(0.0, |&z| z - b[2]),
-        ]
+fn sweep_sign(coords: &Coords, et: ElementType, cell: &[NodeId], way: &Vector3) -> Result<f64> {
+    // The edge from local node `i` to local node `j`.
+    let edge = |i: usize, j: usize| -> Result<Vector3> {
+        Ok(pad3(coords.position(cell[j])?) - pad3(coords.position(cell[i])?))
     };
-    let cross = |u: [f64; 3], v: [f64; 3]| {
-        [
-            u[1] * v[2] - u[2] * v[1],
-            u[2] * v[0] - u[0] * v[2],
-            u[0] * v[1] - u[1] * v[0],
-        ]
-    };
-    let d3 = [d[0], d[1], d.get(2).copied().unwrap_or(0.0)];
     let normal = match et.topological_dim() {
         // A segment in 2-D: its "normal" is the z-axis, the sign that of
         // (x₁ − x₀) × d.
-        1 => {
-            let e = sub(p(1)?, p(0)?);
-            return Ok(e[0] * d3[1] - e[1] * d3[0]);
-        }
-        _ if et.as_kind().corner_count() == 3 => cross(sub(p(1)?, p(0)?), sub(p(2)?, p(0)?)),
-        _ => cross(sub(p(2)?, p(0)?), sub(p(3)?, p(1)?)),
+        1 => return Ok(edge(0, 1)?.cross(way).z),
+        _ if et.as_kind().corner_count() == 3 => edge(0, 1)?.cross(&edge(0, 2)?),
+        _ => edge(0, 2)?.cross(&edge(1, 3)?),
     };
-    Ok(normal[0] * d3[0] + normal[1] * d3[1] + normal[2] * d3[2])
+    Ok(normal.dot(way))
 }
 
 /// Revolve a mesh by `n_layers` layers over a total `angle` (radians) — the
@@ -967,7 +957,7 @@ pub fn revolve(
             }
         }
     };
-    let radii: Vec<f64> = cols.positions.iter().map(|p| radius(p)).collect();
+    let radii: Vec<f64> = cols.positions.chunks_exact(dim).map(radius).collect();
     let max_radius = radii.iter().cloned().fold(0.0, f64::max);
     if max_radius == 0.0 {
         return Err(PyrucastError::Message(
@@ -1055,6 +1045,9 @@ pub fn revolve(
 /// - QUA4 → HEX8: `bot[0..4], top[0..4]`
 /// - TRI6 → PENTA15: `bot[0..3], top[0..3], bot[3..6], top[3..6], v[0..3]`
 /// - QUA8 → HEX20: `bot[0..4], top[0..4], bot[4..8], top[4..8], v[0..4]`
+///
+/// A cell that would come out left-handed is swept from its reversed faces, as
+/// [`extrude`] does.
 pub fn volume_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<Mesh> {
     if n_layers == 0 {
         return Err(PyrucastError::Message("sweep: n_layers must be ≥ 1".into()));
@@ -1125,28 +1118,28 @@ pub fn volume_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<M
     // The corner columns, numbered: only those get a node at the half levels.
     let corners = et_a.as_kind().corner_count();
     let quadratic = et_a.as_kind().is_quadratic();
-    let mut corner_rank: Vec<u32> = vec![u32::MAX; n_cols];
+    let mut corner_rank: Vec<usize> = vec![usize::MAX; n_cols];
     let mut corner_cols: Vec<usize> = Vec::new();
     if quadratic {
         for cell in conn_a.chunks(npc) {
             for &id in &cell[..corners] {
                 let c = col(id);
-                if corner_rank[c] == u32::MAX {
-                    corner_rank[c] = corner_cols.len() as u32;
+                if corner_rank[c] == usize::MAX {
+                    corner_rank[c] = corner_cols.len();
                     corner_cols.push(c);
                 }
             }
         }
     }
 
-    let base_a: Vec<Vec<f64>> = cols_a
-        .iter()
-        .map(|&id| -> Result<Vec<f64>> { Ok(coords.read().position(id)?.to_vec()) })
-        .collect::<Result<_>>()?;
-    let base_b: Vec<Vec<f64>> = cols_b
-        .iter()
-        .map(|&id| -> Result<Vec<f64>> { Ok(coords.read().position(id)?.to_vec()) })
-        .collect::<Result<_>>()?;
+    let (dim, base_a, base_b) = {
+        let c = coords.read();
+        (
+            c.dim() as usize,
+            positions(&c, &cols_a)?,
+            positions(&c, &cols_b)?,
+        )
+    };
 
     // Layer 0 is `mesh_a`'s own nodes and layer `n_layers` is `mesh_b`'s; the
     // interpolated whole levels in between, then the half levels of the
@@ -1158,15 +1151,11 @@ pub fn volume_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<M
         } else {
             0
         };
-    let dim = base_a.first().map_or(0, Vec::len);
     let mut flat: Vec<f64> = Vec::with_capacity(n_created * dim);
     let mut interpolate = |c: usize, t: f64| {
-        flat.extend(
-            base_a[c]
-                .iter()
-                .zip(base_b[c].iter())
-                .map(|(&ca, &cb)| ca + t * (cb - ca)),
-        );
+        let at = c * dim..(c + 1) * dim;
+        let ends = base_a[at.clone()].iter().zip(&base_b[at]);
+        flat.extend(ends.map(|(&ca, &cb)| ca + t * (cb - ca)));
     };
     for k in 1..n_layers {
         for c in 0..n_cols {
@@ -1180,26 +1169,28 @@ pub fn volume_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<M
             }
         }
     }
-    let first = coords.write().add_nodes(&flat)?.start;
-    let first_half = first + (inner * n_cols) as u32;
+    let created = create_nodes(&coords, &flat)?;
+    let (inner_nodes, half_nodes) = created.split_at(inner * n_cols);
     // Node at whole level k, column c; and at the half level k + ½.
-    let whole = |k: usize, c: usize| -> NodeId {
-        if k == 0 {
-            cols_a[c]
-        } else if k == n_layers {
-            cols_b[c]
-        } else {
-            NodeId(first + ((k - 1) * n_cols + c) as u32)
-        }
-    };
-    let half = |k: usize, c: usize| -> NodeId {
-        NodeId(first_half + (k * corner_cols.len()) as u32 + corner_rank[c])
-    };
+    let whole_nodes = [&cols_a[..], inner_nodes, &cols_b[..]].concat();
+    let whole = |k: usize, c: usize| whole_nodes[k * n_cols + c];
+    let half = |k: usize, c: usize| half_nodes[k * corner_cols.len() + corner_rank[c]];
 
     let pattern = sweep_pattern(et_a);
     let mut out: Vec<NodeId> = Vec::with_capacity(n_layers * n_cells * pattern.len());
+    let c = coords.read();
+    let mut bottom = vec![NodeId(0); npc];
+    let mut top = vec![NodeId(0); npc];
+    let mut cell = vec![NodeId(0); npc];
     for k in 0..n_layers {
-        for cell in conn_a.chunks(npc) {
+        for source in conn_a.chunks(npc) {
+            cell.copy_from_slice(source);
+            for (i, &id) in source.iter().enumerate() {
+                (bottom[i], top[i]) = (whole(k, col(id)), whole(k + 1, col(id)));
+            }
+            if sweeps_left_handed(&c, et_a, &bottom, &top)? {
+                reverse(et_a, &mut cell);
+            }
             out.extend(pattern.iter().map(|&(level, i)| {
                 let c = col(cell[i]);
                 match level {
@@ -1210,10 +1201,10 @@ pub fn volume_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<M
             }));
         }
     }
+    drop(c);
     let sm_out = SubMesh::from_connectivity(coords.clone(), solid_et, out)?;
-    // The solid owns the fresh nodes now; hand back the unit `add_nodes`
+    // The solid owns the fresh nodes now; hand back the unit `create_nodes`
     // handed us.
-    let owned: Vec<NodeId> = (first..first + n_created as u32).map(NodeId).collect();
-    coords.write().decref_all(&owned)?;
+    coords.write().decref_all(&created)?;
     Ok(Mesh::from_submesh(sm_out))
 }

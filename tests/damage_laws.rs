@@ -78,8 +78,7 @@ fn a_closed_crack_carries_load_again() -> Result<()> {
 #[test]
 fn crushing_leaves_the_tensile_damage_untouched() -> Result<()> {
     let cube = Cube::damage(DamageLaw::DamageTc, TC)?;
-    // Confined compression, so the compressive driver is large.
-    let crushed = cube.step(&hydrostatic(-3e-3), &cube.rest()?)?;
+    let crushed = cube.step(&uniaxial(-3e-3), &cube.rest()?)?;
     let d_minus = crushed.var("d_minus")?;
     let d_plus = crushed.var("d_plus")?;
     assert!(d_minus > 0.0, "compression must damage (d⁻ = {d_minus})");
@@ -89,29 +88,99 @@ fn crushing_leaves_the_tensile_damage_untouched() -> Result<()> {
     Ok(())
 }
 
+/// In simple compression the damage starts at `f_c`, neither before nor after.
+#[test]
+fn the_compressive_damage_starts_at_the_compressive_strength() -> Result<()> {
+    let cube = Cube::damage(DamageLaw::DamageTc, TC)?;
+    let (e, nu, f_c) = (30_000.0, 0.2, 30.0);
+    for (share, damaged) in [(0.999, false), (1.001, true)] {
+        // The sides are free: `ε = −σ/E·(1, −ν, −ν)`.
+        let axial = -share * f_c / e;
+        let u: Vec<f64> = CORNERS
+            .iter()
+            .flat_map(|c| [axial * c[0], -nu * axial * c[1], -nu * axial * c[2]])
+            .collect();
+        let step = cube.step(&u, &cube.rest()?)?;
+        assert_eq!(step.var("d_minus")? > 0.0, damaged, "at {share}·f_c");
+    }
+    Ok(())
+}
+
+/// A uniform pressure, however large, does not damage.
+#[test]
+fn a_uniform_pressure_does_not_damage() -> Result<()> {
+    let cube = Cube::damage(DamageLaw::DamageTc, TC)?;
+    let pressed = cube.step(&hydrostatic(-3e-3), &cube.rest()?)?;
+    assert!(pressed.sigma[0] < -100.0, "the pressure is far above f_c");
+    assert_eq!(pressed.var("d_minus")?, 0.0);
+    Ok(())
+}
+
 /// Mazars keeps **one** scalar, which is exactly what `damage_tc` exists to
 /// lift. Under a purely compressive strain its weights vanish, so it reports no
 /// damage at all there — a well-known property of the law, and the reason a
 /// separate compressive variable is worth its cost.
 #[test]
 fn mazars_reports_a_single_scalar() -> Result<()> {
-    let cube = Cube::damage(
-        DamageLaw::Mazars,
-        &[
-            ("E", 30_000.0),
-            ("nu", 0.2),
-            ("eps_d0", 1e-4),
-            ("A_t", 0.8),
-            ("B_t", 20_000.0),
-            ("A_c", 1.4),
-            ("B_c", 1_900.0),
-        ],
-    )?;
+    let cube = Cube::damage(DamageLaw::Mazars, MAZARS)?;
     let damaged = cube.step(&uniaxial(1.5e-3), &cube.rest()?)?;
     assert!(damaged.var("damage")? > 0.1, "tension must damage");
     // One history variable, not two: that is the whole difference.
     assert!(damaged.var("kappa")? > 0.0);
     assert!(damaged.field.get(0).is_ok());
+    Ok(())
+}
+
+const MAZARS: &[(&str, f64)] = &[
+    ("E", 30_000.0),
+    ("nu", 0.2),
+    ("eps_d0", 1e-4),
+    ("A_t", 0.8),
+    ("B_t", 20_000.0),
+    ("A_c", 1.4),
+    ("B_c", 1_900.0),
+];
+
+/// A material does not heal: closing the cracks of a stretched Mazars material
+/// leaves its damage, and its stress is the damaged one.
+#[test]
+fn mazars_does_not_heal_in_compression() -> Result<()> {
+    let cube = Cube::damage(DamageLaw::Mazars, MAZARS)?;
+    let stretched = cube.step(&uniaxial(3e-4), &cube.rest()?)?;
+    let damage = stretched.var("damage")?;
+    assert!(damage > 0.1, "tension must damage (D = {damage})");
+    let pressed = cube.step(&uniaxial(-1e-4), &stretched.field)?;
+    assert_eq!(pressed.var("damage")?, damage);
+    let sound = cube.step(&uniaxial(-1e-4), &cube.rest()?)?;
+    let expected = (1.0 - damage) * sound.sigma[0];
+    assert!((pressed.sigma[0] - expected).abs() < 1e-12 * sound.sigma[0].abs());
+    Ok(())
+}
+
+/// Nor does it when its thresholds rise, as a strength that depends on the
+/// temperature may: every damage of every law keeps its value.
+#[test]
+fn a_rising_threshold_does_not_heal() -> Result<()> {
+    let cases = [
+        (DamageLaw::Mazars, MAZARS, "eps_d0", "damage", 1.5e-3),
+        (DamageLaw::DamageTc, TC, "f_t", "d_plus", 1.5e-3),
+        (DamageLaw::DamageTc, TC, "f_c", "d_minus", -3e-3),
+        (DamageLaw::SicSic, SIC, "eps_0_1", "d_1", 2e-3),
+    ];
+    for (law, material, threshold, damage, strain) in cases {
+        let cube = Cube::damage(law, material)?;
+        let loaded = cube.step(&uniaxial(strain), &cube.rest()?)?;
+        let stronger: Vec<(&str, f64)> = material
+            .iter()
+            .map(|&(k, v)| (k, if k == threshold { 100.0 * v } else { v }))
+            .collect();
+        let materials = material_field(&cube.model, &stronger)?;
+        let cube = Cube { materials, ..cube };
+        let unloaded = cube.step(&uniaxial(0.0), &loaded.field)?;
+        let before = loaded.var(damage)?;
+        assert!(before > 0.05, "{law}: {damage} = {before}");
+        assert_eq!(unloaded.var(damage)?, before, "{law}: {damage}");
+    }
     Ok(())
 }
 

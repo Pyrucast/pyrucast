@@ -106,8 +106,9 @@ interface entre deux corps est un [transfert d'interface](echanges.md#transfert-
 La diffusion est un `ScalarDiffusion` (`src/models/scalar_diffusion.rs`), comme
 la conduction : il garde son sous-espace, sa `MaterialSymmetry` et ce qui
 diffuse, ici une espèce, `Quantity::Species("H2")`. Ses calculs par maille sont
-donc ceux de la conduction, les fonctions communes `gradient_matrix`, `value_matrix` et `gradient_vector` de
-`models::kernel`, avec la diffusivité et le coefficient de stockage pour
+donc ceux de la conduction, les fonctions communes `gradient_matrix`
+(`gradient_tensor_matrix` pour un tenseur orienté), `value_matrix` et
+`gradient_vector` de `models::kernel`, avec la diffusivité et le coefficient de stockage pour
 coefficients ; il partage aussi avec elle la construction du tenseur orienté
 (`symmetry::transport_tensor_from`). Les noms se construisent
 depuis l'espèce : `Quantity::Species("H2".into()).primal()` rend `c_H2`,

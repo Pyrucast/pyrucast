@@ -172,18 +172,27 @@ structure peut le garder. C'est ainsi que `FieldView` garde ouvertes les zones
 d'un champ, et que les opérateurs lisent valeurs et connectivités **en place**,
 sans les recopier (voir [Zéro-copie](developper/parallelisme.md#zéro-copie)).
 
-### Deux règles de verrouillage
+### Trois règles de verrouillage
 
 Le verrou couvre **un seul objet** : deux threads qui travaillent sur des
 objets différents ne s'attendent jamais, et plusieurs threads lisent le même
-maillage pendant un assemblage. Deux règles, que le compilateur ne vérifie pas,
+maillage pendant un assemblage. Trois règles, que le compilateur ne vérifie pas,
 évitent que deux attentes se bloquent l'une l'autre pour toujours :
 
 1. **Ne pas reprendre un objet qu'on tient déjà, même en lecture.** Le verrou
    ne reconnaît pas le thread qui le tient : un second `read()` attend comme
    n'importe qui, et si un écrivain s'est mis en attente entre les deux, le
    second lecteur attend l'écrivain, qui attend le premier lecteur.
-2. **Verrouiller une zone avant son `Coords`**, jamais l'inverse.
+2. **Verrouiller toujours dans le même ordre** : les champs, puis le
+   sous-espace éléments finis, puis la zone du maillage, puis son `Coords`.
+   Deux opérations qui prennent les deux mêmes verrous en sens inverse
+   s'attendent dès qu'un écrivain patiente sur chacun. Une boucle de calcul
+   (`models::kernel`) reçoit donc des champs déjà verrouillés par l'opérateur
+   qui l'appelle, et ne verrouille elle-même que la géométrie.
+3. **Tenir plusieurs zones de champs par un seul `ReadGuards`**, qu'elles
+   viennent d'un champ ou de plusieurs. Il verrouille chaque zone une fois, par
+   adresse croissante. Sans cet ordre commun, deux threads peuvent tenir chacun
+   la zone que l'autre attend, si un écrivain s'est mis en attente sur chacune.
 
 Python n'est pas concerné : chaque appel prend et rend ses verrous avant de
 revenir.

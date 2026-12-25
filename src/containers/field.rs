@@ -43,7 +43,7 @@ use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::{PyrucastError, Result};
-use crate::handle::{Handle, ReadGuard};
+use crate::handle::{Handle, ReadGuard, ReadGuards};
 use crate::parallel::*;
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -182,7 +182,7 @@ impl<const N: usize> IntoComponentNames for [&str; N] {
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub struct FieldView<S: Any + Send + Sync> {
-    pub(crate) zones: Vec<ReadGuard<S>>,
+    pub(crate) zones: ReadGuards<S>,
     components: Vec<String>,
 }
 
@@ -227,16 +227,13 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
     /// Without this, a gather compares component *names* at every node or point
     /// of every cell, which is the same string comparison repeated for a
     /// property of the zone.
-    pub(crate) fn resolve_reads(&self, components: &[String]) -> Vec<Vec<u32>> {
+    pub(crate) fn resolve_reads(&self, components: &[String]) -> Vec<Vec<usize>> {
         self.zones
             .iter()
             .map(|zone| {
                 components
                     .iter()
-                    .map(|c| {
-                        zone.component_index(c)
-                            .map_or(ABSENT_COMPONENT, |i| i as u32)
-                    })
+                    .map(|c| zone.component_index(c).unwrap_or(ABSENT_COMPONENT))
                     .collect()
             })
             .collect()
@@ -258,7 +255,7 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
     pub(crate) fn gather_rows(
         &self,
         overlaps: &Overlaps,
-        reads: &[Vec<u32>],
+        reads: &[Vec<usize>],
         points: usize,
         out: &mut [f64],
     ) {
@@ -269,7 +266,7 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
             values: &'a [f64],
             stride: usize,
             columns: Vec<(usize, usize)>,
-            rows: Option<&'a [u32]>,
+            rows: Option<&'a [usize]>,
         }
         let sources: Vec<Source> = overlaps
             .zones
@@ -279,7 +276,7 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
                     .iter()
                     .enumerate()
                     .filter(|&(_, &ci)| ci != ABSENT_COMPONENT)
-                    .map(|(c, &ci)| (ci as usize, c))
+                    .map(|(c, &ci)| (ci, c))
                     .collect();
                 (!columns.is_empty()).then(|| Source {
                     values: self.zones[z].values(),
@@ -302,7 +299,7 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
                         None => t,
                         Some(rows) => match rows[t] {
                             ABSENT_ROW => continue,
-                            s => s as usize,
+                            s => s,
                         },
                     };
                     let block = points * source.stride;
@@ -318,9 +315,9 @@ impl<S: SubField + Any + Send + Sync> FieldView<S> {
 }
 
 /// Marks a row of a target that a zone does not hold, in an [`Overlaps`]
-/// table. `u32::MAX` and not `Option<u32>`, as [`ABSENT_COMPONENT`]: the table
-/// is read once per row of the copy, and stays a flat `&[u32]`.
-pub(crate) const ABSENT_ROW: u32 = u32::MAX;
+/// table. `usize::MAX` and not `Option<usize>`, as [`ABSENT_COMPONENT`]: the
+/// table is read once per row of the copy, and stays a flat `&[usize]`.
+pub(crate) const ABSENT_ROW: usize = usize::MAX;
 
 /// The zones of a [`FieldView`] that share at least one row with a target —
 /// a node of a POI1 support, a cell of a subspace — each with where the rows
@@ -339,7 +336,7 @@ pub(crate) struct Overlaps {
     /// For each row of the target, its row in a source `SubMesh`, or
     /// [`ABSENT_ROW`]. One table per distinct source, shared by the zones that
     /// stand on it; none that finds no row.
-    pub(crate) tables: Vec<Vec<u32>>,
+    pub(crate) tables: Vec<Vec<usize>>,
 }
 
 impl Overlaps {
@@ -352,7 +349,7 @@ impl Overlaps {
     pub(crate) fn new(
         target: &Handle<SubMesh>,
         sources: impl IntoIterator<Item = (usize, Handle<SubMesh>)>,
-        mut table: impl FnMut(usize, &Handle<SubMesh>) -> Vec<u32>,
+        mut table: impl FnMut(usize, &Handle<SubMesh>) -> Vec<usize>,
     ) -> Self {
         let mut out = Self {
             zones: Vec::new(),
@@ -391,9 +388,8 @@ impl Overlaps {
 /// Marks a slot a field does not carry, in a table built by
 /// [`SubField::resolve_optional_components`].
 ///
-/// `u32::MAX` and not `Option<u32>`: the table is read in the innermost loop of
-/// every physics, and a sentinel keeps it a flat `&[u32]` — one cache line for a
-/// whole tensor's worth of slots.
+/// `usize::MAX` and not `Option<usize>`: the table is read in the innermost loop of
+/// every physics, and a sentinel keeps it a flat `&[usize]`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -417,7 +413,7 @@ impl Overlaps {
 /// assert_eq!(table[0], pyrucast::containers::field::ABSENT_COMPONENT);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub const ABSENT_COMPONENT: u32 = u32::MAX;
+pub const ABSENT_COMPONENT: usize = usize::MAX;
 
 /// One homogeneous block of field values.
 ///
@@ -539,11 +535,11 @@ pub trait SubField {
     /// assert!(format!("{err}").contains("sigma_y"));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn resolve_components(&self, canonical: &[&str], what: &str) -> Result<Vec<u32>> {
+    fn resolve_components(&self, canonical: &[&str], what: &str) -> Result<Vec<usize>> {
         canonical
             .iter()
             .map(|name| {
-                self.component_index(name).map(|i| i as u32).ok_or_else(|| {
+                self.component_index(name).ok_or_else(|| {
                     PyrucastError::Message(format!(
                         "{what}: missing component '{name}' — expected {canonical:?}, \
                              this field carries {:?}",
@@ -587,13 +583,10 @@ pub trait SubField {
     /// assert_eq!(table[1], ABSENT_COMPONENT);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn resolve_optional_components(&self, canonical: &[&str]) -> Vec<u32> {
+    fn resolve_optional_components(&self, canonical: &[&str]) -> Vec<usize> {
         canonical
             .iter()
-            .map(|name| {
-                self.component_index(name)
-                    .map_or(ABSENT_COMPONENT, |i| i as u32)
-            })
+            .map(|name| self.component_index(name).unwrap_or(ABSENT_COMPONENT))
             .collect()
     }
 
@@ -1520,8 +1513,8 @@ where
     /// Errors if no sub defines the component; a defining sub with an empty
     /// support contributes `0.0`. Thread-count-dependent to the last ULP.
     fn sum(&self, component: &str) -> Result<f64> {
-        let guards: Vec<ReadGuard<Self::Sub>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&Self::Sub> = guards.iter().map(|g| &**g).collect();
+        let guards = ReadGuards::read(self.iter());
+        let zones: Vec<&Self::Sub> = guards.iter().collect();
         if !zones.iter().any(|z| z.component_index(component).is_some()) {
             return Err(PyrucastError::Message(format!(
                 "sum: no sub-field defines component {}",
@@ -1549,8 +1542,8 @@ where
     /// is ignored —, `None` takes every component; a field carrying none of
     /// them gives `0`. Thread-count-dependent to the last ULP.
     fn xtx(&self, components: Option<&[&str]>) -> f64 {
-        let guards: Vec<ReadGuard<Self::Sub>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&Self::Sub> = guards.iter().map(|g| &**g).collect();
+        let guards = ReadGuards::read(self.iter());
+        let zones: Vec<&Self::Sub> = guards.iter().collect();
         match zones[..] {
             [] => 0.0,
             [zone] => SubField::xtx(zone, components),
@@ -1632,8 +1625,8 @@ where
         if order == 2 {
             return self.xtx(components).sqrt();
         }
-        let guards: Vec<ReadGuard<Self::Sub>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&Self::Sub> = guards.iter().map(|g| &**g).collect();
+        let guards = ReadGuards::read(self.iter());
+        let zones: Vec<&Self::Sub> = guards.iter().collect();
         // Read once per column of each zone, never per row.
         let counts = |z: usize, c: usize| {
             components.is_none_or(|names| names.contains(&zones[z].components()[c].as_str()))
@@ -1663,7 +1656,7 @@ where
     fn view(&self) -> FieldView<Self::Sub> {
         FieldView {
             components: self.components(),
-            zones: self.iter().map(|h| h.read()).collect(),
+            zones: ReadGuards::read(self.iter()),
         }
     }
 
@@ -1797,10 +1790,10 @@ where
         Self: Sized,
         Self::Sub: Clone,
     {
-        // Snapshot the **right** side's zones (clone them): `other` may share
-        // handles with `self`, whose zones are read in place throughout.
-        let rights: Vec<Self::Sub> = other.iter().map(|h| (*h.read()).clone()).collect();
-        let (out, mixed) = merge_zones(self, &rights, op)?;
+        let guards = ReadGuards::read(self.iter().chain(other.iter()));
+        let both: Vec<&Self::Sub> = guards.iter().collect();
+        let (lefts, rights) = both.split_at(self.len());
+        let (out, mixed) = merge_zones(lefts, rights, op)?;
         check_merged(&out, &mixed)?;
         Ok(out)
     }
@@ -1839,15 +1832,10 @@ where
     /// assert_eq!(du.dot_field(&f, None), 0.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> f64
-    where
-        Self::Sub: Clone,
-    {
-        // Snapshot other's zones so we never hold two guards on one zone —
-        // `other` may share handles with `self`.
-        let rights: Vec<Self::Sub> = other.iter().map(|h| (*h.read()).clone()).collect();
-        let guards: Vec<ReadGuard<Self::Sub>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&Self::Sub> = guards.iter().map(|g| &**g).collect();
+    fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> f64 {
+        let guards = ReadGuards::read(self.iter().chain(other.iter()));
+        let both: Vec<&Self::Sub> = guards.iter().collect();
+        let (zones, rights) = both.split_at(self.len());
         // For each column of each zone, the right columns it multiplies on the
         // same support — (right zone, its column): its namesake for `pairs`
         // `None`, otherwise the right component of each pair naming it.
@@ -1882,12 +1870,12 @@ where
                 .iter()
                 .enumerate()
                 .flat_map(|(ci, partners)| partners.iter().map(move |&(j, rc)| (ci, j, rc)))
-                .map(|(ci, j, rc)| column_dot(zone, ci, &rights[j], rc))
+                .map(|(ci, j, rc)| column_dot(zone, ci, rights[j], rc))
                 // From 0, not the -0 of an empty `sum`: no product, no work.
                 .fold(0.0, |acc, v| acc + v);
         }
         sum_once(
-            &zones,
+            zones,
             |z, c| !links[z][c].is_empty(),
             |z, cols| {
                 // Per counted column, each right column it multiplies: its
@@ -1917,12 +1905,11 @@ where
     fn pscal_field(&self, other: &Self) -> Result<Self>
     where
         Self: Sized,
-        Self::Sub: Clone,
     {
-        let rights: Vec<Self::Sub> = other.iter().map(|h| (*h.read()).clone()).collect();
-        let guards: Vec<ReadGuard<Self::Sub>> = self.iter().map(|h| h.read()).collect();
-        let zones: Vec<&Self::Sub> = guards.iter().map(|g| &**g).collect();
-        let pairs = partners(&zones, &rights);
+        let guards = ReadGuards::read(self.iter().chain(other.iter()));
+        let both: Vec<&Self::Sub> = guards.iter().collect();
+        let (zones, rights) = both.split_at(self.len());
+        let pairs = partners(zones, rights);
         let mut out = Self::default();
         // Per output zone, the components its product sums.
         let mut summed: Vec<Vec<String>> = Vec::new();
@@ -1948,7 +1935,7 @@ where
             for &k in &group {
                 for (ci, pair) in pairs[k].iter().enumerate() {
                     if let Some((j, rc)) = *pair {
-                        let (l, r) = (zones[k], &rights[j]);
+                        let (l, r) = (zones[k], rights[j]);
                         terms.push((
                             (l.values(), l.component_count(), ci),
                             (r.values(), r.component_count(), rc),
@@ -1985,22 +1972,21 @@ where
     /// `self` — paired as in [`Field::merge_field`], every other zone carried
     /// **unchanged**. Errors if no zone shares the support, and, on a nodal
     /// field, if the updated zone and an untouched one would disagree at a node
-    /// they share.
-    fn merge_subfield(&self, sub: &Self::Sub, op: fn(f64, f64) -> f64) -> Result<Self>
+    /// they share. `sub` is a handle, read in place: it may be a zone of `self`.
+    fn merge_subfield(&self, sub: &Handle<Self::Sub>, op: fn(f64, f64) -> f64) -> Result<Self>
     where
         Self: Sized,
         Self::Sub: Clone,
     {
-        let support = sub.support();
-        if !self
-            .iter()
-            .any(|h| h.read().support().same_object(&support))
-        {
+        let guards = ReadGuards::read(self.iter().chain([sub]));
+        let both: Vec<&Self::Sub> = guards.iter().collect();
+        let (lefts, right) = both.split_at(self.len());
+        if !lefts.iter().any(|l| l.same_support(right[0])) {
             return Err(PyrucastError::Message(
                 "merge_subfield: no zone shares the sub-field's support".into(),
             ));
         }
-        let (out, mixed) = merge_zones(self, std::slice::from_ref(sub), op)?;
+        let (out, mixed) = merge_zones(lefts, right, op)?;
         check_merged(&out, &mixed)?;
         Ok(out)
     }
@@ -2030,26 +2016,30 @@ where
         // on one support: neither a zone nor its selection can be refused, and a
         // selection of components the zone carries builds on its own support.
         for h in self.iter() {
-            let s = h.read();
-            let n_present = s
-                .components()
-                .iter()
-                .filter(|c| wanted.iter().any(|w| w == *c))
-                .count();
-            if n_present == 0 {
-                continue; // zone carries nothing requested → dropped
-            }
-            if n_present == s.component_count() {
-                // Filter is a no-op on this zone: share the handle untouched.
-                out.add_sub(h.clone())
-                    .expect("a zone of a valid field joins a field of its zones");
-            } else {
-                let kept = s
-                    .select_components(wanted.as_slice())
-                    .expect("the zone carries at least one of the names");
-                out.add_sub(Handle::new(kept))
-                    .expect("a selection of a valid zone joins a field of its zones");
-            }
+            // The guard is dropped before `add_sub`, which reads the zone.
+            let zone = {
+                let s = h.read();
+                let n_present = s
+                    .components()
+                    .iter()
+                    .filter(|c| wanted.iter().any(|w| w == *c))
+                    .count();
+                if n_present == 0 {
+                    continue; // zone carries nothing requested → dropped
+                }
+                if n_present == s.component_count() {
+                    // Filter is a no-op on this zone: share the handle untouched.
+                    h.clone()
+                } else {
+                    Handle::new(
+                        s.select_components(wanted.as_slice())
+                            .expect("the zone carries at least one of the names"),
+                    )
+                }
+            };
+            out.add_sub(zone).expect(
+                "a zone of a valid field, or a selection of it, joins a field of its zones",
+            );
         }
         out
     }
@@ -2066,13 +2056,17 @@ where
         let mut out = Self::default();
         let mut found = false;
         for h in self.iter() {
-            let s = h.read();
-            if s.component_index(from).is_some() {
-                out.add_sub(Handle::new(s.rename_component(from, to)?))?;
-                found = true;
-            } else {
-                out.add_sub(h.clone())?;
-            }
+            // The guard is dropped before `add_sub`, which reads the zone.
+            let zone = {
+                let s = h.read();
+                if s.component_index(from).is_some() {
+                    found = true;
+                    Handle::new(s.rename_component(from, to)?)
+                } else {
+                    h.clone()
+                }
+            };
+            out.add_sub(zone)?;
         }
         if !found {
             return Err(PyrucastError::Message(format!(
@@ -2631,7 +2625,7 @@ fn column_dot<S: SubField + ?Sized>(left: &S, lc: usize, right: &S, rc: usize) -
 /// For each column of each left zone, the right zone carrying that component
 /// on the same support and its column there — `None` when none does. One at
 /// most: on a support, a component lives in one zone.
-fn partners<S: SubField>(lefts: &[&S], rights: &[S]) -> Vec<Vec<Option<(usize, usize)>>> {
+fn partners<S: SubField>(lefts: &[&S], rights: &[&S]) -> Vec<Vec<Option<(usize, usize)>>> {
     lefts
         .iter()
         .map(|l| {
@@ -2674,18 +2668,20 @@ enum Taken {
     Right,
 }
 
-/// `left op rights`, paired per (support, component) — the body of
+/// `lefts op rights`, paired per (support, component) — the body of
 /// [`Field::merge_field`] and [`Field::merge_subfield`]. Returns the result and
 /// the components obtained differently from one zone to the next (see
 /// [`Taken`]), which alone can break the second rule.
-fn merge_zones<A>(left: &A, rights: &[A::Sub], op: fn(f64, f64) -> f64) -> Result<(A, Vec<String>)>
+fn merge_zones<A>(
+    lefts: &[&A::Sub],
+    rights: &[&A::Sub],
+    op: fn(f64, f64) -> f64,
+) -> Result<(A, Vec<String>)>
 where
     A: Aggregate,
     A::Sub: SubField + Clone,
 {
-    let guards: Vec<ReadGuard<A::Sub>> = left.iter().map(|h| h.read()).collect();
-    let lefts: Vec<&A::Sub> = guards.iter().map(|g| &**g).collect();
-    let pairs = partners(&lefts, rights);
+    let pairs = partners(lefts, rights);
     let mut used: Vec<Vec<bool>> = rights
         .iter()
         .map(|r| vec![false; r.component_count()])
@@ -2755,7 +2751,7 @@ where
             note(name, Taken::Right);
         }
         let zone = if rest.len() == r.component_count() {
-            r.clone()
+            (**r).clone()
         } else {
             r.select_components(rest)?
         };
@@ -2776,7 +2772,7 @@ where
 /// loop over rows tests nothing.
 fn combine_columns<S: SubField>(
     left: &S,
-    rights: &[S],
+    rights: &[&S],
     components: Vec<String>,
     cols: &[Source],
     op: fn(f64, f64) -> f64,
@@ -2853,8 +2849,8 @@ where
     if field.len() < 2 {
         return Ok(());
     }
-    let guards: Vec<ReadGuard<A::Sub>> = field.iter().map(|h| h.read()).collect();
-    let zones: Vec<&A::Sub> = guards.iter().map(|g| &**g).collect();
+    let guards = ReadGuards::read(field.iter());
+    let zones: Vec<&A::Sub> = guards.iter().collect();
     let checked = |z: usize, c: usize| components.contains(&zones[z].components()[c]);
     const UNSEEN: u32 = u32::MAX;
     for group in column_groups(&zones, checked) {
@@ -2948,8 +2944,10 @@ where
     A: Aggregate,
     A::Sub: SubField + Clone,
 {
-    let rights: Vec<A::Sub> = b.iter().map(|h| (*h.read()).clone()).collect();
-    Ok(merge_zones(a, &rights, |x, y| x + y)?.0)
+    let guards = ReadGuards::read(a.iter().chain(b.iter()));
+    let both: Vec<&A::Sub> = guards.iter().collect();
+    let (lefts, rights) = both.split_at(a.len());
+    Ok(merge_zones(lefts, rights, |x, y| x + y)?.0)
 }
 
 // ─── Unit tests ─────────────────────────────────────────────────────────────
@@ -2957,13 +2955,22 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::atoms::{ElementType, Node};
+    use crate::atoms::{ElementType, Interpolation, Node, QuadratureRule};
     use crate::containers::element_field::ElementField;
     use crate::containers::finite_element_space::FiniteElementSpace;
     use crate::containers::mesh::{Mesh, SubMesh};
+    use crate::containers::model::Model;
     use crate::containers::node_field::{NodeField, SubNodeField};
     use crate::coords::Coords;
-    use crate::handle::Handle;
+    use crate::handle::{finish_among_writers, Handle};
+    use crate::models::symmetry::MaterialSymmetry;
+    use crate::models::tensor::Kinematics;
+    use crate::ops::element_field::{
+        behavior, cell_integral, elastic_strain, material_field, StrainMeasure,
+    };
+    use crate::ops::matrix::stiffness;
+    use crate::ops::model;
+    use std::sync::Arc;
 
     fn make_node_field(values: &[f64]) -> SubNodeField {
         let coords = Handle::new(Coords::new(1).unwrap());
@@ -3809,7 +3816,7 @@ mod tests {
         // A sub on zone 0's support, k = 10.
         let mut sub = (*ef.get(0).unwrap().read()).clone();
         sub.set_uniform("k", 10.0).unwrap();
-        let out = ef.merge_subfield(&sub, |a, b| a + b).unwrap();
+        let out = ef.merge_subfield(&Handle::new(sub), |a, b| a + b).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out.get(0).unwrap().read().value(0, 0, "k").unwrap(), 11.0);
         let z1 = out.get(1).unwrap().read();
@@ -3822,8 +3829,158 @@ mod tests {
         let ef = make_two_zone_element_field();
         // A sub on a brand-new, unrelated FE support.
         let other = ElementField::new(&one_tri3_fes(), vec!["k".into()]).unwrap();
-        let sub = (*other.get(0).unwrap().read()).clone();
+        let sub = other.get(0).unwrap();
         assert!(ef.merge_subfield(&sub, |a, b| a + b).is_err());
+    }
+
+    #[test]
+    fn a_field_combined_with_itself_survives_a_waiting_writer() {
+        // A zone read twice by one operation deadlocks as soon as a writer
+        // queues between the two reads.
+        let ef = make_two_zone_element_field();
+        let zone = ef.get(0).unwrap();
+        let op = {
+            let zone = zone.clone();
+            move || {
+                ef.merge_field(&ef, |a, b| a + b).unwrap();
+                ef.merge_subfield(&zone, |a, b| a + b).unwrap();
+                ef.dot_field(&ef, None);
+                ef.pscal_field(&ef).unwrap();
+            }
+        };
+        finish_among_writers(vec![zone], vec![Box::new(op)]);
+    }
+
+    /// The zones of `field` by decreasing address: a reader following the order
+    /// of the field and one following the addresses would each hold the zone the
+    /// other wants, with a writer waiting on both.
+    fn by_decreasing_address(field: ElementField) -> (ElementField, Vec<Handle<SubElementField>>) {
+        let (a, b) = (field.get(0).unwrap(), field.get(1).unwrap());
+        let order = if a.id() > b.id() { [0, 1] } else { [1, 0] };
+        (field.subset(order).unwrap(), vec![a, b])
+    }
+
+    /// Two zones on one support, of components `k` and `E`.
+    fn two_zones_on_one_support() -> ElementField {
+        let fes = one_tri3_fes();
+        let mut field = ElementField::new(&fes, vec!["k".into()]).unwrap();
+        let other = ElementField::new(&fes, vec!["E".into()]).unwrap();
+        field.add_sub(other.get(0).unwrap()).unwrap();
+        field
+    }
+
+    #[test]
+    fn reads_of_a_field_and_of_two_fields_lock_the_zones_in_one_order() {
+        let (ef, zones) = by_decreasing_address(make_two_zone_element_field());
+        let (one, view) = (ef.subset([0, 1]).unwrap(), ef.subset([0, 1]).unwrap());
+        finish_among_writers(
+            zones,
+            vec![
+                Box::new(move || {
+                    one.xtx(None);
+                }),
+                Box::new(move || {
+                    view.view();
+                }),
+                Box::new(move || {
+                    ef.dot_field(&ef, None);
+                }),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_export_and_a_reduction_lock_the_zones_in_one_order() {
+        use crate::ops::export::arrays::{to_arrays, ElementLayout};
+        use crate::ops::mesh::arrays::NodeOrder;
+        let (ef, zones) = by_decreasing_address(two_zones_on_one_support());
+        let submesh = zones[0].read().support().read().submesh();
+        let groups = [("all".to_string(), Mesh::from_zone(submesh))];
+        let reduced = ef.subset([0, 1]).unwrap();
+        finish_among_writers(
+            zones,
+            vec![
+                Box::new(move || {
+                    let groups: Vec<_> = groups.iter().map(|(n, m)| (n.clone(), m)).collect();
+                    let fields = [(&ef, ElementLayout::Gauss)];
+                    to_arrays(&groups, &[], &fields, NodeOrder::Pyrucast, 1).unwrap();
+                }),
+                Box::new(move || {
+                    reduced.xtx(None);
+                }),
+            ],
+        );
+    }
+
+    /// An operation at the points of a material, beside an assembly that reads
+    /// it, with a writer waiting on the zone and another on the `Coords`: the two
+    /// finish when both lock the field first.
+    fn finishes_beside_an_assembly(op: impl Fn(&Model, &ElementField) + Send + 'static) {
+        let fes = one_tri3_fes();
+        let model = model::elasticity(
+            &fes,
+            Kinematics::PlaneStrain,
+            MaterialSymmetry::Isotropic,
+            StrainMeasure::Linear,
+        )
+        .unwrap();
+        let values = [("E", 1.0), ("nu", 0.0)];
+        let material = material_field(&model, &values).unwrap();
+        let zone = material.get(0).unwrap();
+        let coords = fes.get(0).unwrap().read().submesh().read().coords();
+        let given = Arc::new((model, material));
+        let same = given.clone();
+        finish_among_writers(
+            vec![zone],
+            vec![
+                Box::new(move || op(&same.0, &same.1)),
+                Box::new(move || {
+                    stiffness(&given.0, &given.1).unwrap();
+                }),
+                Box::new(move || drop(coords.write())),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_law_at_the_points_and_an_assembly_lock_the_field_first() {
+        finishes_beside_an_assembly(|model, material| {
+            let stress = behavior::initial_state(model, material).unwrap();
+            elastic_strain(model, &stress, material).unwrap();
+        });
+    }
+
+    #[test]
+    fn a_cell_integral_and_an_assembly_lock_the_field_first() {
+        finishes_beside_an_assembly(|_, material| {
+            let zone = material.get(0).unwrap().read().support();
+            let mesh = Mesh::from_zone(zone.read().submesh());
+            let reduced = [(Interpolation::Lagrange1, QuadratureRule::Reduced)];
+            let centres = FiniteElementSpace::with(&mesh, &reduced).unwrap();
+            cell_integral(material, &centres).unwrap();
+        });
+    }
+
+    #[test]
+    fn a_field_rebuilt_from_its_zones_survives_a_waiting_writer() {
+        // Each of these keeps a zone, or reads the field on its own zones.
+        let ef = make_two_zone_element_field();
+        let zones = vec![ef.get(0).unwrap(), ef.get(1).unwrap()];
+        let (filtered, renamed) = (ef.subset([0, 1]).unwrap(), ef.subset([0, 1]).unwrap());
+        finish_among_writers(
+            zones,
+            vec![
+                Box::new(move || {
+                    filtered.filter_components("k");
+                }),
+                Box::new(move || {
+                    renamed.rename_component("E", "F").unwrap();
+                }),
+                Box::new(move || {
+                    crate::ops::element_field::restrict_like(&ef, &ef);
+                }),
+            ],
+        );
     }
 
     // ─── Arithmetic operator sugar (`+ - * /`) ───────────────────────────────

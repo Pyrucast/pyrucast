@@ -32,12 +32,11 @@ use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::{
     ComputedRecipe, DofOrdering, KernelInputs, Matrix, SubMatrix, Symmetry,
 };
-use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
 use crate::error::PyrucastError;
 use crate::error::Result;
 use crate::handle::Handle;
-use crate::models::{Contribution, MatrixKind, SubModelKind};
+use crate::models::{Contribution, MatrixKind, Physics};
 use crate::ops::element_field::behavior::previous_state_names;
 use crate::ops::solver::{real_support_zone, Mode, MODAL_COORDINATE, MODAL_FORCE};
 use crate::parallel::*;
@@ -121,7 +120,7 @@ impl AssemblyInputs<'_> {
         Ok(match self {
             Self::MaterialOnly => KernelInputs::MaterialOnly,
             Self::State(sf) => {
-                let reads = sub.as_kind().element_state_reads(MatrixKind::Geometric);
+                let reads = sub.as_kind().geometric_reads();
                 KernelInputs::State(sf.sub_for_fespace_reading(subfespace, &reads)?)
             }
             Self::Behavior { start, end, dt } => {
@@ -159,7 +158,7 @@ impl AssemblyInputs<'_> {
 /// The whole *computed → scatter → pattern* pipeline is matrix-agnostic: it
 /// only needs, per sub-model, the block layout and the per-cell kernel to drive.
 /// This function selects both by `kind` (via
-/// [`SubModelKind::contributions`])
+/// [`SubModelKind::contributions`](crate::models::SubModelKind::contributions))
 /// and threads the resolved material and — for `Geometric` / `Tangent` — the
 /// per-sub-model `state` sub-field into each block's
 /// [`ComputedRecipe`]. `state` is an [`ElementField`] aggregate (current stress
@@ -215,9 +214,9 @@ pub fn assemble_kind(
     // scattered straight into the CSR; a `Literal` one (Dirichlet, any
     // multi-block physics — stiffness only) carries its values.
     for sub_h in model {
-        // Build the contribution(s) under a read guard, then drop it before
-        // `add_sub` (which takes the aggregate's write lock).
-        let built = {
+        // What the blocks need, read under the sub-model's guard. It is dropped
+        // before they are built: finding their supports writes the `Coords`.
+        let (contributions, physics, material, kernel_inputs, sub_kind) = {
             let sub = sub_h.read();
             // A physics whose tangent *is* its stiffness answers a tangent
             // request with its stiffness, inputs and all: the deformation and
@@ -229,24 +228,38 @@ pub fn assemble_kind(
             } else {
                 kind
             };
-            // Generic over the physics: a sub-model needs material data iff it
-            // declares a material FE subspace. No per-variant match.
+            let contributions = sub.as_kind().contributions(sub_kind)?;
+            // A sub-model needs material data iff it has a block of this kind
+            // and a material FE subspace. A mass reads its own list, every
+            // other kind the material of the stiffness.
             let material = match sub.fespace() {
-                Some(fespace) => {
-                    // Resolve the material zone by the components this physics
-                    // needs, so a shared fespace carrying several
+                Some(fespace) if !contributions.is_empty() => {
+                    // Resolve the material zone by the components this matrix
+                    // reads, so a shared fespace carrying several
                     // component-disjoint material zones (e.g. thermal `k` +
                     // mechanical `E`/`nu` on one mesh) resolves each physics'
                     // own zone without an explicit consolidate.
-                    Some(materials.sub_for_fespace_with(
-                        fespace,
-                        &sub.as_kind().material_components(),
-                        sub.optional_material_components(),
-                    )?)
+                    let phys = sub.as_kind();
+                    let (required, optional) = match sub_kind {
+                        MatrixKind::Mass => {
+                            let names = phys.mass_components();
+                            if names.is_empty() {
+                                return Err(PyrucastError::Message(format!(
+                                    "{}: a mass matrix, but no `mass_components` to say what it reads",
+                                    phys.label()
+                                )));
+                            }
+                            (names, &[] as &[&str])
+                        }
+                        _ => (
+                            phys.material_components(),
+                            phys.optional_material_components(),
+                        ),
+                    };
+                    Some(materials.sub_for_fespace_with(fespace, &required, optional)?)
                 }
-                None => None,
+                _ => None,
             };
-            let contributions = sub.as_kind().contributions(sub_kind)?;
             // Resolve the sub-model's own state sub-field (stress / tangent) the
             // same way, when a state aggregate is supplied and the physics reads
             // material on a cell fespace. A sub-model with no block of this kind
@@ -258,21 +271,21 @@ pub fn assemble_kind(
                 }
                 _ => KernelInputs::MaterialOnly,
             };
-            let mut blocks = Vec::new();
-            for c in contributions {
-                blocks.extend(build_contribution(
-                    c,
-                    sub.as_kind(),
-                    sub_h,
-                    material.clone(),
-                    sub_kind,
-                    kernel_inputs.clone(),
-                )?);
-            }
-            blocks
+            let physics = sub.as_kind().physics();
+            (contributions, physics, material, kernel_inputs, sub_kind)
         };
-        for block in built {
-            k.add_sub(Handle::new(block))?;
+        for c in contributions {
+            let blocks = build_contribution(
+                c,
+                physics,
+                sub_h,
+                material.clone(),
+                sub_kind,
+                kernel_inputs.clone(),
+            )?;
+            for block in blocks {
+                k.add_sub(Handle::new(block))?;
+            }
         }
     }
 
@@ -372,12 +385,10 @@ impl Matrix {
 /// `Literal` one is passed through as-is. Yields a `Vec` because a single
 /// literal contribution may carry several blocks (Dirichlet's C / Cᵀ).
 ///
-/// `phys` is the physics to read, under the caller's guard; `sub_h` is only
-/// stored in the recipe, never read here: a second read on the same thread
-/// could deadlock.
+/// `sub_h` is only stored in the recipe, never read here.
 fn build_contribution(
     contribution: Contribution,
-    phys: &dyn SubModelKind,
+    physics: &'static [Physics],
     sub_h: &Handle<SubModel>,
     material: Option<Handle<SubElementField>>,
     kind: MatrixKind,
@@ -385,7 +396,7 @@ fn build_contribution(
 ) -> Result<Vec<SubMatrix>> {
     let mut blocks = match contribution {
         Contribution::Computed(layout) => {
-            let support = SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
+            let support = SubFiniteElementSpace::nodal_support(&layout.fespaces[0]);
             let recipe = ComputedRecipe {
                 submodel: sub_h.clone(),
                 fespaces: layout.fespaces,
@@ -409,8 +420,8 @@ fn build_contribution(
         // two off-diagonal blocks a pair, exactly as Dirichlet does for C / Cᵀ,
         // and the aggregate checks both are present.
         Contribution::Coupling(layout) => {
-            let row_support = SubMesh::to_poi1(&layout.fespaces[0].read().submesh());
-            let col_support = SubMesh::to_poi1(&layout.col_fespaces[0].read().submesh());
+            let row_support = SubFiniteElementSpace::nodal_support(&layout.fespaces[0]);
+            let col_support = SubFiniteElementSpace::nodal_support(&layout.col_fespaces[0]);
             let recipe = ComputedRecipe {
                 submodel: sub_h.clone(),
                 fespaces: layout.fespaces,
@@ -434,7 +445,6 @@ fn build_contribution(
     // Tag every emitted block with its sub-model's physics nature set — computed
     // and literal alike (so a Dirichlet C/Cᵀ pair is tagged too) — for
     // Matrix::filter.
-    let physics = phys.physics();
     for b in &mut blocks {
         b.set_physics(physics.to_vec());
     }
@@ -447,8 +457,12 @@ fn build_contribution(
 /// Mechanics contributes `M = ∫ ρ Nᵀ N` (material `rho`); heat conduction
 /// contributes `C = ∫ ρ cp Nᵀ N` (material `rho`, `cp`). A physics with no mass
 /// term (a boundary Robin/convection term, or a Lagrange constraint) contributes
-/// nothing. `materials` supplies the density/heat coefficients zone-wise, exactly
-/// like [`stiffness`].
+/// nothing. `materials` supplies these components zone by zone, and nothing more
+/// is asked of it:
+/// [`SubModel::mass_components`](crate::containers::model::SubModel::mass_components)
+/// lists what each sub-model's mass reads. The constants of the stiffness (`k`,
+/// `E`, `nu`) are not part of it, except for a Timoshenko beam: its interpolation
+/// depends on `E`, `G` and its shear areas, so its mass reads them too.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -1381,7 +1395,7 @@ mod tests {
                     blocks.extend(
                         build_contribution(
                             c,
-                            sub.as_kind(),
+                            sub.as_kind().physics(),
                             sub_h,
                             material.clone(),
                             MatrixKind::Stiffness,

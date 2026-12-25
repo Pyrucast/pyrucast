@@ -44,10 +44,10 @@ use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::{Field, SubField};
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::node_field::{NodeField, NodeFieldView};
-use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::beam::{BeamB, BeamModel};
+use crate::models::beam::{self, BeamB, BeamModel};
+use crate::models::{kernel, owned_components};
 
 /// Generalised section strains of a frame displacement/rotation `field` at the
 /// Gauss points of every subspace of `fespace`.
@@ -121,24 +121,22 @@ pub(crate) fn beam_deformation_zone(
     components: &[String],
     material: &Handle<SubElementField>,
 ) -> Result<SubElementField> {
-    // One read guard on the subspace, held for every property we read off it.
-    let s = subfespace.read();
-    let space_dim = s.space_dim();
     // The configuration reads off the dimension, and with it the DOFs read and
     // the strains produced — the operator has no table of its own.
+    let (space_dim, n_nodes) = {
+        let s = subfespace.read();
+        (s.space_dim(), s.nodes_per_cell())
+    };
     let model = BeamModel::from_space_dim(space_dim)
         .map_err(|e| PyrucastError::Message(format!("beam_deformation: {e}")))?;
-    let (dofs, out_comps) = (model.primal(), model.strains());
-    let n_nodes = s.nodes_per_cell();
-    let n_g = s.gauss_count();
     if n_nodes != 2 {
         return Err(PyrucastError::Message(format!(
             "beam_deformation: a beam must be SEG2 (2 nodes/cell), got {n_nodes}"
         )));
     }
-    // The field must carry every frame DOF up front (a clearer error than a
-    // missing-component failure deep in the per-cell loop).
-    for required in dofs {
+    // The field must carry every frame DOF up front: a component no zone
+    // defines reads as zero in the gather.
+    for required in model.primal() {
         if !components.iter().any(|c| c == required) {
             return Err(PyrucastError::Message(format!(
                 "beam_deformation: the field must carry a '{required}' component (has: [{}])",
@@ -147,23 +145,9 @@ pub(crate) fn beam_deformation_zone(
         }
     }
 
-    // Hold the mesh guard over the whole loop and read the connectivity in
-    // place (sequential loop ⇒ no need to copy it out).
     let mat = material.read();
-    let submesh = s.submesh();
-    let mesh = submesh.read();
-    let conn = mesh.connectivity();
-    let coords_h: Handle<Coords> = mesh.coords();
-    let coords = coords_h.read();
-
-    let n_comp = out_comps.len();
-    let mut field = SubElementField::new(
-        subfespace.clone(),
-        out_comps.iter().map(|s| s.to_string()).collect(),
-    )?;
     // The section constants, located **once for the zone**: one bending plane
-    // in 1-D/2-D, two in 3-D — resolved here, not by name at every Gauss
-    // point of every cell.
+    // in 1-D/2-D, two in 3-D — resolved here, not by name at every cell.
     let slots: Vec<BendingSlots> = if space_dim == 3 {
         vec![
             BendingSlots::resolve(&mat, "I_z", "A_sy")?,
@@ -173,45 +157,41 @@ pub(crate) fn beam_deformation_zone(
         vec![BendingSlots::resolve(&mat, "I", "A_s")?]
     };
 
-    let n_cells = conn.len() / n_nodes;
-    let n_dof = 2 * model.dofs_per_node();
-    // Both buffers live outside the loops: `b_into` rewrites the whole block it
-    // occupies, and the DOF vector fits in twelve numbers.
-    let mut b: BeamB = [[0.0; 12]; 6];
-    let mut d = [0.0_f64; 12];
-    for cell in 0..n_cells {
-        let ids = &conn[cell * n_nodes..(cell + 1) * n_nodes];
-        // The cell's material row: it does not change from one Gauss point to the
-        // next.
-        let row = mat.row(cell, 0);
-        // Nodal DOFs and coordinates of the two endpoints. `d` follows the
-        // columns of `B`: node-major, variable-minor.
-        let xa = coords.position(ids[0])?;
-        let xb = coords.position(ids[1])?;
-        for (k, c) in dofs.iter().enumerate() {
-            d[k] = view.value(ids[0], c)?;
-            d[dofs.len() + k] = view.value(ids[1], c)?;
-        }
-        // `Φ` too is a fact of the cell: it depends on the material and the
-        // span, neither of which moves between Gauss points. The span goes
-        // through the shared guard: `b_into` divides by it.
-        let l = crate::models::beam::guarded_span(xa, xb, cell, "beam_deformation")?;
-        let mut phi = [0.0_f64; 2];
-        for (plane, slot) in slots.iter().enumerate() {
-            phi[plane] = slot.phi(row, l)?;
-        }
-
-        for g in 0..n_g {
-            // SEG2's reference runs over [-1, 1]; the beam's own functions over
-            // [0, 1].
-            let xi = 0.5 * (s.gauss_xi(g)?[0] + 1.0);
-            crate::models::beam::b_into(model, xa, xb, phi, xi, &mut b);
-            for (c, brow) in b[..n_comp].iter().enumerate() {
-                field.set(cell, g, c, (0..n_dof).map(|i| brow[i] * d[i]).sum())?;
+    let strains = owned_components(model.strains());
+    let n_comp = strains.len();
+    // `dofs` follows the columns of `B`: node-major, variable-minor.
+    kernel::nodal_cellwise(
+        subfespace,
+        view,
+        &owned_components(model.primal()),
+        strains,
+        |cell, dofs, out| {
+            let geom = &cell.geom;
+            let (xa, xb) = (geom.node_coord(0), geom.node_coord(1));
+            // `Φ` is a fact of the cell: it depends on the material and the
+            // span, neither of which moves between Gauss points. The span goes
+            // through the shared guard: `b_into` divides by it.
+            let row = mat.row(geom.cell, 0);
+            let l = beam::guarded_span(xa, xb, geom.cell, "beam_deformation")?;
+            let mut phi = [0.0_f64; 2];
+            for (phi, slot) in phi.iter_mut().zip(&slots) {
+                *phi = slot.phi(row, l)?;
             }
-        }
-    }
-    Ok(field)
+            // Outside the Gauss loop: `b_into` rewrites the whole block it
+            // occupies.
+            let mut b: BeamB = [[0.0; 12]; 6];
+            for (g, point) in out.chunks_exact_mut(n_comp).enumerate() {
+                // SEG2's reference runs over [-1, 1]; the beam's own functions
+                // over [0, 1].
+                let xi = 0.5 * (geom.gauss_xi(g)[0] + 1.0);
+                beam::b_into(model, xa, xb, phi, xi, &mut b);
+                for (strain, brow) in point.iter_mut().zip(&b) {
+                    *strain = brow.iter().zip(dofs).map(|(b, d)| b * d).sum();
+                }
+            }
+            Ok(())
+        },
+    )
 }
 
 /// Where a bending plane's section constants sit in the material row, resolved
@@ -258,7 +238,7 @@ impl BendingSlots {
     fn phi(&self, row: &[f64], l: f64) -> Result<f64> {
         let ei = row[self.e] * row[self.i];
         let gas = match self.shear {
-            Some((g, a_s)) => Some(crate::models::beam::shear_gas(
+            Some((g, a_s)) => Some(beam::shear_gas(
                 row[g],
                 row[a_s],
                 self.a_s_name,
@@ -266,7 +246,7 @@ impl BendingSlots {
             )?),
             None => None,
         };
-        Ok(crate::models::beam::phi(ei, gas, l))
+        Ok(beam::phi(ei, gas, l))
     }
 }
 

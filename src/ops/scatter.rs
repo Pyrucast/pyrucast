@@ -20,6 +20,7 @@ use crate::containers::matrix::{
     dof_node, dof_var, AssemblyPattern, BlockSlots, CellSlots, DofKey, DofOrdering, Matrix,
 };
 use crate::error::{PyrucastError, Result};
+use crate::handle::ReadGuards;
 use crate::models::kernel::{self, KernelCell};
 use crate::models::MatrixKind;
 use crate::parallel::*;
@@ -447,16 +448,21 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                 // kernel, and such a physics declares a material FE subspace:
                 // the question is settled here, once per block, so the per-cell
                 // kernels below receive the field itself.
-                let material = recipe
-                    .material
-                    .as_ref()
-                    .ok_or_else(|| {
-                        PyrucastError::Message(format!(
-                            "{}: a computed matrix block needs material data",
-                            phys.label()
-                        ))
-                    })?
-                    .read();
+                let material = recipe.material.as_ref().ok_or_else(|| {
+                    PyrucastError::Message(format!(
+                        "{}: a computed matrix block needs material data",
+                        phys.label()
+                    ))
+                })?;
+                // The material, then the other zones the kernel reads.
+                let mut read = vec![material];
+                match &recipe.inputs {
+                    KernelInputs::State(stress) => read.push(stress),
+                    KernelInputs::Behavior { start, end, .. } => read.extend([start, end]),
+                    KernelInputs::MaterialOnly => {}
+                }
+                let guards = ReadGuards::read(read);
+                let material = &guards[0];
                 if recipe.col_fespaces.is_empty() {
                     // The kernel of the block's kind, picked once for the block with
                     // exactly the inputs it reads, then evaluated and scattered in the
@@ -466,9 +472,9 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     // the tables, so no cell ever compares a component name.
                     match (recipe.kind, &recipe.inputs) {
                         (MatrixKind::Stiffness, _) => {
-                            let lay = sm.element_layout(MatrixKind::Stiffness, &material, None)?;
+                            let lay = sm.stiffness_layout(material)?;
                             let element = |cells: &[KernelCell], ke: &mut [f64]| {
-                                phys.element_stiffness(cells, &material, &lay, ke)
+                                phys.element_stiffness(cells, material, &lay, ke)
                             };
                             kernel::element_block_colored(
                                 &recipe.fespaces,
@@ -479,9 +485,9 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                             )?;
                         }
                         (MatrixKind::Mass, _) => {
-                            let lay = sm.element_layout(MatrixKind::Mass, &material, None)?;
+                            let lay = sm.mass_layout(material)?;
                             let element = |cells: &[KernelCell], ke: &mut [f64]| {
-                                phys.element_mass(cells, &material, &lay, ke)
+                                phys.element_mass(cells, material, &lay, ke)
                             };
                             kernel::element_block_colored(
                                 &recipe.fespaces,
@@ -491,15 +497,11 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                                 element,
                             )?;
                         }
-                        (MatrixKind::Geometric, KernelInputs::State(stress)) => {
-                            let stress = stress.read();
-                            let lay = sm.element_layout(
-                                MatrixKind::Geometric,
-                                &material,
-                                Some(&*stress),
-                            )?;
+                        (MatrixKind::Geometric, KernelInputs::State(_)) => {
+                            let stress = &guards[1];
+                            let lay = sm.geometric_layout(stress)?;
                             let element = |cells: &[KernelCell], ke: &mut [f64]| {
-                                phys.element_geometric(cells, &stress, &lay, ke)
+                                phys.element_geometric(cells, stress, &lay, ke)
                             };
                             kernel::element_block_colored(
                                 &recipe.fespaces,
@@ -509,18 +511,17 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                                 element,
                             )?;
                         }
-                        (MatrixKind::Tangent, KernelInputs::Behavior { start, end, dt }) => {
-                            let start = start.read();
-                            let end = end.read();
+                        (MatrixKind::Tangent, KernelInputs::Behavior { dt, .. }) => {
+                            let (start, end) = (&guards[1], &guards[2]);
                             let behavior = phys.as_behavior().ok_or_else(|| {
                                 PyrucastError::Message(format!(
                                     "{}: a behaviour recipe needs a law",
                                     phys.label()
                                 ))
                             })?;
-                            let lay = behavior.zone_layout(&start, &end, &material)?;
+                            let lay = behavior.zone_layout(start, end, material)?;
                             let element = |cells: &[KernelCell], ke: &mut [f64]| {
-                                phys.element_tangent(cells, &lay, &start, &end, &material, *dt, ke)
+                                phys.element_tangent(cells, &lay, start, end, material, *dt, ke)
                             };
                             kernel::element_block_colored(
                                 &recipe.fespaces,
@@ -544,10 +545,10 @@ pub fn scatter_parallel(k: &Matrix, pattern: &AssemblyPattern) -> Result<Vec<f64
                     // in parallel; only the scatter is serial, as for a literal
                     // block. An interface carries a boundary mesh's worth of
                     // cells, so this costs nothing worth a two-sided colouring.
-                    let lay = sm.element_layout(recipe.kind, &material, None)?;
+                    let lay = sm.stiffness_layout(material)?;
                     let element =
                         |row_cells: &[KernelCell], col_cells: &[KernelCell], ke: &mut [f64]| {
-                            phys.coupling_element(row_cells, col_cells, &material, &lay, ke)
+                            phys.coupling_element(row_cells, col_cells, material, &lay, ke)
                         };
                     let (cell_values, ke_len) = kernel::coupling_block_values_per_cell(
                         &recipe.fespaces,

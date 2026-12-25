@@ -19,7 +19,7 @@ use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::models::continuum::internal_force::{full_matrix_reads, voigt_matrix_reads};
 use crate::models::kernel;
 
@@ -29,7 +29,7 @@ struct Operand {
     zone: Handle<SubElementField>,
     /// `(i, j, c)`: the entry `(i, j)` of the matrix takes the value at
     /// position `c` of a Gauss point's row.
-    entries: Vec<(usize, usize, u32)>,
+    entries: Vec<(usize, usize, usize)>,
     /// Whether the tensor carries its out-of-plane term `zz` (2-D only).
     with_zz: bool,
 }
@@ -58,10 +58,10 @@ impl Operand {
             }
             names
         };
-        let positions = |names: &[String]| -> Option<Vec<u32>> {
+        let positions = |names: &[String]| -> Option<Vec<usize>> {
             names
                 .iter()
-                .map(|n| components.iter().position(|c| c == n).map(|i| i as u32))
+                .map(|n| components.iter().position(|c| c == n))
                 .collect()
         };
         // Read whole when every entry is there — in 1-D both lists are the
@@ -113,7 +113,7 @@ impl Operand {
     fn matrix(&self, row: &[f64]) -> Matrix3<f64> {
         let mut m = Matrix3::zeros();
         for &(i, j, c) in &self.entries {
-            m[(i, j)] = row[c as usize];
+            m[(i, j)] = row[c];
         }
         m
     }
@@ -210,11 +210,12 @@ pub fn tensor_dot(
             names.push(format!("{prefix}_zz"));
             outputs.push((2, 2));
         }
+        let fields = ReadGuards::read([&a_operand.zone, &b_operand.zone]);
         let zone = kernel::element_pointwise(
             &fespace,
-            &a_operand.zone,
-            &b_operand.zone,
-            &b_operand.zone,
+            &fields[0],
+            &fields[1],
+            &fields[1],
             names,
             |_, _, a_row, b_row, _, out| {
                 let product = a_operand.matrix(a_row) * b_operand.matrix(b_row);
@@ -287,11 +288,12 @@ pub fn tensor_ddot(
 ) -> Result<ElementField> {
     let mut result = ElementField::empty();
     for (fespace, a_operand, b_operand) in operand_pairs(a, b, a_prefix, b_prefix)? {
+        let fields = ReadGuards::read([&a_operand.zone, &b_operand.zone]);
         let zone = kernel::element_pointwise(
             &fespace,
-            &a_operand.zone,
-            &b_operand.zone,
-            &b_operand.zone,
+            &fields[0],
+            &fields[1],
+            &fields[1],
             vec!["tensor_ddot".into()],
             |_, _, a_row, b_row, _, out| {
                 out[0] = a_operand.matrix(a_row).dot(&b_operand.matrix(b_row));

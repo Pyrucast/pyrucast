@@ -36,7 +36,7 @@ use crate::containers::matrix::Symmetry;
 use crate::containers::matrix::{DofOrdering, SubMatrix};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::named::Named;
 use serde::{Deserialize, Serialize};
 
@@ -741,9 +741,8 @@ pub trait SubModelKind: Sync {
         None
     }
 
-    /// Material component names this physics requires, or `None` if it declares a
-    /// material FE subspace but constrains no particular component. Default:
-    /// `None`.
+    /// Material component names this physics requires, empty if it requires none.
+    /// Default: empty.
     ///
     /// **Owned**, not `&'static`: a physics whose variables are given by the
     /// caller derives its coefficient names from them — a transfer law wants one
@@ -769,16 +768,21 @@ pub trait SubModelKind: Sync {
         &[]
     }
 
-    /// Components the **matrix** kernel of `kind` reads from the state field, in
-    /// the slot order its indices assume — the counterpart of
-    /// [`state_reads`](BehaviorSubModel::state_reads) on the element side.
+    /// The material components the mass kernel reads, in the order it reads them
+    /// (`lay.material[k]` in [`element_mass`](Self::element_mass)).
     ///
-    /// Default: none. A stiffness or a mass reads only the material, so only the
-    /// two state-consuming kinds — `Geometric` (the current stress) and
-    /// `Tangent` (the algorithmic moduli) — declare anything here. The material
-    /// side needs no declaration at all: [`material_components`](Self::material_components)
-    /// already is it.
-    fn element_state_reads(&self, _kind: MatrixKind) -> Vec<String> {
+    /// Default: none, for a physics without a mass. One that lists
+    /// [`MatrixKind::Mass`] in its [`matrices`](Self::matrices) declares them:
+    /// assembling its mass is refused otherwise.
+    fn mass_components(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The components of the current stress the geometric stiffness reads, in
+    /// the order it reads them (`lay.state[k]` in
+    /// [`element_geometric`](Self::element_geometric)); none for a physics
+    /// without one.
+    fn geometric_reads(&self) -> Vec<String> {
         Vec::new()
     }
 
@@ -799,7 +803,7 @@ pub trait SubModelKind: Sync {
     /// reads `cells[0]`, a multi-quadrature element (a shell) reads each —
     /// e.g. `cells[0]` full Gauss for bending, `cells[1]` reduced for shear.
     ///
-    /// `lay` is the answer of `SubModel::element_layout`, resolved once
+    /// `lay` is the answer of `SubModel::stiffness_layout`, resolved once
     /// for the zone: read the material by `lay.material[k]`, **never by name** —
     /// a name search inside a per-cell loop re-proves at every cell what is a
     /// property of the zone.
@@ -993,9 +997,9 @@ pub trait SubModelKind: Sync {
         &self,
         _cells: &[KernelCell],
         _stress: &SubElementField,
-        _lay: &[u32],
+        _lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         _fe: &mut [f64],
     ) -> Result<()> {
         Err(PyrucastError::Message(format!(
@@ -1365,21 +1369,21 @@ pub fn owned_components(names: &[&str]) -> Vec<String> {
 /// };
 /// let row = [10.0, 20.0, 30.0];
 /// // The convention's first component sits in third position.
-/// assert_eq!(row[lay.deformation[0] as usize], 30.0);
+/// assert_eq!(row[lay.deformation[0]], 30.0);
 /// ```
 pub struct ZoneLayout {
     /// Position of each [`BehaviorSubModel::deformation_reads`] component.
-    pub deformation: Vec<u32>,
+    pub deformation: Vec<usize>,
     /// Position of each [`BehaviorSubModel::state_reads`] component in the `start` row.
-    pub state: Vec<u32>,
+    pub state: Vec<usize>,
     /// Position of each **required** material component, in
     /// [`SubModelKind::material_components`] order.
-    pub material: Vec<u32>,
+    pub material: Vec<usize>,
     /// Position of each **optional** material component, in
     /// [`SubModelKind::optional_material_components`] order;
     /// [`ABSENT_COMPONENT`](crate::containers::field::ABSENT_COMPONENT) where
     /// the caller supplied none.
-    pub optional_material: Vec<u32>,
+    pub optional_material: Vec<usize>,
 }
 
 /// What a **matrix** kernel reads, resolved once per zone — the counterpart of
@@ -1387,14 +1391,14 @@ pub struct ZoneLayout {
 ///
 /// The two paths of a physics hold the same shape: the point kernel gets a
 /// [`ZoneLayout`] from [`BehaviorRules::zone_layout`], the element kernel gets an
-/// `ElementLayout` from `SubModel::element_layout`, and neither looks a
+/// `ElementLayout` from the `SubModel` rule of its matrix, and neither looks a
 /// component up by name. A name search is a string comparison; done inside a
 /// per-cell loop it re-proves at every cell what is a property of the *zone*.
 ///
 /// ```
 /// # use pyrucast::models::ElementLayout;
 /// // A table says where to read. The physics declares its canonical order
-/// // (`material_components`, `element_state_reads`), the zone translates it.
+/// // (`material_components`, `geometric_reads`), the zone translates it.
 /// let lay = ElementLayout {
 ///     material: vec![1, 0],
 ///     optional_material: Vec::new(),
@@ -1402,20 +1406,21 @@ pub struct ZoneLayout {
 /// };
 /// let row = [0.3, 210_000.0];
 /// // `E` is declared first, but stored second in that particular field.
-/// assert_eq!(row[lay.material[0] as usize], 210_000.0);
+/// assert_eq!(row[lay.material[0]], 210_000.0);
 /// ```
 pub struct ElementLayout {
     /// Position of each **required** material component, in
-    /// [`SubModelKind::material_components`] order.
-    pub material: Vec<u32>,
+    /// [`SubModelKind::material_components`] order — for a mass, in
+    /// [`SubModelKind::mass_components`] order.
+    pub material: Vec<usize>,
     /// Position of each **optional** material component, in
     /// [`SubModelKind::optional_material_components`] order;
     /// [`ABSENT_COMPONENT`](crate::containers::field::ABSENT_COMPONENT) where
-    /// the caller supplied none.
-    pub optional_material: Vec<u32>,
-    /// Position of each [`SubModelKind::element_state_reads`] component in the state
-    /// row — empty for the kinds that read no state (stiffness, mass).
-    pub state: Vec<u32>,
+    /// the caller supplied none. Empty for a mass, which requires all it reads.
+    pub optional_material: Vec<usize>,
+    /// Position of each [`SubModelKind::geometric_reads`] component in the stress
+    /// row — empty for a stiffness and a mass, which read no state.
+    pub state: Vec<usize>,
 }
 
 /// The error of a cell kernel a physics does not write. The assembler asks a
@@ -1847,9 +1852,11 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
             .fespace()
             .expect("a sub-model with a law integrates on its FE subspace");
         let out_components = self.behavior_output_components();
+        let fields = ReadGuards::read([start, end, material]);
+        let (start, end, material) = (&fields[0], &fields[1], &fields[2]);
         // One resolution per zone, against the fields actually handed over —
         // which is also where a hand-built field is refused.
-        let lay = self.zone_layout(&start.read(), &end.read(), &material.read())?;
+        let lay = self.zone_layout(start, end, material)?;
         kernel::element_pointwise(
             fespace,
             end,

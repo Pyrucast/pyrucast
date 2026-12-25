@@ -23,11 +23,11 @@
 
 use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::models::continuum::internal_force::voigt_stress_matrix;
 use crate::models::owned_components;
 use crate::models::tensor::{dual_name, primal_name};
 use crate::models::ZoneLayout;
@@ -249,9 +249,9 @@ impl SubModelKind for Truss {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let geom = &cells[0].geom;
@@ -259,7 +259,7 @@ impl SubModelKind for Truss {
         let row = stress.row(geom.cell, 0);
         if self.finite() {
             for a in 0..d {
-                let p = row[lay[a] as usize];
+                let p = row[lay[a]];
                 fe[a] = -p; // node A
                 fe[d + a] = p; // node B
             }
@@ -267,7 +267,7 @@ impl SubModelKind for Truss {
         }
         let mut c = [0.0_f64; 3];
         cell_cosine(geom, d, &mut c)?;
-        let n = row[lay[0] as usize];
+        let n = row[lay[0]];
         for a in 0..d {
             fe[a] = -n * c[a]; // node A
             fe[d + a] = n * c[a]; // node B
@@ -301,13 +301,14 @@ impl SubModelKind for Truss {
         &["rho"]
     }
 
+    fn mass_components(&self) -> Vec<String> {
+        owned_components(&["rho", "A"])
+    }
+
     /// The bar's geometric stiffness reads its true axial force, whatever the
     /// measure its law reads.
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        match kind {
-            MatrixKind::Geometric => vec![AXIAL_FORCE.to_string()],
-            _ => Vec::new(),
-        }
+    fn geometric_reads(&self) -> Vec<String> {
+        vec![AXIAL_FORCE.to_string()]
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {
@@ -388,21 +389,15 @@ impl BehaviorSubModel for Truss {
         // On the stack: this kernel runs at every Gauss point.
         let mut c = [0.0_f64; 3];
         cell_cosine(geom, d, &mut c)?;
-        // (i,j) → flat strain-component index (symmetric, i ≤ j), the order
-        // `strain_names` declares and therefore the order of `lay.deformation`.
-        let comp_index = |i: usize, j: usize| -> usize {
-            let (i, j) = if i <= j { (i, j) } else { (j, i) };
-            (0..i).map(|r| d - r).sum::<usize>() + (j - i)
-        };
-        let (e, a) = (
-            material[lay.material[0] as usize],
-            material[lay.material[1] as usize],
-        );
+        // The strain comes in as its upper triangle, the order `strain_names`
+        // declares and therefore the order of `lay.deformation`.
+        let mut eps = [0.0_f64; 9]; // [i * d + j]
+        voigt_stress_matrix(end, &lay.deformation, d, &mut eps);
+        let (e, a) = (material[lay.material[0]], material[lay.material[1]]);
         let mut eps_axial = 0.0;
         for i in 0..d {
             for j in 0..d {
-                let eps_ij = end[lay.deformation[comp_index(i, j)] as usize];
-                eps_axial += c[i] * eps_ij * c[j];
+                eps_axial += c[i] * eps[i * d + j] * c[j];
             }
         }
         out[0] = e * a * eps_axial;
@@ -456,8 +451,8 @@ pub(crate) fn cell_cosine(geom: &CellGeom, space_dim: usize, out: &mut [f64; 3])
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["E".into(), "A".into()], &[210000.0, 0.01]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["E".into(), "A".into()], &[210000.0, 0.01]).unwrap();
 /// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
 /// // `E` then `A`: the field follows the declared order, the table is the identity.
@@ -488,7 +483,7 @@ pub fn element_stiffness(
     let len = cell_cosine(geom, sd, &mut c)?;
     // `E` then `A`, in the order `MATERIAL_COMPONENTS` declares.
     let row = material.row(geom.cell, 0);
-    let k_ax = row[lay.material[0] as usize] * row[lay.material[1] as usize] / len;
+    let k_ax = row[lay.material[0]] * row[lay.material[1]] / len;
     for ii in 0..2 {
         for jj in 0..2 {
             let sign = if ii == jj { 1.0 } else { -1.0 };
@@ -527,16 +522,14 @@ pub fn element_stiffness(
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["rho".into(), "A".into()], &[3.0, 0.01]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["rho".into(), "A".into()], &[3.0, 0.01]).unwrap();
 /// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
-/// # use pyrucast::containers::field::ABSENT_COMPONENT;
-/// // The mass reads `A` (the second required component) and `rho` (the only
-/// // optional one); `E` does not enter, and is not in this field.
+/// // The mass reads `rho` and `A`; `E` does not enter, and is not in this field.
 /// let lay = ElementLayout {
-///     material: vec![ABSENT_COMPONENT, 1],
-///     optional_material: vec![0],
+///     material: vec![0, 1],
+///     optional_material: vec![],
 ///     state: vec![],
 /// };
 /// let (duals, primals) = dof_names();
@@ -561,16 +554,7 @@ pub fn element_mass(
     let mut c = [0.0_f64; 3];
     let len = cell_cosine(geom, sd, &mut c)?;
     let row = material.row(geom.cell, 0);
-    // `rho` is the bar's only optional component: without it there is no mass.
-    let rho = match lay.optional_material[0] {
-        ABSENT_COMPONENT => {
-            return Err(crate::error::PyrucastError::Message(
-                "Truss mass matrix: material component `rho` (density) is required".into(),
-            ))
-        }
-        i => row[i as usize],
-    };
-    let a = row[lay.material[1] as usize];
+    let (rho, a) = (row[lay.material[0]], row[lay.material[1]]);
     let m = rho * a * len / 6.0;
     for ii in 0..2 {
         for jj in 0..2 {
@@ -609,8 +593,8 @@ pub fn element_mass(
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["n".into()], &[100.0]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["n".into()], &[100.0]).unwrap();
 /// # let dof_names = || (vec!["f_x".to_string(), "f_y".to_string()], vec!["u_x".to_string(), "u_y".to_string()]);
 /// # use pyrucast::models::{truss, ElementLayout};
 /// // The geometric stiffness reads the axial force `n` only.
@@ -639,7 +623,7 @@ pub fn element_geometric(
     let side = 2 * sd;
     let mut c = [0.0_f64; 3];
     let len = cell_cosine(geom, sd, &mut c)?;
-    let k = state.row(geom.cell, 0)[lay.state[0] as usize] / len;
+    let k = state.row(geom.cell, 0)[lay.state[0]] / len;
     for ii in 0..2 {
         for jj in 0..2 {
             let sign = if ii == jj { 1.0 } else { -1.0 };

@@ -1394,6 +1394,35 @@ mod tests {
         assert!(m.cached_factorization::<Factorization>().is_none());
     }
 
+    /// A block that declares a sense and holds no row — an inequality on an
+    /// empty support — leaves the solve on this path, its factorization reused.
+    #[test]
+    fn an_empty_inequality_block_keeps_the_factorization_cached() {
+        use crate::containers::matrix::{DofOrdering, SubMatrix};
+        use crate::models::{RelationSense, IMPOSED};
+        let (mut m, rhs, _) = tiny_system();
+        let coords = m.iter().next().unwrap().read().coords();
+        let nothing = Handle::new(SubMesh::new(coords, ElementType::POI1));
+        let mut block = SubMatrix::new(
+            nothing.clone(),
+            nothing,
+            vec![IMPOSED.into()],
+            vec!["T".into()],
+            DofOrdering::NodesThenVars,
+            Symmetry::None,
+        )
+        .unwrap();
+        block.set_row_sense(RelationSense::GreaterEqual);
+        m.add_sub(Handle::new(block)).unwrap();
+        m.assemble().unwrap();
+
+        crate::ops::solver::solve(&m, &rhs).unwrap();
+        let first = m.cached_factorization::<Factorization>().unwrap();
+        crate::ops::solver::solve(&m, &rhs).unwrap();
+        let second = m.cached_factorization::<Factorization>().unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+    }
+
     /// The cache answers only the method it was made with: a Cholesky asked
     /// after an LU is attempted — and refuses this unsymmetric matrix —
     /// instead of being answered by the LU.

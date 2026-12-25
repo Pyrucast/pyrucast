@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let material = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_d0".into(), "A_t".into(), "B_t".into(), "A_c".into(), "B_c".into()], &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..material.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // Same pattern as `PlasticLaw`: the DOFs, the elastic operator and the
@@ -84,6 +84,10 @@ pub(crate) trait DirectUpdateLawKind: Sync {
     fn material_components(&self, space_dim: usize) -> &'static [&'static str];
 
     /// Advance the law by one strain increment, for one Gauss point.
+    ///
+    /// `start` is the state the law wrote at the previous step: the reported
+    /// `damage`, then the [`internal_names`](Self::internal_names). A damage is
+    /// irreversible: the update keeps the larger of the old and new values.
     fn update(
         &self,
         eps: &[f64; 6],
@@ -129,7 +133,7 @@ impl DamageLaw {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let materiau = SubElementField::from_uniform_per_component(
     /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_d0".into(), "A_t".into(), "B_t".into(), "A_c".into(), "B_c".into()], &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
     /// # use pyrucast::named::Named;
@@ -168,7 +172,7 @@ impl DamageLaw {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let materiau = SubElementField::from_uniform_per_component(
     /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_d0".into(), "A_t".into(), "B_t".into(), "A_c".into(), "B_c".into()], &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
     /// assert_eq!(DamageLaw::ALL, [DamageLaw::Mazars, DamageLaw::DamageTc, DamageLaw::SicSic]);
@@ -198,7 +202,7 @@ impl DamageLaw {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let materiau = SubElementField::from_uniform_per_component(
     /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_d0".into(), "A_t".into(), "B_t".into(), "A_c".into(), "B_c".into()], &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
     /// // Mazars: one threshold and two branches. SiC/SiC also carries the
@@ -234,10 +238,10 @@ impl DamageLaw {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let material = SubElementField::from_uniform_per_component(
     /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_d0".into(), "A_t".into(), "B_t".into(), "A_c".into(), "B_c".into()], &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..material.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
-    /// // The law's state, beyond the `damage` reported for visualization.
+    /// // The law's state, after the reported `damage`.
     /// assert_eq!(DamageLaw::Mazars.internal_names(), vec!["kappa".to_string()]);
     /// // Damage-TC carries four: two thresholds and two damages.
     /// assert_eq!(DamageLaw::DamageTc.internal_names().len(), 4);
@@ -248,6 +252,10 @@ impl DamageLaw {
     }
 
     /// One step of the law, at a Gauss point.
+    ///
+    /// `start` is the state of the previous step: the reported `damage`, then the
+    /// [`internal_names`](Self::internal_names) in their order. Zeros are the
+    /// state at rest.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -269,18 +277,18 @@ impl DamageLaw {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let materiau = SubElementField::from_uniform_per_component(
     /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_d0".into(), "A_t".into(), "B_t".into(), "A_c".into(), "B_c".into()], &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0]).unwrap();
-    /// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+    /// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
     /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
     /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
     /// // Below the `eps_d0` threshold, nothing is damaged.
     /// let petit = [1e-5, 0.0, 0.0, 0.0, 0.0, 0.0];
-    /// let u = DamageLaw::Mazars.update(&petit, &[0.0], &mat, 2)?;
+    /// let u = DamageLaw::Mazars.update(&petit, &[0.0, 0.0], &mat, 2)?;
     /// assert_eq!(u.damage, 0.0);
     ///
     /// // Beyond it, damage grows and the stress is **degraded**: it falls below
     /// // the corresponding elastic stress.
     /// let grand = [1e-3, 0.0, 0.0, 0.0, 0.0, 0.0];
-    /// let u = DamageLaw::Mazars.update(&grand, &[0.0], &mat, 2)?;
+    /// let u = DamageLaw::Mazars.update(&grand, &[0.0, 0.0], &mat, 2)?;
     /// assert!(u.damage > 0.0 && u.damage < 1.0);
     /// let (lambda, mu) = elastic::lame(30_000.0, 0.2);
     /// assert!(u.sigma[0] < elastic::elastic_stress(&grand, lambda, mu)[0]);
@@ -334,20 +342,20 @@ impl std::fmt::Display for DamageLaw {
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let materiau = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_d0".into(), "A_t".into(), "B_t".into(), "A_c".into(), "B_c".into()], &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
-/// // `damage` is a **summary** for visualization; the state is `vars`.
-/// // A law with several damages reports the worst one there.
-/// let u = DamageLaw::Mazars.update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0], &mat, 2)?;
+/// // The state is `damage`, then `vars`. A law with several damages reports
+/// // the worst one in `damage` and keeps each of them in `vars`.
+/// let u = DamageLaw::Mazars.update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0, 0.0], &mat, 2)?;
 /// assert_eq!(u.internal().len(), DamageLaw::Mazars.internal_names().len());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub struct DamageUpdate {
     /// The degraded stress, full 3-D Voigt.
     pub sigma: [f64; 6],
-    /// A scalar summary of the damage, for visualisation. The **state** is
-    /// `vars`; a law with several damages reports the worst here.
+    /// The damage, first component of the state. A law with several damages
+    /// reports the worst here and keeps each of them in `vars`.
     pub damage: f64,
     /// The law's internal variables, in [`DamageLaw::internal_names`] order.
     pub vars: [f64; MAX_INTERNAL_VARS],
@@ -415,7 +423,7 @@ impl DamageUpdate {
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let materiau = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "eps_d0".into(), "A_t".into(), "B_t".into(), "A_c".into(), "B_c".into()], &[30000.0, 0.2, 0.0001, 0.8, 20000.0, 1.4, 1850.0]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // The positive part, which the laws use to separate tension

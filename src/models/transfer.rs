@@ -43,7 +43,7 @@
 use crate::containers::element_field::SubElementField;
 use crate::containers::model::{Model, SubModel};
 use crate::error::{PyrucastError, Result};
-use crate::models::kernel::{value_matrix, MAX_CELL_NODES};
+use crate::models::kernel::{add_variable_block, value_matrix, MAX_CELL_NODES};
 use crate::models::{KernelCell, Physics};
 
 /// The material component carrying the exchange coefficient of one transferred
@@ -298,8 +298,8 @@ pub(crate) fn target_pairs(
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-/// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-/// #     zone.clone(), vec!["h_T".into()], &[2.0]).unwrap());
+/// # let mat = SubElementField::from_uniform_per_component(
+/// #     zone.clone(), vec!["h_T".into()], &[2.0]).unwrap();
 /// # use pyrucast::models::ElementLayout;
 /// // One `h_<primal>` coefficient per transferred pair, in the order
 /// // `material_components` declares — here only one, hence the identity.
@@ -324,7 +324,7 @@ pub(crate) fn target_pairs(
 pub fn exchange_matrix(
     cell: &KernelCell,
     material: &SubElementField,
-    coefficients: &[u32],
+    coefficients: &[usize],
     sign: f64,
     ke: &mut [f64],
 ) {
@@ -333,7 +333,7 @@ pub fn exchange_matrix(
     // zone. Taken as a slice rather than read off the whole material layout: a
     // boundary transfer also declares its ambient there, and the exchange is
     // not the only term that reads material.
-    let h = |g: usize, comp: u32| sign * material.row(geom.cell, g)[comp as usize];
+    let h = |g: usize, comp: usize| sign * material.row(geom.cell, g)[comp];
     // A single pair, the common case, is laid out as `value_matrix` writes.
     if let &[comp] = coefficients {
         value_matrix(cell, |g| h(g, comp), ke);
@@ -347,10 +347,6 @@ pub fn exchange_matrix(
     for (v, &comp) in coefficients.iter().enumerate() {
         block.fill(0.0);
         value_matrix(cell, |g| h(g, comp), block);
-        for i in 0..n {
-            for j in 0..n {
-                ke[(i * m + v) * n * m + j * m + v] += block[i * n + j];
-            }
-        }
+        add_variable_block(block, n, m, (v, v), ke);
     }
 }

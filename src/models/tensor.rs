@@ -10,6 +10,7 @@
 //!
 //! Voigt order is `[xx, yy, zz, yz, xz, xy]`, with **engineering** shear.
 
+use nalgebra::Matrix3;
 use serde::{Deserialize, Serialize};
 
 /// Which 2-D assumption (or 3-D solid) to use for the constitutive matrix.
@@ -120,6 +121,26 @@ pub(crate) fn primal_name(a: usize) -> String {
 
 pub(crate) fn dual_name(a: usize) -> String {
     format!("f_{}", AXES[a])
+}
+
+/// The symmetric matrix of a tensor stored `[xx, yy, zz, yz, xz, xy]`, its
+/// shears **tensor** components (`ε_xy`, not `γ_xy = 2 ε_xy`).
+pub(crate) fn symmetric_matrix(t: &[f64; 6]) -> Matrix3<f64> {
+    let [xx, yy, zz, yz, xz, xy] = *t;
+    Matrix3::new(xx, xy, xz, xy, yy, yz, xz, yz, zz)
+}
+
+/// The six components of a symmetric matrix: the inverse of
+/// [`symmetric_matrix`].
+pub(crate) fn symmetric_components(m: &Matrix3<f64>) -> [f64; 6] {
+    [
+        m[(0, 0)],
+        m[(1, 1)],
+        m[(2, 2)],
+        m[(1, 2)],
+        m[(0, 2)],
+        m[(0, 1)],
+    ]
 }
 
 /// Project the full 3-D stress to the Voigt slot `r` of a `space_dim`

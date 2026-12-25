@@ -28,7 +28,6 @@ pub mod material;
 pub mod voigt;
 
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::Symmetry;
 use crate::error::{PyrucastError, Result};
@@ -36,7 +35,7 @@ use crate::handle::Handle;
 use crate::models::damage::law::DamageLaw;
 use crate::models::elasticity::law::ElasticLaw;
 use crate::models::kernel::{
-    gradient_matrix, require_nodal_basis, value_matrix, GradientCoefficient, MAX_CELL_DOFS,
+    add_variable_block, gradient_tensor_matrix, require_nodal_basis, value_matrix, MAX_CELL_DOFS,
     MAX_CELL_NODES,
 };
 use crate::models::mfront::MFrontLaw;
@@ -620,7 +619,7 @@ pub(crate) trait LawKind: Sync {
     fn material_components(&self, c: &Continuum) -> Vec<String>;
 
     /// The material components the law accepts without requiring them: `rho`
-    /// first, which the mass matrix reads by its rank ([`RHO_SLOT`]), then
+    /// first ([`RHO_SLOT`]), which only the mass matrix reads, then
     /// `alpha` if [`thermal_strain`](fn@crate::ops::element_field::thermal_strain)
     /// is to write the dilation of this law. Default: that pair.
     fn optional_material_components(&self) -> &'static [&'static str] {
@@ -690,7 +689,7 @@ pub(crate) trait LawKind: Sync {
     fn elastic(
         &self,
         c: &Continuum,
-        idx: &[u32],
+        idx: &[usize],
         material: &[f64],
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
@@ -777,10 +776,12 @@ impl SubModelKind for Continuum {
         self.law.as_kind().optional_material_components()
     }
 
-    /// The geometric stiffness reads the current stress; the tangent reads
-    /// nothing, being evaluated at the point.
-    /// What a continuum-mechanics **matrix** kernel reads from the state field,
-    /// by [`MatrixKind`].
+    fn mass_components(&self) -> Vec<String> {
+        vec![OPTIONAL_COMPONENTS[RHO_SLOT].to_string()]
+    }
+
+    /// The current Cauchy stress, Voigt-named, closed by the hoop `σ_θθ` on a
+    /// body of revolution — the same list `Bᵀσ` reads.
     ///
     /// ```
     /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -795,7 +796,7 @@ impl SubModelKind for Continuum {
     /// # use pyrucast::handle::Handle;
     /// # use pyrucast::models::continuum::Continuum;
     /// # use pyrucast::models::tensor::Kinematics;
-    /// # use pyrucast::models::{MatrixKind, SubModelKind};
+    /// # use pyrucast::models::SubModelKind;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
@@ -803,30 +804,15 @@ impl SubModelKind for Continuum {
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm))?;
     /// let c = Continuum::new(fes.get(0)?, Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
-    /// // A stiffness reads no state; the geometric stiffness reads the stress.
-    /// assert!(c.element_state_reads(MatrixKind::Stiffness).is_empty());
-    /// assert_eq!(c.element_state_reads(MatrixKind::Geometric),
-    ///            ["sigma_xx", "sigma_xy", "sigma_yy"]);
-    /// // Nor does the tangent: it is evaluated at the point, not re-read.
-    /// assert!(c.element_state_reads(MatrixKind::Tangent).is_empty());
+    /// assert_eq!(c.geometric_reads(), ["sigma_xx", "sigma_xy", "sigma_yy"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn element_state_reads(&self, kind: MatrixKind) -> Vec<String> {
-        match kind {
-            // The current Cauchy stress, Voigt-named, closed by the hoop `σ_θθ`
-            // on a body of revolution — the same list `Bᵀσ` reads.
-            MatrixKind::Geometric => {
-                let mut names = internal_force::voigt_matrix_reads("sigma", self.space_dim());
-                if self.kinematics.is_axisymmetric() {
-                    names.push("sigma_zz".to_string());
-                }
-                names
-            }
-            // A stiffness, a mass and — since the tangent is evaluated at the
-            // point rather than re-read from a field — a tangent read nothing
-            // but the material.
-            MatrixKind::Stiffness | MatrixKind::Mass | MatrixKind::Tangent => Vec::new(),
+    fn geometric_reads(&self) -> Vec<String> {
+        let mut names = internal_force::voigt_matrix_reads("sigma", self.space_dim());
+        if self.kinematics.is_axisymmetric() {
+            names.push("sigma_zz".to_string());
         }
+        names
     }
 
     fn matrices(&self) -> &'static [MatrixKind] {
@@ -888,8 +874,8 @@ impl SubModelKind for Continuum {
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
     /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
     /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?;
     /// # use pyrucast::models::{ElementLayout, SubModelKind};
     /// let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // The element kernel, as the driver calls it. The stiffness matrix of
@@ -898,7 +884,7 @@ impl SubModelKind for Continuum {
     /// //
     /// // `E` then `nu`: the field is stored in the contract's order, so the
     /// // table is the identity. A real assembly would have it resolved by
-    /// // `SubModel::element_layout`, which accepts any order.
+    /// // `SubModel::stiffness_layout`, which accepts any order.
     /// let lay = ElementLayout { material: vec![0, 1], optional_material: vec![], state: vec![] };
     /// let (duals, primals) = vars();
     /// let block = assemble_block(
@@ -971,16 +957,14 @@ impl SubModelKind for Continuum {
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
     /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
     /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let mat = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["rho".into()], &[2.0])?);
+    /// # let mat = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["rho".into()], &[2.0])?;
     /// # use pyrucast::models::{ElementLayout, SubModelKind};
-    /// # use pyrucast::containers::field::ABSENT_COMPONENT;
     /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
-    /// // Mass reads only `rho`, the first **optional** component of the
-    /// // continuum's contract (`["rho", "alpha"]`): `alpha` is absent here.
+    /// // The mass reads only `rho`.
     /// let lay = ElementLayout {
-    ///     material: vec![],
-    ///     optional_material: vec![0, ABSENT_COMPONENT],
+    ///     material: vec![0],
+    ///     optional_material: vec![],
     ///     state: vec![],
     /// };
     /// // The total mass is found in the sum of the entries, once per
@@ -1006,25 +990,13 @@ impl SubModelKind for Continuum {
         let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let space_dim = geom.space_dim;
-        let dofs = space_dim * n_nodes;
-        // `rho` is the first optional component of every continuum law:
-        // absent, there is no mass to integrate.
-        let i_rho = lay.optional_material[RHO_SLOT];
-        if i_rho == ABSENT_COMPONENT {
-            return Err(PyrucastError::Message(
-                "Continuum mass matrix: material component `rho` (density) is required".into(),
-            ));
-        }
+        let rho = lay.material[0];
         // `∫ ρ Nᵢ Nⱼ`, the same scalar block on every component's diagonal.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
-        value_matrix(cell, |g| material.row(geom.cell, g)[i_rho as usize], block);
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                for a in 0..space_dim {
-                    ke[(i * space_dim + a) * dofs + j * space_dim + a] += block[i * n_nodes + j];
-                }
-            }
+        value_matrix(cell, |g| material.row(geom.cell, g)[rho], block);
+        for a in 0..space_dim {
+            add_variable_block(block, n_nodes, space_dim, (a, a), ke);
         }
         Ok(())
     }
@@ -1064,14 +1036,14 @@ impl SubModelKind for Continuum {
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
     /// # let vars = || (vec!["f_x".to_string(), "f_y".to_string()],
     /// #                vec!["u_x".to_string(), "u_y".to_string()]);
-    /// # let stress = Handle::new(SubElementField::from_uniform_per_component(
+    /// # let stress = SubElementField::from_uniform_per_component(
     /// #     zone.clone(),
     /// #     vec!["sigma_xx".into(), "sigma_yy".into(), "sigma_xy".into()],
-    /// #     &[100.0, 0.0, 0.0])?);
+    /// #     &[100.0, 0.0, 0.0])?;
     /// # // The geometric stiffness reads no material; the assembler wants one,
     /// # // so it is given a useless one rather than an Option.
-    /// # let dummy = Handle::new(SubElementField::from_uniform_per_component(
-    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?);
+    /// # let dummy = SubElementField::from_uniform_per_component(
+    /// #     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?;
     /// # use pyrucast::models::{ElementLayout, SubModelKind};
     /// # let c = Continuum::new(zone.clone(), Kinematics::PlaneStress, StrainMeasure::Linear, MaterialSymmetry::Isotropic, Law::Elastic(ElasticLaw::Linear))?;
     /// // The convention reads `[σ_xx, σ_xy, σ_yy]`; the field above is stored
@@ -1106,7 +1078,6 @@ impl SubModelKind for Continuum {
         let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
         let d = geom.space_dim;
-        let dofs = d * n_nodes;
         // `lay.state` is the Voigt stress in `voigt_matrix_reads` order, closed
         // by the hoop `σ_θθ` on a body of revolution — resolved once for the zone.
         let lay = &lay.state;
@@ -1114,27 +1085,23 @@ impl SubModelKind for Continuum {
         // diagonal (δ_ab).
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
-        gradient_matrix(
+        gradient_tensor_matrix(
             cell,
             |g| {
                 let mut sig = [0.0_f64; 9]; // [c * d + e]
                 internal_force::voigt_stress_matrix(stress.row(geom.cell, g), lay, d, &mut sig);
-                Ok(GradientCoefficient::Tensor(Matrix3::from_fn(|c, e| {
-                    if c < d && e < d {
-                        sig[c * d + e]
-                    } else {
-                        0.0
+                let mut tensor = Matrix3::zeros();
+                for c in 0..d {
+                    for e in 0..d {
+                        tensor[(c, e)] = sig[c * d + e];
                     }
-                })))
+                }
+                Ok(tensor)
             },
             block,
         )?;
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                for a in 0..d {
-                    ke[(i * d + a) * dofs + (j * d + a)] += block[i * n_nodes + j];
-                }
-            }
+        for a in 0..d {
+            add_variable_block(block, n_nodes, d, (a, a), ke);
         }
         // On a body of revolution the hoop strain's own non-linear part,
         // ½(u_r/r)², contributes `∫ σ_θθ Nᵢ Nⱼ / r²` on the radial diagonal —
@@ -1142,7 +1109,7 @@ impl SubModelKind for Continuum {
         // closes the read list, exactly as it does for `Bᵀσ`.
         if geom.axisymmetric {
             block.fill(0.0);
-            let hoop = lay[lay.len() - 1] as usize;
+            let hoop = lay[lay.len() - 1];
             value_matrix(
                 cell,
                 |g| {
@@ -1151,11 +1118,7 @@ impl SubModelKind for Continuum {
                 },
                 block,
             );
-            for i in 0..n_nodes {
-                for j in 0..n_nodes {
-                    ke[(i * d) * dofs + (j * d)] += block[i * n_nodes + j];
-                }
-            }
+            add_variable_block(block, n_nodes, d, (0, 0), ke);
         }
         Ok(())
     }
@@ -1249,9 +1212,9 @@ impl SubModelKind for Continuum {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         if self.measure == StrainMeasure::Linear {

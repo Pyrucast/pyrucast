@@ -20,8 +20,8 @@ const MATERIAL_COMPONENTS: &[&str] = &["E", "nu"];
 /// Material a continuum law **accepts without requiring**: the density, which
 /// only the mass matrix wants, and the thermal-expansion coefficient, consumed
 /// by [`thermal_strain`](fn@crate::ops::element_field::thermal_strain). The
-/// order is the contract — `ElementLayout::optional_material` resolves it slot
-/// for slot.
+/// order is the contract — `ZoneLayout::optional_material` resolves it slot for
+/// slot.
 pub(crate) const OPTIONAL_COMPONENTS: &[&str] = &["rho", "alpha"];
 
 /// Position of `rho` in [`OPTIONAL_COMPONENTS`], and in the optional contract

@@ -684,6 +684,7 @@ print(modele.dual_of("u_y"))  # f_y
 # `modele[i]` est une vue sur un sous-modèle.
 sub = modele[1]
 print(sub.physics(), sub.material_components())  # ['mechanical'] ['E', 'nu']
+print(sub.mass_components())  # ['rho'] : ce que lit la masse
 print(modele[2].fespace(), modele[2].has_behavior)  # None False
 print(len(modele.fespace()))  # 2 : l'appui n'intègre rien
 
@@ -697,6 +698,8 @@ assert modele.dual_vars() == ["q", "f_x", "f_y", "imposed"]
 assert modele.dual_of("u_y") == "f_y"
 assert modele[1].physics() == ["mechanical"]
 assert modele[1].material_components() == ["E", "nu"]
+assert modele[1].mass_components() == ["rho"]
+assert modele[2].mass_components() == []
 assert modele[2].fespace() is None and not modele[2].has_behavior
 assert len(modele.fespace()) == 2
 assert m.position() == [0.0, 0.0] and m != a

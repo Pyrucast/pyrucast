@@ -12,7 +12,7 @@ use crate::handle::Handle;
 /// ones (`material_components`) in declaration order, then the **optional**
 /// ones (`optional_material_components`, e.g. `alpha` for thermal expansion).
 /// Any other pair is dropped. A missing component is not an error here: the
-/// reader that needs it says so when it reads (`element_layout`,
+/// reader that needs it says so when it reads (`mass_layout`,
 /// `zone_layout`, `resolve_components`) — a law may give it instead. Errors if
 /// `sub` needs no material (e.g. `Dirichlet`), or reads none of the pairs: a
 /// zone carries at least one component, and [`material_field`] skips such a
@@ -68,7 +68,7 @@ pub fn sub_material_field(
         PyrucastError::Message(format!(
             "material_field: this physics reads none of the given components (it reads \
              {:?}, and optionally {:?})",
-            sub.material_components().unwrap_or_default(),
+            sub.material_components(),
             sub.optional_material_components()
         ))
     })

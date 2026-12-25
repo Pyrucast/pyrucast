@@ -288,6 +288,10 @@ impl SubModelKind for FluidStructure {
         vec![FLUID_DENSITY.to_string()]
     }
 
+    fn mass_components(&self) -> Vec<String> {
+        self.material_components()
+    }
+
     fn matrices(&self) -> &'static [MatrixKind] {
         &[MatrixKind::Mass]
     }
@@ -307,7 +311,7 @@ impl SubModelKind for FluidStructure {
         let (n, d) = (geom.n_nodes, geom.space_dim);
         let k = d + 1;
         let side = k * n;
-        let rho = lay.material[0] as usize;
+        let rho = lay.material[0];
         // Once per cell, before the Gauss loop.
         let sign = if self.reversed[geom.cell] { -1.0 } else { 1.0 };
         let mut normal = [0.0_f64; 3];

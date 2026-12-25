@@ -41,14 +41,22 @@
 //! (`'static`): they can be returned from functions and stored in structs, so
 //! operators read the data **in place** instead of copying it out.
 //!
-//! Two usage rules apply, and the compiler checks neither:
+//! Three usage rules apply, and the compiler checks none of them:
 //!
 //! - **Do not take a second guard on an object the same thread already holds,
 //!   even for reading.** The lock is not reentrant, and it is task-fair: a
 //!   writer that starts waiting between the two guards makes the second reader
 //!   wait for it, while it waits for the first reader — forever.
-//! - **Nest locks in one order**: a `SubMesh` before its `Coords`, never the
-//!   reverse.
+//! - **Nest locks in one order**: the fields, then the FE subspace, then the
+//!   `SubMesh`, then its `Coords`, never the reverse. Two operations that nest
+//!   the same two locks in opposite orders wait for each other as soon as a
+//!   writer waits on both. The drivers of [`crate::models::kernel`] hold to it by
+//!   their signature: they receive the fields borrowed, already locked by their
+//!   caller, and lock the geometry themselves.
+//! - **Hold several zones of fields through one `ReadGuards`**, whether they
+//!   belong to one field or to several. It locks them by increasing address:
+//!   two threads that each held the zone the other wants next, with a writer
+//!   waiting on both, would wait forever.
 //!
 //! Apart from that, distinct objects are independent.
 //!
@@ -108,6 +116,52 @@ use std::sync::Arc;
 /// assert_eq!(lu.dim(), dim);
 /// ```
 pub type ReadGuard<T> = ArcRwLockReadGuard<RawRwLock, T>;
+
+/// Read guards on several objects at once, indexed by the position of their
+/// handle in the list given to [`ReadGuards::read`].
+///
+/// Each distinct object is locked once, however many times the list names it,
+/// and the locks are taken by increasing address: every thread takes them in
+/// the same order, whatever the order of its list.
+pub(crate) struct ReadGuards<T> {
+    /// One guard per distinct object, by increasing address.
+    guards: Vec<ReadGuard<T>>,
+    /// Per handle of the list, the rank of its object in `guards`.
+    ranks: Vec<usize>,
+}
+
+impl<T> ReadGuards<T> {
+    pub(crate) fn read<'a>(handles: impl IntoIterator<Item = &'a Handle<T>>) -> Self
+    where
+        T: 'a,
+    {
+        let handles: Vec<&Handle<T>> = handles.into_iter().collect();
+        let mut distinct = handles.clone();
+        distinct.sort_unstable_by_key(|h| h.id());
+        distinct.dedup_by_key(|h| h.id());
+        let ranks = handles
+            .iter()
+            .map(|h| distinct.partition_point(|d| d.id() < h.id()))
+            .collect();
+        Self {
+            guards: distinct.into_iter().map(Handle::read).collect(),
+            ranks,
+        }
+    }
+
+    /// The objects, in the order of the list.
+    pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator {
+        self.ranks.iter().map(|&k| &*self.guards[k])
+    }
+}
+
+impl<T> std::ops::Index<usize> for ReadGuards<T> {
+    type Output = T;
+
+    fn index(&self, i: usize) -> &T {
+        &self.guards[self.ranks[i]]
+    }
+}
 
 /// Exclusive (write) access to an object, returned by [`Handle::write`].
 ///
@@ -436,6 +490,49 @@ impl<T> fmt::Debug for Handle<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self, f)
     }
+}
+
+/// Run each operation in a loop on a thread of its own, while one writer per
+/// object of `written` keeps taking its lock: fails when they have not all made
+/// their turns in a minute. An operation goes on until the last one has made
+/// its own, so that they overlap to the end.
+#[cfg(test)]
+pub(crate) fn finish_among_writers<T: Send + Sync + 'static>(
+    written: Vec<Handle<T>>,
+    ops: Vec<Box<dyn Fn() + Send>>,
+) {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+    let (done, finished) = std::sync::mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    for object in written {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                drop(object.write());
+            }
+        });
+    }
+    let count = ops.len();
+    for op in ops {
+        let (done, stop) = (done.clone(), stop.clone());
+        std::thread::spawn(move || {
+            for _ in 0..2_000 {
+                op();
+            }
+            done.send(()).unwrap();
+            while !stop.load(Ordering::Relaxed) {
+                op();
+            }
+        });
+    }
+    let limit = Instant::now() + Duration::from_secs(60);
+    let all = (0..count).all(|_| {
+        let left = limit.saturating_duration_since(Instant::now());
+        finished.recv_timeout(left).is_ok()
+    });
+    stop.store(true, Ordering::Relaxed);
+    assert!(all, "the operations wait for one another forever");
 }
 
 #[cfg(test)]

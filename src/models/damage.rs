@@ -15,16 +15,18 @@
 //! ```text
 //! D_t = 1 − eps_d0(1−A_t)/κ − A_t / exp(B_t (κ − eps_d0))
 //! D_c = 1 − eps_d0(1−A_c)/κ − A_c / exp(B_c (κ − eps_d0))
-//! D   = α_t D_t + α_c D_c            (shear coefficient β fixed to 1)
+//! D   = max(D(A), α_t D_t + α_c D_c) (shear coefficient β fixed to 1)
 //! σ   = (1 − D) · D_el : ε
 //! ```
 //!
 //! Material components `E`, `nu`, `eps_d0`, `A_t`, `B_t`, `A_c`, `B_c`. The
-//! single internal variable `kappa` comes in as the previous-step state `start`
-//! (`κ(A)`, floored at `eps_d0` in the update, so the zero of the rest state is
-//! fine) and out as the updated `VAR1`, alongside the scalar `damage`. The
-//! effective stress is a function of the current total strain `ε(B)` — damage
-//! mechanics has no strain increment; only `κ` is history.
+//! history variable `kappa` and the scalar `damage` come in as the previous-step
+//! state `start` (`κ(A)`, floored at `eps_d0` in the update, so the zero of the
+//! rest state is fine, and `D(A)`) and out as the updated `VAR1`. The effective
+//! stress is a function of the current total strain `ε(B)` — damage mechanics has
+//! no strain increment; only `κ` and `D` are history. `D` is history too because
+//! the weights follow the current strain: without it, a compression after a
+//! tension would heal the material.
 //!
 //! The equivalent strain is built from the **principal strains of the full 3-D
 //! tensor**, so the 2-D models differ only in how that tensor is reconstructed
@@ -71,10 +73,9 @@ impl LawKind for DamageLaw {
         names
     }
 
-    /// The law's own internal variables — `κ` for Mazars, one per direction for
-    /// a woven composite — read back from what this physics wrote last step.
-    fn state_reads(&self, _c: &Continuum) -> Vec<String> {
-        (*self).internal_names()
+    /// A law reads back the state it wrote at the last step.
+    fn state_reads(&self, c: &Continuum) -> Vec<String> {
+        self.state_names(c)
     }
 
     /// The damage law.
@@ -100,13 +101,13 @@ impl LawKind for DamageLaw {
         let eps = read_strain(end, &lay.deformation, d, read.get(1), c.kinematics());
         // Always present: the state at rest is materialized once, before the
         // first step, so no law has to recognise « no state yet » here.
-        let mut vars = [0.0_f64; MAX_INTERNAL_VARS];
-        let n_vars = lay.state.len();
-        for (k, v) in vars[..n_vars].iter_mut().enumerate() {
-            *v = start[lay.state[k] as usize];
+        let mut before = [0.0_f64; 1 + MAX_INTERNAL_VARS];
+        let n_state = lay.state.len();
+        for (k, v) in before[..n_state].iter_mut().enumerate() {
+            *v = start[lay.state[k]];
         }
 
-        let update = self.update(&eps, &vars[..n_vars], &read, d)?;
+        let update = self.update(&eps, &before[..n_state], &read, d)?;
         let v = stress_count(d);
         for r in 0..v {
             out[r] = voigt_stress(&update.sigma, d, r);
@@ -134,14 +135,14 @@ impl LawKind for DamageLaw {
 /// implies (there is no law solve here — damage is secant).
 fn read_strain(
     deformation: &[f64],
-    idx: &[u32],
+    idx: &[usize],
     space_dim: usize,
     nu: f64,
     kinematics: Kinematics,
 ) -> [f64; 6] {
     let mut eps = [0.0; 6];
     for (r, &slot) in voigt_slots(space_dim).iter().enumerate() {
-        eps[slot] = deformation[idx[r] as usize];
+        eps[slot] = deformation[idx[r]];
     }
     if space_dim == 2 && kinematics == Kinematics::PlaneStress {
         eps[2] = -nu / (1.0 - nu) * (eps[0] + eps[1]);

@@ -46,10 +46,12 @@ pub fn stiffness(model: PyRef<PyModel>, materials: PyRef<PyElementField>) -> PyR
 /// # Parameters
 ///
 /// - `model`: the physics to assemble.
-/// - `materials`: the material data, zone by zone, as for [`stiffness`]. It must
-///   carry `rho` on a mechanical zone, `rho` and `cp` on a thermal one: the
-///   stiffness does not read them, so the material field holds them only if
-///   given.
+/// - `materials`: the material data, zone by zone. Only what the mass reads is
+///   asked for: `rho` for a solid, `rho` and `cp` for heat conduction, `rho` and
+///   the section for a bar, a beam or a shell. A Timoshenko beam also asks for
+///   `E`, `G` and its shear areas, on which its interpolation depends.
+///   `model[i].mass_components()` lists it. A sub-model without a mass asks for
+///   nothing.
 ///
 /// # Returns
 ///
@@ -57,7 +59,8 @@ pub fn stiffness(model: PyRef<PyModel>, materials: PyRef<PyElementField>) -> PyR
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `rho` or `cp` is missing on a zone that needs it.
+/// `RuntimeError` if a component the mass reads is missing on a zone that needs
+/// it.
 #[py_op(method_on = PyModel, name = "mass_matrix")]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

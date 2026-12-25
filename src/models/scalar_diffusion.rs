@@ -61,26 +61,22 @@
 //! a steady assembly never asks for them.
 
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::kernel::{
-    gradient_matrix, gradient_vector, require_nodal_basis, value_matrix, GradientCoefficient,
+    gradient_matrix, gradient_tensor_matrix, gradient_vector, require_nodal_basis, value_matrix,
 };
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::{
-    BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelCell, MatrixKind, Physics,
-    StrainOperator, SubModelKind, ZoneLayout,
+    owned_components, BehaviorRules, BehaviorSubModel, CellGeom, ElementLayout, KernelCell,
+    MatrixKind, Physics, StrainOperator, SubModelKind, ZoneLayout,
 };
 use serde::{Deserialize, Serialize};
 
 /// Axis suffixes of the vector components, indexed by spatial direction.
 const AXES: [&str; 3] = ["x", "y", "z"];
-
-/// The most components a mass coefficient is the product of (`rho`, `cp`).
-const MAX_MASS_COMPONENTS: usize = 2;
 
 /// What diffuses: it names the unknown, its dual, the gradient the law reads,
 /// the flux it writes and the coefficients the material carries (the table of
@@ -287,6 +283,10 @@ impl SubModelKind for ScalarDiffusion {
         }
     }
 
+    fn mass_components(&self) -> Vec<String> {
+        owned_components(self.optional_material_components())
+    }
+
     fn matrices(&self) -> &'static [MatrixKind] {
         &[MatrixKind::Stiffness, MatrixKind::Mass]
     }
@@ -309,27 +309,26 @@ impl SubModelKind for ScalarDiffusion {
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        let oriented = self.symmetry.has_frame();
-        gradient_matrix(
+        if !self.symmetry.has_frame() {
+            let k = lay.material[0];
+            return gradient_matrix(cell, |g| material.row(geom.cell, g)[k], ke);
+        }
+        gradient_tensor_matrix(
             cell,
             |g| {
                 let row = material.row(geom.cell, g);
-                Ok(if oriented {
-                    GradientCoefficient::Tensor(symmetry::transport_tensor_from(
-                        |k| row[lay.material[k] as usize],
-                        self.symmetry,
-                        geom.space_dim,
-                    )?)
-                } else {
-                    GradientCoefficient::Scalar(row[lay.material[0] as usize])
-                })
+                symmetry::transport_tensor_from(
+                    |k| row[lay.material[k]],
+                    self.symmetry,
+                    geom.space_dim,
+                )
             },
             ke,
         )
     }
 
-    /// `∫ c Nᵀ N`, `c` the product of the optional material components read at
-    /// the Gauss point.
+    /// `∫ c Nᵀ N`, `c` the product of the
+    /// [`mass_components`](SubModelKind::mass_components) read at the Gauss point.
     fn element_mass(
         &self,
         cells: &[KernelCell],
@@ -339,28 +338,11 @@ impl SubModelKind for ScalarDiffusion {
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        // The mass components are the optional ones of the contract, in order:
-        // the diffusion assembly never asks for them, the mass cannot do
-        // without.
-        let names = self.optional_material_components();
-        let mut slots = [0_usize; MAX_MASS_COMPONENTS];
-        for (k, name) in names.iter().enumerate() {
-            slots[k] = match lay.optional_material[k] {
-                ABSENT_COMPONENT => {
-                    return Err(PyrucastError::Message(format!(
-                        "{} mass matrix: material component `{name}` is required",
-                        self.label()
-                    )))
-                }
-                i => i as usize,
-            };
-        }
-        let slots = &slots[..names.len()];
         value_matrix(
             cell,
             |g| {
                 let row = material.row(geom.cell, g);
-                slots.iter().map(|&s| row[s]).product()
+                lay.material.iter().map(|&s| row[s]).product()
             },
             ke,
         );
@@ -378,14 +360,14 @@ impl SubModelKind for ScalarDiffusion {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        gradient_vector(cell, |g, a| stress.row(geom.cell, g)[lay[a] as usize], fe)
+        gradient_vector(cell, |g, a| stress.row(geom.cell, g)[lay[a]], fe)
     }
 }
 
@@ -427,14 +409,14 @@ impl BehaviorSubModel for ScalarDiffusion {
     ) -> Result<()> {
         let space_dim = geom.space_dim;
         let k3 = symmetry::transport_tensor_from(
-            |k| material[lay.material[k] as usize],
+            |k| material[lay.material[k]],
             self.symmetry,
             space_dim,
         )?;
         for a in 0..space_dim {
             let mut acc = 0.0;
             for b in 0..space_dim {
-                acc += k3[(a, b)] * end[lay.deformation[b] as usize];
+                acc += k3[(a, b)] * end[lay.deformation[b]];
             }
             out[a] = acc;
         }
@@ -542,7 +524,7 @@ crate::physics_operator! {
     /// assert_eq!(m.primal_vars(), vec!["T".to_string()]);
     /// // An oriented conductivity reads its constants and its axes.
     /// let ortho = model::heat_conduction(&fes, MaterialSymmetry::Orthotropic)?;
-    /// let reads = ortho.get(0).unwrap().read().material_components().unwrap();
+    /// let reads = ortho.get(0).unwrap().read().material_components();
     /// assert!(reads.contains(&"V1X".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```

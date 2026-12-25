@@ -18,11 +18,10 @@ pures**.
   effectivement séquentiels, sans surcoût de threads.
 - Les **drivers** de `models::kernel` (`element_pointwise`, `nodal_pointwise`,
   `assemble_block`, `element_block_colored`, `scatter_to_nodes`) sont les seuls
-  porteurs de rayon côté physiques. Ils tiennent les guards de
-  lecture, parallélisent par cellule et appellent un noyau pur fourni par la
-  physique. Celui de la dispersion, `element_block_colored`, ne verrouille que
-  la géométrie : l'assembleur verrouille le matériau et les états une fois
-  pour tout le bloc, et le noyau les emprunte. Voir
+  porteurs de rayon côté physiques. Ils parallélisent par cellule et appellent
+  un noyau pur fourni par la physique. Ils ne verrouillent que la géométrie :
+  l'opérateur qui les appelle verrouille les champs une fois pour tout son
+  calcul, et les leur prête. Voir
   [Ajouter une physique](../ajouter-une-physique.md).
 
 ## Ce qu'un noyau au point d'intégration n'a pas le droit de faire
@@ -39,7 +38,8 @@ résolution non linéaire. Deux règles l'encadrent :
 La vérification n'est pas supprimée, elle est **déplacée** : un champ peut avoir
 été fabriqué à la main, on contrôle donc ses composantes *et leur ordre* une fois
 par zone, avant la région parallèle (`BehaviorRules::zone_layout` pour la voie
-point, la règle `element_layout` de `SubModel` pour la voie matrice,
+point, les règles `stiffness_layout`, `mass_layout` et `geometric_layout` de
+`SubModel` pour la voie matrice,
 `kernel::element_pointwise`), avec
 un message qui nomme le champ et l'écart. Le
 noyau reçoit alors **la ligne** de son point — une tranche empruntée du tampon —
@@ -67,8 +67,9 @@ chaque évaluation de résidu. Deux idiomes reviennent, et aucun n'oblige à rec
   (`add_nodes`, `decref_all`). Les deux phases sont séparées : la garde de lecture
   meurt avant l'écriture, il suffit de l'ouvrir pour la passe au lieu d'en extraire
   un tuple. Quand les deux se chevauchent vraiment, tenir la garde reste licite —
-  `SubMesh` → `Coords` est l'ordre de verrouillage de tout le dépôt, jamais
-  l'inverse, et `SubMesh::to_poi1` le pratique déjà.
+  `SubMesh` → `Coords` est la fin de
+  l'[ordre de verrouillage](../memory-model.md#trois-règles-de-verrouillage) de
+  tout le dépôt, jamais l'inverse, et `SubMesh::to_poi1` le pratique déjà.
 - **Un remplisseur de bloc ou de champ** construit d'abord (un constructeur scelle,
   et sceller **écrit**), puis ouvre ses gardes et remplit. Les formes `_with`
   existent pour ça — `SubMatrix::add_entry_with`, `SubNodeField::nodes_with` : elles

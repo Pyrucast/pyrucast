@@ -1200,7 +1200,7 @@ impl ElementFieldView {
         &self,
         submesh: &Handle<crate::containers::mesh::SubMesh>,
     ) -> Option<&SubElementField> {
-        for z in &self.zones {
+        for z in self.zones.iter() {
             let sm = z.support().read().submesh();
             if sm.same_object(submesh) {
                 return Some(z);
@@ -1228,7 +1228,7 @@ impl ElementFieldView {
     pub(crate) fn overlaps(
         &self,
         target: &Handle<SubFiniteElementSpace>,
-        reads: &[Vec<u32>],
+        reads: &[Vec<usize>],
     ) -> Overlaps {
         let (definition, target_mesh) = {
             let t = target.read();
@@ -1257,12 +1257,12 @@ impl ElementFieldView {
             let source = source.read();
             // From the last cell to the first: a cell listed twice finds its
             // first.
-            let table: HashMap<&[NodeId], u32> = source
+            let table: HashMap<&[NodeId], usize> = source
                 .connectivity()
                 .chunks_exact(npc)
                 .enumerate()
                 .rev()
-                .map(|(i, cell)| (cell, i as u32))
+                .map(|(i, cell)| (cell, i))
                 .collect();
             cells
                 .par_chunks_exact(npc)

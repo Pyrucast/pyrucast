@@ -896,26 +896,25 @@ pub fn elastic_constitutive(
 /// ```
 pub fn elastic_constitutive_into(
     material: &[f64],
-    idx: &[u32],
+    idx: &[usize],
     symmetry: MaterialSymmetry,
     kinematics: Kinematics,
     space_dim: usize,
     out: &mut [[f64; 6]; 6],
 ) -> Result<usize> {
-    let v = |k: usize| material[idx[k] as usize];
-    if symmetry == MaterialSymmetry::Isotropic {
-        return Ok(elastic::constitutive_into(
-            v(0),
-            v(1),
-            kinematics,
-            space_dim,
-            out,
-        ));
-    }
+    let v = |k: usize| material[idx[k]];
     let (d_mat, frame_at) = match symmetry {
+        MaterialSymmetry::Isotropic => {
+            return Ok(elastic::constitutive_into(
+                v(0),
+                v(1),
+                kinematics,
+                space_dim,
+                out,
+            ));
+        }
         MaterialSymmetry::Orthotropic => (orthotropic_stiffness(v)?, ORTHOTROPIC_ELASTIC.len()),
         MaterialSymmetry::Anisotropic => (anisotropic_stiffness(v), ANISOTROPIC_ELASTIC.len()),
-        MaterialSymmetry::Isotropic => unreachable!("handled above"),
     };
     let r = frame_rotation(v, frame_at, space_dim)?;
     Ok(reduce_to_model_into(

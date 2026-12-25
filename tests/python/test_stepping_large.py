@@ -331,6 +331,35 @@ def test_a_stretched_bar_conducts_as_the_longer_bar_it_is():
         assert flux.max("flux_x") == pytest.approx(expected, rel=1e-9)
 
 
+def test_coherence_conducts_through_the_shape_reached_in_the_step():
+    # A bar of length 1 stretched to 1.5 in one step, a heat of 1 on its end:
+    # T = q L / k with the length reached, not that of the start of the step.
+    _, _, fes, node, _ = _grid(4, 1, 1.0, 1.0)
+    left = [node(0, j) for j in range(2)]
+    right = [node(4, j) for j in range(2)]
+    every = [node(i, j) for i in range(5) for j in range(2)]
+    heat = pc.model.heat_conduction(fes)
+    solid = pc.model.elasticity(fes, "plane_strain", strain_measure="hencky")
+    held, _ = _fix(solid, left, "u_x")
+    flat, _ = _fix(solid, every, "u_y")
+    pull, pulled = _fix(solid, right, "u_x")
+    cold, _ = _fix(heat, left, "T")
+    data = {
+        "model": heat | solid | held | flat | pull | cold,
+        "times": [0.0, 1.0],
+        "materials": pc.element_field.material_field(
+            heat | solid, [("k", 1.0), ("E", 1.0), ("nu", 0.0)]
+        ),
+        "loads": _on(pulled, "imposed", 0.5)
+        | _on(pc.mesh.poi1_from_nodes(right), "q", 0.5),
+        "coherence": True,
+    }
+    pc.stepping.step_by_step(data)
+    record = data["results"][-1]
+    assert record["displacement"].max("u_x") == pytest.approx(0.5, rel=1e-9)
+    assert record["temperature"].max("T") == pytest.approx(1.5, rel=1e-9)
+
+
 def _turned_with_heat(axis_angle):
     """The strip of ``_turned_edge``, conducting heat along an oriented
     conductivity (k₁ = 10 along an axis at ``axis_angle`` from the strip,

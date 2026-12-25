@@ -64,14 +64,15 @@ pub mod thick;
 
 use crate::atoms::ElementType;
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::{
     Interpolation, QuadratureRule, SubFiniteElementSpace,
 };
 use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::models::kernel::{require_nodal_basis, value_matrix, MAX_CELL_DOFS, MAX_CELL_NODES};
+use crate::models::kernel::{
+    add_variable_block, require_nodal_basis, value_matrix, MAX_CELL_DOFS, MAX_CELL_NODES,
+};
 use crate::models::owned_components;
 use crate::models::symmetry::{self, MaterialSymmetry};
 use crate::models::ElementLayout;
@@ -107,8 +108,6 @@ fn thickness_slot(symmetry: MaterialSymmetry, formulation: ShellFormulation) -> 
     }
 }
 
-/// Where the density sits among the optional components, in both formulations.
-const RHO_SLOT: usize = 0;
 /// The translations, first three of [`PRIMAL`] / [`DUAL`]: the only unknowns a
 /// shell's mass reads.
 const TRANSLATIONS: usize = 3;
@@ -433,9 +432,9 @@ impl SubModelKind for Shell {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let full = &cells[0];
@@ -452,7 +451,7 @@ impl SubModelKind for Shell {
             let w = b_into(full, &frame, &setup, g, &mut b)?;
             let row = stress.row(cell, g);
             for (k, brow) in b[..SHEAR_ROW].iter().enumerate() {
-                let s = row[lay[k] as usize] * w;
+                let s = row[lay[k]] * w;
                 for i in 0..side {
                     local[i] += brow[i] * s;
                 }
@@ -463,7 +462,7 @@ impl SubModelKind for Shell {
             for g in 0..reduced.geom.n_gauss {
                 let w = shear_b_into(reduced, &frame, g, &mut b)?;
                 for (k, brow) in b[SHEAR_ROW..].iter().enumerate() {
-                    let s = row[lay[SHEAR_ROW + k] as usize] * w;
+                    let s = row[lay[SHEAR_ROW + k]] * w;
                     for i in 0..side {
                         local[i] += brow[i] * s;
                     }
@@ -530,6 +529,10 @@ impl SubModelKind for Shell {
         }
     }
 
+    fn mass_components(&self) -> Vec<String> {
+        owned_components(&["rho", THICKNESS])
+    }
+
     fn matrices(&self) -> &'static [MatrixKind] {
         &[MatrixKind::Stiffness, MatrixKind::Mass]
     }
@@ -574,8 +577,7 @@ impl SubModelKind for Shell {
 
     /// `M[(i,a),(j,a)] = Σ_g ρ h N_i N_j |J|_g w_g` on each translation `a`,
     /// node-major over `u_x, u_y, u_z` (the layout of
-    /// the mass [`layout`](SubModelKind::layout)). `rho` is optional in the
-    /// contract — a stiffness never reads it — and required here.
+    /// the mass [`layout`](SubModelKind::layout)).
     fn element_mass(
         &self,
         cells: &[KernelCell],
@@ -586,15 +588,7 @@ impl SubModelKind for Shell {
         let cell = &cells[0];
         let geom = &cell.geom;
         let n_nodes = geom.n_nodes;
-        let side = TRANSLATIONS * n_nodes;
-        let i_rho = lay.optional_material[RHO_SLOT];
-        if i_rho == ABSENT_COMPONENT {
-            return Err(PyrucastError::Message(
-                "Shell mass matrix: material component `rho` (density) is required".into(),
-            ));
-        }
-        let h = lay.material[thickness_slot(self.symmetry, self.formulation)] as usize;
-        let rho = i_rho as usize;
+        let (rho, h) = (lay.material[0], lay.material[1]);
         // `∫ ρh Nᵢ Nⱼ`, the same scalar block on each translation's diagonal.
         let mut block = [0.0_f64; MAX_CELL_NODES * MAX_CELL_NODES];
         let block = &mut block[..n_nodes * n_nodes];
@@ -606,13 +600,8 @@ impl SubModelKind for Shell {
             },
             block,
         );
-        for i in 0..n_nodes {
-            for j in 0..n_nodes {
-                for a in 0..TRANSLATIONS {
-                    ke[(i * TRANSLATIONS + a) * side + j * TRANSLATIONS + a] +=
-                        block[i * n_nodes + j];
-                }
-            }
+        for a in 0..TRANSLATIONS {
+            add_variable_block(block, n_nodes, TRANSLATIONS, (a, a), ke);
         }
         Ok(())
     }
@@ -666,7 +655,7 @@ impl BehaviorSubModel for Shell {
         )?;
         let dm = section.membrane();
         let db = section.bending();
-        let d = |k: usize| end[lay.deformation[k] as usize];
+        let d = |k: usize| end[lay.deformation[k]];
 
         let eps = [d(0), d(1), d(2)];
         let kappa = [d(3), d(4), d(5)];
@@ -678,12 +667,7 @@ impl BehaviorSubModel for Shell {
         // strain is a single number.
         out[DRILL_ROW] = section.drilling() * d(DRILL_ROW);
         if self.formulation.has_transverse_shear() {
-            // `k_s` overrides the 5/6 of a homogeneous rectangular section; which
-            // of the two applies is a fact of the zone, settled in the layout.
-            let k_s = match lay.optional_material[1] {
-                ABSENT_COMPONENT => 5.0 / 6.0,
-                i => material[i as usize],
-            };
+            let k_s = thick::shear_factor(material, &lay.optional_material);
             let gamma = [d(SHEAR_ROW), d(SHEAR_ROW + 1)];
             match section.shear(k_s) {
                 ShearLaw::Isotropic(ds) => {
@@ -880,10 +864,10 @@ impl Section {
         symmetry: MaterialSymmetry,
         formulation: ShellFormulation,
         row: &[f64],
-        slots: &[u32],
+        slots: &[usize],
         geom: &CellGeom,
     ) -> Result<Self> {
-        let v = |k: usize| row[slots[k] as usize];
+        let v = |k: usize| row[slots[k]];
         if symmetry == MaterialSymmetry::Isotropic {
             return Ok(Self::Isotropic {
                 e: v(0),

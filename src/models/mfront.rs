@@ -300,9 +300,9 @@ struct Axes {
 
 /// Read the components `idx` of `row` into the arrays of MFront.
 #[inline]
-fn gather(slots: &[Slot], idx: &[u32], row: &[f64], arrays: &mut [f64]) {
+fn gather(slots: &[Slot], idx: &[usize], row: &[f64], arrays: &mut [f64]) {
     for (slot, &i) in slots.iter().zip(idx) {
-        arrays[slot.at] = row[i as usize] * slot.factor;
+        arrays[slot.at] = row[i] * slot.factor;
     }
 }
 
@@ -517,13 +517,13 @@ impl MFrontLaw {
     /// The material axes of one point of an orthotropic law, which the
     /// components closing the material give; `None` for an isotropic law,
     /// which has none.
-    fn axes(&self, idx: &[u32], material: &[f64]) -> Result<Option<Axes>> {
+    fn axes(&self, idx: &[usize], material: &[f64]) -> Result<Option<Axes>> {
         let d = self.behaviour.description();
         if d.symmetry == Symmetry::Isotropic {
             return Ok(None);
         }
         let columns = symmetry::frame_rotation(
-            |k| material[idx[k] as usize],
+            |k| material[idx[k]],
             self.material.len(),
             d.hypothesis.space_dimension(),
         )?;
@@ -646,11 +646,11 @@ impl MFrontLaw {
     /// The modulus `dS/dE` of a finite-strain law carried to the deformed
     /// configuration: `c_ijkl = F_iI F_jJ F_kK F_lL C_IJKL / J`, `F` being read
     /// in `end`.
-    fn push_forward(&self, idx: &[u32], end: &[f64], d: &mut [[f64; 6]; 6]) {
+    fn push_forward(&self, idx: &[usize], end: &[f64], d: &mut [[f64; 6]; 6]) {
         let space_dim = self.behaviour.description().hypothesis.space_dimension();
         let mut f = Matrix3::zeros();
         for (&entry, &i) in full_entries(space_dim).iter().zip(idx) {
-            f[entry] = end[i as usize];
+            f[entry] = end[i];
         }
         let voigt = tensor::voigt_slots(space_dim);
         let mut modulus = [[0.0_f64; 6]; 6];
@@ -808,7 +808,7 @@ impl LawKind for MFrontLaw {
     fn elastic(
         &self,
         _c: &Continuum,
-        idx: &[u32],
+        idx: &[usize],
         material: &[f64],
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
@@ -860,7 +860,7 @@ impl LawKind for MFrontLaw {
             // The strain as it was read, not as it went through the axes.
             let strain = &mut out[at.strain..at.internal];
             for (value, &i) in strain.iter_mut().zip(&lay.deformation) {
-                *value = end[i as usize];
+                *value = end[i];
             }
             Ok(())
         })

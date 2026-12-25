@@ -150,15 +150,14 @@ pub fn von_mises(
         let reads = carried(space_dim);
         let names: Vec<String> = reads.iter().map(|&(_, name)| name.to_string()).collect();
         let input = stress.sub_for_fespace_with(&fespace, &names, &[])?;
+        let input = input.read();
         // Where each carried component sits in the input row, resolved once.
         let refs: Vec<&str> = reads.iter().map(|&(_, name)| name).collect();
-        let at = input
-            .read()
-            .resolve_components(&refs, "von_mises: stress")?;
+        let at = input.resolve_components(&refs, "von_mises: stress")?;
         let slots: Vec<(usize, usize)> = reads
             .iter()
             .zip(&at)
-            .map(|(&(slot, _), &i)| (slot, i as usize))
+            .map(|(&(slot, _), &i)| (slot, i))
             .collect();
 
         let zone = kernel::element_pointwise(

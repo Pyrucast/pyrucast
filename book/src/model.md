@@ -134,7 +134,8 @@ modèle en le recomposant.
 | `physics()` | ses natures |
 | `primal_vars()`, `dual_vars()` | ses inconnues et ses duales |
 | `fespace()` | son sous-espace, ou `None` pour une contrainte |
-| `material_components()` | les composantes matériau qu'il demande, ou `None` |
+| `material_components()` | les composantes matériau qu'il demande, aucune s'il n'a pas de matériau |
+| `mass_components()` | les composantes matériau que sa masse lit, tout ce que `matrix.mass` demande ; liste vide s'il n'a pas de masse |
 | `has_behavior` | vrai s'il porte une loi de comportement, que `integrate_behavior` intègre |
 | `multiplier_mesh()` | ses nœuds-multiplicateurs, vide hors contrainte |
 | `material_field([(c, v), …])` | un champ matériau uniforme pour ce seul sous-modèle |
@@ -153,7 +154,7 @@ physique ; ce que chacune sait assembler est résumé dans
 | `fick(fes, espèce, symétrie)` | `c_<espèce>` | `j_<espèce>` | [Diffusion](diffusion.md) |
 | `boundary_transfer(fes, cible, variables)` | les `variables` | celles de la cible | [Échanges](echanges.md) |
 | `interface_transfer(côté_a, côté_b, cible, variables, tol)` | les `variables` | celles de la cible | [Échanges](echanges.md) |
-| `flux(fes, cible, duale)` | aucune | `duale` ; `"n"`, une pression, écrit dans `f_x`, `f_y`(, `f_z`) | [Flux imposé](echanges.md#flux-imposé) |
+| `flux(fes, cible, duale)` | aucune | `duale` ; `"n"`, une pression, écrit dans `f_x`, `f_y`(, `f_z`) ; sur une poutre, toutes ses duales | [Flux imposé](echanges.md#flux-imposé) |
 | `elasticity(fes, cinématique, symétrie, mesure)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Élasticité](mecanique/elasticite.md), [orthotropie](mecanique/orthotropie.md) |
 | `plasticity_perfect`, `plasticity_isotropic`, `drucker_prager`, `ottosen`, `gurson`, `creep_norton`, `creep_blackburn`, `creep_lemaitre`, `viscoplasticity_chaboche`, `viscoplasticity_lemaitre_chaboche` `(fes, cinématique, mesure)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Plasticité](mecanique/plasticite.md), [lois d'écoulement](mecanique/lois-plastiques.md), [fluage](mecanique/fluage.md) |
 | `mazars`, `damage_tc`, `damage_sic_sic` `(fes, cinématique, mesure)` | `u_x, u_y`(, `u_z`) | `f_x, f_y`(, `f_z`) | [Mazars](mecanique/mazars.md), [lois d'endommagement](mecanique/endommagement.md) |

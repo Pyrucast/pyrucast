@@ -58,11 +58,11 @@
 //! explicitly as a material component.
 
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::ABSENT_COMPONENT;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::model::{Model, SubModel};
 use crate::error::Result;
 use crate::handle::Handle;
+use crate::models::continuum::material::MatRead;
 use crate::models::kernel::{require_nodal_basis, value_matrix, value_vector};
 use crate::models::owned_components;
 use crate::models::transfer::component_of;
@@ -118,6 +118,12 @@ const OPTIONAL_COMPONENTS: &[&str] = &["sigma"];
 /// assert!((radiation::STEFAN_BOLTZMANN - 5.670_374_419e-8).abs() < 1e-20);
 /// ```
 pub const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
+
+/// The constant a zone uses: the one its material carries, the only optional
+/// component of the contract, or [`STEFAN_BOLTZMANN`].
+fn stefan_boltzmann(material: &[f64], optional_material: &[usize]) -> f64 {
+    MatRead::new(material, &[], optional_material).optional(0, STEFAN_BOLTZMANN)
+}
 
 /// Behaviour-**input** component: the temperature interpolated at the Gauss
 /// points (via [`crate::ops::element_field::interp_to_gauss`]).
@@ -232,14 +238,14 @@ impl SubModelKind for Radiation {
         &self,
         cells: &[KernelCell],
         stress: &SubElementField,
-        lay: &[u32],
+        lay: &[usize],
         _material: &SubElementField,
-        _mat: &[u32],
+        _mat: &[usize],
         fe: &mut [f64],
     ) -> Result<()> {
         let cell = &cells[0];
         let geom = &cell.geom;
-        value_vector(cell, |g, _| stress.row(geom.cell, g)[lay[0] as usize], fe);
+        value_vector(cell, |g, _| stress.row(geom.cell, g)[lay[0]], fe);
         Ok(())
     }
 
@@ -288,12 +294,9 @@ impl SubModelKind for Radiation {
                 // it was supplied — all by index, exactly as
                 // `integrate_point` reads them.
                 let row = material.row(geom.cell, g);
-                let sigma = match lay.optional_material[0] {
-                    ABSENT_COMPONENT => STEFAN_BOLTZMANN,
-                    i => row[i as usize],
-                };
-                let emissivity = row[lay.material[0] as usize];
-                let t_inf = row[lay.material[1] as usize];
+                let sigma = stefan_boltzmann(row, &lay.optional_material);
+                let emissivity = row[lay.material[0]];
+                let t_inf = row[lay.material[1]];
                 4.0 * sigma * emissivity * t_inf.powi(3)
             },
             ke,
@@ -367,16 +370,10 @@ impl BehaviorSubModel for Radiation {
         _dt: f64,
         out: &mut [f64],
     ) -> Result<()> {
-        // The Stefan-Boltzmann constant is the one optional component: absent,
-        // the SI value stands. Which of the two is a fact of the zone, settled
-        // in the layout, not a lookup.
-        let sigma = match lay.optional_material[0] {
-            ABSENT_COMPONENT => STEFAN_BOLTZMANN,
-            i => material[i as usize],
-        };
-        let emissivity = material[lay.material[0] as usize];
-        let t_inf = material[lay.material[1] as usize];
-        let t = end[lay.deformation[0] as usize];
+        let sigma = stefan_boltzmann(material, &lay.optional_material);
+        let emissivity = material[lay.material[0]];
+        let t_inf = material[lay.material[1]];
+        let t = end[lay.deformation[0]];
         out[0] = sigma * emissivity * (t.powi(4) - t_inf.powi(4));
         Ok(())
     }
@@ -395,12 +392,9 @@ impl BehaviorSubModel for Radiation {
         _dt: f64,
         d: &mut [[f64; 6]; 6],
     ) -> Result<()> {
-        let sigma = match lay.optional_material[0] {
-            ABSENT_COMPONENT => STEFAN_BOLTZMANN,
-            i => material[i as usize],
-        };
-        let emissivity = material[lay.material[0] as usize];
-        let t = end[lay.deformation[0] as usize];
+        let sigma = stefan_boltzmann(material, &lay.optional_material);
+        let emissivity = material[lay.material[0]];
+        let t = end[lay.deformation[0]];
         // A scalar transport: the "modulus" fits in a single slot.
         d[0][0] = 4.0 * sigma * emissivity * t.powi(3);
         Ok(())

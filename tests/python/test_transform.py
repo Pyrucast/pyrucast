@@ -239,7 +239,8 @@ def test_revolve_tri3_to_penta6_3d():
 def test_revolve_matches_rotate_plus_sweep():
     """One layer of revolve = sweep onto the rotated copy."""
     c = pyrucast.Coords(3)
-    face, _ = _tri3(c, [[1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 0.0, 1.0]])
+    # Turned towards y, the way it moves: neither has a cell to turn over.
+    face, _ = _tri3(c, [[1.0, 0.0, 0.0], [1.0, 0.0, 1.0], [2.0, 0.0, 0.0]])
 
     by_revolve = pyrucast.mesh.revolve(
         face, math.pi / 6.0, 1, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]

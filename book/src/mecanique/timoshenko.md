@@ -32,7 +32,8 @@ V\' + q = 0, \qquad M\' - V = 0 ,
 interpolation \\(C^0\\) suffit.
 
 L'élément est la **solution exacte** de ces équations sur une travée sans
-charge répartie : il est exact aux nœuds, et un élément par barre suffit. Ses
+charge répartie : il est exact aux nœuds, et un élément par barre suffit. Il
+le reste sous une [charge uniforme](#charge-répartie). Ses
 fonctions de forme, cubiques en \\(w\\) et quadratiques en \\(\theta\\),
 dépendent du matériau par
 
@@ -103,6 +104,17 @@ tout — c'est le cas de Bernoulli.
 | géométrique | sous l'effort `N` ; aucune en 1-D |
 | tangente | = raideur |
 | forces internes | le transposé du même \\(B\\) : \\(\int B^{\mathsf T}\sigma = K\\,u\\) exactement |
+
+## Charge répartie
+
+Elle s'écrit comme pour
+[Euler-Bernoulli](bernoulli.md#charge-répartie), avec `model.flux` sur l'espace
+`MODEL_EMBEDDED` de la poutre. Une force uniforme donne les mêmes efforts,
+\\(q L/2\\) et \\(\pm q L^2/12\\), quel que soit \\(\Phi\\). Une densité
+variable ou un couple réparti se partagent autrement selon \\(\Phi\\) : la
+charge lit donc aussi `E`, `I`, `G` et `A_s` (`E`, `I_y`, `I_z`, `G`, `A_sy` et
+`A_sz` en 3-D). Un seul champ matériau pour tout le modèle les donne à la poutre
+et à sa charge.
 
 ## Exemple
 

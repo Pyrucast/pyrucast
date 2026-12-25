@@ -22,15 +22,22 @@
 //!
 //! ```text
 //! τ⁺ = √(σ̃⁺ : ε)                          (tensile energy)
-//! τ⁻ = √(√3·(K·σ̃⁻_oct + τ̃⁻_oct))           (compressive, octahedral)
+//! τ⁻ = √(√3·⟨K·σ̃⁻_oct + τ̃⁻_oct⟩₊)         (compressive, octahedral)
 //! r⁺ = max(r₀⁺, max_t τ⁺)                 r⁻ = max(r₀⁻, max_t τ⁻)
 //! ```
 //!
 //! and each evolves by its own softening law — exponential in tension (a brittle
 //! crack), and with a hardening-then-softening shape in compression.
 //!
-//! `r₀⁺ = f_t/√E` and `r₀⁻ = f_c/√E` are the thresholds; `A_t` and `A_c` set how
-//! fast each branch softens.
+//! The thresholds are the drivers' values at the two strengths, `f_t` in simple
+//! tension and `f_c` in simple compression:
+//!
+//! ```text
+//! r₀⁺ = f_t/√E                            r₀⁻ = √((√2 − K)/√3·f_c)
+//! ```
+//!
+//! The positive part `⟨·⟩₊` leaves a confinement harmless: a uniform pressure has
+//! `τ̃⁻_oct = 0` and `σ̃⁻_oct < 0`. `A_t` and `A_c` set how fast each branch softens.
 
 use super::law::DirectUpdateLawKind;
 use crate::error::Result;
@@ -38,7 +45,7 @@ use crate::models::continuum::elastic::{elastic_stress, lame};
 use crate::models::continuum::material::MatRead;
 use crate::models::damage::law::DamageLaw;
 use crate::models::damage::law::{pos, DamageUpdate};
-use crate::models::tensor::Kinematics;
+use crate::models::tensor::{symmetric_components, symmetric_matrix, Kinematics};
 use nalgebra::Matrix3;
 
 /// Positions in this law's material contract, [`MATERIAL`].
@@ -70,11 +77,11 @@ const A_C: usize = 5;
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let materiau = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "f_t".into(), "f_c".into(), "A_t".into(), "A_c".into()], &[30000.0, 0.2, 3.0, 30.0, 0.5, 0.5]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..materiau.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..materiau.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(materiau.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // Two strengths and two brittlenesses: tension and compression are
-/// // suivies séparément.
+/// // followed separately.
 /// assert!(damage::damage_tc::MATERIAL.contains(&"f_t"));
 /// assert!(damage::damage_tc::MATERIAL.contains(&"f_c"));
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -83,8 +90,8 @@ pub const MATERIAL: &[&str] = &["E", "nu", "f_t", "f_c", "A_t", "A_c"];
 
 /// One Damage-TC step.
 ///
-/// `start` carries `[r⁺, r⁻]`; the update returns them alongside the two damages
-/// and the degraded stress.
+/// `start` is the state of the previous step, `[damage, r⁺, r⁻, d⁺, d⁻]`. The last
+/// four never decrease; the update returns them alongside the degraded stress.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -105,14 +112,14 @@ pub const MATERIAL: &[&str] = &["E", "nu", "f_t", "f_c", "A_t", "A_c"];
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let material = SubElementField::from_uniform_per_component(
 /// #     fes.get(0).unwrap(), vec!["E".into(), "nu".into(), "f_t".into(), "f_c".into(), "A_t".into(), "A_c".into()], &[30000.0, 0.2, 3.0, 30.0, 0.5, 0.5]).unwrap();
-/// # let idx_mat: Vec<u32> = (0..material.point_values(0, 0).unwrap().len() as u32).collect();
+/// # let idx_mat: Vec<usize> = (0..material.point_values(0, 0).unwrap().len()).collect();
 /// # let opt_mat = [pyrucast::containers::field::ABSENT_COMPONENT; 8];
 /// # let mat = MatRead::new(material.point_values(0, 0).unwrap(), &idx_mat, &[]);
 /// // Two distinct damages: tension drives one, compression the other — that
 /// // is what **restores the stiffness** when a crack closes again.
-/// let traction = damage::damage_tc::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 4], &mat);
+/// let traction = damage::damage_tc::update(&[1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 5], &mat);
 /// let compression =
-///     damage::damage_tc::update(&[-1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 4], &mat);
+///     damage::damage_tc::update(&[-1e-3, 0.0, 0.0, 0.0, 0.0, 0.0], &[0.0; 5], &mat);
 /// assert_eq!(traction.internal().len(), 4); // r⁺, r⁻, d⁺, d⁻
 /// assert!(traction.internal()[2] > compression.internal()[2]); // d⁺: tension only
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -129,18 +136,7 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
     // Principal effective stresses, and the tension/compression split. Isotropic
     // elasticity keeps stress and strain coaxial, so the split can be done in
     // the principal frame and rotated back.
-    let tensor = Matrix3::new(
-        sigma_eff[0],
-        sigma_eff[5],
-        sigma_eff[4],
-        sigma_eff[5],
-        sigma_eff[1],
-        sigma_eff[3],
-        sigma_eff[4],
-        sigma_eff[3],
-        sigma_eff[2],
-    );
-    let eig = tensor.symmetric_eigen();
+    let eig = symmetric_matrix(&sigma_eff).symmetric_eigen();
     let principal = eig.eigenvalues;
     let vectors = eig.eigenvectors;
 
@@ -155,10 +151,7 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
 
     // ── The two equivalent stresses ────────────────────────────────────────
     // Tensile: the elastic energy stored by the positive part.
-    let eps_tensor = Matrix3::new(
-        eps[0], eps[5], eps[4], eps[5], eps[1], eps[3], eps[4], eps[3], eps[2],
-    );
-    let tau_plus = pos((plus.component_mul(&eps_tensor)).sum()).sqrt();
+    let tau_plus = pos(plus.dot(&symmetric_matrix(eps))).sqrt();
 
     // Compressive: the octahedral measure, which is what makes the compressive
     // branch respond to confinement rather than to extension alone.
@@ -166,23 +159,18 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
     let dev = minus - Matrix3::identity() * oct_normal;
     let oct_shear = ((dev.component_mul(&dev)).sum() / 3.0).max(0.0).sqrt();
     let k_param = 0.171; // the usual value, from the biaxial/uniaxial strength ratio
-    let tau_minus = (3.0_f64.sqrt() * (k_param * oct_normal + oct_shear).abs()).sqrt();
+    let tau_minus = (3.0_f64.sqrt() * pos(k_param * oct_normal + oct_shear)).sqrt();
 
     // ── History variables: damage never heals ──────────────────────────────
     let r0_plus = (f_t / e.sqrt()).max(1e-30);
-    let r0_minus = (f_c / e.sqrt()).max(1e-30);
-    let r_plus = start
-        .first()
-        .copied()
-        .unwrap_or(0.0)
-        .max(r0_plus)
-        .max(tau_plus);
-    let r_minus = start
-        .get(1)
-        .copied()
-        .unwrap_or(0.0)
-        .max(r0_minus)
-        .max(tau_minus);
+    // `τ⁻` in simple compression at `f_c`: `σ_oct = −f_c/3`, `τ_oct = √2·f_c/3`.
+    let r0_minus = ((2.0_f64.sqrt() - k_param) / 3.0_f64.sqrt() * f_c)
+        .sqrt()
+        .max(1e-30);
+    // Each damage is kept with its driver's history: a strength that changes
+    // with the temperature would otherwise lower it.
+    let r_plus = start[1].max(r0_plus).max(tau_plus);
+    let r_minus = start[2].max(r0_minus).max(tau_minus);
 
     // ── The two softening laws ─────────────────────────────────────────────
     // Tension: exponential softening, the brittle response of a crack.
@@ -190,30 +178,23 @@ pub fn update(eps: &[f64; 6], start: &[f64], mat: &MatRead) -> DamageUpdate {
         (1.0 - (r0_plus / r_plus) * (a_t * (1.0 - r_plus / r0_plus)).exp()).clamp(0.0, 1.0 - 1e-12)
     } else {
         0.0
-    };
+    }
+    .max(start[3]);
     // Compression: hardening then softening — concrete crushes, it does not snap.
     let d_minus = if r_minus > r0_minus {
         (1.0 - (r0_minus / r_minus) * (1.0 - a_c) - a_c * (2.0 * (1.0 - r_minus / r0_minus)).exp())
             .clamp(0.0, 1.0 - 1e-12)
     } else {
         0.0
-    };
+    }
+    .max(start[4]);
 
     // ── The degraded stress: each part by its own damage ───────────────────
     let degraded = plus * (1.0 - d_plus) + minus * (1.0 - d_minus);
-    let sigma = [
-        degraded[(0, 0)],
-        degraded[(1, 1)],
-        degraded[(2, 2)],
-        degraded[(1, 2)],
-        degraded[(0, 2)],
-        degraded[(0, 1)],
-    ];
 
-    // The reported scalar is the worse of the two — a summary for
-    // visualisation, not the state, which is the four below.
+    // The reported `damage`, first component of the state, is the worse of the two.
     DamageUpdate::new(
-        sigma,
+        symmetric_components(&degraded),
         d_plus.max(d_minus),
         &[r_plus, r_minus, d_plus, d_minus],
     )

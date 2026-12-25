@@ -7,7 +7,8 @@ from integrating the laws — conduction, radiation — at the current
 temperature. A model without heat capacity (no ``cp``) is solved steady.
 
 In large displacements the heat runs through the deformed part, laid at
-``X + uₙ`` once per step: the conduction, the exchanges, the radiation and the
+``X + u`` before each heat step, ``u`` being the displacement the mechanics last
+reached: the conduction, the exchanges, the radiation and the
 fluxes are computed there, each evaluation in an ``in_config`` block — the
 reference stays active. The material is the material as it is; its axes, when
 it has some, turn with the part, by the rotation ``R`` of ``F = R U``
@@ -29,6 +30,9 @@ from .materials import materials_at
 __all__ = ["HeatOutcome", "heat_step", "heat_step_dupont", "heat_step_linear"]
 
 _TINY = 1e-300
+
+# The materials of the heat capacity.
+_CAPACITY = ("rho", "cp")
 
 
 @dataclass
@@ -75,13 +79,13 @@ def _loads(data, problem, state, t, materials, options):
     return [load for load in loads if load is not None]
 
 
-def _frame_gradient(problem, state):
-    """The gradient ``F`` of the configuration the step runs on, ``X + uₙ``,
+def _frame_gradient(problem, solution):
+    """The gradient ``F`` of the configuration the step runs on, ``X + u``,
     where the laws read material axes — computed on the reference, which is
     active; ``None`` when there is nothing to turn."""
     if problem.configurations is None or problem.frame_fespace is None:
         return None
-    displacement = state.solution[problem.displacement_names]
+    displacement = solution[problem.displacement_names]
     return element_field.deformation(displacement, problem.frame_fespace, "gradient")
 
 
@@ -177,14 +181,17 @@ def _capacity(problem, materials, dt):
     return matrix.mass(problem.heat_domain, materials) * (1.0 / dt)
 
 
-def heat_step(data, problem, state, t_end, options):
+def heat_step(data, problem, state, t_end, solution, options):
     """The heat problem from ``state.time`` to ``t_end`` by the θ-scheme,
-    iterated.
+    iterated — in large displacements, on the shape of ``solution``, the
+    mechanical solution last reached.
 
-    The operator ``θK + C/Δt`` is built once at the start temperature; the
-    residual ``F − F_int(T_θ) − C(T − Tₙ)/Δt`` is exact at
+    The residual ``F − F_int(T_θ) − C(T_θ)(T − Tₙ)/Δt`` is exact at
     ``T_θ = Tₙ + θ(T − Tₙ)``, with the materials re-evaluated there at every
-    iteration. Converged when the correction is below ``precision`` relative
+    iteration. The operator ``θK + C/Δt`` is built once at the start
+    temperature, and again at every iteration when a material law gives the
+    capacity: frozen, it would not converge where ``C`` varies much within a
+    step. Converged when the correction is below ``precision`` relative
     to the temperature's size; Anderson's correction (unweighted) every other
     iteration from the fourth. A residual that is no longer finite ends the
     iterations: they diverged. A steady problem uses ``θ = 1``.
@@ -192,7 +199,7 @@ def heat_step(data, problem, state, t_end, options):
     dt = t_end - state.time
     theta = options.theta if problem.transient_heat else 1.0
     start = state.temperature
-    gradient = _frame_gradient(problem, state)
+    gradient = _frame_gradient(problem, solution)
     materials = _materials(data, problem, state, start, t_end, options, gradient)
     capacity = _capacity(problem, materials, dt)
     operator, _ = _operator(
@@ -204,20 +211,18 @@ def heat_step(data, problem, state, t_end, options):
         state.heat_behaviour,
     )
     loads = _loads(data, problem, state, t_end, materials, options)
+    capacity_varies = any(
+        law.ordinate_type() in _CAPACITY for law in problem.laws or ()
+    )
     accelerator = None
     if options.acceleration:
         accelerator = Accelerator(None, False, None)
     size_start = start.norm(0, ["T"])
     temperature = start
+    evaluated = start["T"]
     pause = 0
     for i in range(1, options.max_iterations + 1):
         pause -= 1
-        evaluated = (
-            node_field.restrict_like(start["T"] * (1.0 - theta), temperature["T"])
-            + temperature["T"] * theta
-            if theta != 1.0
-            else temperature["T"]
-        )
         behaviour = _laws(problem, evaluated, materials, dt, state.heat_behaviour)
         moved = temperature["T"] - node_field.restrict_like(
             start["T"], temperature["T"]
@@ -250,10 +255,17 @@ def heat_step(data, problem, state, t_end, options):
         change = increment.norm(0, ["T"])
         size = 0.5 * (size_start + temperature.norm(0, ["T"]))
         if change <= options.precision * max(size, _TINY):
+            # The state kept is that of the end of the step: so are the
+            # materials it is computed with, not those read at T_θ.
+            reached = materials
+            if problem.laws is not None:
+                reached = _materials(
+                    data, problem, state, temperature["T"], t_end, options, gradient
+                )
             behaviour = _laws(
                 problem,
                 temperature["T"],
-                materials,
+                reached,
                 dt,
                 state.heat_behaviour,
             )
@@ -265,10 +277,27 @@ def heat_step(data, problem, state, t_end, options):
                 _constraint_forces(problem, temperature, system, behaviour, materials),
                 i,
             )
+        # What the next iteration reads, at the new T_θ.
+        evaluated = temperature["T"]
+        if theta != 1.0:
+            evaluated = (
+                node_field.restrict_like(start["T"] * (1.0 - theta), evaluated)
+                + evaluated * theta
+            )
         if problem.laws is not None:
             materials = _materials(
-                data, problem, state, temperature, t_end, options, gradient
+                data, problem, state, evaluated, t_end, options, gradient
             )
+            if capacity_varies:
+                capacity = _capacity(problem, materials, dt)
+                operator, _ = _operator(
+                    problem,
+                    materials,
+                    evaluated,
+                    theta,
+                    capacity,
+                    state.heat_behaviour,
+                )
     return HeatOutcome(
         False,
         temperature,
@@ -280,7 +309,7 @@ def heat_step(data, problem, state, t_end, options):
     )
 
 
-def heat_step_linear(data, problem, state, t_end, options):
+def heat_step_linear(data, problem, state, t_end, solution, options):
     """The heat problem in a single solve, materials frozen at the start:
     ``(θK + C/Δt) ΔT = F − K Tₙ`` linearised at ``Tₙ`` — radiation included
     through its tangent."""
@@ -294,7 +323,7 @@ def heat_step_linear(data, problem, state, t_end, options):
         start,
         state.time,
         options,
-        _frame_gradient(problem, state),
+        _frame_gradient(problem, solution),
     )
     capacity = _capacity(problem, materials, dt)
     operator, _ = _operator(
@@ -334,7 +363,7 @@ def heat_step_linear(data, problem, state, t_end, options):
     )
 
 
-def heat_step_dupont(data, problem, state, t_end, options):
+def heat_step_dupont(data, problem, state, t_end, solution, options):
     """The heat problem by Dupont's three-level scheme.
 
     ``(C/Δt + (½+λ)K) T₂ = (C/Δt + (2λ−½)K) T₁ − λK T₀ + F``, linearised at
@@ -352,7 +381,7 @@ def heat_step_dupont(data, problem, state, t_end, options):
         or state.dt_before <= 0.0
         or abs(dt - state.dt_before) > 1e-5 * dt
     ):
-        return heat_step(data, problem, state, t_end, options)
+        return heat_step(data, problem, state, t_end, solution, options)
     lam = options.dupont_relaxation
     middle = state.time + 0.5 * dt
     t1 = state.temperature["T"]
@@ -365,7 +394,7 @@ def heat_step_dupont(data, problem, state, t_end, options):
         extrapolated,
         middle,
         options,
-        _frame_gradient(problem, state),
+        _frame_gradient(problem, solution),
     )
     capacity = _capacity(problem, materials, dt)
     operator, tangent = _operator(

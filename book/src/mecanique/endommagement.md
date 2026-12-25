@@ -28,9 +28,11 @@ Damage TC et SiC/SiC sont des lois d'endommagement, comme
 la même déformation ; la contrainte est sa version dégradée. Un moteur
 scalaire \\(\tau\\), construit sur \\(\varepsilon\\) ou \\(\tilde\sigma\\),
 alimente une variable d'histoire \\(r = \max(r_0, \max_t \tau)\\), qui ne
-décroît jamais, et l'endommagement est une fonction croissante de \\(r\\). Il
-n'y a pas de déformation permanente, et la mise à jour se fait en un pas, sans
-itérer.
+décroît jamais, et l'endommagement est une fonction croissante de \\(r\\).
+L'endommagement est lui aussi transmis d'un pas à l'autre : la loi garde la plus
+grande de l'ancienne et de la nouvelle valeur, si bien que le matériau ne guérit
+pas, même si sa résistance augmente avec la température. Il n'y a pas de
+déformation permanente, et la mise à jour se fait en un pas, sans itérer.
 
 ### Damage TC
 
@@ -47,13 +49,17 @@ pas rendre. Chaque variable a son moteur et son histoire :
 
 \\[
 \tau^+ = \sqrt{\tilde\sigma^+ : \varepsilon}, \qquad
-\tau^- = \sqrt{\sqrt3\\,\big|K\\,\tilde\sigma^-\_\text{oct} + \tilde\tau^-\_\text{oct}\big|}, \qquad
-r_0^+ = \frac{f_t}{\sqrt E}, \quad r_0^- = \frac{f_c}{\sqrt E},
+\tau^- = \sqrt{\sqrt3\\,\big\langle K\\,\tilde\sigma^-\_\text{oct} + \tilde\tau^-\_\text{oct}\big\rangle_+}, \qquad
+r_0^+ = \frac{f_t}{\sqrt E}, \quad r_0^- = \sqrt{\frac{\sqrt2 - K}{\sqrt3}\\,f_c},
 \\]
 
 l'énergie élastique de la part positive en traction, une mesure octaédrique
 (contrainte normale \\(\tfrac13\operatorname{tr}\tilde\sigma^-\\) et
-cisaillement) sensible au confinement en compression, avec \\(K = 0{,}171\\).
+cisaillement) sensible au confinement en compression, avec \\(K = 0{,}171\\). Les
+seuils sont les valeurs de ces moteurs à la résistance : l'endommagement commence
+à \\(f_t\\) en traction simple, à \\(f_c\\) en compression simple. Une pression
+uniforme n'endommage pas : la partie positive \\(\langle\cdot\rangle_+\\) y est
+nulle.
 L'adoucissement est exponentiel en traction, durcissant puis adoucissant en
 compression :
 
@@ -123,8 +129,8 @@ facultatif pour les trois lois : `rho`, `alpha`.
 
 | loi | matériau requis | état, écrit après la contrainte | état relu (`start`) |
 |---|---|---|---|
-| `damage_tc` | `E`, `nu`, `f_t`, `f_c`, `A_t`, `A_c` | `damage`, `r_plus`, `r_minus`, `d_plus`, `d_minus` | `r_plus`, `r_minus`, `d_plus`, `d_minus` |
-| `damage_sic_sic` | `E`, `nu`, `eps_0_1`, `eps_c_1`, `d_max_1`, `eps_0_2`, `eps_c_2`, `d_max_2`, `eps_0_3`, `eps_c_3`, `d_max_3`, et les axes : `V1X`, `V1Y` en plan et en axisymétrie ; `V1X`, `V1Y`, `V1Z`, `V2X`, `V2Y`, `V2Z` en 3-D | `damage`, `kappa_1`, `kappa_2`, `kappa_3`, `d_1`, `d_2`, `d_3` | `kappa_1`, `kappa_2`, `kappa_3`, `d_1`, `d_2`, `d_3` |
+| `damage_tc` | `E`, `nu`, `f_t`, `f_c`, `A_t`, `A_c` | `damage`, `r_plus`, `r_minus`, `d_plus`, `d_minus` | le même état, au pas précédent |
+| `damage_sic_sic` | `E`, `nu`, `eps_0_1`, `eps_c_1`, `d_max_1`, `eps_0_2`, `eps_c_2`, `d_max_2`, `eps_0_3`, `eps_c_3`, `d_max_3`, et les axes : `V1X`, `V1Y` en plan et en axisymétrie ; `V1X`, `V1Y`, `V1Z`, `V2X`, `V2Y`, `V2Z` en 3-D | `damage`, `kappa_1`, `kappa_2`, `kappa_3`, `d_1`, `d_2`, `d_3` | le même état, au pas précédent |
 | `gurson` | `E`, `nu`, `sigma_y`, `q_1`, `q_2`, `q_3`, `f_0`, `f_c`, `f_f` | la déformation plastique `eps_p_xx`, `eps_p_yy`, `eps_p_zz`, `eps_p_yz`, `eps_p_xz`, `eps_p_xy` ; la déformation plastique cumulée `p` ; la déformation totale `eps_xx`, `eps_yy`, `eps_zz`, `eps_yz`, `eps_xz`, `eps_xy` ; puis `porosity` | toute la sortie du pas précédent |
 
 ## Ce qu'elles produisent
@@ -148,7 +154,7 @@ Une maille en traction sous Damage TC : seule la variable de traction croît.
 ## Côté Rust
 
 Damage TC et SiC/SiC vivent dans `src/models/damage/`, Gurson dans
-`src/models/plasticity/gurson.rs`. Une loi déclare l'état qu'elle relit.
+`src/models/plasticity/gurson.rs`. Une loi relit l'état qu'elle a écrit.
 L'état de repos que rend `initial_state` est nul, sauf la porosité de Gurson :
 la loi déclare qu'elle part de `f_0` (`initial_internal_sources`), et l'état
 de repos la lit dans le matériau.

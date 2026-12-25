@@ -203,14 +203,21 @@ pub fn restrict_like(field: &NodeField, target: &NodeField) -> Result<NodeField>
         return Ok(NodeField::default());
     }
     let coords = field.coords()?;
+    // Before the view, whose zones `target` may share: no zone is read twice.
+    //
+    // `from_support` on the zone's own support handle shares its slot (POI1
+    // supports are shared as-is), so the output pairs with `target` under
+    // `same_support` — the precondition of the field operators.
+    let fresh: Vec<SubNodeField> = target
+        .iter()
+        .map(|h| {
+            let zone = h.read();
+            SubNodeField::from_support(&zone.support(), zone.components().to_vec())
+        })
+        .collect::<Result<_>>()?;
     let view = field.view();
     let mut out = NodeField::default();
-    for h in target.iter() {
-        let zone = h.read();
-        // `from_support` on the zone's own support handle shares its slot (POI1
-        // supports are shared as-is), so the output pairs with `target` under
-        // `same_support` — the precondition of the field operators.
-        let mut sub = SubNodeField::from_support(&zone.support(), zone.components().to_vec())?;
+    for mut sub in fresh {
         // Another `Coords` first: no node in common, the zone stays at 0.
         if sub.coords().same_object(&coords) {
             let reads = view.resolve_reads(sub.components());
@@ -229,7 +236,7 @@ mod tests {
     use crate::atoms::Node;
     use crate::containers::mesh::SubMesh;
     use crate::coords::Coords;
-    use crate::handle::Handle;
+    use crate::handle::{finish_among_writers, Handle};
 
     /// Build a single-zone POI1 field on `n` fresh 1-D nodes;
     /// returns (coords, nodes, field).
@@ -248,6 +255,16 @@ mod tests {
         let field =
             NodeField::from_sub(SubNodeField::from_poi1(&Handle::new(sm), components).unwrap());
         (coords, nodes, field)
+    }
+
+    #[test]
+    fn a_field_read_on_its_own_zones_survives_a_waiting_writer() {
+        let (_coords, _nodes, f) = poi1_field(3, vec!["T".into()]);
+        let zones = f.iter().cloned().collect();
+        let op = move || {
+            restrict_like(&f, &f).unwrap();
+        };
+        finish_among_writers(zones, vec![Box::new(op)]);
     }
 
     #[test]

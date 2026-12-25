@@ -2631,7 +2631,9 @@ class Mesh:
         
         # Returns
         
-        A new `Mesh` sharing the nodes of `mesh_a` and `mesh_b`.
+        A new `Mesh` sharing the nodes of `mesh_a` and `mesh_b`. Its cells are
+        right-handed where they fill the space (a surface in 2-D, a volume in 3-D),
+        whichever mesh is given first.
         
         # Raises
         
@@ -3744,10 +3746,12 @@ class Model:
         # Parameters
         
         - `model`: the physics to assemble.
-        - `materials`: the material data, zone by zone, as for [`stiffness`]. It must
-          carry `rho` on a mechanical zone, `rho` and `cp` on a thermal one: the
-          stiffness does not read them, so the material field holds them only if
-          given.
+        - `materials`: the material data, zone by zone. Only what the mass reads is
+          asked for: `rho` for a solid, `rho` and `cp` for heat conduction, `rho` and
+          the section for a bar, a beam or a shell. A Timoshenko beam also asks for
+          `E`, `G` and its shear areas, on which its interpolation depends.
+          `model[i].mass_components()` lists it. A sub-model without a mass asks for
+          nothing.
         
         # Returns
         
@@ -3755,7 +3759,8 @@ class Model:
         
         # Raises
         
-        `RuntimeError` if `rho` or `cp` is missing on a zone that needs it.
+        `RuntimeError` if a component the mass reads is missing on a zone that needs
+        it.
         """
     def geometric_matrix(self, materials: ElementField, stress: ElementField) -> Matrix:
         r"""
@@ -5860,10 +5865,16 @@ class SubModel:
         otherwise). Build a load `SubNodeField` on `mesh[0]` to impose the
         constrained values, or read the nodes via `mesh.node(0, i, 0)`.
         """
-    def material_components(self) -> typing.Optional[builtins.list[builtins.str]]:
+    def material_components(self) -> builtins.list[builtins.str]:
         r"""
-        Names of the material components this sub-model expects, or
-        `None` for physics that don't need material data (Dirichlet, …).
+        Names of the material components this sub-model expects, none
+        for a physics that needs no material data (Dirichlet, …).
+        """
+    def mass_components(self) -> builtins.list[builtins.str]:
+        r"""
+        Names of the material components the mass matrix of this sub-model needs,
+        none if it has no mass: all that `matrix.mass` asks of the material on
+        its FE subspace.
         """
     def __or__(self, other: SubModel) -> Model:
         r"""
@@ -7951,18 +7962,25 @@ def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Mode
     with respect to the solution is taken as **zero**: it feeds no matrix, only
     the right-hand side, read by `pyrucast.node_field.external_forces`.
     
+    A beam is loaded on its own space, `HERMITE3` or `MODEL_EMBEDDED`, by a
+    density per unit length. Its shape functions then give the moments beside the
+    forces, `qL/2` and `±qL²/12` for a uniform density, exactly; a density that
+    varies along the cell is approximated by its values at the Gauss points. The
+    shape functions of a Timoshenko beam depend on `Φ = 12EI/(G·A_s·L²)`, so its
+    load also reads `E, I, G, A_s` (`E, I_y, I_z, G, A_sy, A_sz` in 3-D).
+    
     # Parameters
     
     - `fespace`: the FE space the density lives on.
     - `target`: the model it loads.
     - `dual`: the dual row of `target` to load (`"q"` for a heat source, `"f_x"`
-      for a traction). The row `"n"` is the **normal** mode, a pressure: `phi_n`
-      acts along the normal of the cell, `∫ φ n N dΓ`, into every displacement
-      row of `target`. The normal is that of the active configuration — on a
-      configuration laid at `X + u` (`pyrucast.coords.displace_from`), the load
-      follows the wall. For a contour travelled counter-clockwise the normal of a
-      segment points out of the material: a pressure `p` pushing on the wall is
-      then `phi_n = -p`.
+      for a traction, `"m_z"` for a couple along a beam). The row `"n"` is the
+      **normal** mode, a pressure: `phi_n` acts along the normal of the cell,
+      `∫ φ n N dΓ`, into every displacement row of `target`. The normal is
+      that of the active configuration — on a configuration laid at `X + u`
+      (`pyrucast.coords.displace_from`), the load follows the wall. For a contour
+      travelled counter-clockwise the normal of a segment points out of the
+      material: a pressure `p` pushing on the wall is then `phi_n = -p`.
     
     # Returns
     
@@ -7971,9 +7989,14 @@ def flux(fespace: FiniteElementSpace, target: Model, dual: builtins.str) -> Mode
     # Raises
     
     `RuntimeError` if `dual` is not a dual row of `target`, or on a
-    `HERMITE3` or `MODEL_EMBEDDED` subspace, which one value per node does not
-    interpolate. On a beam, a Lagrange space on the same mesh gives the nodal
-    forces only, `qL/2`, without the moments `±qL²/12`.
+    `HERMITE3` or `MODEL_EMBEDDED` subspace when `target` has no beam of that
+    interpolation, or when its quadrature is `REDUCED`: one point does not integrate
+    the shape functions of a beam.
+    
+    # Notes
+    
+    A Lagrange space on the mesh of a beam gives the nodal forces only, `qL/2`,
+    without the moments.
     """
 
 def from_arrays(coords: Coords, node_tags: typing.Any, node_coords: typing.Any, blocks: typing.Any, *, node_fields: typing.Sequence[typing.Any] = [], cell_fields: typing.Sequence[typing.Any] = [], order: builtins.str = 'pyrucast') -> tuple[dict, builtins.list[NodeField], builtins.list[ElementField]]:
@@ -8721,10 +8744,12 @@ def mass(model: Model, materials: ElementField) -> Matrix:
     # Parameters
     
     - `model`: the physics to assemble.
-    - `materials`: the material data, zone by zone, as for [`stiffness`]. It must
-      carry `rho` on a mechanical zone, `rho` and `cp` on a thermal one: the
-      stiffness does not read them, so the material field holds them only if
-      given.
+    - `materials`: the material data, zone by zone. Only what the mass reads is
+      asked for: `rho` for a solid, `rho` and `cp` for heat conduction, `rho` and
+      the section for a bar, a beam or a shell. A Timoshenko beam also asks for
+      `E`, `G` and its shear areas, on which its interpolation depends.
+      `model[i].mass_components()` lists it. A sub-model without a mass asks for
+      nothing.
     
     # Returns
     
@@ -8732,7 +8757,8 @@ def mass(model: Model, materials: ElementField) -> Matrix:
     
     # Raises
     
-    `RuntimeError` if `rho` or `cp` is missing on a zone that needs it.
+    `RuntimeError` if a component the mass reads is missing on a zone that needs
+    it.
     """
 
 def match_gauss(element_type: builtins.str, ref_nodes: typing.Sequence[builtins.float], xi: typing.Sequence[builtins.float], weights: typing.Sequence[builtins.float], order: builtins.str) -> builtins.list[builtins.int]:
@@ -8809,8 +8835,8 @@ def mazars(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure
     Mazars isotropic damage of a quasi-brittle material, such as concrete.
     
     Same unknowns as `pyrucast.model.elasticity`. Material `E`, `nu`, `eps_d0`,
-    `A_t`, `B_t`, `A_c`, `B_c`. The state carries the scalar history variable
-    `kappa` and the output `damage`.
+    `A_t`, `B_t`, `A_c`, `B_c`. The state carries the history variable
+    `kappa` and the scalar `damage`: neither ever decreases.
     
     
     # Parameters
@@ -10716,7 +10742,9 @@ def sweep(mesh_a: Mesh, mesh_b: Mesh, n_layers: builtins.int, element_type: typi
     
     # Returns
     
-    A new `Mesh` sharing the nodes of `mesh_a` and `mesh_b`.
+    A new `Mesh` sharing the nodes of `mesh_a` and `mesh_b`. Its cells are
+    right-handed where they fill the space (a surface in 2-D, a volume in 3-D),
+    whichever mesh is given first.
     
     # Raises
     

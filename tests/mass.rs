@@ -9,15 +9,18 @@
 //! Matrix rows are labelled by the **dual** variable (`f_x`/`f_y` for mechanics,
 //! `q` for thermal), columns by the **primal** one (`u_x`/`u_y`, `T`).
 
-use pyrucast::atoms::{ElementType, Node};
+use pyrucast::aggregate::Aggregate;
+use pyrucast::atoms::{ElementType, Interpolation, Node};
+use pyrucast::containers::element_field::{ElementField, SubElementField};
 use pyrucast::containers::finite_element_space::FiniteElementSpace;
 use pyrucast::containers::mesh::{Mesh, SubMesh};
 use pyrucast::coords::Coords;
 use pyrucast::handle::Handle;
+use pyrucast::models::shell::ShellFormulation;
 use pyrucast::models::symmetry::MaterialSymmetry;
 use pyrucast::models::tensor::Kinematics;
-use pyrucast::ops::element_field::StrainMeasure;
-use pyrucast::ops::model;
+use pyrucast::ops::element_field::{material_field, StrainMeasure};
+use pyrucast::ops::{matrix, model};
 use pyrucast::Result;
 
 /// A single unit-square QUA4 `[0,1]²` and its four corner nodes (CCW).
@@ -137,18 +140,113 @@ fn lumped_mass_is_diagonal_and_conserves_total() -> Result<()> {
     Ok(())
 }
 
+/// A mass asks for the components it declares and nothing else: with them alone
+/// it is the mass of the whole material, and each one missing is named.
 #[test]
-fn mass_requires_density() -> Result<()> {
-    let (fes, _) = unit_quad()?;
-    let model = model::elasticity(
-        &fes,
-        Kinematics::PlaneStress,
-        MaterialSymmetry::Isotropic,
-        StrainMeasure::Linear,
-    )?;
-    // No `rho` supplied ⇒ the mass kernel must error clearly.
-    let materials =
-        pyrucast::ops::element_field::material_field(&model, &[("E", 1.0), ("nu", 0.3)])?;
-    assert!(pyrucast::ops::matrix::mass(&model, &materials).is_err());
+fn a_mass_asks_only_for_what_it_reads() -> Result<()> {
+    let values = [
+        ("E", 210.0),
+        ("nu", 0.3),
+        ("G", 80.0),
+        ("A", 0.3),
+        ("A_s", 0.25),
+        ("A_sy", 0.25),
+        ("A_sz", 0.2),
+        ("I", 0.02),
+        ("I_y", 0.02),
+        ("I_z", 0.03),
+        ("J", 0.04),
+        ("h", 0.1),
+        ("k", 5.0),
+        ("cp", 3.0),
+        ("D_u", 0.7),
+        ("poro", 0.2),
+        ("rho", 7.0),
+        ("c", 11.0),
+    ];
+    let solid = |fes: &_| {
+        let isotropic = MaterialSymmetry::Isotropic;
+        model::elasticity(
+            fes,
+            Kinematics::PlaneStress,
+            isotropic,
+            StrainMeasure::Linear,
+        )
+    };
+    let (quad, _) = unit_quad()?;
+    let facet = FiniteElementSpace::lagrange1(&one_cell(ElementType::QUA4, 3)?)?;
+    let bar = FiniteElementSpace::lagrange1(&one_cell(ElementType::SEG2, 2)?)?;
+    let mut models = vec![
+        solid(&quad)?,
+        model::heat_conduction(&quad, MaterialSymmetry::Isotropic)?,
+        model::fick(&quad, "u", MaterialSymmetry::Isotropic)?,
+        model::acoustic_fluid(&quad)?,
+        model::shell(&facet, ShellFormulation::Thick, MaterialSymmetry::Isotropic)?,
+        model::truss(&bar, StrainMeasure::Linear)?,
+    ];
+    for dim in 1..=3 {
+        let line = one_cell(ElementType::SEG2, dim)?;
+        let space = |interpolation| FiniteElementSpace::new(&line, interpolation);
+        models.push(model::bernoulli(&space(Interpolation::Hermite3)?)?);
+        models.push(model::timoshenko(&space(Interpolation::ModelEmbedded)?)?);
+    }
+    for m in &models {
+        let sub = m.get(0)?;
+        let (label, names) = (sub.read().label(), sub.read().mass_components());
+        // The material of the mass alone, with another component in the place
+        // of `missing`.
+        let alone = |missing: Option<&String>| -> Result<ElementField> {
+            let mut kept = names.clone();
+            if let Some(at) = names.iter().position(|n| Some(n) == missing) {
+                kept[at] = "other".into();
+            }
+            let of = |name: &String| values.iter().find(|(n, _)| n == name).map_or(1.0, |v| v.1);
+            let given: Vec<f64> = kept.iter().map(of).collect();
+            let zone = sub.read().fespace().unwrap().clone();
+            Ok(ElementField::from_sub(
+                SubElementField::from_uniform_per_component(zone, kept, &given)?,
+            ))
+        };
+        let whole = matrix::mass(m, &material_field(m, &values)?)?.to_dmatrix()?;
+        assert!(whole.amax() > 0.0, "{label}");
+        let read = matrix::mass(m, &alone(None)?)?.to_dmatrix()?;
+        assert_eq!(read, whole, "{label}");
+        for name in &names {
+            let err = matrix::mass(m, &alone(Some(name))?)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(&format!("{name:?}")), "{label}: {err}");
+        }
+    }
     Ok(())
+}
+
+/// A model with no mass asks for no material.
+#[test]
+fn a_model_without_a_mass_asks_for_no_material() -> Result<()> {
+    let (fes, _) = unit_quad()?;
+    let heat = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+    let exchange = model::boundary_transfer(&fes, &heat, vec!["T".into()])?;
+    assert!(exchange.get(0)?.read().mass_components().is_empty());
+    let m = matrix::mass(&exchange, &ElementField::empty())?;
+    assert_eq!(m.n_rows()?, 0);
+    Ok(())
+}
+
+/// One cell of `et`, a unit segment or a unit square, in `dim` dimensions.
+fn one_cell(et: ElementType, dim: u8) -> Result<Mesh> {
+    let coords = Handle::new(Coords::new(dim)?);
+    let corners = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+    ];
+    let nodes = corners[..et.nodes_per_cell()]
+        .iter()
+        .map(|p| Node::create_in(coords.clone(), &p[..dim as usize]))
+        .collect::<Result<Vec<_>>>()?;
+    let mut mesh = Mesh::from_submesh(SubMesh::new(coords, et));
+    mesh.add_cell(&nodes.iter().map(Node::id).collect::<Vec<_>>())?;
+    Ok(mesh)
 }

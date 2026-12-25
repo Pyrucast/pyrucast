@@ -122,7 +122,7 @@ options = pc.stepping.resolve_options(data)
 probleme = pc.stepping.describe_problem(data, options)
 etat = pc.stepping.initial_state(data, probleme, options)
 instant, _ = pc.stepping.adjust_time_step(etat, 100.0, None)
-chaleur = pc.stepping.heat_step(data, probleme, etat, instant, options)
+chaleur = pc.stepping.heat_step(data, probleme, etat, instant, etat.solution, options)
 meca = pc.stepping.mechanical_step(
     data, probleme, etat, instant, chaleur.temperature, options
 )
