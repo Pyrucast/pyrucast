@@ -39,9 +39,7 @@ def main(out: str | None = None) -> dict[str, float]:
         return pc.mesh.revolve(line, math.pi / 2.0, N_AROUND, ORIGIN, AXIS)
 
     inner, outer = quarter(R_IN), quarter(R_OUT)
-    # From the outer shell to the inner one, the way the normals of the shells
-    # allow: the cells are right-handed, and their faces point out of the water.
-    water = pc.mesh.sweep(outer, inner, N_RADIUS)
+    water = pc.mesh.sweep(inner, outer, N_RADIUS)
 
     shells = pc.model.shell(pc.FiniteElementSpace(inner | outer), "thick")
     symmetry = pc.mesh.points_on_plane(inner, ORIGIN, [0.0, 1.0, 0.0])

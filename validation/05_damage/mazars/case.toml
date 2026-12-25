@@ -54,10 +54,7 @@ the power β to correct the damage in shear. pyrucast's law has no β: it is the
 
 The two laws also differ when all the principal stresses are compressions, two of them
 at least being nonzero: Cast3M then multiplies ε̃ by γ = √(Σσ_I²)/|Σσ_I|, which delays the
-damage, and pyrucast does not. They differ again when the load is reversed: Cast3M never lets
-D decrease, whereas pyrucast keeps the largest ε̃ and computes D again with the current weights
-α_t and α_c, so that D falls when tension is followed by compression. This test reaches
-neither state.
+damage, and pyrucast does not. This test does not reach such a state.
 
 The file takes the largest signed gap, without its absolute value: a stress too
 high at every step would pass. The gap compared here is the absolute value, for both
@@ -67,7 +64,6 @@ codes.
 improvements = [
     "`mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use)",
     "`mazars`: no reduction of the equivalent strain in biaxial and triaxial compression (Cast3M's factor γ), so more damage than Cast3M there",
-    "`mazars`: D decreases when tension is followed by compression; Cast3M keeps its largest value",
 ]
 
 [[quantity]]

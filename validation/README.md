@@ -181,7 +181,7 @@ python validation/make_document.py    # this document
 | Thermal analysis | [tran10](#tran10) | run, within tolerance | 0.801 % | 1.3e-15 |
 | Thermal analysis | [rayo-2D-4](#rayo-2d-4) | run, within tolerance | 0.256 % | 8.9e-03 |
 | Thermal analysis | [tran9](#tran9) | run, within tolerance | 0.381 %; Δ = 0.0019 | 1.5e-02 |
-| Thermal analysis | [tran11](#tran11) | run, within tolerance | 0.276 %; Δ = 0.0019 | 1.8e-04 |
+| Thermal analysis | [tran11](#tran11) | run, within tolerance | 0.294 %; Δ = 0.002 | 1.2e-08 |
 | Thermal analysis | [tran12](#tran12) | run, within tolerance | 0.1 % | 5.8e-16 |
 | Thermal analysis | [tran13](#tran13) | run, within tolerance | 1.34 % | 5.3e-15 |
 | Thermal analysis | [tran14](#tran14) | run, within tolerance | 0.289 % | 5.3e-02 |
@@ -199,7 +199,7 @@ python validation/make_document.py    # this document
 | Thermo-mechanics | [thpl4](#thpl4) | run, within tolerance | 2.84 % | 2.3e-05 |
 | Thermo-mechanics | [thpl3](#thpl3) | run, within tolerance | 2.28 % | 4.1e-06 |
 | Thermo-mechanics | [thpl5](#thpl5) | run, within tolerance | 1.58 % | 1.2e-04 |
-| Thermo-mechanics | [thgdep1](#thgdep1) | run, OUTSIDE tolerance | Δ = 0.11 | 6.8e-02 |
+| Thermo-mechanics | [thgdep1](#thgdep1) | run, within tolerance | Δ = 4.7e-06 | 6.8e-02 |
 | Thermo-mechanics | [vari-youn-4](#vari-youn-4) | run, within tolerance | 4.6e-14 %; Δ = 1.8e-15 | 3.1e-16 |
 | Thermo-mechanics | [char_constant](#char_constant) | run, within tolerance | 0.0118 %; Δ = 7.1e+03 | 1.3e-03 |
 | Thermo-mechanics | [th_non_boucle](#th_non_boucle) | run, within tolerance | 4.8e-11 %; Δ = 6.8e-13 | 3.0e-14 |
@@ -273,13 +273,9 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 % | [thgdep1](#thgdep1) | 1 |
 | Logarithmic strain in a bar: `truss` in large displacements only has the Green–Lagrange strain, Cast3M's bar follows the logarithmic one | [snap](#snap) | 1 |
 | Recording the steps of `automatic` control: `data["results"]` only keeps the instants of `save_times`, which these steps do not fall on, so the path is collected by the hook `after_step` | [snap](#snap) | 1 |
-| `coherence` in large displacements: every pass computes the heat on the shape of the start of the step; the shape reached by the previous pass would make the temperature and the displacements of a step agree | [thgdep1](#thgdep1) | 1 |
 | `damage_tc`: no fracture energy nor characteristic length (Cast3M's GVAL and HLEN); A_t has to be worked out by hand | [damage_tc_3d](#damage_tc_3d) | 1 |
 | `damage_tc`: no permanent strain in compression, and one parameter for the compression curve where Cast3M's DAMAGE_TC fits two | [damage_tc_3d](#damage_tc_3d) | 1 |
-| `damage_tc`: pure hydrostatic pressure damages the material, where Cast3M's law keeps it sound (the equivalent stress takes an absolute value instead of the positive part) | [damage_tc_3d](#damage_tc_3d) | 1 |
-| `damage_tc`: the damage in compression starts far below f_c (at 0.024 MPa for f_c = 25 MPa, E = 36 GPa), because the threshold f_c/√E is not on the scale of the equivalent stress | [damage_tc_3d](#damage_tc_3d) | 1 |
 | `indirect_control`: one path condition only, on the largest strain; Cast3M lets the user write another one, such as the opening between two nodes or the damage criterion (files `pilotage_indirect_1_cndi` and `pilotage_indirect_1_cmep`) | [pilotage_indirect_1](#pilotage_indirect_1) | 1 |
-| `mazars`: D decreases when tension is followed by compression; Cast3M keeps its largest value | [mazars](#mazars) | 1 |
 | `mazars`: no reduction of the equivalent strain in biaxial and triaxial compression (Cast3M's factor γ), so more damage than Cast3M there | [mazars](#mazars) | 1 |
 | `mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use) | [mazars](#mazars) | 1 |
 | `mazars`: the compression part D_c of the damage is cut at 0; Cast3M keeps the negative values its formula gives just above the threshold when A_c > 1 | [solvmec_04](#solvmec_04) | 1 |
@@ -10808,8 +10804,8 @@ found there are moved down onto the circle, the other nodes do not move.
 
 **Over all the steps, as the file counts.** The largest gap on the damage is 1.2e-3, at t = 0.76:
 the criterion is met at every step. The gap on the force is at most 2.4e-4 up to t = 0.77, the last
-step before the break, and 6e-4 from t = 0.79 to 0.97. pyrucast misses the criterion on the force at
-the last three steps: 1.7e-3 at t = 0.98, 17 % at 0.99, 32 % at 1.
+step before the break, and 6e-4 from t = 0.79 to 0.98. pyrucast misses the criterion on the force at
+the last two steps: 17 % at t = 0.99, 32 % at 1.
 
 **After the break.** The force falls from 3785 N to less than 0.1 N in one step, then to 0.002 N. All
 that is left is the stiffness (1 − D) E of the broken column of cells. Cast3M never lets D exceed
@@ -10819,18 +10815,17 @@ at t = 1 instead of 1.9 mN. At the step of the break itself, t = 0.78, `PASAPAS`
 
 **Precision of the iterations.** Both codes stop the iterations of a step at 1e-4 by default. The file
 keeps this value; the script asks for 1e-8. With 1e-4, pyrucast misses the criterion on the damage at two
-steps (2.5e-3 at t = 0.73 and 2.3e-3 at 0.75), and after the break its force is off by up to ten times its
+steps (2.5e-3 at t = 0.73 and 2.3e-3 at 0.75), and after the break its force is off by up to twelve times its
 own value. `PASAPAS` run with 1e-8 changes by up to 1.4e-3 on the damage and 3e-5 on the force before the break:
 the reference on the damage is not known better than that.
 
-**A difference in the law.** With 1e-8 in both codes, gaps of 2.3e-4 on the force and 1.4e-3 on the damage
+**A difference in the law.** With 1e-8 in both codes, gaps of 2.3e-4 on the force and 1.8e-3 on the damage
 remain before the break. They come from D_c, the part of the damage due to compression. With A_c = 1.2 its
 formula gives negative values just above the threshold, down to −0.10. Cast3M keeps them, pyrucast
 replaces them by 0. In the cells beside the notch the weight of D_c reaches 1 to 2 %, so the same strain
 gives a damage about 1e-3 higher in pyrucast. With A_c = 1, for which D_c is never negative, and
-β = 1, the two codes agree up to t = 0.76 within 2e-8 on the force and 1e-6 on the damage. At t = 0.77 a
-few points start to unload. There D falls by 1e-3 in pyrucast, while Cast3M never lets it fall (see the
-case `mazars`), and the gaps rise to 1e-6 on the force and 4e-4 on the damage.
+β = 1, the two codes agree up to t = 0.77, the last step before the break, within 2e-8 on the force and
+4e-7 on the damage.
 
 **Exponent for shear.** The file gives BETA = 1.06; pyrucast's law has no such exponent, which amounts to
 1. The bar is almost everywhere in simple tension, where β plays no part: with β = 1 instead of 1.06,
@@ -10853,10 +10848,10 @@ threshold. This force still rises at 90 µm: without the notch the bar would not
 |---|---|---|---|---|---|
 | force at t = 0.30 (N) ¹ | 2258.38 | — | 2258.38 (+4.42e-05 %) | 2258.16 | -0.00975 % |
 | force at t = 0.60 (N) ¹ | 3447.38 | — | 3447.38 (-8.52e-06 %) | 3446.78 | -0.0176 % |
-| force at t = 0.77, the largest, just before the break (N) ¹ | 3785.42 | — | 3785.39 (-0.000851 %) | 3784.51 | -0.0241 % |
+| force at t = 0.77, the largest, just before the break (N) ¹ | 3785.42 | — | 3785.39 (-0.000851 %) | 3784.51 | -0.0242 % |
 | last instant before the break (force above 1000 N) ¹ | 0.77 | — | 0.77 (+0 %) | 0.77 | -4.33e-14 % |
-| force at t = 0.90, after the break (N) ¹ | 0.00780694 | — | 0.00780777 (+0.0106 %) | 0.00780777 | +0.0107 % |
-| force at t = 1, no tolerance (N) ¹ | 0.0019149 | — | 0.00191507 (+0.00871 %) | 0.00130906 | -31.6 % |
+| force at t = 0.90, after the break (N) ¹ | 0.00780694 | — | 0.00780777 (+0.0106 %) | 0.00780824 | +0.0167 % |
+| force at t = 1, no tolerance (N) ¹ | 0.0019149 | — | 0.00191507 (+0.00871 %) | 0.00131068 | -31.6 % |
 | largest damage D at t = 0.30 ¹ | 0.219357 | — | 0.219337 (-0.00911 %) | 0.219331 | -0.0117 % |
 | largest damage D at t = 0.60 ¹ | 0.490883 | — | 0.490895 (+0.00249 %) | 0.49084 | -0.00877 % |
 | largest damage D at t = 0.76, where the gap is the largest ¹ | 0.671095 | — | 0.670848 (-0.0368 %) | 0.670283 | -0.121 % |
@@ -11300,10 +11295,7 @@ the power β to correct the damage in shear. pyrucast's law has no β: it is the
 
 The two laws also differ when all the principal stresses are compressions, two of them
 at least being nonzero: Cast3M then multiplies ε̃ by γ = √(Σσ_I²)/|Σσ_I|, which delays the
-damage, and pyrucast does not. They differ again when the load is reversed: Cast3M never lets
-D decrease, whereas pyrucast keeps the largest ε̃ and computes D again with the current weights
-α_t and α_c, so that D falls when tension is followed by compression. This test reaches
-neither state.
+damage, and pyrucast does not. This test does not reach such a state.
 
 The file takes the largest signed gap, without its absolute value: a stress too
 high at every step would pass. The gap compared here is the absolute value, for both
@@ -11313,7 +11305,6 @@ codes.
 
 - `mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use)
 - `mazars`: no reduction of the equivalent strain in biaxial and triaxial compression (Cast3M's factor γ), so more damage than Cast3M there
-- `mazars`: D decreases when tension is followed by compression; Cast3M keeps its largest value
 
 #### Results
 
@@ -11534,11 +11525,8 @@ compression. pyrucast's law requires its two compression parameters f_c and A_c,
 no effect either.
 
 The load cases 2, 4 and 5 of the file compress the cube. They are not computed, because the
-two laws differ in compression:
+two laws differ in compression, although the damage starts at f_c in both:
 
-- Cast3M's damage d⁻ starts at the stress FC01 = 25 MPa. pyrucast's starts at 0.024 MPa when
-  f_c = 25 MPa: its threshold f_c/√E is not on the scale of the quantity compared with it,
-  √(√3 (K σ_oct + τ_oct)).
 - Cast3M's law leaves a permanent strain in compression; pyrucast's does not.
 - Cast3M's d⁻ has two parameters, fitted on two points of the measured curve; pyrucast's has
   one, A_c.
@@ -11550,9 +11538,7 @@ case and equal tension in two directions, the damage starts at 2.33 MPa in Cast3
 
 **Improvement points.**
 
-- `damage_tc`: the damage in compression starts far below f_c (at 0.024 MPa for f_c = 25 MPa, E = 36 GPa), because the threshold f_c/√E is not on the scale of the equivalent stress
 - `damage_tc`: no permanent strain in compression, and one parameter for the compression curve where Cast3M's DAMAGE_TC fits two
-- `damage_tc`: pure hydrostatic pressure damages the material, where Cast3M's law keeps it sound (the equivalent stress takes an absolute value instead of the positive part)
 - `damage_tc`: no fracture energy nor characteristic length (Cast3M's GVAL and HLEN); A_t has to be worked out by hand
 
 #### Results
@@ -15237,11 +15223,6 @@ pyrucast's unknowns in the water are the pressure and the displacement potential
 P is the pressure divided by ρc²/`LCAR`. The gravity given to Cast3M's fluid plays no part,
 there is no free surface.
 
-The script sweeps the water from the outer shell to the inner one. `mesh.sweep` from the inner
-to the outer one, as the `.dgibi` file does, gives left-handed cells; `model.fluid_structure`
-then takes their faces the wrong way round, and the pressure comes out with the opposite sign,
-the frequency and the mass being the same.
-
 #### Results
 
 | Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
@@ -15305,9 +15286,7 @@ def main(out: str | None = None) -> dict[str, float]:
         return pc.mesh.revolve(line, math.pi / 2.0, N_AROUND, ORIGIN, AXIS)
 
     inner, outer = quarter(R_IN), quarter(R_OUT)
-    # From the outer shell to the inner one, the way the normals of the shells
-    # allow: the cells are right-handed, and their faces point out of the water.
-    water = pc.mesh.sweep(outer, inner, N_RADIUS)
+    water = pc.mesh.sweep(inner, outer, N_RADIUS)
 
     shells = pc.model.shell(pc.FiniteElementSpace(inner | outer), "thick")
     symmetry = pc.mesh.points_on_plane(inner, ORIGIN, [0.0, 1.0, 0.0])
@@ -17162,20 +17141,20 @@ scheme. Dupont's scheme uses the temperatures of the two previous instants. In
 Cast3M 2026 the procedure `PASAPAS` stores the temperature just computed as the
 older of the two (`TET0`), so the next step receives the same field twice. With
 the older temperature put there instead, in a copy of `PASAPAS`, Cast3M gives
-pyrucast's temperatures to 0.001 °C at t = 50, 300 and 700 s.
+pyrucast's temperatures to 0.00001 °C at t = 50, 300 and 700 s.
 
 #### Results
 
 | Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
 |---|---|---|---|---|---|
 | T at the inner skin, t = 300 s (°C) | 274.549 | — | 275.321 (+0.281 %) | 274.881 | +0.121 % |
-| T at the interface of the layers (7.5 mm), t = 300 s (°C) | 278.892 | — | 279.473 (+0.208 %) | 278.994 | +0.0366 % |
+| T at the interface of the layers (7.5 mm), t = 300 s (°C) | 278.892 | — | 279.473 (+0.208 %) | 278.994 | +0.0365 % |
 | T at the depth 37.5 mm, t = 300 s (°C) | 283.984 | — | 284.284 (+0.106 %) | 284.143 | +0.0561 % |
-| mean relative gap to TRIO's profile, t = 300 s | 0 | — | 0.0012142 (Δ = 0.0012) | 0.000363587 | Δ = 0.00036 |
+| mean relative gap to TRIO's profile, t = 300 s | 0 | — | 0.0012142 (Δ = 0.0012) | 0.000363349 | Δ = 0.00036 |
 | T at the inner skin, t = 700 s (°C) | 215.547 | — | 218.448 (+1.35 %) | 215.144 | -0.187 % |
 | T at the interface of the layers (7.5 mm), t = 700 s (°C) | 235.407 | — | 237.706 (+0.977 %) | 235.798 | +0.166 % |
 | T at the depth 37.5 mm, t = 700 s (°C) | 259.66 | — | 261.118 (+0.561 %) | 260.65 | +0.381 % |
-| mean relative gap to TRIO's profile, t = 700 s | 0 | — | 0.0059368 (Δ = 0.0059) | 0.00186533 | Δ = 0.0019 |
+| mean relative gap to TRIO's profile, t = 700 s | 0 | — | 0.0059368 (Δ = 0.0059) | 0.0018652 | Δ = 0.0019 |
 
 Acceptance: criterion of the `.dgibi` file for its short computation (`complet = faux`), mean
 relative gap to TRIO's profile ≤ 1.5 % at each instant; the same 1.5 % is applied
@@ -17395,15 +17374,12 @@ iterated to a relative precision of 1e-5.
 - Initial temperature 287 °C.
 - Exchange with the fluid on the inner skin, the other faces insulated.
 
-**Notes.** pyrucast keeps the heat capacity of the start of the step during the whole step;
-Cast3M reads it again at each iteration, at the temperature being computed. This
-is the whole gap between the two (0.018 % at most, at t = 700 s): with the
-capacity kept in a copy of its procedure `TRANSNON`, Cast3M gives pyrucast's
-temperatures to 0.000001 °C.
+**Notes.** Both codes read the conductivity and the heat capacity again at each iteration, at
+the temperature being computed: they give the same temperatures within 0.000003 °C.
 
 The steps of 50 s are the main cause of the gap to TRIO. At t = 300 s and 37.5 mm
 it falls from 0.11 % to 0.004 % with steps of 1 s. At t = 700 s it goes from
--0.28 % to +0.20 %, and to +0.19 % with four times more cells: with small steps the
+-0.29 % to +0.20 %, and to +0.19 % with four times more cells: with small steps the
 computation does not tend exactly to TRIO's profile at that instant.
 The file does not say how TRIO's profile was computed.
 
@@ -17411,14 +17387,14 @@ The file does not say how TRIO's profile was computed.
 
 | Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
 |---|---|---|---|---|---|
-| T at the inner skin, t = 300 s (°C) | 274.549 | — | 274.534 (-0.00543 %) | 274.534 | -0.00534 % |
-| T at the interface of the layers (7.5 mm), t = 300 s (°C) | 278.892 | — | 278.75 (-0.0511 %) | 278.752 | -0.0503 % |
-| T at the depth 37.5 mm, t = 300 s (°C) | 283.984 | — | 283.674 (-0.109 %) | 283.677 | -0.108 % |
-| mean relative gap to TRIO's profile, t = 300 s | 0 | — | 0.000567645 (Δ = 0.00057) | 0.00056213 | Δ = 0.00056 |
-| T at the inner skin, t = 700 s (°C) | 215.547 | — | 215.372 (-0.0813 %) | 215.39 | -0.0729 % |
-| T at the interface of the layers (7.5 mm), t = 700 s (°C) | 235.407 | — | 234.98 (-0.181 %) | 235.022 | -0.164 % |
-| T at the depth 37.5 mm, t = 700 s (°C) | 259.66 | — | 258.896 (-0.294 %) | 258.942 | -0.276 % |
-| mean relative gap to TRIO's profile, t = 700 s | 0 | — | 0.00197995 (Δ = 0.002) | 0.00185643 | Δ = 0.0019 |
+| T at the inner skin, t = 300 s (°C) | 274.549 | — | 274.534 (-0.00543 %) | 274.534 | -0.00543 % |
+| T at the interface of the layers (7.5 mm), t = 300 s (°C) | 278.892 | — | 278.75 (-0.0511 %) | 278.75 | -0.0511 % |
+| T at the depth 37.5 mm, t = 300 s (°C) | 283.984 | — | 283.674 (-0.109 %) | 283.674 | -0.109 % |
+| mean relative gap to TRIO's profile, t = 300 s | 0 | — | 0.000567645 (Δ = 0.00057) | 0.000567633 | Δ = 0.00057 |
+| T at the inner skin, t = 700 s (°C) | 215.547 | — | 215.372 (-0.0813 %) | 215.372 | -0.0813 % |
+| T at the interface of the layers (7.5 mm), t = 700 s (°C) | 235.407 | — | 234.98 (-0.181 %) | 234.98 | -0.181 % |
+| T at the depth 37.5 mm, t = 700 s (°C) | 259.66 | — | 258.896 (-0.294 %) | 258.896 | -0.294 % |
+| mean relative gap to TRIO's profile, t = 700 s | 0 | — | 0.00197995 (Δ = 0.002) | 0.00197995 | Δ = 0.002 |
 
 Acceptance: criterion of the `.dgibi` file for its short computation (`complet = faux`), mean
 relative gap to TRIO's profile ≤ 1.5 % at each instant; the same 1.5 % is applied
@@ -21102,19 +21078,9 @@ Square of side 1 m in plane strain, 5 QUA4 along x and 3 along y; steady conduct
 
 **Notes.** The `.dgibi` file gives no unit; SI units are assumed.
 
-**The temperature.** pyrucast computes the conduction on the shape the square has at the
-start of the step, and `coherence` does not change this: its second pass uses the same shape,
-finds the same temperature and stops. At t = 1 the temperature is thus that of the initial
-square, 1.5 °C, and at t = 2 that of the square of t = 1, 3·1.024295/0.992031 = 3.0976 °C.
-Cast3M uses the displacements of the previous pass and meets the criterion. The conduction on
-a given shape is right in pyrucast, and only the delay of one step makes the gap:
-
-| Computation with pyrucast | Gap at t = 1 (°C) | Gap at t = 2 (°C) |
-|---|---|---|
-| steps of the file | 4.9e-2 | 1.1e-1 |
-| 10 steps per unit of time | 5.1e-3 | 1.1e-2 |
-| 80 steps per unit of time | 6.4e-4 | 1.4e-3 |
-| steps of the file, each followed by a step at constant load | 7.1e-6 | 2.1e-5 |
+**The temperature.** In both codes, each pass computes the conduction on the shape reached by the
+pass before, until the temperature and the displacements agree. The gap to the formula is the same:
+1.1e-6 °C at t = 1 and about 5e-6 °C at t = 2.
 
 **The displacements.** They differ because Hooke's law does not read the same strain in the two
 codes. The deformation is uniform, so each choice has an exact answer (thermal expansion, about
@@ -21135,28 +21101,25 @@ computation from t = 0 to t = 2.
 
 **Improvement points.**
 
-- `coherence` in large displacements: every pass computes the heat on the shape of the start of the step; the shape reached by the previous pass would make the temperature and the displacements of a step agree
 - Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 %
 
 #### Results
 
 | Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
 |---|---|---|---|---|---|
-| gap between T and the formula, t = 1 (°C) | 0 | — | 1.11052e-06 (Δ = 1.1e-06) | 0.0487854 | Δ = 0.049 |
-| gap between T and the formula, t = 2 (°C) | 0 | — | 4.59963e-06 (Δ = 4.6e-06) | 0.105992 | Δ = 0.11 |
-| T of the upper side, t = 1 (°C) | — | — | 1.54725 | 1.5 |  |
-| T of the upper side, t = 2 (°C) | — | — | 3.19041 | 3.09757 |  |
+| gap between T and the formula, t = 1 (°C) | 0 | — | 1.11052e-06 (Δ = 1.1e-06) | 1.11777e-06 | Δ = 1.1e-06 |
+| gap between T and the formula, t = 2 (°C) | 0 | — | 4.59963e-06 (Δ = 4.6e-06) | 4.6616e-06 | Δ = 4.7e-06 |
+| T of the upper side, t = 1 (°C) | — | — | 1.54725 | 1.54878 |  |
+| T of the upper side, t = 2 (°C) | — | — | 3.19041 | 3.20356 |  |
 | u_y of the upper side, t = 1 (m) | — | — | 0.0235326 | 0.0242954 |  |
-| u_y of the upper side, t = 2 (m) | — | — | 0.0472384 | 0.0504713 |  |
-| u_x of the right side, t = 1 (m) | — | — | -0.00772234 | -0.00796904 |  |
-| u_x of the right side, t = 2 (m) | — | — | -0.0152654 | -0.0162776 |  |
+| u_y of the upper side, t = 2 (m) | — | — | 0.0472384 | 0.0504714 |  |
+| u_x of the right side, t = 1 (m) | — | — | -0.00772234 | -0.00796903 |  |
+| u_x of the right side, t = 2 (m) | — | — | -0.0152654 | -0.0162775 |  |
 
 Acceptance: criterion of the `.dgibi` file, gap ≤ 1e-4 °C at both instants. The file checks neither the
 temperatures nor the displacements one by one: they have no tolerance.
 
-pyrucast OUTSIDE tolerance: gap_1: |0.04878537033337316 - 0.0| > 0.0001
-
-pyrucast OUTSIDE tolerance: gap_2: |0.10599150269845481 - 0.0| > 0.0001
+pyrucast: the 2 checked quantities are within tolerance.
 
 #### pyrucast listing
 
