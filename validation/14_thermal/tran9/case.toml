@@ -51,7 +51,7 @@ scheme. Dupont's scheme uses the temperatures of the two previous instants. In
 Cast3M 2026 the procedure `PASAPAS` stores the temperature just computed as the
 older of the two (`TET0`), so the next step receives the same field twice. With
 the older temperature put there instead, in a copy of `PASAPAS`, Cast3M gives
-pyrucast's temperatures to 0.001 °C at t = 50, 300 and 700 s.
+pyrucast's temperatures to 0.00001 °C at t = 50, 300 and 700 s.
 """
 
 [[quantity]]

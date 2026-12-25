@@ -46,19 +46,9 @@ Square of side 1 m in plane strain, 5 QUA4 along x and 3 along y; steady conduct
 notes = """
 The `.dgibi` file gives no unit; SI units are assumed.
 
-**The temperature.** pyrucast computes the conduction on the shape the square has at the
-start of the step, and `coherence` does not change this: its second pass uses the same shape,
-finds the same temperature and stops. At t = 1 the temperature is thus that of the initial
-square, 1.5 °C, and at t = 2 that of the square of t = 1, 3·1.024295/0.992031 = 3.0976 °C.
-Cast3M uses the displacements of the previous pass and meets the criterion. The conduction on
-a given shape is right in pyrucast, and only the delay of one step makes the gap:
-
-| Computation with pyrucast | Gap at t = 1 (°C) | Gap at t = 2 (°C) |
-|---|---|---|
-| steps of the file | 4.9e-2 | 1.1e-1 |
-| 10 steps per unit of time | 5.1e-3 | 1.1e-2 |
-| 80 steps per unit of time | 6.4e-4 | 1.4e-3 |
-| steps of the file, each followed by a step at constant load | 7.1e-6 | 2.1e-5 |
+**The temperature.** In both codes, each pass computes the conduction on the shape reached by the
+pass before, until the temperature and the displacements agree. The gap to the formula is the same:
+1.1e-6 °C at t = 1 and about 5e-6 °C at t = 2.
 
 **The displacements.** They differ because Hooke's law does not read the same strain in the two
 codes. The deformation is uniform, so each choice has an exact answer (thermal expansion, about
@@ -79,7 +69,6 @@ computation from t = 0 to t = 2.
 """
 
 improvements = [
-    "`coherence` in large displacements: every pass computes the heat on the shape of the start of the step; the shape reached by the previous pass would make the temperature and the displacements of a step agree",
     "Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 %",
 ]
 

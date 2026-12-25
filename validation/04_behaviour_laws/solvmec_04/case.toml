@@ -46,8 +46,8 @@ The `.dgibi` file gives no unit; SI units are assumed. In the table, the referen
 
 **Over all the steps, as the file counts.** The largest gap on the damage is 1.2e-3, at t = 0.76:
 the criterion is met at every step. The gap on the force is at most 2.4e-4 up to t = 0.77, the last
-step before the break, and 6e-4 from t = 0.79 to 0.97. pyrucast misses the criterion on the force at
-the last three steps: 1.7e-3 at t = 0.98, 17 % at 0.99, 32 % at 1.
+step before the break, and 6e-4 from t = 0.79 to 0.98. pyrucast misses the criterion on the force at
+the last two steps: 17 % at t = 0.99, 32 % at 1.
 
 **After the break.** The force falls from 3785 N to less than 0.1 N in one step, then to 0.002 N. All
 that is left is the stiffness (1 − D) E of the broken column of cells. Cast3M never lets D exceed
@@ -57,18 +57,17 @@ at t = 1 instead of 1.9 mN. At the step of the break itself, t = 0.78, `PASAPAS`
 
 **Precision of the iterations.** Both codes stop the iterations of a step at 1e-4 by default. The file
 keeps this value; the script asks for 1e-8. With 1e-4, pyrucast misses the criterion on the damage at two
-steps (2.5e-3 at t = 0.73 and 2.3e-3 at 0.75), and after the break its force is off by up to ten times its
+steps (2.5e-3 at t = 0.73 and 2.3e-3 at 0.75), and after the break its force is off by up to twelve times its
 own value. `PASAPAS` run with 1e-8 changes by up to 1.4e-3 on the damage and 3e-5 on the force before the break:
 the reference on the damage is not known better than that.
 
-**A difference in the law.** With 1e-8 in both codes, gaps of 2.3e-4 on the force and 1.4e-3 on the damage
+**A difference in the law.** With 1e-8 in both codes, gaps of 2.3e-4 on the force and 1.8e-3 on the damage
 remain before the break. They come from D_c, the part of the damage due to compression. With A_c = 1.2 its
 formula gives negative values just above the threshold, down to −0.10. Cast3M keeps them, pyrucast
 replaces them by 0. In the cells beside the notch the weight of D_c reaches 1 to 2 %, so the same strain
 gives a damage about 1e-3 higher in pyrucast. With A_c = 1, for which D_c is never negative, and
-β = 1, the two codes agree up to t = 0.76 within 2e-8 on the force and 1e-6 on the damage. At t = 0.77 a
-few points start to unload. There D falls by 1e-3 in pyrucast, while Cast3M never lets it fall (see the
-case `mazars`), and the gaps rise to 1e-6 on the force and 4e-4 on the damage.
+β = 1, the two codes agree up to t = 0.77, the last step before the break, within 2e-8 on the force and
+4e-7 on the damage.
 
 **Exponent for shear.** The file gives BETA = 1.06; pyrucast's law has no such exponent, which amounts to
 1. The bar is almost everywhere in simple tension, where β plays no part: with β = 1 instead of 1.06,

@@ -53,11 +53,6 @@ displacements only: without it, the gap between the two dry frequencies falls fr
 pyrucast's unknowns in the water are the pressure and the displacement potential; Cast3M's
 P is the pressure divided by ρc²/`LCAR`. The gravity given to Cast3M's fluid plays no part,
 there is no free surface.
-
-The script sweeps the water from the outer shell to the inner one. `mesh.sweep` from the inner
-to the outer one, as the `.dgibi` file does, gives left-handed cells; `model.fluid_structure`
-then takes their faces the wrong way round, and the pressure comes out with the opposite sign,
-the frequency and the mass being the same.
 """
 
 [[quantity]]

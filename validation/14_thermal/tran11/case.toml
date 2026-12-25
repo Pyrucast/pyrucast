@@ -48,15 +48,12 @@ iterated to a relative precision of 1e-5.
 """
 
 notes = """
-pyrucast keeps the heat capacity of the start of the step during the whole step;
-Cast3M reads it again at each iteration, at the temperature being computed. This
-is the whole gap between the two (0.018 % at most, at t = 700 s): with the
-capacity kept in a copy of its procedure `TRANSNON`, Cast3M gives pyrucast's
-temperatures to 0.000001 °C.
+Both codes read the conductivity and the heat capacity again at each iteration, at
+the temperature being computed: they give the same temperatures within 0.000003 °C.
 
 The steps of 50 s are the main cause of the gap to TRIO. At t = 300 s and 37.5 mm
 it falls from 0.11 % to 0.004 % with steps of 1 s. At t = 700 s it goes from
--0.28 % to +0.20 %, and to +0.19 % with four times more cells: with small steps the
+-0.29 % to +0.20 %, and to +0.19 % with four times more cells: with small steps the
 computation does not tend exactly to TRIO's profile at that instant.
 The file does not say how TRIO's profile was computed.
 """

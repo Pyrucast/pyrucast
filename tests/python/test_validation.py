@@ -45,8 +45,6 @@ EXPECTED_FAILURES = {
     "chaboche2": "no sub-stepping at the Gauss points: 1 % off with 10 s steps",
     "solvmec_03": "no sub-stepping at the Gauss points: with 10 s steps the force is 2 to "
     "6 % off in relaxation, and the gap is proportional to the step",
-    "thgdep1": "`coherence` computes the heat of every pass on the shape of the start "
-    "of the step: the temperature is one step late on the deformed square",
     "gdef2": "the plastic strain is subtracted from the Hencky strain ½ ln C, whose "
     "axes turn in shear: the stress is 20 % too low at a shear of 2 and falls beyond 2.8",
     "chaboche3": "the Chaboche laws keep the stresses X and R when the temperature "

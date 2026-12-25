@@ -71,11 +71,8 @@ compression. pyrucast's law requires its two compression parameters f_c and A_c,
 no effect either.
 
 The load cases 2, 4 and 5 of the file compress the cube. They are not computed, because the
-two laws differ in compression:
+two laws differ in compression, although the damage starts at f_c in both:
 
-- Cast3M's damage d⁻ starts at the stress FC01 = 25 MPa. pyrucast's starts at 0.024 MPa when
-  f_c = 25 MPa: its threshold f_c/√E is not on the scale of the quantity compared with it,
-  √(√3 (K σ_oct + τ_oct)).
 - Cast3M's law leaves a permanent strain in compression; pyrucast's does not.
 - Cast3M's d⁻ has two parameters, fitted on two points of the measured curve; pyrucast's has
   one, A_c.
@@ -87,9 +84,7 @@ case and equal tension in two directions, the damage starts at 2.33 MPa in Cast3
 """
 
 improvements = [
-    "`damage_tc`: the damage in compression starts far below f_c (at 0.024 MPa for f_c = 25 MPa, E = 36 GPa), because the threshold f_c/√E is not on the scale of the equivalent stress",
     "`damage_tc`: no permanent strain in compression, and one parameter for the compression curve where Cast3M's DAMAGE_TC fits two",
-    "`damage_tc`: pure hydrostatic pressure damages the material, where Cast3M's law keeps it sound (the equivalent stress takes an absolute value instead of the positive part)",
     "`damage_tc`: no fracture energy nor characteristic length (Cast3M's GVAL and HLEN); A_t has to be worked out by hand",
 ]
 
