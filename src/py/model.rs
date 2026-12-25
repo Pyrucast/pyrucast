@@ -78,13 +78,10 @@ impl PySubModel {
         }
     }
 
-    /// Names of the material components this sub-model expects, or
-    /// `None` for physics that don't need material data (Dirichlet, …).
-    fn material_components(&self) -> Option<Vec<String>> {
-        self.handle
-            .read()
-            .material_components()
-            .map(|c| c.iter().map(|s| s.to_string()).collect())
+    /// Names of the material components this sub-model expects, none
+    /// for a physics that needs no material data (Dirichlet, …).
+    fn material_components(&self) -> Vec<String> {
+        self.handle.read().material_components()
     }
 
     /// Names of the material components the mass matrix of this sub-model needs,

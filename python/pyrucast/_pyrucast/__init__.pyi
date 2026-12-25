@@ -5865,10 +5865,10 @@ class SubModel:
         otherwise). Build a load `SubNodeField` on `mesh[0]` to impose the
         constrained values, or read the nodes via `mesh.node(0, i, 0)`.
         """
-    def material_components(self) -> typing.Optional[builtins.list[builtins.str]]:
+    def material_components(self) -> builtins.list[builtins.str]:
         r"""
-        Names of the material components this sub-model expects, or
-        `None` for physics that don't need material data (Dirichlet, …).
+        Names of the material components this sub-model expects, none
+        for a physics that needs no material data (Dirichlet, …).
         """
     def mass_components(self) -> builtins.list[builtins.str]:
         r"""

@@ -181,7 +181,7 @@ fn check_transport(
     let at = |g: usize| (2.0 + g as f64, 0.5 + 0.25 * g as f64, 0.4 * g as f64);
     let mut defaults: Vec<(String, f64)> = Vec::new();
     for zone in law {
-        for name in zone.read().material_components().unwrap_or_default() {
+        for name in zone.read().material_components() {
             defaults.push((name, 1.0));
         }
     }

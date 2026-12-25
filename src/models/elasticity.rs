@@ -319,7 +319,7 @@ crate::physics_operator! {
     /// // The material axis is independent of the kinematic one.
     /// let ortho = model::elasticity(
     ///     &fes, Kinematics::PlaneStress, MaterialSymmetry::Orthotropic, StrainMeasure::Linear)?;
-    /// let reads = ortho.get(0).unwrap().read().material_components().unwrap();
+    /// let reads = ortho.get(0).unwrap().read().material_components();
     /// assert!(reads.contains(&"E_1".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```

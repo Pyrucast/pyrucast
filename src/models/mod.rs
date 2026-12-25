@@ -741,9 +741,8 @@ pub trait SubModelKind: Sync {
         None
     }
 
-    /// Material component names this physics requires, or `None` if it declares a
-    /// material FE subspace but constrains no particular component. Default:
-    /// `None`.
+    /// Material component names this physics requires, empty if it requires none.
+    /// Default: empty.
     ///
     /// **Owned**, not `&'static`: a physics whose variables are given by the
     /// caller derives its coefficient names from them — a transfer law wants one

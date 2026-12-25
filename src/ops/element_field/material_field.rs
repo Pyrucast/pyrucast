@@ -68,7 +68,7 @@ pub fn sub_material_field(
         PyrucastError::Message(format!(
             "material_field: this physics reads none of the given components (it reads \
              {:?}, and optionally {:?})",
-            sub.material_components().unwrap_or_default(),
+            sub.material_components(),
             sub.optional_material_components()
         ))
     })

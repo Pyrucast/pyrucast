@@ -148,7 +148,7 @@ def test_sub_model_material_components_lists_required_components():
     dir_sub = pyrucast.model.dirichlet(
         imposed, pyrucast.model.heat_conduction(fes), "T"
     )[0]
-    assert dir_sub.material_components() is None
+    assert dir_sub.material_components() == []
 
 
 def test_sub_model_build_material_field_keeps_what_the_physics_reads():
