@@ -449,11 +449,11 @@ impl SubModel {
     /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Isotropic)?;
     /// // The material does not enter here: the model stays immutable and matterless.
-    /// assert_eq!(m.material_components(), Some(vec!["k".to_string()]));
+    /// assert_eq!(m.material_components(), ["k"]);
     /// // An orthotropic conductivity carries its constants **and its axes** in
     /// // the material field — hence a wider material contract.
     /// let ortho = SubModel::heat_conduction(zone.clone(), MaterialSymmetry::Orthotropic)?;
-    /// assert!(ortho.material_components().unwrap().len() > 1);
+    /// assert!(ortho.material_components().len() > 1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn heat_conduction(
@@ -509,7 +509,7 @@ impl SubModel {
     /// // couple straight into it.
     /// let m = SubModel::boundary_transfer(boundary_fes.get(0)?, &target, vec!["T".into()])?;
     /// assert_eq!(m.primal_vars(), vec!["T".to_string()]);
-    /// assert!(m.material_components().unwrap().contains(&"h_T".to_string()));
+    /// assert!(m.material_components().contains(&"h_T".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn boundary_transfer(
@@ -554,7 +554,7 @@ impl SubModel {
     /// # let bars = FiniteElementSpace::lagrange1(&Mesh::from_submesh(b))?;
     /// # use pyrucast::ops::element_field::StrainMeasure;
     /// let m = SubModel::truss(bars.get(0)?, StrainMeasure::Linear)?;
-    /// assert_eq!(m.material_components(), Some(vec!["E".to_string(), "A".to_string()]));
+    /// assert_eq!(m.material_components(), ["E", "A"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn truss(
@@ -599,7 +599,7 @@ impl SubModel {
     ///     StrainMeasure::Linear)?;
     /// assert_eq!(m.primal_vars(), vec!["u_x".to_string(), "u_y".to_string()]);
     /// assert_eq!(m.dual_vars(), vec!["f_x".to_string(), "f_y".to_string()]);
-    /// assert_eq!(m.material_components().unwrap(), ["E", "nu"]);
+    /// assert_eq!(m.material_components(), ["E", "nu"]);
     /// // Thermal expansion is **optional**: without `alpha`, the model assembles
     /// // without it.
     /// assert!(m.optional_material_components().contains(&"alpha"));
@@ -608,7 +608,7 @@ impl SubModel {
     /// let ortho = SubModel::elasticity(
     ///     zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Orthotropic,
     ///     StrainMeasure::Linear)?;
-    /// assert!(ortho.material_components().unwrap().len() > 2);
+    /// assert!(ortho.material_components().len() > 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn elasticity(
@@ -876,7 +876,7 @@ impl SubModel {
     ///     zone.clone(), Kinematics::PlaneStrain, PlasticLaw::Perfect, StrainMeasure::Linear)?;
     /// assert!(m.has_behavior());
     /// // Von Mises without hardening: `sigma_y` on top of elasticity.
-    /// assert_eq!(m.material_components().unwrap(), ["E", "nu", "sigma_y"]);
+    /// assert_eq!(m.material_components(), ["E", "nu", "sigma_y"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn plasticity(
@@ -926,12 +926,12 @@ impl SubModel {
     ///     zone.clone(), Kinematics::PlaneStress, DamageLaw::Mazars, StrainMeasure::Linear)?;
     /// assert_eq!(m.physics(), &[Physics::Mechanical]);
     /// // Mazars reads its damage threshold on top of elasticity.
-    /// assert!(m.material_components().unwrap().contains(&"eps_d0".to_string()));
+    /// assert!(m.material_components().contains(&"eps_d0".to_string()));
     /// // Damage-TC tracks two damages, hence demands two strengths where
     /// // Mazars asks for only one.
     /// let tc = SubModel::damage(
     ///     zone.clone(), Kinematics::PlaneStress, DamageLaw::DamageTc, StrainMeasure::Linear)?;
-    /// assert!(tc.material_components().unwrap().contains(&"f_t".to_string()));
+    /// assert!(tc.material_components().contains(&"f_t".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn damage(
@@ -1624,8 +1624,8 @@ impl SubModel {
         self.as_kind().fespace()
     }
 
-    /// Material component names this sub-model expects, or `None` if it
-    /// doesn't need material data. Thin pass-through of
+    /// Material component names this sub-model expects, empty if it needs
+    /// no material data. Thin pass-through of
     /// [`SubModelKind::material_components`].
     ///
     /// ```
@@ -1652,12 +1652,11 @@ impl SubModel {
     /// # let zone = fes.get(0).unwrap();
     /// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
     /// let m = SubModel::elasticity(zone.clone(), Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-    /// assert_eq!(m.material_components(), Some(vec!["E".to_string(), "nu".to_string()]));
+    /// assert_eq!(m.material_components(), ["E", "nu"]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn material_components(&self) -> Option<Vec<String>> {
-        let kind = self.as_kind();
-        kind.fespace().map(|_| kind.material_components())
+    pub fn material_components(&self) -> Vec<String> {
+        self.as_kind().material_components()
     }
 
     /// Names of the material components the **mass** matrix of this sub-model
@@ -2700,7 +2699,7 @@ mod tests {
     use crate::containers::mesh::SubMesh;
     use crate::coords::Coords;
     use crate::handle::Handle;
-    use crate::models::{owned_components, IMPOSED};
+    use crate::models::IMPOSED;
     use crate::ops::model;
 
     /// Returns `(coords, a_id, b_id, model, materials)`.
@@ -3146,13 +3145,13 @@ mod tests {
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
         let sub = fes.get(0).unwrap();
         let hc = SubModel::heat_conduction(sub, MaterialSymmetry::Isotropic).unwrap();
-        assert_eq!(hc.material_components(), Some(owned_components(&["k"])));
+        assert_eq!(hc.material_components(), ["k"]);
 
         let imposed =
             Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&a)).unwrap());
         let target = target_conduction(&coords, &a);
         let dir = SubModel::dirichlet(&imposed, &target, "T", Default::default()).unwrap();
-        assert!(dir.material_components().is_none());
+        assert!(dir.material_components().is_empty());
     }
 
     /// `crate::ops::matrix::stiffness` must fail with a clear error when no

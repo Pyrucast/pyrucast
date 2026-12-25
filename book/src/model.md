@@ -134,7 +134,7 @@ modèle en le recomposant.
 | `physics()` | ses natures |
 | `primal_vars()`, `dual_vars()` | ses inconnues et ses duales |
 | `fespace()` | son sous-espace, ou `None` pour une contrainte |
-| `material_components()` | les composantes matériau qu'il demande, ou `None` |
+| `material_components()` | les composantes matériau qu'il demande, aucune s'il n'a pas de matériau |
 | `mass_components()` | les composantes matériau que sa masse lit, tout ce que `matrix.mass` demande ; liste vide s'il n'a pas de masse |
 | `has_behavior` | vrai s'il porte une loi de comportement, que `integrate_behavior` intègre |
 | `multiplier_mesh()` | ses nœuds-multiplicateurs, vide hors contrainte |

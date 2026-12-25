@@ -315,7 +315,7 @@ def describe_problem(data, options):
         for sub in mechanics:
             if sub.label() == "Contact":
                 continue
-            if (sub.material_components() or []) == ["phi_n"]:
+            if sub.material_components() == ["phi_n"]:
                 follower_loads.add_sub(sub)
             else:
                 step_loads.add_sub(sub)
@@ -332,7 +332,7 @@ def describe_problem(data, options):
             # mechanics share carries the axes of both.
             oriented = Model.empty()
             for sub in model:
-                if "V1X" in (sub.material_components() or []):
+                if "V1X" in sub.material_components():
                     oriented.add_sub(sub)
             if len(oriented) > 0:
                 frame_fespace = oriented.fespace()

@@ -524,7 +524,7 @@ crate::physics_operator! {
     /// assert_eq!(m.primal_vars(), vec!["T".to_string()]);
     /// // An oriented conductivity reads its constants and its axes.
     /// let ortho = model::heat_conduction(&fes, MaterialSymmetry::Orthotropic)?;
-    /// let reads = ortho.get(0).unwrap().read().material_components().unwrap();
+    /// let reads = ortho.get(0).unwrap().read().material_components();
     /// assert!(reads.contains(&"V1X".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
