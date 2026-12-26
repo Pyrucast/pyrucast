@@ -41,24 +41,19 @@
 //! (`'static`): they can be returned from functions and stored in structs, so
 //! operators read the data **in place** instead of copying it out.
 //!
-//! Three usage rules apply, and the compiler checks none of them:
+//! Distinct objects are independent. On one object, the lock does not know which
+//! thread holds it:
 //!
-//! - **Do not take a second guard on an object the same thread already holds,
-//!   even for reading.** The lock is not reentrant, and it is task-fair: a
-//!   writer that starts waiting between the two guards makes the second reader
-//!   wait for it, while it waits for the first reader — forever.
-//! - **Nest locks in one order**: the fields, then the FE subspace, then the
-//!   `SubMesh`, then its `Coords`, never the reverse. Two operations that nest
-//!   the same two locks in opposite orders wait for each other as soon as a
-//!   writer waits on both. The drivers of [`crate::models::kernel`] hold to it by
-//!   their signature: they receive the fields borrowed, already locked by their
-//!   caller, and lock the geometry themselves.
-//! - **Hold several zones of fields through one `ReadGuards`**, whether they
-//!   belong to one field or to several. It locks them by increasing address:
-//!   two threads that each held the zone the other wants next, with a writer
-//!   waiting on both, would wait forever.
+//! - writing an object while holding a guard on it freezes the program, even
+//!   with a single thread;
+//! - a second read guard on an object already held is granted, unless a writer
+//!   is waiting: the reader then waits for the writer, which waits for the first
+//!   guard. That takes another thread writing the object meanwhile.
 //!
-//! Apart from that, distinct objects are independent.
+//! When an object may be modified and how to lock it is written in
+//! `CONVENTIONS.md`, part "Shared objects and locks". The compiler does not check
+//! those rules, and the protection here is best effort: nothing is guaranteed to
+//! a program that departs from them.
 //!
 //! # Lending to an outside reader
 //!

@@ -1,4 +1,4 @@
-# Conventions — API, documentation and tests
+# Conventions — API, documentation, tests and shared objects
 
 This document settles the rules we no longer want to arbitrate case by case.
 
@@ -13,6 +13,9 @@ of the document). Which kind of example lives where, what each kind of test
 proves, and **who checks it**. The narrative and the decision tables are in the
 book, page [Documentation and tests](book/src/developper/documentation-et-tests.md);
 only the rules appear here.
+
+**Third part, shared objects and locks** ("Shared objects and locks", after the
+second). When an object may be modified, and how to lock it.
 
 ## Vocabulary
 
@@ -873,3 +876,97 @@ lives in a **name → reason dictionary**, accompanied by a hygiene test that
 fails if the entry becomes stale. That is the pattern already in place in
 `tests/python/test_method_exposure.py` and `test_mirror_completeness.py`; no
 other is created.
+
+---
+
+# Shared objects and locks
+
+An object is held through a `Handle`, and several objects can hold the same one.
+Two questions follow: may it still be modified, and how is it locked? The eight
+rules below answer them. They are written here and nowhere else; the other files
+point to this part.
+
+**The protection is best effort.** Follow these rules and everything works.
+Depart from them and nothing is guaranteed: the program may freeze, or return a
+wrong result without a word. The code refuses some mistakes and lets others
+through. The main protections are:
+
+- a mesh zone on which a finite-element space, a node field or a matrix is built
+  is **sealed**: its cells no longer change. So is a block of an assembled
+  matrix;
+- a field zone read by a numpy array refuses to be written (`write_checked`);
+- `read()` and `write()` keep a reader from seeing an object half written.
+
+The rules are not enforced further, on purpose: a justified exception stays
+possible, with a comment that gives its reason.
+
+## Dependency or shortcut
+
+An object holds another one for one of two reasons.
+
+**A dependency**: the object means nothing without the other one. The link
+cannot be broken.
+
+| Object | depends on |
+|---|---|
+| node field | its POI1 support |
+| finite-element space | its mesh zones |
+| element field | its finite-element space |
+| model | its finite-element spaces, or the mesh zones it links |
+| matrix | its supports, the model, the material and the state it is computed from |
+| evolution | the fields it interpolates |
+
+**A shortcut**: a result kept to avoid computing it twice. The link can be
+broken at any time.
+
+| Object | keeps a shortcut to |
+|---|---|
+| mesh zone | its POI1 companion, its node → row table |
+| finite-element space | the groups of cells that can be written in parallel |
+| model | the sparsity of its matrices |
+| matrix | its factorization |
+
+A node field built on a mesh depends on the POI1 companion, not on the mesh. An
+aggregate (`Mesh`, `NodeField`, …) is a list of zones: it shows them as they are.
+
+## Consistency
+
+1. **An object on which another one depends is not modified.** Create a new one.
+   As long as nothing depends on it, an object is modified freely.
+
+2. **An object that changes detaches from its shortcuts.** They are built again
+   on demand. The former shortcut is left intact: other objects may depend on it.
+
+   `merge_nodes(in_place=True)` is the reference example. A zone in which a node
+   is replaced detaches from its POI1 companion; a node field built before keeps
+   that companion, and `restrict` carries the field to the new one.
+
+3. **An operator returns a new object.** One that modifies its argument says so
+   with `in_place=True`. The operators of `coords` move the nodes: see rule 4.
+
+4. **Two exceptions.** The colour of a zone (`face_color`) only serves the plots:
+   it changes at any time. The `Coords` changes all the time: adding nodes
+   disturbs nobody, but once nodes have moved, or the active configuration has
+   changed, compute again what depends on the geometry.
+
+## Locks
+
+5. **One operator runs at a time.** The parallelism is inside the operator, with
+   `rayon`. Python guarantees it, since pyrucast keeps the GIL for the whole
+   call; in Rust, it is up to the caller.
+
+6. **An operator takes its read guards before its parallel loop**, keeps them
+   until the end and reads in place, without a copy. A physics kernel sees
+   neither a lock nor a `Handle`.
+
+   `ReadGuards` takes several zones at once, a zone listed twice being locked
+   once. It is a convenience: plain `read()` calls are just as correct.
+
+7. **Never write an object while holding a guard on it**: the program freezes,
+   even with a single thread. The trap is the `Coords`: creating, cloning or
+   destroying a `Node`, creating or destroying a mesh zone, all write it.
+
+8. **The `Coords` is locked as briefly as possible, and written in one batch**
+   (`add_nodes`, `set_positions`). A mesh operator reads the positions, releases
+   the guard, computes, then writes all its nodes at once. A computation loop
+   keeps the read guard for the loop, and no longer.

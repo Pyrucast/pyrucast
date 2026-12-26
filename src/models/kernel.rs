@@ -20,9 +20,8 @@
 //! (read guards held across the parallel region, slices borrowed in place — no
 //! per-cell snapshot copies), and the deterministic write-back / scatter. The
 //! **fields** they read come in already locked and borrowed: the caller holds
-//! them for its whole operation, and a driver locks the geometry alone, so the
-//! order is always the fields first, the `Coords` last. See the book chapters
-//! *« Parallélisme »* and *« Ajouter une physique »*.
+//! them for its whole operation, and a driver locks the geometry alone. See the
+//! book chapters *« Parallélisme »* and *« Ajouter une physique »*.
 //!
 //! # Integration measure
 //!

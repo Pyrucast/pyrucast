@@ -1,11 +1,12 @@
 # Modèle mémoire
 
 En Python, la mémoire de pyrucast se gère seule : on ne libère rien, on ne
-verrouille rien. Quatre comportements sont à connaître :
+verrouille rien. Voici ce qu'il faut savoir :
 
 - **Un objet est partagé, pas copié.** Une affectation ou une zone lue par
   `m[i]` désignent le même objet, une union `|` reprend les zones sans les
   copier. Un opérateur (`+`, `restrict`, `solve`…) rend un objet neuf.
+- **On ne modifie pas un objet dont un autre dépend** : on en crée un nouveau.
 - **Un objet vit tant que quelque chose le tient** : une variable Python ou un
   autre objet pyrucast. Un champ tient son support, un maillage ses zones, une
   zone son `Coords`. Ce que plus rien ne tient est libéré aussitôt.
@@ -31,6 +32,27 @@ espace éléments finis, un champ ou une matrice s'y pose, elle est **scellée**
 sa connectivité ne bouge plus (voir [Scellement](mesh.md#scellement)). Pour repartir d'une zone
 sans la partager, on la copie avec `mesh.duplicate()` ou
 `pyrucast.mesh.copy`.
+
+## Ce qu'on peut modifier
+
+On modifie librement un objet tant qu'aucun autre ne dépend de lui. Ensuite, deux
+règles suffisent :
+
+- **On ne modifie pas un objet dont un autre dépend, on en crée un nouveau.** Une
+  matrice garde les valeurs du matériau avec lequel elle a été calculée : changer
+  ce matériau ne la met pas à jour. Une évolution, elle, lit ses champs à chaque
+  appel : changer un de ces champs change ses résultats.
+- **Après un déplacement de nœuds ou un changement de configuration, on
+  recalcule** ce qui dépend de la géométrie : les matrices, les déformations…
+  Ajouter des nœuds, en revanche, ne dérange rien.
+
+La couleur d'une zone (`face_color`) se change à tout moment : elle ne sert qu'au
+tracé.
+
+**La protection est faite au mieux.** En suivant ces règles, tout se passe bien.
+En s'en écartant, rien n'est garanti. pyrucast refuse certaines erreurs, comme
+ajouter une maille à une zone scellée ou écrire une zone de champ lue par numpy,
+mais il en laisse passer d'autres sans rien dire.
 
 ## Durée de vie
 
@@ -172,30 +194,17 @@ structure peut le garder. C'est ainsi que `FieldView` garde ouvertes les zones
 d'un champ, et que les opérateurs lisent valeurs et connectivités **en place**,
 sans les recopier (voir [Zéro-copie](developper/parallelisme.md#zéro-copie)).
 
-### Trois règles de verrouillage
+### Les règles d'usage
 
-Le verrou couvre **un seul objet** : deux threads qui travaillent sur des
-objets différents ne s'attendent jamais, et plusieurs threads lisent le même
-maillage pendant un assemblage. Trois règles, que le compilateur ne vérifie pas,
-évitent que deux attentes se bloquent l'une l'autre pour toujours :
+Quand peut-on modifier un objet partagé, et comment le verrouiller ? Les huit
+règles sont dans
+[`CONVENTIONS.md`](https://github.com/Pyrucast/pyrucast/blob/master/CONVENTIONS.md#shared-objects-and-locks),
+partie « Shared objects and locks ». Le compilateur ne les vérifie pas.
 
-1. **Ne pas reprendre un objet qu'on tient déjà, même en lecture.** Le verrou
-   ne reconnaît pas le thread qui le tient : un second `read()` attend comme
-   n'importe qui, et si un écrivain s'est mis en attente entre les deux, le
-   second lecteur attend l'écrivain, qui attend le premier lecteur.
-2. **Verrouiller toujours dans le même ordre** : les champs, puis le
-   sous-espace éléments finis, puis la zone du maillage, puis son `Coords`.
-   Deux opérations qui prennent les deux mêmes verrous en sens inverse
-   s'attendent dès qu'un écrivain patiente sur chacun. Une boucle de calcul
-   (`models::kernel`) reçoit donc des champs déjà verrouillés par l'opérateur
-   qui l'appelle, et ne verrouille elle-même que la géométrie.
-3. **Tenir plusieurs zones de champs par un seul `ReadGuards`**, qu'elles
-   viennent d'un champ ou de plusieurs. Il verrouille chaque zone une fois, par
-   adresse croissante. Sans cet ordre commun, deux threads peuvent tenir chacun
-   la zone que l'autre attend, si un écrivain s'est mis en attente sur chacune.
-
-Python n'est pas concerné : chaque appel prend et rend ses verrous avant de
-revenir.
+La plus importante côté Rust : **on n'écrit jamais un objet dont on tient un
+guard**, sinon le programme se fige, même avec un seul thread. Créer, cloner ou
+détruire un `Node` ou une zone de maillage écrit dans le `Coords` : on ne le fait
+pas en le tenant.
 
 ### Prêter un objet : `lend` et `write_checked`
 
