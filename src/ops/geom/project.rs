@@ -192,8 +192,7 @@ pub(crate) fn project_points_at(
     // shared by two zones has one rank, its normal summing the facets of both.
     let mut rank: HashMap<NodeId, usize> = HashMap::new();
     for (s_idx, sm_handle) in surface.into_iter().enumerate() {
-        // Guard held across the `Coords` read below: distinct objects, and
-        // `SubMesh` → `Coords` is the order the whole crate locks in.
+        // Guard held across the `Coords` read below: they are distinct objects.
         let sm = sm_handle.read();
         let (element_type, conn, coords_handle) =
             (sm.element_type(), sm.connectivity(), sm.coords());

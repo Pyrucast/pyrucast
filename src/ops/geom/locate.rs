@@ -133,8 +133,7 @@ pub fn locate_points(host: &Mesh, points: &[Vec<f64>], tol: f64) -> Result<Vec<O
 
     let mut cells: Vec<Cell> = Vec::new();
     for (s_idx, sm_handle) in host.into_iter().enumerate() {
-        // Guard held across the `Coords` read below: distinct objects, and
-        // `SubMesh` → `Coords` is the order the whole crate locks in.
+        // Guard held across the `Coords` read below: they are distinct objects.
         let sm = sm_handle.read();
         let (element_type, conn, coords_handle) =
             (sm.element_type(), sm.connectivity(), sm.coords());
