@@ -8,8 +8,8 @@ single rule to project that decision onto the Python API. The goal: never again
 decide "method or function?" by hand. The answer must fall out of the decision
 tree below, and the Python form must be derived mechanically from the Rust form.
 
-**Second part, documentation and tests** ("Documentation and tests", at the end
-of the document). Which kind of example lives where, what each kind of test
+**Second part, documentation and tests** ("Documentation and tests", after
+the first). Which kind of example lives where, what each kind of test
 proves, and **who checks it**. The narrative and the decision tables are in the
 book, page [Documentation and tests](book/src/developper/documentation-et-tests.md);
 only the rules appear here.

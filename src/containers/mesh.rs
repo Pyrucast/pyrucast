@@ -966,8 +966,7 @@ impl SubMesh {
         }
         // Build (write-locks `Coords`) and seal the companion. `zone` is behind
         // our read guard, an object distinct from the companion and from the
-        // `Coords`, and a `SubMesh` is locked before its `Coords`: no lock
-        // inversion. `seen` is **handed over**, not lent: it is already the
+        // `Coords`. `seen` is **handed over**, not lent: it is already the
         // companion's connectivity, one POI1 cell per id — whole cells of live
         // nodes, since `zone` holds a reference on each, so nothing can refuse it.
         let handle = Handle::new(

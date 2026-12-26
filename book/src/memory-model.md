@@ -38,10 +38,12 @@ sans la partager, on la copie avec `mesh.duplicate()` ou
 On modifie librement un objet tant qu'aucun autre ne dépend de lui. Ensuite, deux
 règles suffisent :
 
-- **On ne modifie pas un objet dont un autre dépend, on en crée un nouveau.** Une
-  matrice garde les valeurs du matériau avec lequel elle a été calculée : changer
-  ce matériau ne la met pas à jour. Une évolution, elle, lit ses champs à chaque
-  appel : changer un de ces champs change ses résultats.
+- **On ne modifie pas un objet dont un autre dépend, on en crée un nouveau.**
+  Sinon, d'anciennes et de nouvelles valeurs se mélangent. Changer le matériau
+  d'une matrice `K` déjà assemblée ne change pas ses valeurs, mais une matrice
+  recomposée à partir de ses blocs (`K | K2`, `K.filter(…)`) et assemblée ensuite
+  prend le nouveau matériau. Une évolution, elle, lit ses champs à chaque appel :
+  changer un de ces champs change ses résultats.
 - **Après un déplacement de nœuds ou un changement de configuration, on
   recalcule** ce qui dépend de la géométrie : les matrices, les déformations…
   Ajouter des nœuds, en revanche, ne dérange rien.
@@ -49,7 +51,7 @@ règles suffisent :
 La couleur d'une zone (`face_color`) se change à tout moment : elle ne sert qu'au
 tracé.
 
-**La protection est faite au mieux.** En suivant ces règles, tout se passe bien.
+**La protection est assurée au mieux.** En suivant ces règles, tout se passe bien.
 En s'en écartant, rien n'est garanti. pyrucast refuse certaines erreurs, comme
 ajouter une maille à une zone scellée ou écrire une zone de champ lue par numpy,
 mais il en laisse passer d'autres sans rien dire.

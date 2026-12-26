@@ -50,7 +50,7 @@
 //!   is waiting: the reader then waits for the writer, which waits for the first
 //!   guard. That takes another thread writing the object meanwhile.
 //!
-//! When an object may be modified and how to lock it is written in
+//! When an object may be modified and how to lock it are written in
 //! `CONVENTIONS.md`, part "Shared objects and locks". The compiler does not check
 //! those rules, and the protection here is best effort: nothing is guaranteed to
 //! a program that departs from them.
@@ -304,8 +304,8 @@ impl<T> Handle<T> {
     /// This is the only way to raise the count, and a [`Loan`] the only way to
     /// lower it, so every decrement has had its increment. It takes the read
     /// lock to count, which orders it with `write_checked`: a view opens before
-    /// a write starts, or after it ends. Like [`read`](Self::read), it must not
-    /// be called while the same thread holds a guard on the object.
+    /// a write starts, or after it ends. Called while the same thread holds a
+    /// write guard on the object, it freezes the program.
     ///
     /// ```
     /// # use pyrucast::handle::Handle;
