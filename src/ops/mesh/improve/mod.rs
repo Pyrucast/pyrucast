@@ -68,7 +68,7 @@ pub use merge_triangles::merge_triangles;
 pub use regularize::regularize;
 
 use crate::aggregate::Aggregate;
-use crate::atoms::{ElementType, Node, NodeId, Point2};
+use crate::atoms::{ElementType, NodeId, Point2};
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
@@ -225,15 +225,17 @@ impl Surface {
     ///
     /// The one operator that mutates rather than copies. Pinned nodes are
     /// never written, so a node shared with another mesh only ever moves if it
-    /// was interior to this one.
+    /// was interior to this one. The `Coords` is locked once, for all of them.
     pub(crate) fn write_positions(&self, mesh: &Mesh) -> Result<Mesh> {
+        let mut ids: Vec<NodeId> = Vec::new();
+        let mut flat: Vec<f64> = Vec::new();
         for (i, &id) in self.ids.iter().enumerate() {
-            if !self.movable[i] {
-                continue;
+            if self.movable[i] {
+                ids.push(id);
+                flat.extend_from_slice(&[self.pts[i].x, self.pts[i].y]);
             }
-            let node = Node::acquire(self.coords.clone(), id)?;
-            node.set_position(&[self.pts[i].x, self.pts[i].y])?;
         }
+        self.coords.write().set_positions(&ids, &flat)?;
         // The same mesh back: an aggregate over the very same submesh slots,
         // whose nodes have moved.
         mesh.subset(0..mesh.len())
@@ -329,6 +331,7 @@ mod tests {
     use super::merge_triangles::merge_triangles;
     use super::regularize::regularize;
     use super::*;
+    use crate::atoms::Node;
     use crate::handle::Handle;
     use crate::ops::mesh::grid_surface;
 
