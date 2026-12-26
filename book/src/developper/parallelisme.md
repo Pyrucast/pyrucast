@@ -68,7 +68,8 @@ chaque évaluation de résidu. Deux idiomes reviennent, et aucun n'oblige à rec
   meurt avant l'écriture, il suffit de l'ouvrir pour la passe au lieu d'en extraire
   un tuple. Quand les deux se chevauchent vraiment, on peut garder la zone en
   lecture pendant qu'on écrit dans `Coords`, ce sont deux objets différents :
-  `SubMesh::to_poi1` le fait. L'inverse fige le programme (voir
+  `SubMesh::to_poi1` le fait. En revanche, ajouter une maille en tenant le
+  `Coords` fige le programme, car `add_cell` y écrit (voir
   [les règles d'usage](../memory-model.md#les-règles-dusage)).
 - **Un remplisseur de bloc ou de champ** construit d'abord (un constructeur scelle,
   et sceller **écrit**), puis ouvre ses gardes et remplit. Les formes `_with`

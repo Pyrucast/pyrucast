@@ -939,7 +939,9 @@ aggregate (`Mesh`, `NodeField`, …) is a list of zones: it shows them as they a
 
    `merge_nodes(in_place=True)` is the reference example. A zone in which a node
    is replaced detaches from its POI1 companion; a node field built before keeps
-   that companion, and `restrict` carries the field to the new one.
+   that companion. `restrict` reads it on the new one, node by node: a node the
+   field did not hold gets `0.0`, so the field must cover the nodes that the weld
+   keeps.
 
 3. **An operator returns a new object.** One that modifies its argument says so
    with `in_place=True`. The operators of `coords` move the nodes: see rule 4.
@@ -963,8 +965,9 @@ aggregate (`Mesh`, `NodeField`, …) is a list of zones: it shows them as they a
    once. It is a convenience: plain `read()` calls are just as correct.
 
 7. **Never write an object while holding a guard on it**: the program freezes,
-   even with a single thread. The trap is the `Coords`: creating, cloning or
-   destroying a `Node`, creating or destroying a mesh zone, all write it.
+   even with a single thread. The trap is the `Coords`, which counts the uses of
+   each node: creating, cloning or destroying a `Node`, creating or destroying a
+   mesh zone, changing its cells (`add_cell`, `remap_nodes`), all write it.
 
 8. **The `Coords` is locked as briefly as possible, and written in one batch**
    (`add_nodes`, `set_positions`). A mesh operator reads the positions, releases
