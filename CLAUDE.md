@@ -25,7 +25,7 @@ Process: `process/README.md`.
 - Never copy a figure from memory or from an older doc: measure it.
 
 ## Conventions
-Read `CONVENTIONS.md` before touching the public API, the documentation or the tests: method vs free function, `ops` module filing, Rust → Python mirror, aggregates, macros, display levels, where an example lives, docstrings, equations, waivers. It is the reference; do not restate it here.
+Read `CONVENTIONS.md` before touching the public API, the documentation, the tests, or anything that modifies or locks a shared object: method vs free function, `ops` module filing, Rust → Python mirror, aggregates, macros, display levels, where an example lives, docstrings, equations, waivers, shared objects and locks. It is the reference; do not restate it here.
 
 `script/check_doc.sh` also checks what `CONVENTIONS.md` does not state: `cargo doc` without warnings, no vanished symbol in the book prose, a committed `.pyi` stub matching the module. Its ratchet files (`script/*_coverage.txt`, `script/docstring_debt.txt`) are only regenerated with `doc_lint.py --ratchet*`, and only to shrink.
 
@@ -44,8 +44,7 @@ No guard catches these:
 - Indices are `usize`, with no `as` and never a hard-coded `u32`.
 - Geometry uses fixed-size types (`Point3`/`Vector3`), with stack buffers. 2-D means z = 0.
 - Hot loops and Gauss points: no tests, no allocations, no copies. Initialise beforehand.
-- Parallelism: `rayon` with `with_min_len(MIN_PARALLEL_LEN)`. Drivers live in `models::kernel`. Zero-copy: hold read-guards and borrow in place.
-- Locks: one lock per object, taken once and held for the whole operation except for `Coords`. Lower levels borrow. Never hold a read guard across `to_poi1`/`insert`.
+- Parallelism: `rayon` with `with_min_len(MIN_PARALLEL_LEN)`. Drivers live in `models::kernel`.
 - A changed archived member means bumping the archive `FORMAT` (bincode).
 - Naming: a component carries the name of its content. Check for collisions with grep over code and book. "Field" means FE field; a struct member is a "member".
 - Python stepping code uses explicit forms (no `reduce`, no `:=`).

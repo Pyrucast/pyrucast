@@ -66,10 +66,10 @@ chaque évaluation de résidu. Deux idiomes reviennent, et aucun n'oblige à rec
 - **Un opérateur de maillage** lit toutes ses zones, puis écrit dans `Coords`
   (`add_nodes`, `decref_all`). Les deux phases sont séparées : la garde de lecture
   meurt avant l'écriture, il suffit de l'ouvrir pour la passe au lieu d'en extraire
-  un tuple. Quand les deux se chevauchent vraiment, tenir la garde reste licite —
-  `SubMesh` → `Coords` est la fin de
-  l'[ordre de verrouillage](../memory-model.md#trois-règles-de-verrouillage) de
-  tout le dépôt, jamais l'inverse, et `SubMesh::to_poi1` le pratique déjà.
+  un tuple. Quand les deux se chevauchent vraiment, on peut garder la zone en
+  lecture pendant qu'on écrit dans `Coords`, ce sont deux objets différents :
+  `SubMesh::to_poi1` le fait. L'inverse fige le programme (voir
+  [les règles d'usage](../memory-model.md#les-règles-dusage)).
 - **Un remplisseur de bloc ou de champ** construit d'abord (un constructeur scelle,
   et sceller **écrit**), puis ouvre ses gardes et remplit. Les formes `_with`
   existent pour ça — `SubMatrix::add_entry_with`, `SubNodeField::nodes_with` : elles

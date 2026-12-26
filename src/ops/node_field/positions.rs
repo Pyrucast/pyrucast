@@ -108,8 +108,8 @@ pub fn positions(mesh: &Mesh, components: Option<Vec<String>>) -> Result<NodeFie
     for sm in mesh {
         let mut sub = SubNodeField::from_support(sm, components.clone())?;
         {
-            // Support before Coords: the lock order. The zone is not shared yet, so its
-            // rows are written in place, straight from the active configuration.
+            // The zone is not shared yet, so its rows are written in place, straight
+            // from the active configuration.
             let support = sub.support().read();
             let nodes = support.connectivity();
             let c = coords.read();
