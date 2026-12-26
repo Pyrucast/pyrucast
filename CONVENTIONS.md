@@ -973,6 +973,9 @@ aggregate (`Mesh`, `NodeField`, …) is a list of zones: it shows them as they a
 
    - the `Coords` in a mesh operator, which is released before the nodes are
      written (rule 8);
+   - an operator that builds an object on a mesh zone (node field, matrix block,
+     finite-element space): it builds the object first, then takes its guard on
+     the zone, because the constructor seals the zone (rule 7);
    - an operator that goes through the zones one after the other, which holds
      each of them for its turn only;
    - the drivers of `models::kernel`, which receive the fields already locked but
@@ -986,9 +989,14 @@ aggregate (`Mesh`, `NodeField`, …) is a list of zones: it shows them as they a
    once. It is a convenience: plain `read()` calls are just as correct.
 
 7. **Never write an object while holding a guard on it**: the program freezes,
-   even with a single thread. The trap is the `Coords`, which counts the uses of
-   each node: creating, cloning or destroying a `Node`, creating or destroying a
-   mesh zone, changing its cells (`add_cell`, `remap_nodes`), all write it.
+   even with a single thread. Two writes are easy to miss:
+
+   - the `Coords` counts the uses of each node: creating, cloning or destroying a
+     `Node`, creating or destroying a mesh zone, changing its cells (`add_cell`,
+     `remap_nodes`), all write it;
+   - building an object on a mesh zone seals the zone, which writes it. On a zone
+     already sealed nothing is written, so the mistake may only show up with a
+     new mesh.
 
 8. **The `Coords` is locked as briefly as possible, and written in one batch**
    (`add_nodes`, `set_positions`). A mesh operator reads the positions, releases
