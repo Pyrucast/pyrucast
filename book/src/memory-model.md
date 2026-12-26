@@ -204,9 +204,10 @@ règles sont dans
 partie « Shared objects and locks ». Le compilateur ne les vérifie pas.
 
 La plus importante côté Rust : **on n'écrit jamais un objet dont on tient un
-guard**, sinon le programme se fige, même avec un seul thread. Créer, cloner ou
-détruire un `Node` ou une zone de maillage écrit dans le `Coords` : on ne le fait
-pas en le tenant.
+guard**, sinon le programme se fige, même avec un seul thread. Le piège est le
+`Coords`, qui compte les utilisations de chaque nœud. Créer, cloner ou détruire un
+`Node`, créer ou détruire une zone de maillage, changer ses mailles (`add_cell`,
+`remap_nodes`) y écrivent : on ne le fait pas en le tenant.
 
 ### Prêter un objet : `lend` et `write_checked`
 
