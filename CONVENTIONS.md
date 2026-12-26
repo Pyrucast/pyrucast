@@ -894,7 +894,10 @@ through. The main protections are:
 - a mesh zone on which a finite-element space, a node field or a matrix is built
   is **sealed**: its cells no longer change. So is a block of an assembled
   matrix;
-- a field zone read by a numpy array refuses to be written (`write_checked`);
+- a field zone lent to numpy (buffer protocol) refuses to be written: `lend`
+  counts the arrays that read it, and `write_checked` refuses while one is left.
+  A Python method that writes an existing field zone goes through
+  `write_checked`;
 - `read()` and `write()` keep a reader from seeing an object half written.
 
 The rules are not enforced further, on purpose: a justified exception stays
@@ -957,9 +960,27 @@ aggregate (`Mesh`, `NodeField`, …) is a list of zones: it shows them as they a
    `rayon`. Python guarantees it, since pyrucast keeps the GIL for the whole
    call; in Rust, it is up to the caller.
 
-6. **An operator takes its read guards before its parallel loop**, keeps them
-   until the end and reads in place, without a copy. A physics kernel sees
-   neither a lock nor a `Handle`.
+6. **An operator takes its guards when it starts and keeps them until its work is
+   done.** It locks each `Handle<T>` it is given; the functions below work on a
+   plain `&T`, in place and without a copy, and see neither a lock nor a
+   `Handle`.
+
+   The locks then follow one another in a natural order, with nothing to
+   remember: each object leads to the next, from a field to its finite-element
+   space, its mesh zone, then the `Coords`.
+
+   This is the ideal case, to follow as far as possible. The usual exceptions:
+
+   - the `Coords` in a mesh operator, which is released before the nodes are
+     written (rule 8);
+   - an operator that goes through the zones one after the other, which holds
+     each of them for its turn only;
+   - the drivers of `models::kernel`, which receive the fields already locked but
+     lock the geometry themselves;
+   - a function that needs the object itself and not only its content, to keep it
+     in its result or to recognise it: it receives the `Handle<T>`.
+
+   The kernel of a physics is no exception: it sees neither a lock nor a `Handle`.
 
    `ReadGuards` takes several zones at once, a zone listed twice being locked
    once. It is a convenience: plain `read()` calls are just as correct.
