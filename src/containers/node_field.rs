@@ -983,8 +983,9 @@ impl NodeField {
         Ok(field)
     }
 
-    /// Build a `NodeField` with an explicit `components` list per submesh.
-    /// `components_per_submesh.len()` must equal `mesh.len()`.
+    /// Build a `NodeField` with an explicit `components` list per submesh,
+    /// every value being zero. `components_per_submesh.len()` must equal
+    /// `mesh.len()`.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;

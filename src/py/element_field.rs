@@ -241,9 +241,18 @@ impl PySubElementField {
 /// A field of values per cell and Gauss point (material properties, internal
 /// variables, strains, stresses…), one zone per finite-element subspace.
 ///
-/// Build with `ElementField(fes, components)` or `material_field(model, ...)`;
-/// index it (`field[i]`) to reach a `SubElementField`, compose zones
-/// with `|`.
+/// `fes` being a `FiniteElementSpace` (one zone per subspace) or a single
+/// `SubFiniteElementSpace`, build with:
+///
+/// - `ElementField(fes, [("E", 210e9), "nu"])`: one value per component, the
+///   same at every Gauss point, zero for a bare name;
+/// - `ElementField(fes, ["E"], values=a)`: one value per cell and Gauss point,
+///   from an array or nested lists, for one zone;
+/// - `material_field(model, ...)`: the components a model reads.
+///
+/// Compose zones with `|`. A field does not change once it is created: every
+/// operation returns a new one. Index it (`field[i]`) to reach a
+/// `SubElementField`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass(name = "ElementField")]
 pub struct PyElementField {
@@ -330,7 +339,11 @@ impl PyElementField {
         Ok(Self { inner: ef })
     }
 
-    /// Explicit `components` list per subspace.
+    /// A field of zeros with its own `components` list on each subspace of `fespace`.
+    ///
+    /// The lists hold bare names. To give each zone its values as well, build
+    /// one field per subspace and compose them:
+    /// `ElementField(fes[0], [("k", 1.0)]) | ElementField(fes[1], [("k", 5.0)])`.
     #[classmethod]
     fn with_components_per_subspace(
         _cls: &pyo3::Bound<'_, pyo3::types::PyType>,

@@ -279,7 +279,7 @@ impl SubElementField {
     /// let acier = SubElementField::from_uniform_per_component(
     ///     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?;
     /// assert_eq!(acier.value(0, 0, "E")?, 210_000.0);
-    /// assert_eq!(acier.value(0, 2, "nu")?, 0.3); // tous les points de Gauss
+    /// assert_eq!(acier.value(0, 2, "nu")?, 0.3); // every Gauss point
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn from_uniform_per_component(
@@ -1060,8 +1060,8 @@ impl ElementField {
     }
 
     /// Build an `ElementField` with an explicit `components` list per
-    /// subspace. `components_per_subspace.len()` must equal
-    /// `fespace.len()`.
+    /// subspace, every value being zero. `components_per_subspace.len()` must
+    /// equal `fespace.len()`.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -1080,7 +1080,7 @@ impl ElementField {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// // A list of components **per zone**: that is what lets a
-    /// // modèle multi-physique de porter `k` ici et `E`, `nu` là.
+    /// // multi-physics model carry `k` here and `E`, `nu` there.
     /// let f = ElementField::with(&fes, &[vec!["k".into()]])?;
     /// assert_eq!(f.get(0)?.read().components(), &["k".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
