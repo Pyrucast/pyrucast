@@ -517,6 +517,37 @@ def test_a_heat_step_that_diverges_says_so_or_is_taken_shorter():
     )
 
 
+@pytest.mark.parametrize("call", [1, 2])
+def test_the_heat_solves_again_what_its_hook_has_changed(call):
+    """A steady rod held at T = 0 at one end and at T = 1 at the other, where
+    ``after_heat`` imposes T = 2 at its first or second call: with ``coherence``
+    the step is not over before the heat has solved it too, even when the
+    second pass has just agreed with the first."""
+    _mesh, fes, nodes = _rod()
+    conduction = pc.model.heat_conduction(fes)
+    cold, _ = _held(conduction, [nodes[0]], "T")
+    hot, support = _held(conduction, [nodes[-1]], "T")
+    imposed = pc.NodeField(support, ["imposed"]) + 1.0
+    twice = imposed * 2.0
+    calls = []
+
+    def double(data, state, heat):
+        calls.append(heat)
+        if len(calls) == call:
+            return {"loads": twice}
+
+    data = {
+        "model": conduction | cold | hot,
+        "times": [0.0, 1.0],
+        "materials": pc.element_field.material_field(conduction, [("k", 3.0)]),
+        "loads": imposed,
+        "coherence": True,
+        "hooks": {"after_heat": double},
+    }
+    pc.stepping.step_by_step(data)
+    assert data["results"][-1]["temperature"].max("T") == pytest.approx(2.0, rel=1e-12)
+
+
 def test_a_hook_adds_an_exchange_then_a_temperature():
     """A steady strip held at T = 0 at x = 0, insulated at x = L: T = 0
     everywhere. An exchange added at x = L brings that end to

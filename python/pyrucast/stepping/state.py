@@ -8,7 +8,7 @@ next step's predictor needs — gathered in one mutable ``State``.
 from dataclasses import dataclass, field, replace
 
 from .. import element_field, mesh
-from .._pyrucast import NodeField
+from .._pyrucast import ElementField, NodeField
 from .materials import materials_at
 
 __all__ = ["State", "carried_behaviour", "carried_state", "initial_state"]
@@ -72,12 +72,15 @@ class State:
 def initial_state(data, problem, options):
     """The state the computation starts from.
 
-    ``data["initial"]`` may give ``time``, the instant of this state — the first
-    of ``times`` otherwise —, ``displacement``, ``behaviour`` (stresses and
-    internal variables), ``temperature``, ``velocity`` and ``acceleration``: a
-    record of ``results`` holds them all, and resumes its computation. What is
-    not given starts at rest: zero displacement and motion, the
-    laws' rest state (``element_field.initial_state``), and, with a thermal
+    ``data["initial"]`` may give ``time``, the instant of this state (the first
+    of ``times`` otherwise), ``displacement``, ``behaviour`` (stresses and
+    internal variables), ``temperature``, ``velocity``, ``acceleration`` and
+    ``load_multiplier``: a record of ``results`` holds them all, and resumes its
+    computation. It does not hold the temperature before its own: Dupont's
+    scheme starts as in a first step.
+
+    What is not given starts at rest: zero displacement, motion and multiplier,
+    the laws' rest state (``element_field.initial_state``), and, with a thermal
     model, a uniform temperature equal to ``t_ref`` (the stress-free
     temperature). Without one there is no computed temperature: a prescribed
     one is read from ``variables`` at each instant. The heat laws start from
@@ -99,6 +102,7 @@ def initial_state(data, problem, options):
 
     state = State(time=t0, materials=materials_at(problem, temperature, t0))
     state.temperature = temperature
+    state.load_multiplier = float(initial.get("load_multiplier", 0.0))
     if problem.heat is not None:
         state.heat_behaviour = element_field.initial_state(
             problem.heat_domain, state.materials
@@ -122,10 +126,25 @@ def initial_state(data, problem, options):
     return state
 
 
+def _misses(space, other):
+    """Whether ``other`` has a cell of ``space`` without the interpolation and
+    the quadrature it has there."""
+    shared = ElementField(space.restrict(other.mesh()), [("held", 1.0)])
+    found = element_field.restrict_like(ElementField(other, [("held", 1.0)]), shared)
+    return (shared - found).norm(0) > 0.0
+
+
 def carried_behaviour(behaviour, domain, materials):
     """The laws' state ``behaviour`` on the laws of ``domain``: cell by cell,
     each component it holds; at rest where it holds none (a law or an exchange
-    just added)."""
+    just added). Refuses to leave the state of a cell behind and to start a law
+    at rest there, on other Gauss points."""
+    before, after = behaviour.support(), domain.fespace()
+    if _misses(before, after) and _misses(after, before):
+        raise ValueError(
+            "step_by_step: a hook gives cells another interpolation or quadrature, "
+            "where the state of their laws cannot follow — keep those they had"
+        )
     rest = element_field.initial_state(domain, materials)
     held = element_field.restrict_like(behaviour * 0.0 + 1.0, rest)
     return rest * (1.0 - held) + element_field.restrict_like(behaviour, rest)
@@ -157,7 +176,7 @@ def carried_state(state, problem):
         added = mesh.difference(nodes, mesh.to_poi1(reached.support())).cell_count
         if added > 0:
             raise ValueError(
-                f"step_by_step: a hook adds {added} nodes to the {physics} model, which "
+                f"step_by_step: a hook adds {added} node(s) to the {physics} model, which "
                 "have no state to go on from — a model may only lose nodes"
             )
     materials = materials_at(problem, state.temperature, state.time)
