@@ -26,11 +26,14 @@ def _plaque():
 
 def _mouvement(mesh, noeuds, a):
     """The displacement of the affine motion x = A X."""
-    u = pc.NodeField(mesh, ["u_x", "u_y"])
-    for noeud, (x, y) in zip(noeuds, POINTS, strict=True):
-        u[0].set_value(noeud, "u_x", a[0][0] * x + a[0][1] * y - x)
-        u[0].set_value(noeud, "u_y", a[1][0] * x + a[1][1] * y - y)
-    return u
+    return pc.NodeField(
+        pc.mesh.poi1_from_nodes(noeuds),
+        ["u_x", "u_y"],
+        values=[
+            [a[0][0] * x + a[0][1] * y - x, a[1][0] * x + a[1][1] * y - y]
+            for x, y in POINTS
+        ],
+    ).restrict(mesh)
 
 
 coords, maillage, fes, noeuds = _plaque()
@@ -161,9 +164,9 @@ a, b = cb.add_node([0.0, 0.0]), cb.add_node([1.0, 0.0])
 segment = pc.Mesh(cb, "SEG2")
 segment.unit().add_cell([a, b])
 fes_barre = pc.FiniteElementSpace(segment)
-deplacement = pc.NodeField(segment, ["u_x", "u_y"])
-deplacement[0].set_value(b, "u_x", 1.5 * c60 - 1.0)
-deplacement[0].set_value(b, "u_y", 1.5 * s60)
+deplacement = pc.NodeField(
+    segment, ["u_x", "u_y"], values=[[0.0, 0.0], [1.5 * c60 - 1.0, 1.5 * s60]]
+)
 
 # ANCHOR: barre
 # A cable: the bar's law reads Green–Lagrange along its reference direction,

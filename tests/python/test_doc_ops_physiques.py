@@ -43,9 +43,7 @@ def _modele_dirichlet(fes, noeud):
 
 
 def _chargement(mult_mesh, mult_node, valeur=1.0):
-    rhs = pyrucast.NodeField(mult_mesh, ["imposed"])
-    rhs[0].set_value(mult_node, "imposed", valeur)
-    return rhs
+    return pyrucast.NodeField(mult_mesh, [("imposed", valeur)])
 
 
 def _plaque_2d():
@@ -112,8 +110,8 @@ libre = pyrucast.model.heat_conduction(fes)  # no imposed temperature at all
 materials = pyrucast.element_field.material_field(libre, [("k", 1.0)])
 # ANCHOR: check_singular
 K = pyrucast.matrix.stiffness(libre, materials)
-source = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([noeuds[-1]]), ["q"])
-source[0].set_value(noeuds[-1], "q", 1.0)  # heat enters, and nothing takes it out
+# Heat enters at one node, and nothing takes it out.
+source = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([noeuds[-1]]), [("q", 1.0)])
 try:
     solution = pyrucast.solver.solve(K, source, check_singular=True)
 except RuntimeError as erreur:

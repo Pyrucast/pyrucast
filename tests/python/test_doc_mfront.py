@@ -55,9 +55,9 @@ materials = pyrucast.element_field.material_field(
         ("Temperature", 293.15),  # read by every MFront law
     ],
 )
-u = pyrucast.NodeField(mesh.deduplicate(), ["u_x", "u_y"])
-for node in nodes[1:3]:
-    u[0].set_value(node, "u_x", 5e-3)  # ε_xx = 0.005
+x = pyrucast.node_field.positions(mesh.deduplicate(), ["X"])
+u = (5e-3 * x).rename_component("X", "u_x")  # ε_xx = 0.005
+u = u | pyrucast.NodeField(mesh.deduplicate(), ["u_y"])
 
 eps = law.strain(u, materials)
 rest = law.initial_state(materials)

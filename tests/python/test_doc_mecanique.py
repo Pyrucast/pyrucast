@@ -30,9 +30,8 @@ def _un_qua4(eps_xx):
     n = [c.add_node(p) for p in ([0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0])]
     maille = pyrucast.Mesh(c, "QUA4")
     maille.unit().add_cell(n)
-    u = pyrucast.NodeField(maille, ["u_x", "u_y"])
-    for noeud, x in zip(n, [0.0, 1.0, 1.0, 0.0]):
-        u.unit().set_value(noeud, "u_x", eps_xx * x)
+    lignes = [[eps_xx * x, 0.0] for x in (0.0, 1.0, 1.0, 0.0)]
+    u = pyrucast.NodeField(maille, ["u_x", "u_y"], values=lignes)
     return pyrucast.FiniteElementSpace(maille), u
 
 
@@ -55,8 +54,7 @@ appuis = (
 modele = barre | appuis
 materiaux = pyrucast.element_field.material_field(modele, [("E", 200e3), ("A", 0.01)])
 
-force = pyrucast.NodeField(ligne, ["f_x"])
-force.unit().set_value(b, "f_x", 1000.0)
+force = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([b]), [("f_x", 1000.0)])
 u = pyrucast.matrix.stiffness(modele, materiaux).solve(force)  # zero imposed values
 print(u.value(b, "u_x"))  # 1.0 = F·L/(E·A)
 
@@ -327,8 +325,7 @@ materiaux = pyrucast.element_field.material_field(
     modele, [("E", 200e3), ("A", 1e-2), ("I", 1e-4)]
 )
 
-force = pyrucast.NodeField(ligne, ["f_y"])
-force.unit().set_value(b, "f_y", -10.0)
+force = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([b]), [("f_y", -10.0)])
 u = pyrucast.matrix.stiffness(modele, materiaux).solve(force)
 print(round(u.value(b, "u_y"), 12))  # -1.333333333333 = F·L³/(3EI), exacte
 # ANCHOR_END: model-bernoulli

@@ -70,10 +70,8 @@ assert (bornee.out_of_range, bornee.interpolate_scalar(70.0)) == ("clamp", 120.0
 c = pyrucast.Coords(1)
 noeuds = [c.add_node([float(i)]) for i in range(3)]
 support = pyrucast.mesh.poi1_from_nodes(noeuds)
-froid = pyrucast.NodeField(support, ["T"])
-froid.unit().set_uniform("T", 20.0)
-chaud = pyrucast.NodeField(support, ["T"])
-chaud.unit().set_uniform("T", 120.0)
+froid = pyrucast.NodeField(support, [("T", 20.0)])
+chaud = pyrucast.NodeField(support, [("T", 120.0)])
 
 chauffe = pyrucast.Evolution([(0.0, froid), (10.0, chaud)], abscissa_type="t")
 t = chauffe.interpolate_node_field([("t", 2.5)])  # un NodeField, sur le même support
@@ -85,17 +83,6 @@ print(len(chauffe.frames()))  # 2 : les champs tabulés, un par abscisse
 assert t.value(noeuds[0], "T") == 45.0
 assert chauffe.shared_abscissas() == [0.0, 10.0]
 assert len(chauffe.frames()) == 2
-
-# ANCHOR: partage
-chaud.unit().set_uniform("T", 500.0)  # l'évolution partage ses champs…
-print(chauffe.interpolate_node_field([("t", 10.0)]).value(noeuds[0], "T"))  # 500.0
-fige = pyrucast.Evolution([(0.0, froid), (10.0, chaud * 1.0)], abscissa_type="t")
-chaud.unit().set_uniform("T", 120.0)  # …et `* 1.0` fige une valeur
-print(fige.interpolate_node_field([("t", 10.0)]).value(noeuds[0], "T"))  # 500.0
-# ANCHOR_END: partage
-
-assert chauffe.interpolate_node_field([("t", 10.0)]).value(noeuds[0], "T") == 120.0
-assert fige.interpolate_node_field([("t", 10.0)]).value(noeuds[0], "T") == 500.0
 
 # ── Une abscisse à plusieurs variables ──────────────────────────────────────
 
@@ -219,10 +206,9 @@ except RuntimeError:
 # ── Appliquer une courbe à un champ ─────────────────────────────────────────
 
 # ANCHOR: transfert
-etat = pyrucast.NodeField(support, ["T", "phi"])
-for noeud, (T, phi) in zip(noeuds, [(20.0, 0.0), (260.0, 0.4), (500.0, 1.0)]):
-    etat.unit().set_value(noeud, "T", T)
-    etat.unit().set_value(noeud, "phi", phi)
+# Une ligne par nœud, une colonne par composante.
+valeurs = [[20.0, 0.0], [260.0, 0.4], [500.0, 1.0]]
+etat = pyrucast.NodeField(support, ["T", "phi"], values=valeurs)
 
 E = young.interpolate_node_field(etat[0])  # lit la composante "T", écrit "E"
 print(E.components(), E.value(noeuds[1], "E"))  # ['E'] 190000.0
@@ -300,9 +286,7 @@ assert deux.interpolate_scalars(2.0, out_of_range="clamp") == [2.0, 4.0]
 plan = pyrucast.Coords(2)
 trajet = [plan.add_node(p) for p in ([0.0, 0.0], [3.0, 0.0], [3.0, 4.0])]
 ligne = pyrucast.mesh.poi1_from_nodes(trajet)
-releve = pyrucast.NodeField(ligne, ["T"])
-for noeud, t in zip(trajet, [20.0, 50.0, 90.0]):
-    releve[0].set_value(noeud, "T", t)
+releve = pyrucast.NodeField(ligne, ["T"], values=[20.0, 50.0, 90.0])
 le_long = pyrucast.evolution.along(releve, ligne)  # also releve.along(ligne)
 print(le_long[0].abscissas())  # [0.0, 3.0, 7.0]
 # ANCHOR_END: evolution-along

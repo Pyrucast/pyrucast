@@ -39,11 +39,8 @@ def _champ_nodal(noeuds, composantes, valeur=1.0, support=None):
     """Two calls without `support` build two **distinct** supports: an `Evolution`
     of fields, by contrast, requires the same support at every step."""
     support = support or pyrucast.mesh.poi1_from_nodes(noeuds)
-    f = pyrucast.NodeField(support, composantes)
-    for i, noeud in enumerate(noeuds):
-        for composante in composantes:
-            f[0].set_value(noeud, composante, valeur * (i + 1))
-    return f
+    lignes = [[valeur * (i + 1)] * len(composantes) for i in range(len(noeuds))]
+    return pyrucast.NodeField(support, composantes, values=lignes)
 
 
 # ── Formats de sortie ───────────────────────────────────────────────────────
@@ -109,8 +106,7 @@ _, mesh, n = _triangle()
 t_field = _champ_nodal(n, ["T"], 20.0)
 u_field = _champ_nodal(n, ["UX", "UY"], 0.5)
 fes = pyrucast.FiniteElementSpace(mesh)
-flux_field = pyrucast.ElementField(fes, ["q"])
-flux_field[0].set_uniform("q", 3.0)
+flux_field = pyrucast.ElementField(fes, [("q", 3.0)])
 # ANCHOR: champ
 # Default component, viridis, automatic scale.
 mesh.plot(save="t.svg", field=t_field)
@@ -156,9 +152,8 @@ def _champ_par_elements(mesh, composante, valeur):
     An `import pyrucast` inside an anchor makes it a local variable: the module
     becomes unusable before the anchor, within the same function.
     """
-    f = pyrucast.ElementField(pyrucast.FiniteElementSpace(mesh), [composante])
-    f[0].set_uniform(composante, valeur)
-    return f
+    fes = pyrucast.FiniteElementSpace(mesh)
+    return pyrucast.ElementField(fes, [(composante, valeur)])
 
 
 # ── export vtk ─────────────────────────────────────────────

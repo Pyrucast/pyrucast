@@ -92,8 +92,7 @@ def main():
     print(f"\nLargest relative gap on the displacement: {worst:.2%}")
 
     # The part's volume comes out of the same geometry, with no added factor.
-    ones = pyrucast.NodeField(mesh, ["one"])
-    ones.add_to_component("one", 1.0)
+    ones = pyrucast.NodeField(mesh, [("one", 1.0)])
     volume = pyrucast.measure.integral(ones, "one", fes)
     print(
         f"Volume de révolution : {volume:.6f} (exact : {3.141592653589793 * (b2 - a2) * H:.6f})"

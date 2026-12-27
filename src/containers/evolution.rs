@@ -172,8 +172,7 @@ impl ValueKind {
 ///   abscissa, applying at the Gauss points of `support` (`None`: wherever it is
 ///   handed a zone). Only a law has an ordinate and a support.
 /// - `Node` / `Element` — fields on one support, with the same components,
-///   **shared** with whoever else holds them: a field changed afterwards
-///   changes the evolution (`field * 1.0` freezes a value).
+///   **shared** with whoever else holds them, not copied.
 ///
 /// ```
 /// # use pyrucast::containers::evolution::{OutOfRange, SubEvolution, Values};
@@ -640,9 +639,8 @@ impl SubEvolution {
         })
     }
 
-    /// Build a table of node sub-fields, **shared** with the caller: a field
-    /// changed afterwards changes the table. The samples are sorted, the
-    /// variables named [`default_abscissa_types`].
+    /// Build a table of node sub-fields, **shared** with the caller, not copied.
+    /// The samples are sorted, the variables named [`default_abscissa_types`].
     ///
     /// Errors: as [`from_scalars`](Self::from_scalars), and fields on different
     /// supports or with different components.
@@ -658,14 +656,11 @@ impl SubEvolution {
     /// # let coords = Handle::new(Coords::new(1).unwrap());
     /// # let n = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[n.clone()]).unwrap().get(0).unwrap();
-    /// let cold = Handle::new(SubNodeField::from_poi1(&support, vec!["T".into()])?);
-    /// let hot = Handle::new(SubNodeField::from_poi1(&support, vec!["T".into()])?);
-    /// cold.write().set(0, 0, 20.0)?;
-    /// hot.write().set(0, 0, 120.0)?;
-    /// let e = SubEvolution::from_node_fields(vec![(0.0, cold), (1.0, hot.clone())], OutOfRange::Error)?;
-    /// hot.write().set(0, 0, 220.0)?; // shared: the table sees it
+    /// let cold = Handle::new(SubNodeField::from_values(&support, vec!["T".into()], vec![20.0])?);
+    /// let hot = Handle::new(SubNodeField::from_values(&support, vec!["T".into()], vec![120.0])?);
+    /// let e = SubEvolution::from_node_fields(vec![(0.0, cold), (1.0, hot)], OutOfRange::Error)?;
     /// let mid = e.interpolate_node_field(Input::Uniform(&[("absc1", 0.5)]), None)?;
-    /// assert_eq!(mid.get(0, 0)?, 120.0);
+    /// assert_eq!(mid.get(0, 0)?, 70.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn from_node_fields<A: Abscissa>(

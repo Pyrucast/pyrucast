@@ -150,8 +150,7 @@ def main() -> None:
     # ANCHOR: force_ponctuelle
     # FR — 1) Tout le poids sur un seul nœud, vers le bas.
     # EN — 1) The whole weight on a single node, downwards.
-    force_ponctuelle = pc.NodeField(poi_masse, ["f_z"])
-    force_ponctuelle[0].set_value(point_masse, "f_z", -POIDS)
+    force_ponctuelle = pc.NodeField(poi_masse, [("f_z", -POIDS)])
     # ANCHOR_END: force_ponctuelle
 
     # ANCHOR: pression

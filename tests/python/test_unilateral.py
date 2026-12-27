@@ -23,8 +23,7 @@ def _heat_bar():
     for i in range(N_ELEMS):
         mesh.unit().add_cell([nodes[i], nodes[i + 1]])
     fes = pyrucast.FiniteElementSpace(mesh)
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", 1.0)
+    materials = pyrucast.ElementField(fes, [("k", 1.0)])
     return c, nodes, fes, materials
 
 
@@ -50,10 +49,9 @@ def _bounded_bar(q, bound, sense):
     rhs_mesh.unit().add_cell([nodes[-1]])
     rhs_mesh.unit().add_cell([dir_mult])
     rhs_mesh.unit().add_cell([uni_mult])
-    rhs = pyrucast.NodeField(rhs_mesh, ["q", "imposed"])
-    rhs[0].set_value(nodes[-1], "q", q)
-    rhs[0].set_value(dir_mult, "imposed", 0.0)
-    rhs[0].set_value(uni_mult, "imposed", bound)
+    rhs = pyrucast.NodeField(
+        rhs_mesh, ["q", "imposed"], values=[[q, 0.0], [0.0, 0.0], [0.0, bound]]
+    )
 
     return nodes, model, materials, rhs, uni_mult
 
@@ -92,8 +90,8 @@ def test_warm_start_survives_a_status_flip():
     _check(nodes, again, uni_mult, 2.0, -1.0)
     # Stronger push on the same matrix: the relation must release from the
     # warm-started (active) status.
-    rhs[0].set_value(nodes[-1], "q", 5.0)
-    released = pyrucast.solver.solve(k, rhs)
+    stronger = rhs.mul_to_component("q", 5.0)
+    released = pyrucast.solver.solve(k, stronger)
     _check(nodes, released, uni_mult, 5.0, 0.0)
 
 
@@ -121,9 +119,7 @@ def test_unilateral_mpc_difference_relation():
         rhs_mesh = pyrucast.Mesh(c, "POI1")
         rhs_mesh.unit().add_cell([dir_mult])
         rhs_mesh.unit().add_cell([mpc_mult])
-        rhs = pyrucast.NodeField(rhs_mesh, ["imposed"])
-        rhs[0].set_value(dir_mult, "imposed", 0.0)
-        rhs[0].set_value(mpc_mult, "imposed", g)
+        rhs = pyrucast.NodeField(rhs_mesh, ["imposed"], values=[0.0, g])
 
         solution = pyrucast.solver.solve(
             pyrucast.matrix.stiffness(model, materials), rhs

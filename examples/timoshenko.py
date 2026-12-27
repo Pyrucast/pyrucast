@@ -57,8 +57,7 @@ def tip_deflection(n_elems: int) -> float:
     )
 
     load = pyrucast.mesh.poi1_from_nodes([tip])
-    rhs = pyrucast.NodeField(load, ["f_w"])
-    rhs[0].set_value(tip, "f_w", P)
+    rhs = pyrucast.NodeField(load, [("f_w", P)])
 
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
     return solution.value(tip, "w")

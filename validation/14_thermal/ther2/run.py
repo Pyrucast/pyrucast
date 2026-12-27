@@ -55,8 +55,7 @@ def main(out: str | None = None) -> dict[str, float]:
         | pc.model.flux(pc.FiniteElementSpace(outer_edge), conduction, "q")
     )
     materials = pc.element_field.material_field(model, [("k", K_1), ("phi_q", FLUX_1)])
-    imposed = pc.NodeField(blocked.multiplier_mesh(), ["imposed"])
-    imposed[0].add_to_component("imposed", T_IN_1)
+    imposed = pc.NodeField(blocked.multiplier_mesh(), [("imposed", T_IN_1)])
     rhs = pc.node_field.external_forces(model, materials) | imposed
     t1 = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
     t_case_1 = t1.value(p3, "T")
@@ -85,8 +84,7 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("k", K_2), ("phi_q", SOURCE_2)]
     )
-    imposed = pc.NodeField(blocked.multiplier_mesh(), ["imposed"])
-    imposed[0].add_to_component("imposed", T_IN_2)
+    imposed = pc.NodeField(blocked.multiplier_mesh(), [("imposed", T_IN_2)])
     rhs = pc.node_field.external_forces(model, materials) | imposed
     t2 = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
     t_case_2 = t2.value(p3, "T")
@@ -102,8 +100,7 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("k", K_3), ("h_T", H_3), ("a_ext_T", T_EXT_3)]
     )
-    imposed = pc.NodeField(blocked.multiplier_mesh(), ["imposed"])
-    imposed[0].add_to_component("imposed", T_IN_3)
+    imposed = pc.NodeField(blocked.multiplier_mesh(), [("imposed", T_IN_3)])
     rhs = pc.node_field.external_forces(model, materials) | imposed
     t3 = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
     t_case_3 = t3.value(p3, "T")

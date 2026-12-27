@@ -39,8 +39,7 @@ def main() -> None:
     materiaux = pc.element_field.material_field(modele, [("E", E), ("A", A)])
 
     charge = pc.mesh.poi1_from_nodes([n1])
-    second_membre = pc.NodeField(charge, ["f_x"])
-    second_membre[0].set_value(n1, "f_x", F)
+    second_membre = pc.NodeField(charge, [("f_x", F)])
 
     K = pc.matrix.stiffness(modele, materiaux)
     solution = pc.solver.solve(K, second_membre)

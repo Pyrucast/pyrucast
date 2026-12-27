@@ -13,11 +13,7 @@ def _poi1_field(values, components):
     mesh = pyrucast.Mesh(c, "POI1")
     for n in nodes:
         mesh.unit().add_cell([n])
-    f = pyrucast.NodeField(mesh, list(components))
-    for i, row in enumerate(values):
-        for j, v in enumerate(row):
-            f[0].set(i, j, v)
-    return f, nodes
+    return pyrucast.NodeField(mesh, list(components), values=values), nodes
 
 
 # ─── filter_components() ─────────────────────────────────────────────────────

@@ -67,22 +67,8 @@ def _uniform_temperature(c, grid, fes, value):
     t_mesh = pyrucast.Mesh(c, "POI1")
     for node in grid:
         t_mesh.unit().add_cell([node])
-    t_nodal = pyrucast.NodeField(t_mesh, ["T"])
-    for node in grid:
-        t_nodal[0].set_value(node, "T", value)
+    t_nodal = pyrucast.NodeField(t_mesh, [("T", value)])
     return pyrucast.element_field.interp_to_gauss(t_nodal, fes)
-
-
-def _displacement(solution, c, grid):
-    """Extracts a clean (u_x, u_y) field (without the Lagrange multipliers)."""
-    u_mesh = pyrucast.Mesh(c, "POI1")
-    for node in grid:
-        u_mesh.unit().add_cell([node])
-    u = pyrucast.NodeField(u_mesh, ["u_x", "u_y"])
-    for node in grid:
-        u[0].set_value(node, "u_x", solution.value(node, "u_x"))
-        u[0].set_value(node, "u_y", solution.value(node, "u_y"))
-    return u
 
 
 def _solve_thermal(model, materials, fes, c, grid):
@@ -102,7 +88,7 @@ def _solve_thermal(model, materials, fes, c, grid):
         .rename_component("div_sigma_y", "f_y")
     )
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), f_th)
-    u = _displacement(solution, c, grid)
+    u = solution[["u_x", "u_y"]]  # without the Lagrange multipliers
     sigma = pyrucast.element_field.integrate_behavior(
         model,
         pyrucast.element_field.initial_state(model, materials),

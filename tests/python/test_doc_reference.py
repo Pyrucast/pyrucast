@@ -33,11 +33,8 @@ def _plaque():
 def _nodal(nodes, components, value, support=None):
     """A `NodeField` on the POI1 zone of `nodes`, `value(node)` per component."""
     support = support or pyrucast.mesh.poi1_from_nodes(nodes)
-    f = pyrucast.NodeField(support, components)
-    for node in nodes:
-        for comp in components:
-            f[0].set_value(node, comp, value(node))
-    return f
+    rows = [[value(node)] * len(components) for node in nodes]
+    return pyrucast.NodeField(support, components, values=rows)
 
 
 def _close(a, b, tol=1e-12):
@@ -55,8 +52,7 @@ pyrucast.coords.set(xy * 2.0)
 assert n[5].position() == [4.0, 2.0]
 
 _, mesh, _, n = _plaque()
-u = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes(n), ["u_x", "u_y"])
-u[0].set_value(n[5], "u_y", 0.5)
+u = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([n[5]]), ["u_x", ("u_y", 0.5)])
 # ANCHOR: coords-displace
 # x += u on the active configuration; a node u does not move stays put.
 pyrucast.coords.displace(u)
@@ -83,8 +79,8 @@ assert partie[0].quadrature == fes[0].quadrature
 # ── element_field ───────────────────────────────────────────────────────────
 
 _, mesh, fes, n = _plaque()
-k = pyrucast.ElementField(fes, ["k"])
-k[0].set_cell_uniform(1, "k", 5.0)
+_points = fes[0].gauss_count
+k = pyrucast.ElementField(fes, ["k"], values=[[0.0] * _points, [5.0] * _points])
 droite = pyrucast.mesh.elements_on(
     mesh, pyrucast.mesh.poi1_from_nodes([n[1], n[2], n[4], n[5]])
 )
@@ -152,9 +148,7 @@ une = pyrucast.node_field.consolidate(a | b)
 # ANCHOR_END: node_field-consolidate
 assert len(une) == 1
 
-flux = pyrucast.ElementField(fes, ["q_x", "q_y"])
-for cell in range(2):
-    flux[0].set_cell_uniform(cell, "q_x", 1.0)
+flux = pyrucast.ElementField(fes, [("q_x", 1.0), "q_y"])
 # ANCHOR: node_field-divergence
 # A uniform vector q = (1, 0): its weak divergence ∫ ∇Nᵢ·q, node by node.
 d = pyrucast.node_field.divergence(flux, "q")  # one component, div_q
@@ -190,11 +184,13 @@ assert positif.value(n[2], "v") == 1.0
 
 _, mesh, fes, n = _plaque()
 temperature = _nodal(n, ["T"], lambda node: 10.0 * node.position()[0])
-displacement = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes(n), ["u_x", "u_y"])
-for node in n:
-    x, y = node.position()
-    displacement[0].set_value(node, "u_x", 2.0 * x + 0.5 * y)
-    displacement[0].set_value(node, "u_y", 0.1 * x + 3.0 * y)
+displacement = pyrucast.NodeField(
+    pyrucast.mesh.poi1_from_nodes(n),
+    ["u_x", "u_y"],
+    values=[
+        [2.0 * x + 0.5 * y, 0.1 * x + 3.0 * y] for x, y in (p.position() for p in n)
+    ],
+)
 # ANCHOR: element_field-gradient
 # T = 10·x: its gradient at every Gauss point is (10, 0).
 grad = pyrucast.element_field.gradient(temperature, fes)
@@ -241,9 +237,7 @@ eps = pyrucast.element_field.elastic_strain(modele, sigma, materiaux)
 # ANCHOR_END: element_field-elastic_strain
 assert _close(eps[0].value(0, 0, "eps_xx"), 1e-3, 1e-15)
 
-un = pyrucast.ElementField(fes, ["un"])
-for cell in range(2):
-    un[0].set_cell_uniform(cell, "un", 1.0)
+un = pyrucast.ElementField(fes, [("un", 1.0)])
 centres = pyrucast.FiniteElementSpace(mesh, quadrature="REDUCED")
 # ANCHOR: element_field-cell_integral
 # ∫ 1 over each cell: its area, on a space of one point per cell.

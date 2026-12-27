@@ -17,10 +17,10 @@
 //!
 //! The same protocol works the other way: pyrucast lends its own memory,
 //! read-only. A [`PyArray`] lends the buffer an export built; a field zone
-//! lends its values through `lend_values`, and the [`Loan`] its view keeps
-//! refuses every write to the zone until the view is released.
+//! lends its values through `lend_values`, which is safe because a field does
+//! not change once it is created.
 
-use crate::handle::{Handle, Loan};
+use crate::handle::Handle;
 use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::PyBufferError;
 use pyo3::ffi;
@@ -44,9 +44,9 @@ pub enum Borrowed<'a, T: Element> {
         guard: PyBuffer<T>,
         view: &'a [T],
     },
-    /// A copy, because the object exposes no buffer (a `list`, a generator…):
-    /// one dimension, of the copy's length.
-    Owned { values: Vec<T>, shape: [usize; 1] },
+    /// A copy, because the object exposes no buffer (a `list`, a generator…),
+    /// with the sizes of its dimensions.
+    Owned { values: Vec<T>, shape: Vec<usize> },
 }
 
 impl<T: Element> Borrowed<'_, T> {
@@ -58,7 +58,7 @@ impl<T: Element> Borrowed<'_, T> {
     }
 
     /// The sizes of the block's dimensions, the last one varying fastest: the
-    /// exporter's shape for a view, `[len]` for a copy.
+    /// exporter's shape for a view, the lengths of the nested lists for a copy.
     pub fn shape(&self) -> &[usize] {
         match self {
             Self::View { guard, .. } => guard.shape(),
@@ -100,13 +100,13 @@ where
         return Ok(Borrowed::View { guard, view });
     }
     let values = obj.extract::<Vec<T>>()?;
-    let shape = [values.len()];
+    let shape = vec![values.len()];
     Ok(Borrowed::Owned { values, shape })
 }
 
 /// Borrow the values a field constructor is given: a C-contiguous float64
-/// array of any shape, without a copy, or a flat sequence of numbers (a
-/// `list`), copied.
+/// array of any shape, without a copy, or a list of numbers, copied — nested as
+/// the array would be, `[[1.0, 2.0], [3.0, 4.0]]` for the shape `(2, 2)`.
 ///
 /// An array of another type or layout is **refused** rather than read element
 /// by element: the message says how to convert it.
@@ -122,8 +122,44 @@ pub(crate) fn borrow_values<'a>(obj: &'a Bound<'_, PyAny>) -> PyResult<Borrowed<
                  numpy.ascontiguousarray(values, dtype=float) gives one",
             ));
         }
+        return borrow::<f64>(obj);
     }
-    borrow::<f64>(obj)
+    let mut values = Vec::new();
+    let shape = read_nested(obj, 3, &mut values)?;
+    Ok(Borrowed::Owned { values, shape })
+}
+
+/// Append the numbers of `obj`, a list nested at most `depth` times, to
+/// `values` and return the sizes of its dimensions. Lists of different lengths
+/// at one level are refused.
+fn read_nested(
+    obj: &Bound<'_, PyAny>,
+    depth: usize,
+    values: &mut Vec<f64>,
+) -> PyResult<Vec<usize>> {
+    match obj.extract::<f64>() {
+        Ok(value) => {
+            values.push(value);
+            return Ok(Vec::new());
+        }
+        Err(e) if depth == 0 => return Err(e),
+        Err(_) => {}
+    }
+    let mut count = 0;
+    let mut inner: Option<Vec<usize>> = None;
+    for item in obj.try_iter()? {
+        let shape = read_nested(&item?, depth - 1, values)?;
+        if *inner.get_or_insert_with(|| shape.clone()) != shape {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "values: nested lists of different lengths",
+            ));
+        }
+        count += 1;
+    }
+    Ok([count]
+        .into_iter()
+        .chain(inner.unwrap_or_default())
+        .collect())
 }
 
 /// Check the shape of a field constructor's `values` against its zone: `rows`
@@ -392,15 +428,11 @@ unsafe fn fill_view(
     }
 }
 
-/// What one buffer view on a zone keeps until CPython releases it: its
-/// [`Loan`], and the arrays `view.shape` and `view.strides` point into (the
-/// first `ndim` entries of each are used). It lives boxed in `view.internal`,
-/// the one member of the view CPython leaves to the exporter.
-///
-/// `Loan` stays in [`crate::handle`], pure Rust; this box is what the C
-/// protocol adds to it.
-struct KeptByView<T> {
-    _loan: Loan<T>,
+/// What one buffer view on a zone keeps until CPython releases it: the arrays
+/// `view.shape` and `view.strides` point into (the first `ndim` entries of each
+/// are used). It lives boxed in `view.internal`, the one member of the view
+/// CPython leaves to the exporter.
+struct KeptByView {
     shape: [isize; 3],
     strides: [isize; 3],
 }
@@ -410,16 +442,14 @@ struct KeptByView<T> {
 ///
 /// `layout` reads, under the read lock, where the values start and the sizes
 /// of their first `ndim` dimensions (at most 3), the last one varying fastest.
-/// The lock is released at once: from then on, the [`Loan`] is what keeps a
-/// [`write_checked`](crate::handle::Handle::write_checked) from writing under
-/// the view.
+/// The lock is released at once: nothing writes a field that Python holds.
 ///
 /// # Safety
 ///
 /// `view` is the valid `Py_buffer` CPython hands to `__getbuffer__`, and
-/// `owner` the Python object it is asked of, which holds `handle`. The values
-/// must not move while nothing writes the object: their buffer is never
-/// reallocated after construction.
+/// `owner` the Python object it is asked of, which holds `handle`: the view
+/// holds `owner`, hence the object. Its values are neither written nor
+/// reallocated once Python holds it.
 pub(crate) unsafe fn lend_values<T>(
     view: *mut ffi::Py_buffer,
     flags: c_int,
@@ -428,7 +458,6 @@ pub(crate) unsafe fn lend_values<T>(
     what: &str,
     layout: impl FnOnce(&T) -> (*const f64, [usize; 3], usize),
 ) -> PyResult<()> {
-    let loan = handle.lend();
     let (buf, dims, ndim) = layout(&handle.read());
     let mut shape = [0isize; 3];
     let mut strides = [0isize; 3];
@@ -439,11 +468,7 @@ pub(crate) unsafe fn lend_values<T>(
         step *= shape[k];
     }
     check_request(view, flags, &shape[..ndim], what)?;
-    let kept = Box::into_raw(Box::new(KeptByView {
-        _loan: loan,
-        shape,
-        strides,
-    }));
+    let kept = Box::into_raw(Box::new(KeptByView { shape, strides }));
     // SAFETY: the box lives until `release_values`, so the shape and steps the
     // view points into do too; the caller's contract covers the rest.
     unsafe {
@@ -464,15 +489,14 @@ pub(crate) unsafe fn lend_values<T>(
     Ok(())
 }
 
-/// End a view opened by [`lend_values`]: free its box, and with it the
-/// [`Loan`], so the object's count of views goes down by one.
+/// End a view opened by [`lend_values`]: free its box.
 ///
 /// # Safety
 ///
-/// `view` is a view [`lend_values`] filled for a `Handle<T>`, released once.
-pub(crate) unsafe fn release_values<T>(view: *mut ffi::Py_buffer) {
+/// `view` is a view [`lend_values`] filled, released once.
+pub(crate) unsafe fn release_values(view: *mut ffi::Py_buffer) {
     // SAFETY: the caller's contract — `internal` is the box `lend_values` made.
     unsafe {
-        drop(Box::from_raw((*view).internal.cast::<KeptByView<T>>()));
+        drop(Box::from_raw((*view).internal.cast::<KeptByView>()));
     }
 }

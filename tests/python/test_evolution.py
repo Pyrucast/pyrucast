@@ -1,6 +1,8 @@
 """Python tests for Evolution / SubEvolution — the three interpolations, the
 names they read by, the supports of the laws, and the sharing of fields."""
 
+import re
+
 import pyrucast
 import pytest
 
@@ -12,10 +14,7 @@ def _temperature_field(values):
     mesh = pyrucast.Mesh(c, "POI1")
     for n in nodes:
         mesh.unit().add_cell([n])
-    field = pyrucast.NodeField(mesh, ["T"])
-    for n, v in zip(nodes, values):
-        field[0].set_value(n, "T", v)
-    return field, nodes
+    return pyrucast.NodeField(mesh, ["T"], values=values), nodes
 
 
 def _tri_and_qua():
@@ -180,20 +179,19 @@ def test_a_support_spreads_a_law_over_every_subspace():
 
 
 def test_an_evolution_shares_its_fields(tmp_path):
-    # A field changed after the construction is read by the evolution.
-    cold, nodes = _temperature_field([20.0])
-    hot = cold * 1.0  # a value of its own
-    hot[0].set_value(nodes[0], "T", 120.0)
+    # `repr` shows the tag of each zone: one tag, one zone in memory.
+    def tag(field):
+        return re.search(r"<SubNodeField (#\w+)>", repr(field))[1]
+
+    cold, _ = _temperature_field([20.0])
+    hot = cold + 100.0
     e = pyrucast.Evolution([(0.0, cold), (1.0, hot)], abscissa_type="t")
-    hot[0].set_value(nodes[0], "T", 220.0)
-    assert e.interpolate_node_field([("t", 0.5)])[0].value(nodes[0], "T") == 120.0
+    assert tag(e.frames()[1]) == tag(hot) != tag(cold)
     # Saved together, the evolution and its field come back shared.
     path = tmp_path / "shared.pyrucast"
     pyrucast.save(str(path), {"evolution": e, "hot": hot})
     back = pyrucast.load(str(path))
-    back["hot"][0].set_uniform("T", 320.0)  # the nodes are the file's own
-    later = back["evolution"].interpolate_node_field([("t", 1.0)])
-    assert later[0].max("T") == 320.0
+    assert tag(back["evolution"].frames()[1]) == tag(back["hot"])
 
 
 # ─── Accessors ───────────────────────────────────────────────────────────────

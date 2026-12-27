@@ -34,9 +34,7 @@ def test_inclined_cantilever_perpendicular_load():
 
     load = pyrucast.Mesh(coords, "POI1")
     load.unit().add_cell([nodes[-1]])
-    rhs = pyrucast.NodeField(load, ["f_x", "f_y"])
-    rhs[0].set_value(nodes[-1], "f_x", P * px)
-    rhs[0].set_value(nodes[-1], "f_y", P * py)
+    rhs = pyrucast.NodeField(load, [("f_x", P * px), ("f_y", P * py)])
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
 
     delta = P * L**3 / (3.0 * E * I) + P * L / (G * A_S)

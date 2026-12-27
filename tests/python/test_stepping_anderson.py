@@ -17,10 +17,7 @@ def test_a_direction_the_others_contain_is_left_out():
     support = pc.mesh.poi1_from_nodes([node])
 
     def force(x, y):
-        field = pc.NodeField(support, ["f_x", "f_y"])
-        field[0].set_value(node, "f_x", x)
-        field[0].set_value(node, "f_y", y)
-        return field
+        return pc.NodeField(support, [("f_x", x), ("f_y", y)])
 
     oldest, f2, f1, f0 = (
         (0.84379, 0.41226),

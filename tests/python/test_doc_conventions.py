@@ -36,8 +36,7 @@ _mult = _appui.multiplier_mesh()
 
 model = cible | _appui
 materials = pyrucast.element_field.material_field(model, [("k", 1.0)])
-rhs = pyrucast.NodeField(_mult, ["imposed"])
-rhs[0].set_value(_mult.node(0, 0, 0), "imposed", 1.0)
+rhs = pyrucast.NodeField(_mult, [("imposed", 1.0)])
 
 
 # ── Le verbe exposé aussi en méthode ────────────────────────────────────────

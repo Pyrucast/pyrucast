@@ -41,9 +41,7 @@ def main() -> None:
     mesh = pc.Mesh(c, "POI1")
     for n in nodes:
         mesh.unit().add_cell([n])
-    temperature = pc.NodeField(mesh, ["T"])
-    for i, n in enumerate(nodes):
-        temperature[0].set_value(n, "T", 25.0 * i)  # 0, 25, 50, 75, 100 °C
+    temperature = pc.NodeField(mesh, ["T"], values=[0.0, 25.0, 50.0, 75.0, 100.0])  # °C
 
     # ── Field → field: the law applied node by node ──────────────────────────
     young = law.interpolate_node_field(temperature)

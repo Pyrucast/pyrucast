@@ -193,7 +193,7 @@ construction de modèle referait sinon.
 
 **L'index de ses nœuds.** Une table « identifiant de nœud → rang dans la
 zone ». C'est par elle qu'un champ aux nœuds trouve la ligne d'un nœud
-(`champ.value(nœud, "T")`, `set_value`) et qu'une matrice trouve la ligne et
+(`champ.value(nœud, "T")`) et qu'une matrice trouve la ligne et
 la colonne d'un degré de liberté. Construite à la première recherche, elle sert
 ensuite à tous les champs et à toutes les matrices posés sur cette zone ; en
 pratique, c'est sur les zones POI1 support qu'elle se construit.

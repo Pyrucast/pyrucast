@@ -23,9 +23,9 @@ verrouille rien. Voici ce qu'il faut savoir :
 ```
 
 `print` d'un agrégat affiche le repère de chaque zone (`#8baac0`) : `gauche` et
-`tout` montrent le même, ils partagent cette zone. `U = T` ne copie rien :
-écrire par `U` modifie `T`. `T + T` rend un champ neuf, qu'on modifie sans
-toucher `T`.
+`tout` montrent le même, ils partagent cette zone. `U = T` ne copie rien : ce
+sont deux noms du même champ. `T + 1.0` rend un champ neuf ; ranger ce champ
+sous le nom `T` ne change rien pour `U`.
 
 Une zone partagée ne change pas sous les objets qui l'indexent : dès qu'un
 espace éléments finis, un champ ou une matrice s'y pose, elle est **scellée** et
@@ -35,15 +35,17 @@ sans la partager, on la copie avec `mesh.duplicate()` ou
 
 ## Ce qu'on peut modifier
 
-On modifie librement un objet tant qu'aucun autre ne dépend de lui. Ensuite, deux
-règles suffisent :
+**Un champ se crée avec ses valeurs, puis ne change plus.** Pour d'autres
+valeurs, on crée un autre champ : une opération (`T * 2.0`,
+`T.add_to_component("T", 5.0)`) en rend un neuf, `values=` donne les valeurs une
+par une. On peut donc donner le même champ à une matrice, à une évolution et à un
+tableau numpy sans craindre qu'il change ensuite.
+
+Les autres objets (maillage, matrice, `Coords`) se modifient librement tant
+qu'aucun autre ne dépend d'eux. Ensuite, deux règles suffisent :
 
 - **On ne modifie pas un objet dont un autre dépend, on en crée un nouveau.**
-  Sinon, d'anciennes et de nouvelles valeurs se mélangent. Changer le matériau
-  d'une matrice `K` déjà assemblée ne change pas ses valeurs, mais une matrice
-  recomposée à partir de ses blocs (`K | K2`, `K.filter(…)`) et assemblée ensuite
-  prend le nouveau matériau. Une évolution, elle, lit ses champs à chaque appel :
-  changer un de ces champs change ses résultats.
+  Sinon, d'anciennes et de nouvelles valeurs se mélangent.
 - **Après un déplacement de nœuds ou un changement de configuration, on
   recalcule** ce qui dépend de la géométrie : les matrices, les déformations…
   Ajouter des nœuds, en revanche, ne dérange rien.
@@ -53,8 +55,8 @@ tracé.
 
 **La protection est assurée au mieux.** En suivant ces règles, tout se passe bien.
 En s'en écartant, rien n'est garanti. pyrucast refuse certaines erreurs, comme
-ajouter une maille à une zone scellée ou écrire une zone de champ lue par numpy,
-mais il en laisse passer d'autres sans rien dire.
+ajouter une maille à une zone scellée, mais il en laisse passer d'autres sans rien
+dire.
 
 ## Durée de vie
 
@@ -76,24 +78,8 @@ plus rien ne l'utilise, et leur mémoire n'est rendue qu'avec le `Coords`.
 
 `numpy.asarray(zone)` lit les valeurs d'une zone de champ **dans la mémoire du
 champ**, sans copie (voir [Échanger avec numpy](node-field.md#échanger-avec-numpy)).
-Le tableau et la zone partagent alors leurs valeurs : pour que le tableau ne
-change pas sous les calculs numpy, la zone refuse toute écriture tant qu'il
-existe.
-
-```python
-{{#include ../../tests/python/test_doc_numpy.py:numpy_pret}}
-```
-
-- Le refus vaut pour toutes les écritures dans la zone : `set_value`, `set`,
-  `set_uniform`, `zone[…] = v`, `add_to_component`… Sur le champ entier,
-  `add_to_component` refuse dès qu'une des zones concernées est lue, et n'en
-  modifie alors aucune.
-- Les **lectures** et les **opérateurs** restent permis : ils ne modifient pas
-  la zone, et un opérateur rend un objet neuf.
-- Le refus cesse quand **le dernier** tableau sur la zone disparaît (`del`, fin
-  de fonction). Un tableau tiré d'un autre (`a[1:]`, `a.T`) compte tant qu'il
-  existe.
-- `numpy.array(zone)`, une copie, ne bloque rien.
+Le tableau est en lecture seule et garde la zone en vie. Comme un champ ne change
+pas, le tableau ne change pas non plus, aussi longtemps qu'on le garde.
 
 ## Ce qui est mis en cache
 
@@ -146,15 +132,13 @@ outil explicite : `Handle<T>`.
 {{#include ../../src/handle.rs:declaration}}
 ```
 
-Un `Handle` assemble trois briques :
+Un `Handle` assemble deux briques :
 
 - **`Arc`** tient un compteur de propriétaires. Cloner un `Arc` ne copie pas
   l'objet, cela augmente le compteur ; quand le dernier `Arc` disparaît,
   l'objet est détruit.
 - **`RwLock`** (de la bibliothèque `parking_lot`) est un verrou
   lecture/écriture : plusieurs lecteurs à la fois, ou un seul écrivain.
-- **`loans`** compte les vues qui lisent l'objet hors de Rust, les tableaux
-  numpy (voir [Prêter un objet](#prêter-un-objet--lend-et-write_checked)).
 
 Chaque objet Python enveloppe un `Handle`, ou pour un agrégat la liste des
 handles de ses zones : une variable Python est un propriétaire comme un autre.
@@ -215,38 +199,14 @@ passent facilement inaperçues :
   on prend son guard sur la zone. Une zone déjà scellée n'est plus écrite :
   l'erreur peut donc n'apparaître qu'avec un nouveau maillage.
 
-### Prêter un objet : `lend` et `write_checked`
+### Prêter les valeurs d'une zone à numpy
 
 Un tableau numpy lit la mémoire d'une zone par un pointeur, sans tenir de
 guard : il vit aussi longtemps que sa variable Python, et aucun appel ne borne
-cette durée. Le verrou ne peut donc pas le suivre. `Handle` tient pour cela un
-second compteur, celui des **vues** ouvertes sur l'objet, dans un second `Arc`
-à côté du verrou.
-
-```rust,ignore
-{{#include ../../tests/doc_memoire.rs:pret}}
-```
-
-- `lend()` ouvre un prêt : le compteur augmente, et le `Loan` rendu le diminue
-  quand il disparaît. C'est la seule façon de l'augmenter, et un `Loan` la seule
-  de le diminuer : chaque diminution a eu son augmentation.
-- `write_checked()` prend le verrou en écriture, puis lit le compteur : à zéro,
-  il rend le guard ; sinon, il refuse (`PyrucastError::Lent`, `BufferError` en
-  Python).
-- Les deux niveaux répondent différemment à un conflit. Le verrou **attend** un
-  guard Rust, qui finit avec son appel. Le compteur **refuse**, parce qu'une vue
-  peut ne jamais finir : l'attendre figerait l'interpréteur.
-- `lend()` compte sous le verrou en lecture, `write_checked()` lit le compteur
-  sous le verrou en écriture : une vue s'ouvre avant qu'une écriture commence,
-  ou après qu'elle finit, jamais entre la vérification et l'écriture.
-- `write()` reste infaillible. Il sert aux objets qu'aucune vue ne peut tenir :
-  celui qu'une fonction vient de construire, un type qu'on ne prête pas. Un
-  build de débogage vérifie que l'objet n'est pas prêté.
-
-Les écritures que Python fait dans une zone existante (`set_value`,
-`set_uniform`, `zone[nœud, "T"] = …`, `add_to_component`…) passent par
-`write_checked`. Sur un agrégat, `add_to_component` interroge toutes les zones
-concernées avant d'en écrire une : un refus laisse le champ tel qu'il était.
+cette durée. C'est possible parce que la zone n'est plus écrite. En Rust, les
+setters (`set`, `set_value`, `set_uniform`…) demandent `&mut self` : ils servent à
+remplir une zone neuve, avant de la mettre derrière un `Handle`. Python reçoit la
+zone une fois remplie, et n'a pas de setter.
 
 ### Afficher un handle
 

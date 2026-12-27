@@ -64,9 +64,10 @@ def main() -> None:
     # ── Chargement : source Q en x = 0 (composante duale "q"), valeur imposée
     #    T = 20 at the multiplier node ("imposed" slot) ─────────────────────
     load_mesh = pyrucast.mesh.poi1_from_nodes([nodes[0], mult])
-    rhs = pyrucast.NodeField(load_mesh, ["imposed", "q"])
-    rhs[0].set_value(nodes[0], "q", Q)
-    rhs[0].set_value(mult, "imposed", T_IMPOSED)
+    #    One row per node of `load_mesh`, one column per component.
+    rhs = pyrucast.NodeField(
+        load_mesh, ["imposed", "q"], values=[[0.0, Q], [T_IMPOSED, 0.0]]
+    )
 
     # ── Assemblage + résolution ──────────────────────────────────────────────
     K_mat = pyrucast.matrix.stiffness(model, materials)

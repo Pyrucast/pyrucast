@@ -135,8 +135,7 @@ une_fois.assemble()
 print(une_fois.get(o, "q", o, "T"))  # 2.0
 
 # Le produit par un champ lit T aux colonnes et rend q aux lignes.
-x = pyrucast.NodeField(barre, ["T"])
-x.unit().set_uniform("T", 1.0)
+x = pyrucast.NodeField(barre, [("T", 1.0)])
 print((K * x).value(l, "q"))  # 0.0 : une température uniforme ne crée aucun flux
 # ANCHOR_END: calculer
 

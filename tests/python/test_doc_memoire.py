@@ -26,21 +26,17 @@ tout = gauche | droite  # les deux zones, sans copie
 print(gauche)  # Mesh: 1 submesh(es) [#8baac0], 2 cell(s) total
 print(tout)  # Mesh: 2 submesh(es) [#8baac0, #993d70], 4 cell(s) total
 
-T = pyrucast.NodeField(gauche, ["T"])
+T = pyrucast.NodeField(gauche, [("T", 5.0)])
 U = T  # un second nom pour le même champ
-U[0].set_uniform("T", 5.0)
-print(T.value(a, "T"))  # 5.0 : T voit l'écriture faite par U
-
-S = T + T  # un opérateur rend un objet neuf
-S[0].set_uniform("T", 1.0)
-print(T.value(a, "T"), S.value(a, "T"))  # 5.0 1.0
+T = T + 1.0  # un opérateur rend un champ neuf, que T désigne maintenant
+print(T.value(a, "T"), U.value(a, "T"))  # 6.0 5.0 : U n'a pas bougé
 # ANCHOR_END: partage
 
 # The zone of `gauche` is the first zone of `tout`: same tag in both prints.
 repere = str(gauche).split("[")[1].split("]")[0]
 assert str(tout).split("[")[1].startswith(repere)
-assert T.value(a, "T") == 5.0
-assert S.value(a, "T") == 1.0
+assert T.value(a, "T") == 6.0
+assert U.value(a, "T") == 5.0
 
 # ── Durée de vie ────────────────────────────────────────────────────────────
 

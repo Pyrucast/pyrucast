@@ -58,8 +58,7 @@ def test_coords_declare_the_revolution_frame():
 def test_integral_measures_the_revolved_volume():
     """∫ 1 dΩ over the meridian rectangle is π(r1² − r0²)·h, not the plane area."""
     _c, _grid, mesh, fes, _ = _annulus(1.0, 3.0, 2.0, 4, 2)
-    ones = pyrucast.NodeField(mesh, ["one"])
-    ones.add_to_component("one", 1.0)
+    ones = pyrucast.NodeField(mesh, [("one", 1.0)])
 
     volume = pyrucast.measure.integral(ones, "one", fes)
     assert abs(volume - math.pi * (3.0**2 - 1.0) * 2.0) < 1e-9

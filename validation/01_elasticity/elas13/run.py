@@ -54,15 +54,15 @@ def main(out: str | None = None) -> dict[str, float]:
     )
 
     # The `.dgibi` file's loads: Q·L/(2n) at both ends of each cell.
+    # An inner node belongs to two cells, A and B to one.
     nodal = Q * LENGTH / (2.0 * N_CELLS)
-    load = pc.NodeField(line, ["f_y", "m_z"])
-    for i in range(line.cell_count):
-        for k in range(2):
-            node = line.node(0, i, k)
-            load[0].set_value(node, "f_y", load.value(node, "f_y") + nodal)
-    load[0].set_value(d, "f_y", load.value(d, "f_y") + F_D)
-    load[0].set_value(a, "m_z", -M_END)
-    load[0].set_value(b, "m_z", M_END)
+    point_loads = pc.NodeField(
+        pc.mesh.poi1_from_nodes([a, b, d]),
+        ["f_y", "m_z"],
+        values=[[-nodal, -M_END], [-nodal, M_END], [F_D, 0.0]],
+    )
+    load = pc.NodeField(line, [("f_y", 2.0 * nodal), "m_z"])
+    load = load + point_loads.restrict(line)
 
     u = pc.solver.solve(stiffness, load)
     reactions = -pc.node_field.internal_forces(

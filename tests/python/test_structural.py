@@ -33,8 +33,7 @@ def test_truss_geometric_stiffens_every_direction():
     fes, a, b, length = _bar(1.0, 0.0)  # axis x
     model = pyrucast.model.truss(fes)
     materials = pyrucast.element_field.material_field(model, [("E", 1.0), ("A", 1.0)])
-    state = pyrucast.ElementField(fes, ["n"])
-    state[0].set_uniform("n", n)
+    state = pyrucast.ElementField(fes, [("n", n)])
 
     kg = pyrucast.matrix.geometric(model, materials, state)
     tol = 1e-12

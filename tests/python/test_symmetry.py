@@ -29,12 +29,11 @@ def _uniform_strain(c, nodes, eps_xx):
     u_mesh = pyrucast.Mesh(c, "POI1")
     for node in nodes:
         u_mesh.unit().add_cell([node])
-    u = pyrucast.NodeField(u_mesh, ["u_x", "u_y"])
-    coords = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
-    for node, (x, _y) in zip(nodes, coords):
-        u[0].set_value(node, "u_x", eps_xx * x)
-        u[0].set_value(node, "u_y", 0.0)
-    return u
+    return pyrucast.NodeField(
+        u_mesh,
+        ["u_x", "u_y"],
+        values=[[eps_xx * x, 0.0] for x in (0.0, 1.0, 1.0, 0.0)],
+    )
 
 
 def _stress(model, materials, c, nodes, fes, eps_xx):

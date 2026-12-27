@@ -45,9 +45,7 @@ def _fix(target, nodes, variable):
 
 
 def _on(support, component, value):
-    field = pc.NodeField(support, [component])
-    field[0].add_to_component(component, value)
-    return field
+    return pc.NodeField(support, [(component, value)])
 
 
 def _turned_edge(measure):
@@ -469,10 +467,7 @@ def _cooled_strip(scheme, stretch_x, stretch_y, materials, held=None, start=None
         },
     }
     if start is not None:
-        initial = pc.NodeField(mesh, ["T"])
-        for zone in initial:
-            zone.add_to_component("T", start)
-        data["initial"] = {"temperature": initial}
+        data["initial"] = {"temperature": pc.NodeField(mesh, [("T", start)])}
     pc.stepping.step_by_step(data)
     assert all(record["converged"] for record in data["results"])
     return node, temperatures
@@ -559,8 +554,7 @@ def test_a_von_mises_truss_snaps_through_under_automatic_control():
         ([apex], "u_x"),
     ):
         model = model | _fix(bars, nodes, variable)[0]
-    push = pc.NodeField(pc.mesh.poi1_from_nodes([apex]), ["f_y"])
-    push[0].set_value(apex, "f_y", -p_end)
+    push = pc.NodeField(pc.mesh.poi1_from_nodes([apex]), [("f_y", -p_end)])
     data = {
         "model": model,
         "times": [0.0, 1.0],
@@ -615,16 +609,15 @@ def test_a_taut_string_carries_a_weight_through_its_geometric_stiffness(geometri
     held_right, at_right = _fix(string, [right], "u_x")
     model = string | held_left | held_right | _fix(string, [left, right], "u_y")[0]
     # Taut before it is loaded: the initial state is the stretched string.
-    stretch = pc.NodeField(mesh, ["u_x", "u_y"])
-    stretch[0].set_value(left, "u_x", -delta)
-    stretch[0].set_value(right, "u_x", delta)
+    stretch = pc.NodeField(
+        mesh, ["u_x", "u_y"], values=[[-delta, 0.0], [0.0, 0.0], [delta, 0.0]]
+    )
     own = pc.element_field.material_field(string, [("E", young), ("A", area)])
     tension = string.integrate_behavior(
         string.initial_state(own), string.strain(stretch, own), own
     )
     pulled = _on(at_left, "imposed", -delta) | _on(at_right, "imposed", delta)
-    hung = pc.NodeField(pc.mesh.poi1_from_nodes([middle]), ["f_y"])
-    hung[0].set_value(middle, "f_y", -weight)
+    hung = pc.NodeField(pc.mesh.poi1_from_nodes([middle]), [("f_y", -weight)])
     data = {
         "model": model,
         "times": [0.0, 0.25, 0.5, 0.75, 1.0],
@@ -676,8 +669,7 @@ def _ramp(times, pull):
     model = bars | contact
     for variable in ("u_x", "u_y"):
         model = model | _fix(bars, [anchor, a, b, top], variable)[0]
-    force = pc.NodeField(pc.mesh.poi1_from_nodes([s]), ["f_x"])
-    force[0].set_value(s, "f_x", pull)
+    force = pc.NodeField(pc.mesh.poi1_from_nodes([s]), [("f_x", pull)])
     data = {
         "model": model,
         "times": times,

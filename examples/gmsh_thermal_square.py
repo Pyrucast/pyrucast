@@ -147,9 +147,7 @@ def main() -> None:
     imposed_mesh = pyrucast.Mesh(coords, "POI1")
     for m in mults:
         imposed_mesh.unit().add_cell([m])
-    imposed_load = pyrucast.NodeField(imposed_mesh, ["imposed"])
-    for m in mults:
-        imposed_load[0].set_value(m, "imposed", T_IMPOSED)
+    imposed_load = pyrucast.NodeField(imposed_mesh, [("imposed", T_IMPOSED)])
 
     rhs = source | imposed_load
 

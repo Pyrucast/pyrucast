@@ -29,8 +29,7 @@ def test_cantilever_converges_without_locking():
 
     load_mesh = pyrucast.Mesh(c, "POI1")
     load_mesh.unit().add_cell([nodes[N]])
-    rhs = pyrucast.NodeField(load_mesh, ["f_w"])
-    rhs[0].set_value(nodes[N], "f_w", P)
+    rhs = pyrucast.NodeField(load_mesh, [("f_w", P)])
 
     K = pyrucast.matrix.stiffness(model, materials)
     solution = pyrucast.solver.solve(K, rhs)
@@ -60,8 +59,7 @@ def test_section_forces_cantilever():
 
     load = pyrucast.Mesh(c, "POI1")
     load.unit().add_cell([nodes[-1]])
-    rhs = pyrucast.NodeField(load, ["f_w"])
-    rhs[0].set_value(nodes[-1], "f_w", P)
+    rhs = pyrucast.NodeField(load, [("f_w", P)])
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
 
     # (κ, γ) puis efforts de section M, V.

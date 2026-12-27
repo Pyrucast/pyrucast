@@ -26,12 +26,9 @@ def _uniform_strain(c, nodes, exx):
     u_mesh = pyrucast.Mesh(c, "POI1")
     for node in nodes:
         u_mesh.unit().add_cell([node])
-    u = pyrucast.NodeField(u_mesh, ["u_x", "u_y"])
-    xs = [0.0, 1.0, 1.0, 0.0]
-    for node, x in zip(nodes, xs):
-        u[0].set_value(node, "u_x", exx * x)
-        u[0].set_value(node, "u_y", 0.0)
-    return u
+    return pyrucast.NodeField(
+        u_mesh, ["u_x", "u_y"], values=[[exx * x, 0.0] for x in (0.0, 1.0, 1.0, 0.0)]
+    )
 
 
 def _tangent_for(model, fes, materials, u):

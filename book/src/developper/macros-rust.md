@@ -171,7 +171,7 @@ pour `PyNodeField` / `PyElementField`, qui tiennent leur valeur dans `inner` ;
 | `impl_pymethods_for_each!` | le même bloc de méthodes sur chaque type d'une liste, un `#[pymethods]` par type ; les autres macros de ce fichier s'appuient sur elle |
 | `impl_field_transform_pymethod!` / `impl_subfield_transform_pymethod!` | une méthode qui rend un champ transformé du même type (`f.sqrt()`) |
 | `impl_field_binary_pyslot!` / `impl_subfield_binary_pyslot!` | un opérateur binaire Python (`__add__`, `__rmul__`…), champ ∘ champ ou champ ∘ scalaire ; à invoquer dans le module qui déclare le `#[pyclass]` |
-| `impl_field_mutator_pymethod!` / `impl_subfield_mutator_pymethod!` | une mutation d'une composante par un scalaire, en place (`add_to_component` et ses trois sœurs) |
+| `impl_field_component_pymethod!` / `impl_subfield_component_pymethod!` | une méthode qui rend un champ où un scalaire a changé une seule composante (`add_to_component` et ses trois sœurs) |
 
 **Les opérateurs Rust** (`+`, `-`, `*`, `/`) viennent de `src/containers/field.rs` :
 `impl_subfield_scalar_ops!` (zone ∘ scalaire, le scalaire à gauche ou à

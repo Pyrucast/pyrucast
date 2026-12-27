@@ -106,10 +106,9 @@ fn le_contrat_des_champs_s_ecrit_une_fois() -> Result<()> {
     let b = Node::create_in(coords, &[1.0])?;
     let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()])?;
 
-    let t = NodeField::new(&support, vec!["T".into()])?;
-    t.add_to_component("T", 2.0)?; // Field : en place, sur chaque zone qui porte T
-    let tq = NodeField::new(&support, vec!["T".into(), "q".into()])?;
-    tq.add_to_component("T", 3.0)?;
+    // Field : un champ neuf, T augmenté sur chaque zone qui le porte
+    let t = NodeField::new(&support, vec!["T".into()])?.add_to_component("T", 2.0)?;
+    let tq = NodeField::new(&support, vec!["T".into(), "q".into()])?.add_to_component("T", 3.0)?;
 
     // Les opérateurs rendent un `Result` : combiner deux champs peut échouer.
     let s = (&t + &tq)?; // même support : T se combine, q passe tel quel
@@ -159,8 +158,8 @@ fn un_champ_aux_points_de_gauss_porte_le_materiau() -> Result<()> {
     // Statistics and arithmetic at the aggregate level.
     assert_eq!(Field::max(&mat, Some("E"))?, 210e9);
     let scaled = &mat * 1.1; // nouveau champ (référence : préserve `mat`)
-    mat.mul_to_component("E", 0.95)?; // en place, seulement "E"
-    let _ = (mat2, scaled);
+    let softer = mat.mul_to_component("E", 0.95)?; // nouveau champ, seul "E" change
+    let _ = (mat2, scaled, softer);
     Ok(())
 }
 // ANCHOR_END: champ_gauss

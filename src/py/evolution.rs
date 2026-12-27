@@ -111,9 +111,7 @@ impl PySubEvolution {
     ///   tell apart are refused when the table is read. The order of the
     ///   samples does not matter, nor does that of the variables once they are
     ///   named. The values are all floats, all `SubNodeField`s or all
-    ///   `SubElementField`s on one support; fields are **shared**, not copied:
-    ///   a field changed afterwards changes the table (`field * 1.0` freezes a
-    ///   value).
+    ///   `SubElementField`s on one support; fields are **shared**, not copied.
     /// - `out_of_range`: `"error"` (default), `"clamp"` or `"extrapolate"`. A
     ///   table that is not a full grid applies it outside the triangles, where
     ///   `"clamp"` takes their nearest point, each variable counted over its

@@ -46,8 +46,7 @@ def main() -> None:
     materials = pyrucast.element_field.material_field(model, [("E", E), ("A", A)])
 
     load = pyrucast.mesh.poi1_from_nodes([n1])
-    rhs = pyrucast.NodeField(load, ["f_x"])
-    rhs[0].set_value(n1, "f_x", F)
+    rhs = pyrucast.NodeField(load, [("f_x", F)])
 
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
 

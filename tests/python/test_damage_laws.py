@@ -36,10 +36,11 @@ def _strain(c, nodes, fes, factors):
     u_mesh = pyrucast.Mesh(c, "POI1")
     for n in nodes:
         u_mesh.unit().add_cell([n])
-    u = pyrucast.NodeField(u_mesh, ["u_x", "u_y", "u_z"])
-    for node, p in zip(nodes, CORNERS):
-        for a, axis in enumerate("xyz"):
-            u[0].set_value(node, f"u_{axis}", factors[a] * p[a])
+    u = pyrucast.NodeField(
+        u_mesh,
+        ["u_x", "u_y", "u_z"],
+        values=[[f * x for f, x in zip(factors, p)] for p in CORNERS],
+    )
     return pyrucast.element_field.deformation(u, fes)
 
 

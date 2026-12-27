@@ -112,9 +112,7 @@ model, fes, _, noeuds = _modele_thermique()
 materials = pyrucast.element_field.material_field(model, [("k", 1.0)])
 coords = fes.mesh().coords()
 # u_x = x: every length doubles.
-allonge = pyrucast.NodeField(fes.mesh(), ["u_x"])
-for n, x in zip(noeuds, (0.0, 0.5, 1.0), strict=True):
-    allonge[0].set_value(n, "u_x", x)
+allonge = pyrucast.NodeField(fes.mesh(), ["u_x"], values=[0.0, 0.5, 1.0])
 etiree = coords.add_config("etiree")
 pyrucast.coords.displace_from(allonge, coords.active, etiree, ["u_x"])
 # ANCHOR: somme_configurations
@@ -139,10 +137,7 @@ with coords.in_config(etiree):
 
 model, fes, _, _ = _modele_mecanique()
 materials = pyrucast.element_field.material_field(model, [("E", 1.0), ("nu", 0.3)])
-stress = pyrucast.ElementField(fes, ["sigma_xx", "sigma_yy", "sigma_xy"])
-stress[0].set_uniform("sigma_xx", 3.0)
-stress[0].set_uniform("sigma_yy", 0.0)
-stress[0].set_uniform("sigma_xy", 0.0)
+stress = pyrucast.ElementField(fes, [("sigma_xx", 3.0), "sigma_yy", "sigma_xy"])
 # ANCHOR: matrix-geometric
 Kg = pyrucast.matrix.geometric(model, materials, stress)
 # ANCHOR_END: matrix-geometric
@@ -160,10 +155,9 @@ materials = pyrucast.element_field.material_field(
 )
 # Déplacement d'essai : un étirement uniforme selon x.
 u_mesh = pyrucast.mesh.poi1_from_nodes(noeuds)
-u = pyrucast.NodeField(u_mesh, ["u_x", "u_y"])
-for noeud, x in zip(noeuds, [0.0, 1.0, 1.0, 0.0]):
-    u[0].set_value(noeud, "u_x", 1e-5 * x)
-    u[0].set_value(noeud, "u_y", 0.0)
+u = pyrucast.NodeField(
+    u_mesh, ["u_x", "u_y"], values=[[1e-5 * x, 0.0] for x in (0.0, 1.0, 1.0, 0.0)]
+)
 # ANCHOR: matrix-tangent
 strain = pyrucast.element_field.deformation(u, fes)
 # First step: the state at A is the state at rest.

@@ -191,9 +191,7 @@ def test_the_field_jumps_by_q_over_h():
     load = pyrucast.Mesh(c, "POI1")
     for m in mults:
         load.unit().add_cell([m])
-    imposed_field = pyrucast.NodeField(load, ["imposed"])
-    for m in mults:
-        imposed_field[0].set_value(m, "imposed", c_right)
+    imposed_field = pyrucast.NodeField(load, [("imposed", c_right)])
 
     solution = pyrucast.solver.solve(
         pyrucast.matrix.stiffness(model, materials), rhs | imposed_field

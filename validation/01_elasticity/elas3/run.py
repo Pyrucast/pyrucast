@@ -61,8 +61,7 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("h", THICKNESS)]
     )
-    load = pc.NodeField(pc.mesh.poi1_from_nodes([p3]), ["f_z"])
-    load[0].set_value(p3, "f_z", FORCE)
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([p3]), [("f_z", FORCE)])
     u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
 
     if out:

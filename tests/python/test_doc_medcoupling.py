@@ -33,11 +33,8 @@ _meshes, _, _ = pyrucast.mesh.from_arrays(
 )
 plaque = _meshes["plaque"]
 bas = _meshes["bas"]
-temperature = pyrucast.NodeField(plaque, ["T"])
-froid = pyrucast.NodeField(plaque, ["T"])
-for _z in range(len(temperature)):
-    for _i in range(temperature[_z].node_count):
-        temperature[_z].set(_i, 0, 20.0 + _i)
+froid = pyrucast.node_field.positions(plaque, ["X"]).rename_component("X", "T")
+temperature = froid + 20.0
 contraintes = pyrucast.ElementField(pyrucast.FiniteElementSpace(plaque), ["sxx"])
 
 # ANCHOR: export-to_medcoupling

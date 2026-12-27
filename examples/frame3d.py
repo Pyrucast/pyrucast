@@ -68,10 +68,7 @@ def main() -> None:
     )
 
     load = pyrucast.mesh.poi1_from_nodes([tip])
-    rhs = pyrucast.NodeField(load, ["f_y", "f_z", "m_x"])
-    rhs[0].set_value(tip, "f_y", PY)
-    rhs[0].set_value(tip, "f_z", PZ)
-    rhs[0].set_value(tip, "m_x", MX)
+    rhs = pyrucast.NodeField(load, [("f_y", PY), ("f_z", PZ), ("m_x", MX)])
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
 
     uy = PY * L**3 / (3 * E * IZ) + PY * L / (G * ASY)

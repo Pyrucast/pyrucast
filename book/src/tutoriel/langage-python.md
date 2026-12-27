@@ -159,11 +159,13 @@ d'une liste, désignent ici une zone :
   nombre.
 - `x[1:]` (« de la deuxième à la fin ») ou `x[1:-1]` (« ni la première ni la
   dernière ») rendent un objet de même nature, réduit à ces zones.
-- Une zone n'est pas une copie : la modifier, c'est modifier l'objet entier.
+- Une zone n'est pas une copie : ajouter une maille à `maillage[0]`, c'est
+  l'ajouter au maillage.
 - Sur un champ, **un nom** entre crochets garde une seule composante :
   `temperature["T"]` laisse de côté `"lambda"`, les multiplicateurs de
   Lagrange que la résolution ajoute. Une liste de noms en garde plusieurs.
-- Sur une zone de champ, `[nœud, composante]` lit ou écrit **une valeur**.
+- Sur une zone de champ, `[nœud, composante]` lit **une valeur**. Un champ ne
+  se modifie pas : une opération en rend un nouveau.
 
 Le détail est dans [Champ](../field.md#lire-un-champ).
 

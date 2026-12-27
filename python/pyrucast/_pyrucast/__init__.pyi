@@ -503,7 +503,8 @@ class ElementField:
         `FiniteElementSpace` of one subspace), `names` are bare names, the last
         index of `a` in order, and `a` has the shape `numpy.asarray` gives —
         `(cell_count, gauss_count, len(names))`, or `(cell_count, gauss_count)`
-        for one component. The values are copied once into the field.
+        for one component. A list nested the same way does too. The values are
+        copied once into the field, and a field does not change afterwards.
         
         # Raises
         
@@ -511,8 +512,8 @@ class ElementField:
           `SubFiniteElementSpace`, if `values` comes with a `(name, value)` pair,
           or if `values` is an array that is not C-contiguous float64
           (`numpy.ascontiguousarray(a, dtype=float)` gives one).
-        - `ValueError` if `values` comes with a space of several subspaces, or
-          does not have the zone's shape.
+        - `ValueError` if `values` comes with a space of several subspaces, does
+          not have the zone's shape, or nests lists of different lengths.
         - `RuntimeError` for an empty or repeated component name.
         """
     @classmethod
@@ -737,21 +738,25 @@ class ElementField:
         r"""
         `-field` — every value negated, in a new field.
         """
-    def add_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def add_to_component(self, component: builtins.str, scalar: builtins.float) -> ElementField:
         r"""
-        Add `scalar` to `component` on every zone that defines it.
+        A new field with `scalar` added to `component`, on every zone that
+        defines it. The other zones are shared, not copied.
         """
-    def sub_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def sub_to_component(self, component: builtins.str, scalar: builtins.float) -> ElementField:
         r"""
-        Subtract `scalar` from `component` on every zone that defines it.
+        A new field with `scalar` subtracted from `component`, on every zone
+        that defines it. The other zones are shared, not copied.
         """
-    def mul_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def mul_to_component(self, component: builtins.str, scalar: builtins.float) -> ElementField:
         r"""
-        Multiply `component` by `scalar` on every zone that defines it.
+        A new field with `component` multiplied by `scalar`, on every zone that
+        defines it. The other zones are shared, not copied.
         """
-    def div_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def div_to_component(self, component: builtins.str, scalar: builtins.float) -> ElementField:
         r"""
-        Divide `component` by `scalar` on every zone that defines it.
+        A new field with `component` divided by `scalar`, on every zone that
+        defines it. The other zones are shared, not copied.
         """
     def consolidate(self) -> ElementField:
         r"""
@@ -3918,21 +3923,25 @@ class NodeField:
         r"""
         Number of distinct nodes across the zones.
         """
-    def add_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def add_to_component(self, component: builtins.str, scalar: builtins.float) -> NodeField:
         r"""
-        Add `scalar` to `component` on every zone that defines it.
+        A new field with `scalar` added to `component`, on every zone that
+        defines it. The other zones are shared, not copied.
         """
-    def sub_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def sub_to_component(self, component: builtins.str, scalar: builtins.float) -> NodeField:
         r"""
-        Subtract `scalar` from `component` on every zone that defines it.
+        A new field with `scalar` subtracted from `component`, on every zone
+        that defines it. The other zones are shared, not copied.
         """
-    def mul_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def mul_to_component(self, component: builtins.str, scalar: builtins.float) -> NodeField:
         r"""
-        Multiply `component` by `scalar` on every zone that defines it.
+        A new field with `component` multiplied by `scalar`, on every zone that
+        defines it. The other zones are shared, not copied.
         """
-    def div_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def div_to_component(self, component: builtins.str, scalar: builtins.float) -> NodeField:
         r"""
-        Divide `component` by `scalar` on every zone that defines it.
+        A new field with `component` divided by `scalar`, on every zone that
+        defines it. The other zones are shared, not copied.
         """
     def __new__(cls, support: typing.Any, components: typing.Sequence[builtins.str | tuple[builtins.str, builtins.float]], values: typing.Optional[typing.Any] = None) -> NodeField:
         r"""
@@ -3951,7 +3960,9 @@ class NodeField:
         `names` are bare names, the columns of `a` in order, and `a` has the
         shape `numpy.asarray` gives — `(node_count, len(names))`, one row per
         node of the zone's support in the order of its cells, or `(node_count,)`
-        for one component. The values are copied once into the field.
+        for one component. A list nested the same way does too:
+        `[[1.0, 0.0], [2.0, 0.0]]` for two nodes and two components. The values
+        are copied once into the field, and a field does not change afterwards.
         
         # Raises
         
@@ -3959,8 +3970,8 @@ class NodeField:
           `values` comes with a `(name, value)` pair, or if `values` is an array
           that is not C-contiguous float64
           (`numpy.ascontiguousarray(a, dtype=float)` gives one).
-        - `ValueError` if `values` comes with a support of several zones, or
-          does not have the zone's shape.
+        - `ValueError` if `values` comes with a support of several zones, does
+          not have the zone's shape, or nests lists of different lengths.
         - `RuntimeError` for an empty or repeated component name.
         """
     @classmethod
@@ -4668,10 +4679,10 @@ class SubElementField:
     an array of shape `(cell_count, gauss_count, component_count)`: the cells
     of the zone in their order, then the Gauss points in the order of the
     integration rule, then one entry per name of `components()`, in that order.
-    `memoryview(zone)` gives the same block without numpy. While such an array
-    is alive, writing the zone (`set_value`, `zone[cell, gauss, "E"] = …`,
-    `add_to_component`…) raises `BufferError`; the writes work again once the
-    last array is gone.
+    `memoryview(zone)` gives the same block without numpy.
+    
+    The values of a zone never change: `ElementField(fes, names, values=a)`
+    gives a field the values it needs, and every operation returns a new one.
     """
     @property
     def cell_count(self) -> builtins.int:
@@ -4698,33 +4709,13 @@ class SubElementField:
         r"""
         Value at `(cell, gauss)` for component index `comp`.
         """
-    def set(self, cell: builtins.int, gauss: builtins.int, comp: builtins.int, value: builtins.float) -> None:
-        r"""
-        Set the value at `(cell, gauss)` for component index `comp`.
-        """
     def value(self, cell: builtins.int, gauss: builtins.int, component: builtins.str) -> builtins.float:
         r"""
         Value at `(cell, gauss)` for the named `component`.
         """
-    def set_value(self, cell: builtins.int, gauss: builtins.int, component: builtins.str, value: builtins.float) -> None:
-        r"""
-        Set the value at `(cell, gauss)` for the named `component`.
-        """
     def point_values(self, cell: builtins.int, gauss: builtins.int) -> builtins.list[builtins.float]:
         r"""
         All component values at `(cell, gauss)`, in component order.
-        """
-    def set_uniform(self, component: builtins.str, value: builtins.float) -> None:
-        r"""
-        Set `component` to `value` at every point.
-        """
-    def set_cell_uniform(self, cell: builtins.int, component: builtins.str, value: builtins.float) -> None:
-        r"""
-        Set `component` to `value` at every point of `cell`.
-        """
-    def __setitem__(self, key: tuple[builtins.int, builtins.int, builtins.str], value: builtins.float) -> None:
-        r"""
-        `field[cell, gauss, "name"] = value`.
         """
     def min(self, component: typing.Optional[builtins.str] = None) -> builtins.float:
         r"""
@@ -4899,21 +4890,21 @@ class SubElementField:
         r"""
         `-field` — every value negated, in a new sub-field.
         """
-    def add_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def add_to_component(self, component: builtins.str, scalar: builtins.float) -> SubElementField:
         r"""
-        Add `scalar` to every value of `component` (in place).
+        A new zone with `scalar` added to every value of `component`.
         """
-    def sub_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def sub_to_component(self, component: builtins.str, scalar: builtins.float) -> SubElementField:
         r"""
-        Subtract `scalar` from every value of `component` (in place).
+        A new zone with `scalar` subtracted from every value of `component`.
         """
-    def mul_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def mul_to_component(self, component: builtins.str, scalar: builtins.float) -> SubElementField:
         r"""
-        Multiply every value of `component` by `scalar` (in place).
+        A new zone with every value of `component` multiplied by `scalar`.
         """
-    def div_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def div_to_component(self, component: builtins.str, scalar: builtins.float) -> SubElementField:
         r"""
-        Divide every value of `component` by `scalar` (in place).
+        A new zone with every value of `component` divided by `scalar`.
         """
     def mask(self, ge: typing.Optional[builtins.float] = None, gt: typing.Optional[builtins.float] = None, le: typing.Optional[builtins.float] = None, lt: typing.Optional[builtins.float] = None, components: typing.Optional[typing.Sequence[builtins.str]] = None) -> SubElementField:
         r"""
@@ -5208,9 +5199,7 @@ class SubEvolution:
           tell apart are refused when the table is read. The order of the
           samples does not matter, nor does that of the variables once they are
           named. The values are all floats, all `SubNodeField`s or all
-          `SubElementField`s on one support; fields are **shared**, not copied:
-          a field changed afterwards changes the table (`field * 1.0` freezes a
-          value).
+          `SubElementField`s on one support; fields are **shared**, not copied.
         - `out_of_range`: `"error"` (default), `"clamp"` or `"extrapolate"`. A
           table that is not a full grid applies it outside the triangles, where
           `"clamp"` takes their nearest point, each variable counted over its
@@ -5840,9 +5829,10 @@ class SubNodeField:
     an array of shape `(node_count, component_count)`: one row per node of
     `support()`, in the order of its cells, one column per name of
     `components()`, in that order. `memoryview(zone)` gives the same block
-    without numpy. While such an array is alive, writing the zone (`set_value`,
-    `zone[node, "T"] = …`, `add_to_component`…) raises `BufferError`; the
-    writes work again once the last array is gone.
+    without numpy.
+    
+    The values of a zone never change: `NodeField(support, names, values=a)`
+    gives a field the values it needs, and every operation returns a new one.
     """
     @property
     def node_count(self) -> builtins.int:
@@ -5855,37 +5845,29 @@ class SubNodeField:
         Number of components stored per node, or per Gauss point for a field by
         elements.
         """
-    def add_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def add_to_component(self, component: builtins.str, scalar: builtins.float) -> SubNodeField:
         r"""
-        Add `scalar` to every value of `component` (in place).
+        A new zone with `scalar` added to every value of `component`.
         """
-    def sub_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def sub_to_component(self, component: builtins.str, scalar: builtins.float) -> SubNodeField:
         r"""
-        Subtract `scalar` from every value of `component` (in place).
+        A new zone with `scalar` subtracted from every value of `component`.
         """
-    def mul_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def mul_to_component(self, component: builtins.str, scalar: builtins.float) -> SubNodeField:
         r"""
-        Multiply every value of `component` by `scalar` (in place).
+        A new zone with every value of `component` multiplied by `scalar`.
         """
-    def div_to_component(self, component: builtins.str, scalar: builtins.float) -> None:
+    def div_to_component(self, component: builtins.str, scalar: builtins.float) -> SubNodeField:
         r"""
-        Divide every value of `component` by `scalar` (in place).
+        A new zone with every value of `component` divided by `scalar`.
         """
     def get(self, node_idx: builtins.int, comp_idx: builtins.int) -> builtins.float:
         r"""
         Value at node index `node_idx`, component index `comp_idx`.
         """
-    def set(self, node_idx: builtins.int, comp_idx: builtins.int, value: builtins.float) -> None:
-        r"""
-        Set the value at node index `node_idx`, component index `comp_idx`.
-        """
     def get_by_node(self, node: Node, comp_idx: builtins.int) -> builtins.float:
         r"""
         Value at `node`, component index `comp_idx`.
-        """
-    def set_by_node(self, node: Node, comp_idx: builtins.int, value: builtins.float) -> None:
-        r"""
-        Set the value at `node`, component index `comp_idx`.
         """
     def node_values(self, node_idx: builtins.int) -> builtins.list[builtins.float]:
         r"""
@@ -5899,18 +5881,6 @@ class SubNodeField:
     def value(self, node: Node, component: builtins.str) -> builtins.float:
         r"""
         Value at `node` for the named `component`.
-        """
-    def set_value(self, node: Node, component: builtins.str, value: builtins.float) -> None:
-        r"""
-        Set the value at `node` for the named `component`.
-        """
-    def set_uniform(self, component: builtins.str, value: builtins.float) -> None:
-        r"""
-        Set `component` to `value` at every node of the zone.
-        """
-    def __setitem__(self, key: tuple[Node, builtins.str], value: builtins.float) -> None:
-        r"""
-        `subfield[node, "UX"] = v` — raises if the node or component is absent.
         """
     def min(self, component: typing.Optional[builtins.str] = None) -> builtins.float:
         r"""

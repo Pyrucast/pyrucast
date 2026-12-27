@@ -41,19 +41,13 @@ def _edge_traction(nodes, component, total):
     """Nodal forces of a uniform traction of resultant ``total`` along an edge
     of equal segments: half a share at each end."""
     support = pc.mesh.poi1_from_nodes(nodes)
-    field = pc.NodeField(support, [component])
     share = total / (len(nodes) - 1)
-    for k, n in enumerate(nodes):
-        field[0].set_value(
-            n, component, share * (0.5 if k in (0, len(nodes) - 1) else 1.0)
-        )
-    return field
+    values = [0.5 * share] + [share] * (len(nodes) - 2) + [0.5 * share]
+    return pc.NodeField(support, [component], values=values)
 
 
 def _value(support, component, value):
-    field = pc.NodeField(support, [component])
-    field[0].add_to_component(component, value)
-    return field
+    return pc.NodeField(support, [(component, value)])
 
 
 def _hung_strip():
