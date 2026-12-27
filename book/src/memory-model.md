@@ -205,8 +205,9 @@ Un tableau numpy lit la mémoire d'une zone par un pointeur, sans tenir de
 guard : il vit aussi longtemps que sa variable Python, et aucun appel ne borne
 cette durée. C'est possible parce que la zone n'est plus écrite. En Rust, les
 setters (`set`, `set_value`, `set_uniform`…) demandent `&mut self` : ils servent à
-remplir une zone neuve, avant de la mettre derrière un `Handle`. Python reçoit la
-zone une fois remplie, et n'a pas de setter.
+remplir une zone neuve, tant que le code qui construit le champ est le seul à la
+tenir, avant de la mettre derrière un `Handle` ou par `write()` juste après.
+Python reçoit la zone une fois remplie, et n'a pas de setter.
 
 ### Afficher un handle
 

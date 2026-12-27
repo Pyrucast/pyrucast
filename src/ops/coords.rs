@@ -173,10 +173,11 @@ fn increments(field: &NodeField, comps: &[String]) -> (Vec<NodeId>, Vec<f64>) {
 /// // `node_field::positions`. It is an assumed side effect.
 /// // The default components are `X`, `Y`, `Z` — those that
 /// // `positions` produit.
-/// let cible = node_field::positions(&maillage, None)?;
-/// cible.get(0)?.write().set_uniform("X", 1.0)?;
+/// # use pyrucast::containers::field::Field;
+/// let cible = node_field::positions(&maillage, None)?.add_to_component("X", 1.0)?;
 /// ops_coords::set(&cible, None)?;
 /// assert_eq!(n[0].position()?, vec![1.0, 0.0]);
+/// assert_eq!(n[1].position()?, vec![3.0, 0.0]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn set(field: &NodeField, components: Option<Vec<String>>) -> Result<()> {
