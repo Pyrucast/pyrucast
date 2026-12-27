@@ -137,6 +137,14 @@ fn read_nested(
     depth: usize,
     values: &mut Vec<f64>,
 ) -> PyResult<Vec<usize>> {
+    // A list of numbers is read in one go: one Python object per number is
+    // several times slower.
+    if depth > 0
+        && let Ok(row) = obj.extract::<Vec<f64>>()
+    {
+        values.extend_from_slice(&row);
+        return Ok(vec![row.len()]);
+    }
     match obj.extract::<f64>() {
         Ok(value) => {
             values.push(value);
