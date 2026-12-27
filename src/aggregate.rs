@@ -148,35 +148,27 @@ pub trait Aggregate: Default {
     }
 
     /// Union with a single sub-object `h`: a fresh aggregate holding
-    /// `self`'s subs plus `h`, unless `h` itself is already present. The
-    /// sub-handle is shared (refcount bump), then [`Aggregate::finalize`]
-    /// runs. Python: `aggregate | sub`.
+    /// `self`'s subs plus `h`, unless `h` itself is already present: the
+    /// [`Aggregate::merge`] of `self` with `h` alone. Python: `aggregate | sub`.
     fn union_sub(&self, h: &Handle<Self::Sub>) -> Result<Self>
     where
         Self: Sized,
     {
-        let mut out = Self::default();
-        out.try_extend_from(self)?;
-        if !out.contains_handle(h) {
-            out.add_sub(h.clone())?;
-        }
-        out.finalize()?;
-        Ok(out)
+        let mut alone = Self::default();
+        alone.add_sub(h.clone())?;
+        self.merge(&alone)
     }
 
     /// Mirror of [`Aggregate::union_sub`] with the sub-object **first**: a
     /// fresh aggregate holding `h`, then `self`'s subs, skipping `h` itself if
-    /// present. Same sharing and finalization semantics; only the zone
-    /// order differs. Python: `sub | aggregate`.
+    /// present. Only the zone order differs. Python: `sub | aggregate`.
     fn union_sub_first(&self, h: &Handle<Self::Sub>) -> Result<Self>
     where
         Self: Sized,
     {
-        let mut out = Self::default();
-        out.add_sub(h.clone())?;
-        out.try_extend_from(self)?;
-        out.finalize()?;
-        Ok(out)
+        let mut alone = Self::default();
+        alone.add_sub(h.clone())?;
+        alone.merge(self)
     }
 
     /// Fresh aggregate holding the sub-objects at `indices` (already
@@ -1229,13 +1221,9 @@ macro_rules! impl_aggregate_std_traits {
                 b: &$crate::handle::Handle<<$T as $crate::aggregate::Aggregate>::Sub>,
             ) -> $crate::error::Result<$T> {
                 use $crate::aggregate::Aggregate;
-                let mut out = <$T as ::std::default::Default>::default();
-                out.add_sub(a.clone())?;
-                if !a.same_object(b) {
-                    out.add_sub(b.clone())?;
-                }
-                out.finalize()?;
-                Ok(out)
+                let mut first = <$T as ::std::default::Default>::default();
+                first.add_sub(a.clone())?;
+                first.union_sub(b)
             }
         }
     };
