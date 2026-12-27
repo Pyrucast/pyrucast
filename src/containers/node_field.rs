@@ -2339,29 +2339,29 @@ mod tests {
         let mut f = SubNodeField::from_poi1(&sm, vec!["UX".into(), "UY".into()]).unwrap();
         f.set(0, 0, 10.0).unwrap();
         f.set(1, 0, 20.0).unwrap();
-        f.add_to_component("UX", 5.0).unwrap();
+        let f = f.add_to_component("UX", 5.0).unwrap();
         assert_eq!(f.get(0, 0).unwrap(), 15.0);
         assert_eq!(f.get(1, 0).unwrap(), 25.0);
         assert_eq!(f.get(0, 1).unwrap(), 0.0); // UY unchanged
-        f.sub_to_component("UX", 3.0).unwrap();
+        let f = f.sub_to_component("UX", 3.0).unwrap();
         assert_eq!(f.get(0, 0).unwrap(), 12.0);
-        f.mul_to_component("UX", 2.0).unwrap();
+        let f = f.mul_to_component("UX", 2.0).unwrap();
         assert_eq!(f.get(0, 0).unwrap(), 24.0);
-        f.div_to_component("UX", 4.0).unwrap();
+        let f = f.div_to_component("UX", 4.0).unwrap();
         assert_eq!(f.get(0, 0).unwrap(), 6.0);
     }
 
     #[test]
     fn div_to_component_zero_errors() {
         let (_cfg, _nodes, sm) = make_poi1_with(1);
-        let mut f = SubNodeField::from_poi1(&sm, vec!["T".into()]).unwrap();
+        let f = SubNodeField::from_poi1(&sm, vec!["T".into()]).unwrap();
         assert!(f.div_to_component("T", 0.0).is_err());
     }
 
     #[test]
     fn component_scalar_unknown_component_errors() {
         let (_cfg, _nodes, sm) = make_poi1_with(1);
-        let mut f = SubNodeField::from_poi1(&sm, vec!["T".into()]).unwrap();
+        let f = SubNodeField::from_poi1(&sm, vec!["T".into()]).unwrap();
         assert!(f.add_to_component("X", 1.0).is_err());
         assert!(f.sub_to_component("X", 1.0).is_err());
         assert!(f.mul_to_component("X", 1.0).is_err());

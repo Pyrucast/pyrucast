@@ -88,7 +88,7 @@ macro_rules! impl_pymethods_for_each {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let support = mesh::poi1_from_nodes(&n)?;
 /// # let temp = NodeField::from_submesh(&support.get(0)?, vec!["T".into()])?;
-/// # temp.get(0)?.write().add_to_component("T", 4.0)?;
+/// # temp.get(0)?.write().set_uniform("T", 4.0)?;
 /// use pyo3::prelude::*;
 /// use pyrucast::containers::node_field::NodeField;
 ///
@@ -171,7 +171,7 @@ macro_rules! impl_subfield_transform_pymethod {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let support = mesh::poi1_from_nodes(&n)?;
 /// # let temp = NodeField::from_submesh(&support.get(0)?, vec!["T".into()])?;
-/// # temp.get(0)?.write().add_to_component("T", 4.0)?;
+/// # temp.get(0)?.write().set_uniform("T", 4.0)?;
 /// use pyo3::prelude::*;
 /// use pyrucast::containers::node_field::NodeField;
 ///
@@ -290,7 +290,7 @@ macro_rules! impl_subfield_binary_pyslot {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let support = mesh::poi1_from_nodes(&n)?;
 /// # let temp = NodeField::from_submesh(&support.get(0)?, vec!["T".into()])?;
-/// # temp.get(0)?.write().add_to_component("T", 4.0)?;
+/// # temp.get(0)?.write().set_uniform("T", 4.0)?;
 /// use pyo3::prelude::*;
 /// use pyrucast::containers::node_field::NodeField;
 ///
@@ -323,8 +323,8 @@ macro_rules! impl_field_component_pymethod {
     };
 }
 
-/// The same, on a **sub-container**: the zone is copied, and the copy changed
-/// before it gets its handle.
+/// The same, on a **sub-container**: the value is read through the handle, and
+/// the result gets a fresh one.
 #[macro_export]
 macro_rules! impl_subfield_component_pymethod {
     ($(#[doc = $doc:literal])* [$($T:ident),+ $(,)?], $nom:ident) => {
@@ -332,8 +332,7 @@ macro_rules! impl_subfield_component_pymethod {
             $(#[doc = $doc])*
             fn $nom(&self, component: &str, scalar: f64) -> ::pyo3::PyResult<Self> {
                 use $crate::containers::field::SubField;
-                let mut out = (*self.handle.read()).clone();
-                out.$nom(component, scalar)?;
+                let out = self.handle.read().$nom(component, scalar)?;
                 Ok(Self {
                     handle: $crate::handle::Handle::new(out),
                 })

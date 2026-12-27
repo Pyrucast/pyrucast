@@ -62,7 +62,7 @@ use std::any::Any;
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
-/// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
+/// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// // All the access mechanics — length, indexing, iteration, union —
 /// // are derived from two methods only, `items` and `items_mut`. One same
 /// // vocabulary therefore holds for meshes, fields, models and
@@ -442,7 +442,7 @@ pub(crate) fn repeated_sub<A: Aggregate>(agg: &A) -> Option<(usize, usize)> {
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
-/// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
+/// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// # use pyrucast::aggregate::DebugItems;
 /// // A `Debug` view that **dereferences** the handles: without it, an
 /// // aggregate would show as a list of pointers. The output is a

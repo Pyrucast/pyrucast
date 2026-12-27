@@ -5306,7 +5306,7 @@ impl Matrix {
     /// // `x` is read at the **column** DOFs (primal), the result lives on the
     /// // **Row** DOFs (dual): K · u = f. The `*` operator is its sugar.
     /// let x = NodeField::from_submesh(&k.col_mesh()?.get(0)?, vec!["T".into()])?;
-    /// x.get(0)?.write().add_to_component("T", 1.0)?;
+    /// x.get(0)?.write().set_uniform("T", 1.0)?;
     /// let y = k.mul_field(&x)?;
     /// // This block's rows sum to 1, hence K · 1 = 1.
     /// assert_eq!(y.get(0)?.read().value(a.id(), "q")?, 1.0);

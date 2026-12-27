@@ -481,7 +481,7 @@ valeur).
 | `NodeField` / `ElementField` | `f + s`, `f - s`, `f * s`, `f / s`, `f ** s` | le scalaire appliqué à chaque valeur de toutes les zones | `Field::combine_scalar` |
 | `NodeField` / `ElementField` | `f + g`, `f - g`, `f * g`, `f / g`, `f ** g` | champ + champ **par `(support, composante)`** : une composante des deux côtés est combinée, une composante d'un seul côté passe telle quelle | `Field::merge_field` |
 | `NodeField` / `ElementField` | `f + sub`, `f - sub`, … (`sub` = sous-champ) | mise à jour **ciblée** de la zone de même support (composantes combinées comme ci-dessus), les autres zones inchangées | `Field::merge_subfield` |
-| zone & agrégat | `add_to_component(c, s)`, `sub_/mul_/div_to_component` | scalaire sur **une** composante, nouveau champ | `Field::add_to_component`… (nouveau champ) ; `SubField::add_to_component`… (en place, sur une zone qu'on remplit) |
+| zone & agrégat | `add_to_component(c, s)`, `sub_/mul_/div_to_component` | scalaire sur **une** composante, nouveau champ | `Field::add_to_component`…, `SubField::add_to_component`… |
 
 > `f + s` / `f + g` renvoie un **nouveau** champ ; `+=` n'est pas surchargé. La
 > **composition** de zones n'est **pas** sur `+` : c'est l'union `|` (`union`

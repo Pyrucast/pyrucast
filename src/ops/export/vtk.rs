@@ -360,7 +360,7 @@ pub fn vtk_mesh_string(mesh: &Mesh) -> Result<String> {
 /// # let maillage = Mesh::from_submesh(sm);
 /// # let support = ops_mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-/// # temp.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
+/// # temp.get(0).unwrap().write().set_uniform("T", 20.0).unwrap();
 /// // The same mesh, plus the values **at the nodes**.
 /// let s = export::vtk::vtk_node_field_string(&maillage, &temp)?;
 /// assert!(s.contains("POINT_DATA 3"));
@@ -554,7 +554,7 @@ pub fn write_vtk_element_field(
 /// # let support = ops_mesh::poi1_from_nodes(&n).unwrap();
 /// # let froid = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
 /// # let chaud = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-/// # chaud.get(0).unwrap().write().add_to_component("T", 100.0).unwrap();
+/// # chaud.get(0).unwrap().write().set_uniform("T", 100.0).unwrap();
 /// # let dossier = std::env::temp_dir()
 /// #     .join(format!("pyrucast_vtk_series_{}", std::process::id()));
 /// # std::fs::create_dir_all(&dossier).unwrap();

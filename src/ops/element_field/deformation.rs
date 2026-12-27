@@ -267,7 +267,7 @@ fn euler_almansi(h: &Matrix3<f64>) -> Matrix3<f64> {
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// // An overall **translation** deforms nothing.
 /// let u = NodeField::from_submesh(&support.get(0)?, vec!["u_x".into(), "u_y".into()])?;
-/// u.get(0)?.write().add_to_component("u_x", 0.5)?;
+/// u.get(0)?.write().set_uniform("u_x", 0.5)?;
 /// let eps = element_field::deformation(&u, &fes, StrainMeasure::Linear)?;
 /// assert!(eps.get(0)?.read().value(0, 0, "eps_xx")?.abs() < 1e-12);
 /// // A uniform stretch u_x = 0.1·x (λ = 1.1) reads differently in each measure.

@@ -285,9 +285,9 @@ shares it; Python only ever holds a shared one.
 This is a **surface restriction**, not a redesign: Python invents no op, renames
 none, changes no semantics; it simply **does not expose** certain constructors.
 Everything exposed on both sides remains a 1:1 mirror. If a new op appears, it
-follows the 1:1 rule by default; hiding what builds an aggregate by hand (a
-`Sub*` constructor, `add_sub`, `add_subs`) is the **only** deviation allowed,
-and it must stay limited to that case.
+follows the 1:1 rule by default; hiding what builds an object by hand (a `Sub*`
+constructor, `add_sub`, `add_subs`, the setters of a field zone) is the **only**
+deviation allowed, and it must stay limited to that case.
 
 ### The other direction: an op that Rust *cannot* carry
 
@@ -435,10 +435,10 @@ error if the aggregate is not unitary). The user is never asked to supply the
 What is **projected mechanically** onto Python (1:1 mirror): the parent's named
 constructor (Rust `FiniteElementSpace::lagrange1` → Python `classmethod`), the
 union (`union` → `__or__`), indexing → `__getitem__`. The only asymmetry is the
-**non-exposure** of the `Sub*` constructors, `add_sub` and `add_subs` on the
-Python side (and the unitary parent→sub coercion that accompanies it) — the
-exception described above. The rule applies uniformly to the four aggregates and
-is meant to be carried by the `impl_aggregate!` / `impl_aggregate_pymethods!` macros.
+**non-exposure** on the Python side of what builds an object by hand (and the
+unitary parent→sub coercion that accompanies it) — the exception described
+above. The rule applies uniformly to the four aggregates and is meant to be
+carried by the `impl_aggregate!` / `impl_aggregate_pymethods!` macros.
 
 ### One zone at a time: `*_zone` and `subfespace`
 

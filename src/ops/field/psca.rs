@@ -53,8 +53,8 @@ use crate::error::Result;
 /// // The scalar product **component by component**, summed: a field with one
 /// // component, named `psca`.
 /// let a = champ(vec!["u_x".into(), "u_y".into()]);
-/// a.get(0)?.write().add_to_component("u_x", 3.0)?;
-/// a.get(0)?.write().add_to_component("u_y", 4.0)?;
+/// a.get(0)?.write().set_uniform("u_x", 3.0)?;
+/// a.get(0)?.write().set_uniform("u_y", 4.0)?;
 /// let p = field::psca(&a, &a)?;
 /// assert_eq!(p.get(0)?.read().value(n[0].id(), "psca")?, 25.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())

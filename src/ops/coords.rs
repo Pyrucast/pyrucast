@@ -174,7 +174,7 @@ fn increments(field: &NodeField, comps: &[String]) -> (Vec<NodeId>, Vec<f64>) {
 /// // The default components are `X`, `Y`, `Z` — those that
 /// // `positions` produit.
 /// let cible = node_field::positions(&maillage, None)?;
-/// cible.get(0)?.write().add_to_component("X", 1.0)?;
+/// cible.get(0)?.write().set_uniform("X", 1.0)?;
 /// ops_coords::set(&cible, None)?;
 /// assert_eq!(n[0].position()?, vec![1.0, 0.0]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -230,7 +230,7 @@ pub fn set(field: &NodeField, components: Option<Vec<String>>) -> Result<()> {
 /// // façon de passer en configuration déformée.
 /// // The default components here are `u_x`, `u_y`, `u_z`.
 /// let u = champ(vec!["u_x".into(), "u_y".into()]);
-/// u.get(0)?.write().add_to_component("u_x", 0.5)?;
+/// u.get(0)?.write().set_uniform("u_x", 0.5)?;
 /// ops_coords::displace(&u, None)?;
 /// assert_eq!(n[0].position()?, vec![0.5, 0.0]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
