@@ -1,4 +1,4 @@
-"""What is being solved, read once from the input.
+"""What is being solved, read from the input.
 
 The model is split by physics, each part with its own supports; the loads, the
 materials and the prescribed variables become functions of time; the names
@@ -183,7 +183,7 @@ class Problem:
     volume_zones: tuple = ()
 
 
-def describe_problem(data, options):
+def describe_problem(data, options, t=None):
     """The ``Problem`` of ``data``: the model split by physics, its loads,
     materials and prescribed variables as functions of time.
 
@@ -203,6 +203,9 @@ def describe_problem(data, options):
     configuration of the iterate each time the operator is rebuilt
     (``updates_contact``), and every iterate is checked for a cell turned
     inside out (``volume_zones``).
+
+    The materials and the variables are looked at once, at ``t`` (the start of
+    the computation by default): they may be given from there on only.
     """
     model = data["model"]
     # Each physics with its constraints, its domain without them, and the
@@ -232,7 +235,8 @@ def describe_problem(data, options):
     else:
         behaviour_fespace = mechanics_domain.fespace() | heat_domain.fespace()
     variables_at = _of_time(data.get("variables"), Evolution.interpolate_element_field)
-    first_variables = variables_at(options.times[0])
+    t = options.start if t is None else t
+    first_variables = variables_at(t)
     if (
         heat is not None
         and first_variables is not None
@@ -245,7 +249,7 @@ def describe_problem(data, options):
 
     laws = data.get("material_laws")
     first_materials = _of_time(data["materials"], Evolution.interpolate_element_field)(
-        options.times[0]
+        t
     )
     materials_at = _constant_materials_at(data["materials"], laws)
     if mechanics is not None:

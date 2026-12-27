@@ -95,6 +95,8 @@ class Options:
     """Every setting of the computation, resolved (see ``resolve_options``)."""
 
     times: tuple
+    # The instant of the state the computation starts from.
+    start: float
     save_times: tuple
     precision: float
     strain_precision: float
@@ -199,6 +201,7 @@ def resolve_options(data):
         )
     return Options(
         times=times,
+        start=float(data.get("initial", {}).get("time", times[0])),
         save_times=save_times,
         precision=float(given["precision"]),
         strain_precision=float(given["strain_precision"]),

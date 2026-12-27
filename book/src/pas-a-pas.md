@@ -72,11 +72,16 @@ La nouvelle liste de résultats commence par l'état de départ. Un état donné
 sans `time` est placé au premier instant de `times` : pour partir d'un état
 atteint à t = 1, la liste doit alors commencer à 1.
 
-Le calcul repris donne les valeurs du calcul fait en une fois, sauf avec le
-schéma thermique `dupont`. Ce schéma lit les deux températures précédentes, et
-l'enregistrement n'en contient qu'une : le premier pas repris est fait par
-`nonlinear`, comme le premier pas de tout calcul, et la suite s'en trouve un peu
-changée.
+Repris à l'un des instants de `times`, un calcul donne les valeurs du calcul fait
+en une fois, sauf avec deux réglages qui se servent du pas précédent. Pour eux,
+le premier pas repris est fait comme le premier pas de tout calcul, et la suite
+s'en trouve changée :
+
+- le schéma thermique `dupont` lit les deux températures précédentes, et
+  l'enregistrement n'en contient qu'une : ce pas est fait par `nonlinear` ;
+- `adaptive_step` règle la longueur d'un pas sur celle du précédent, que
+  l'enregistrement ne contient pas : ce pas va droit au prochain instant de
+  `times`.
 
 ### Changer le problème pendant le calcul
 
@@ -116,13 +121,16 @@ utilise :
   donc décider d'après l'état qu'il reçoit, et non d'après un souvenir de ses
   appels précédents.
 - **Relancer le calcul depuis le début** demande de redonner les entrées du
-  départ, puisque `data` contient celles de la fin.
+  départ, puisque `data` contient celles de la fin. Pour reprendre au dernier
+  enregistrement, celles de `data` conviennent telles quelles : si `after_step`
+  a changé le modèle à cet instant, l'état est repris sur le nouveau.
 
 Le nouveau modèle peut perdre des mailles, changer de lois, gagner ou perdre des
-contraintes et des échanges. Une physique ou des nœuds que le calcul n'avait
-pas sont refusés : ils n'ont pas d'état d'où repartir. Changer l'interpolation
-ou la quadrature d'une maille qui reste est refusé aussi : l'état de sa loi est
-connu à ses points de Gauss, et pas à d'autres.
+contraintes et des échanges. Le calcul garde les physiques avec lesquelles il
+commence : ajouter ou retirer la thermique ou la mécanique est refusé. Des nœuds
+que le calcul n'avait pas le sont aussi, faute d'état d'où repartir. De même
+pour l'interpolation ou la quadrature d'une maille qui reste : l'état de sa loi
+est connu à ses points de Gauss, et pas à d'autres.
 
 ### Lois par matériau
 

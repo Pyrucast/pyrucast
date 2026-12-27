@@ -266,6 +266,40 @@ def test_a_change_serves_the_next_mechanics(name, coherence, displaced):
     ] == pytest.approx([0.0, *displaced], rel=1e-9)
 
 
+@pytest.mark.parametrize("resumed", [False, True])
+def test_entries_may_cover_only_the_instants_to_come(resumed):
+    """A strip in tension whose modulus, read from a variable, is given from
+    t = 1 on, by a hook or to the computation resumed there: E, then E / 2."""
+    _mesh, node, solid, materials, unit = _pulled_strip()
+    softer = pc.Evolution(
+        [
+            (t, pc.ElementField(solid.fespace(), [("softening", s)]))
+            for t, s in ((1.0, 0.0), (2.0, 1.0))
+        ],
+        abscissa_type="t",
+    )
+    law = pc.Evolution(
+        [(0.0, E), (1.0, E / 2.0)], abscissa_type="softening", ordinate_type="E"
+    )
+    constant = pc.Evolution([(1.0, materials), (2.0, materials)], abscissa_type="t")
+    late = {"materials": constant, "variables": softer, "material_laws": law}
+    data = {"model": solid, "materials": materials, "loads": unit}
+    if resumed:
+        first = pc.stepping.step_by_step({**data, "times": [0.0, 1.0]})
+        data |= {**late, "initial": first["results"][-1]}
+    else:
+        data["hooks"] = {
+            "after_step": lambda data, state: late if state.time == 1.0 else None
+        }
+    data["times"] = [0.0, 1.0, 2.0]
+    pc.stepping.step_by_step(data)
+    end = node(NX, 0)
+    assert [
+        record["displacement"].value(end, "u_x") * E / L
+        for record in data["results"][-2:]
+    ] == pytest.approx([1.0, 2.0], rel=1e-9)
+
+
 def test_a_changed_load_is_solved_again_without_a_thermal_model():
     """The same doubled load on the strip alone, with ``coherence``: there is no
     temperature to agree on, and still one more pass for the new load."""
@@ -339,9 +373,14 @@ def test_cells_taken_out_leave_the_others_their_plastic_strain():
     }
     pc.stepping.step_by_step(data)
     _, full, half = data["results"]
+    # Resumed at t = 1 with the halved strip, from the record of the whole one.
+    resumed = {**halved, "times": [0.0, 1.0, 2.0], "initial": full}
+    pc.stepping.step_by_step(resumed)
+    again = resumed["results"][-1]
     for record, stress, height, rows in (
         (full, SIGMA_Y, H, NY + 1),
         (half, SIGMA_Y - E * BACK, H / 2, 2),
+        (again, SIGMA_Y - E * BACK, H / 2, 2),
     ):
         behaviour = record["behaviour"]
         for extreme in (behaviour.min, behaviour.max):
@@ -449,11 +488,36 @@ def test_a_law_on_other_gauss_points_comes_beside_and_goes():
 
 
 @pytest.mark.parametrize(
+    "physics, left, message",
+    [
+        ("solid", "both", "adds a thermal model"),
+        ("conduction", "both", "adds a mechanical model"),
+        ("both", "solid", "takes away the thermal model"),
+        ("both", "conduction", "takes away the mechanical model"),
+    ],
+)
+def test_a_computation_keeps_its_physics(physics, left, message):
+    _mesh, node, solid, _materials, _unit = _pulled_strip()
+    conduction = pc.model.heat_conduction(solid.fespace())
+    conduction = conduction | _fix(conduction, [node(0, 0)], "T")[0]
+    models = {"solid": solid, "conduction": conduction, "both": solid | conduction}
+    data = {
+        "model": models[physics],
+        "times": [0.0, 1.0, 2.0],
+        "materials": pc.element_field.material_field(
+            solid | conduction, [("E", E), ("nu", NU), ("k", 1.0)]
+        ),
+        "hooks": {"after_step": lambda data, state: {"model": models[left]}},
+    }
+    with pytest.raises(ValueError, match=message):
+        pc.stepping.step_by_step(data)
+
+
+@pytest.mark.parametrize(
     "returned, message",
     [
         (lambda solid, wider, reduced: {"times": [0.0, 1.0]}, "returned times"),
         (lambda solid, wider, reduced: 1.0, "returned float"),
-        (lambda solid, wider, reduced: {"model": solid}, "adds a mechanical model"),
         (
             lambda solid, wider, reduced: {"model": wider},
             r"adds 5 node\(s\) to the ther",
