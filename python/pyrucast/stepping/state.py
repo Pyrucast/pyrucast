@@ -61,7 +61,7 @@ class State:
     failed_before: bool = False
     iterations: int = 0
     accelerations: int = 0
-    # Automatic control: the fraction of the step's load applied (AUTOCOEF).
+    # Automatic control: the fraction of the step's load applied.
     load_fraction: float = 1.0
     # Indirect control: the load multiplier reached.
     load_multiplier: float = 0.0

@@ -9,49 +9,31 @@ strip the indentation of an included excerpt): pytest runs it at collection.
 
 import pyrucast as pc
 
-
-def _plate():
-    """A 4×2 QUA4 plate on [0, 2]×[0, 1]: conduction and plane-stress
-    plasticity on the same mesh, the left edge heated, the plate held on its
-    left (in x) and bottom (in y) edges."""
-    c = pc.Coords(2)
-    grid = [c.add_node([0.5 * i, 0.5 * j]) for j in range(3) for i in range(5)]
-
-    def node(i, j):
-        return grid[j * 5 + i]
-
-    mesh = pc.Mesh(c, "QUA4")
-    for j in range(2):
-        for i in range(4):
-            mesh.unit().add_cell(
-                [node(i, j), node(i + 1, j), node(i + 1, j + 1), node(i, j + 1)]
-            )
-    fes = pc.FiniteElementSpace(mesh)
-
-    def hold(target, nodes, variable):
-        constraint = pc.model.dirichlet(
-            pc.mesh.poi1_from_nodes(nodes), target, variable
-        )
-        return constraint, constraint.multiplier_mesh()
-
-    left = [node(0, j) for j in range(3)]
-    bottom = [node(i, 0) for i in range(5)]
-    conduction = pc.model.heat_conduction(fes)
-    solid = pc.model.plasticity_perfect(fes, "plane_stress")
-    heater, heater_support = hold(conduction, left, "T")
-    unheated = (
-        conduction | solid | hold(solid, left, "u_x")[0] | hold(solid, bottom, "u_y")[0]
-    )
-    return mesh, node, unheated, heater, heater_support
-
-
-mesh, node, unheated, heater, heater_support = _plate()
+# A 4×2 QUA4 plate on [0, 2]×[0, 1]: conduction and plane-stress plasticity on
+# the same mesh, the left edge heated, the plate held on its left (in x) and
+# bottom (in y) edges.
+c = pc.Coords(2)
+mesh = pc.mesh.sweep(
+    pc.mesh.line(c.add_node([0.0, 0.0]), c.add_node([2.0, 0.0]), 4, "SEG2"),
+    pc.mesh.line(c.add_node([0.0, 1.0]), c.add_node([2.0, 1.0]), 4, "SEG2"),
+    2,
+    "QUA4",
+)
+corner = mesh.nearest_node([2.0, 1.0])
+left = pc.mesh.points_on_line(mesh, [0.0, 0.0], [0.0, 1.0])
+bottom = pc.mesh.points_on_line(mesh, [0.0, 0.0], [2.0, 0.0])
+fes = pc.FiniteElementSpace(mesh)
+conduction = pc.model.heat_conduction(fes)
+solid = pc.model.plasticity_perfect(fes, "plane_stress")
+unheated = (
+    conduction
+    | solid
+    | pc.model.dirichlet(left, solid, "u_x")
+    | pc.model.dirichlet(bottom, solid, "u_y")
+)
+heater = pc.model.dirichlet(left, conduction, "T")
+heater_support = heater.multiplier_mesh()
 model = unheated | heater
-
-
-def _imposed_temperature(value):
-    return pc.NodeField(heater_support, [("imposed", value)])
-
 
 # ANCHOR: data
 # The left edge goes from 20 to 220 °C; the modulus halves on the way.
@@ -79,7 +61,10 @@ data = {
     "materials": materials,  # a field, or an Evolution of fields
     "material_laws": modulus,  # E(T), applied to the temperature
     "loads": pc.Evolution(
-        [(0.0, _imposed_temperature(20.0)), (100.0, _imposed_temperature(220.0))],
+        [
+            (0.0, pc.NodeField(heater_support, [("imposed", 20.0)])),
+            (100.0, pc.NodeField(heater_support, [("imposed", 220.0)])),
+        ],
         out_of_range="clamp",
         abscissa_type="t",
     ),
@@ -107,8 +92,8 @@ last["behaviour"]  # stresses, internal variables, strains at the Gauss points
 
 # Heated, the free plate expands without stress: the heat has spread to
 # 220 °C everywhere by the last instant.
-assert abs(last["temperature"].value(node(4, 2), "T") - 220.0) < 1e-3
-assert abs(last["displacement"].value(node(4, 2), "u_x") - 1.2e-5 * 200.0 * 2.0) < 1e-8
+assert abs(last["temperature"].value(corner, "T") - 220.0) < 1e-3
+assert abs(last["displacement"].value(corner, "u_x") - 1.2e-5 * 200.0 * 2.0) < 1e-8
 assert last["behaviour"].abs().max("sigma_xx") < 1e3
 
 # ANCHOR: resume
@@ -126,7 +111,7 @@ assert [r["time"] for r in resumed["results"]] == [400.0, 600.0, 800.0]
 # ANCHOR: change
 # The heater is taken away once the far corner has reached 100 °C.
 def remove_the_heater(data, state):
-    if state.temperature.value(node(4, 2), "T") > 100.0:
+    if state.temperature.value(corner, "T") > 100.0:
         return {"model": unheated}
 
 
@@ -140,13 +125,13 @@ pc.stepping.step_by_step(switched_off)
 # Without the heater nothing leaves the plate: its temperature evens out at the
 # mean it had, instead of going up to that of the heater.
 means = [
-    pc.measure.integral(r["temperature"], "T", pc.FiniteElementSpace(mesh)) / 2.0
+    pc.measure.integral(r["temperature"], "T", fes) / 2.0
     for r in switched_off["results"]
 ]
 removal = next(
     i
     for i, r in enumerate(switched_off["results"])
-    if r["temperature"].value(node(4, 2), "T") > 100.0
+    if r["temperature"].value(corner, "T") > 100.0
 )
 assert abs(means[-1] - means[removal]) < 1e-6 * means[removal]
 assert abs(switched_off["results"][-1]["temperature"].min("T") - means[-1]) < 1e-3
@@ -167,9 +152,9 @@ end_materials = pc.stepping.materials_at(problem, heat.temperature, instant)
 
 assert mechanics.converged
 assert abs(
-    mechanics.solution.value(node(4, 2), "u_x")
-    - data["results"][1]["displacement"].value(node(4, 2), "u_x")
-) <= 1e-9 * abs(data["results"][1]["displacement"].value(node(4, 2), "u_x"))
+    mechanics.solution.value(corner, "u_x")
+    - data["results"][1]["displacement"].value(corner, "u_x")
+) <= 1e-9 * abs(data["results"][1]["displacement"].value(corner, "u_x"))
 assert end_materials.min("E") < 200e9  # softened by the heat
 recorded = {"results": []}
 pc.stepping.store_step(recorded, problem, state, options, initial=True)

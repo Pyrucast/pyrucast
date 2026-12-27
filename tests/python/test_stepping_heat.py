@@ -30,13 +30,6 @@ def _held(target, nodes, variable):
     return held, held.multiplier_mesh()
 
 
-def _entry(matrix, mesh, node):
-    """The diagonal entry of a nodal matrix at ``node``: the product with the
-    unit field at that node, read back there."""
-    unit = pc.NodeField(pc.mesh.poi1_from_nodes([node]), [("T", 1.0)])
-    return (matrix * unit).value(node, "q")
-
-
 def _single_dof(scheme, **settings):
     """A rod held at T = 0 at both ends, its middle at T = 1: one free
     temperature. Returns the run and the scalars ``c`` (capacity) and ``k``
@@ -58,8 +51,10 @@ def _single_dof(scheme, **settings):
         **settings,
     }
     pc.stepping.step_by_step(data)
-    k = _entry(pc.matrix.stiffness(conduction, materials), mesh, nodes[1])
-    c = _entry(pc.matrix.mass(conduction, materials), mesh, nodes[1])
+    # The start is 1 at the free node and 0 elsewhere: the product with it reads
+    # the diagonal entry there.
+    k = (pc.matrix.stiffness(conduction, materials) * start).value(nodes[1], "q")
+    c = (pc.matrix.mass(conduction, materials) * start).value(nodes[1], "q")
     middle = [r["temperature"].value(nodes[1], "T") for r in data["results"]]
     return middle, c, k
 
@@ -193,7 +188,9 @@ def test_steady_conduction_between_two_temperatures_is_linear():
     conduction = pc.model.heat_conduction(fes)
     left, left_support = _held(conduction, [node(0, 0), node(0, 1)], "T")
     right, right_support = _held(conduction, [node(4, 0), node(4, 1)], "T")
-    loads = _value(left_support, 20.0) | _value(right_support, 120.0)
+    loads = pc.NodeField(left_support, [("imposed", 20.0)]) | pc.NodeField(
+        right_support, [("imposed", 120.0)]
+    )
     data = {
         "model": conduction | left | right,
         "times": [0.0, 1.0],
@@ -205,10 +202,6 @@ def test_steady_conduction_between_two_temperatures_is_linear():
     for i in range(5):
         for j in range(2):
             assert temperature.value(node(i, j), "T") == pytest.approx(20.0 + 25.0 * i)
-
-
-def _value(support, value):
-    return pc.NodeField(support, [("imposed", value)])
 
 
 def test_steady_radiation_balances_the_conducted_flux():
@@ -230,8 +223,8 @@ def test_steady_radiation_balances_the_conducted_flux():
         "model": model,
         "times": [0.0, 1.0],
         "materials": materials,
-        "loads": _value(left_support, t0),
-        "initial": {"temperature": pc.NodeField(mesh, ["T"]) + t0},
+        "loads": pc.NodeField(left_support, [("imposed", t0)]),
+        "initial": {"temperature": pc.NodeField(mesh, [("T", t0)])},
         "precision": 1e-8,
     }
     pc.stepping.step_by_step(data)
@@ -509,12 +502,12 @@ def test_the_heat_solves_again_what_its_hook_has_changed():
     conduction = pc.model.heat_conduction(fes)
     cold, _ = _held(conduction, [nodes[0]], "T")
     hot, support = _held(conduction, [nodes[-1]], "T")
-    changes = iter([None, {"loads": _value(support, 2.0)}])
+    changes = iter([None, {"loads": pc.NodeField(support, [("imposed", 2.0)])}])
     data = {
         "model": conduction | cold | hot,
         "times": [0.0, 1.0],
         "materials": pc.element_field.material_field(conduction, [("k", 3.0)]),
-        "loads": _value(support, 1.0),
+        "loads": pc.NodeField(support, [("imposed", 1.0)]),
         "coherence": True,
         "hooks": {"after_heat": lambda *_: next(changes, None)},
     }
@@ -540,7 +533,10 @@ def test_a_hook_adds_an_exchange_then_a_temperature():
     film = pc.element_field.material_field(exchange, [("h_T", h), ("a_ext_T", ambient)])
     changes = {
         1.0: {"model": insulated | exchange, "materials": materials | film},
-        2.0: {"model": insulated | exchange | held, "loads": _value(support, 7.0)},
+        2.0: {
+            "model": insulated | exchange | held,
+            "loads": pc.NodeField(support, [("imposed", 7.0)]),
+        },
     }
     data = {
         "model": insulated,
@@ -581,7 +577,7 @@ def test_cells_taken_out_within_a_step(hook):
         "model": whole_laws | supports,
         "times": [0.0, 0.5, 1.0, 1.5],
         "materials": materials,
-        "loads": _value(support, 5.0),
+        "loads": pc.NodeField(support, [("imposed", 5.0)]),
         "coherence": hook == "after_mechanics",
     }
     cut = pc.stepping.step_by_step({**data, "hooks": {hook: lambda *_: halved}})
@@ -611,7 +607,7 @@ def test_a_record_resumes_its_computation():
         "model": model,
         "times": [0.0, 0.5, 1.0, 1.5, 2.0],
         "materials": pc.element_field.material_field(model, list(constants.items())),
-        "loads": _value(support, 50.0),
+        "loads": pc.NodeField(support, [("imposed", 50.0)]),
     }
     whole = pc.stepping.step_by_step(dict(data))["results"]
     begun = pc.stepping.step_by_step({**data, "times": [0.0, 0.5, 1.0]})["results"]

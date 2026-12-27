@@ -46,10 +46,6 @@ def _edge_traction(nodes, component, total):
     return pc.NodeField(support, [component], values=values)
 
 
-def _value(support, component, value):
-    return pc.NodeField(support, [(component, value)])
-
-
 def test_contact_stops_the_strip_on_the_floor():
     """A strip hangs from its top edge (held in y, and in x at one corner) and
     is pulled down by its bottom edge. Uniform tension σ = t stretches it by
@@ -65,7 +61,7 @@ def test_contact_stops_the_strip_on_the_floor():
     model = model | floor
     materials = pc.element_field.material_field(solid, [("E", E), ("nu", NU)])
     pull = _edge_traction(bottom, "f_y", -1.0 * L)
-    floor_at = _value(floor_support, "imposed", -gap)
+    floor_at = pc.NodeField(floor_support, [("imposed", -gap)])
     data = {
         "model": model,
         "times": [0.0, 0.25, 0.5, 0.75, 1.0],
@@ -181,8 +177,8 @@ def test_adaptive_steps_reach_the_targets_of_a_plastic_pull():
         "materials": materials,
         "loads": pc.Evolution(
             [
-                (0.0, _value(support, "imposed", 0.0)),
-                (2.0, _value(support, "imposed", 8e-3 * L)),
+                (0.0, pc.NodeField(support, [("imposed", 0.0)])),
+                (2.0, pc.NodeField(support, [("imposed", 8e-3 * L)])),
             ],
             abscissa_type="t",
         ),
@@ -216,12 +212,6 @@ def test_hooks_see_every_step_and_may_add_a_load():
     assert data["results"][-1]["displacement"].value(
         node(NX, 0), "u_x"
     ) == pytest.approx(2.0 * L / E, rel=1e-9)
-
-
-def _lower_half(mesh, node):
-    """The cells of the strip under its middle line."""
-    nodes = [node(i, j) for j in range(NY // 2 + 1) for i in range(NX + 1)]
-    return pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(nodes))
 
 
 @pytest.mark.parametrize(
@@ -307,7 +297,8 @@ def test_indirect_control_measures_the_cells_of_its_region(region):
     has lost all its cells is refused."""
     mesh, node, model, materials, _unit = _pulled_strip()
     whole, target = model.fespace(), 1e-3
-    lower = whole.restrict(_lower_half(mesh, node))
+    bottom = pc.mesh.points_on_line(mesh, [0.0, 0.0], [L, 0.0])
+    lower = whole.restrict(pc.mesh.elements_on(mesh, bottom, strict=False))
     upper = whole.restrict(pc.mesh.difference(mesh, lower.mesh()))
     measured = {"whole": whole, "lower": lower, "upper": upper}[region]
     halved = {
@@ -358,7 +349,8 @@ def test_cells_taken_out_leave_the_others_their_plastic_strain():
             solid, [("E", E), ("nu", NU), ("sigma_y", sigma_y)]
         ),
     }
-    lower = fes.restrict(_lower_half(mesh, node))
+    bottom = pc.mesh.points_on_line(mesh, [0.0, 0.0], [L, 0.0])
+    lower = fes.restrict(pc.mesh.elements_on(mesh, bottom, strict=False))
     halved = {
         "model": pc.model.plasticity_perfect(lower, "plane_stress")
         | whole["model"].filter("constraint"),
@@ -369,7 +361,10 @@ def test_cells_taken_out_leave_the_others_their_plastic_strain():
         **whole,
         "times": [0.0, 1.0, 2.0],
         "loads": pc.Evolution(
-            [(t, _value(support, "imposed", strain * L)) for t, strain in strains],
+            [
+                (t, pc.NodeField(support, [("imposed", strain * L)]))
+                for t, strain in strains
+            ],
             abscissa_type="t",
         ),
     }
@@ -449,7 +444,8 @@ def test_what_a_hook_returns_is_checked():
     """The computation keeps its physics, its nodes and the Gauss points of its
     cells; a hook returns entries of ``data`` that say what is solved."""
     mesh, node, solid, _materials, _unit = _pulled_strip()
-    lower = _lower_half(mesh, node)
+    bottom = pc.mesh.points_on_line(mesh, [0.0, 0.0], [L, 0.0])
+    lower = pc.mesh.elements_on(mesh, bottom, strict=False)
     conduction = pc.model.heat_conduction(solid.fespace().restrict(lower))
     conduction = conduction | _fix(conduction, [node(0, 0)], "T")[0]
     both = solid | conduction
@@ -510,7 +506,7 @@ def test_coupling_passes_settle_on_the_one_pass_answer():
             "model": model,
             "times": [0.0, 1.0],
             "materials": materials,
-            "loads": _value(hot_support, "imposed", 50.0),
+            "loads": pc.NodeField(hot_support, [("imposed", 50.0)]),
             "coherence": coherence,
         }
         pc.stepping.step_by_step(data)
@@ -533,7 +529,7 @@ def _heated_and_pulled_strip(scheme):
         "model": model,
         "times": [0.0, 1.0, 2.0, 3.0],
         "materials": pc.element_field.material_field(model, list(constants.items())),
-        "loads": _value(hot_support, "imposed", 50.0),
+        "loads": pc.NodeField(hot_support, [("imposed", 50.0)]),
         "heat_scheme": scheme,
         "indirect_control": {
             "load": _edge_traction(right, "f_x", H),
