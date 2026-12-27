@@ -22,10 +22,10 @@ use crate::models::kernel;
 /// `target`.
 ///
 /// `target` spans the same mesh as `field` with **one point per cell** —
-/// `FiniteElementSpace::with(mesh, &[(Lagrange1, Reduced)])`. Each of its zones
-/// receives one output zone per input zone on the same submesh, with the same
-/// components: the value at a cell is `Σ_g f(g)·|J|·w_g` over that cell's
-/// Gauss points, the measure carrying `2πr` on a body of revolution.
+/// `FiniteElementSpace::with_choices(mesh, &[(Lagrange1, Reduced)])`. Each of
+/// its zones receives one output zone per input zone on the same submesh, with
+/// the same components: the value at a cell is `Σ_g f(g)·|J|·w_g` over that
+/// cell's Gauss points, the measure carrying `2πr` on a body of revolution.
 ///
 /// Errors when a zone of `target` has more than one point per cell, or when
 /// `field` has nothing on one of its submeshes.
@@ -48,7 +48,7 @@ use crate::models::kernel;
 /// # sm.add_cell(&[n[0].id(), n[2].id(), n[3].id()]).unwrap();
 /// # let maillage = Mesh::from_submesh(sm);
 /// let fes = FiniteElementSpace::lagrange1(&maillage)?;
-/// let centres = FiniteElementSpace::with(&maillage, &[(Interpolation::Lagrange1, QuadratureRule::Reduced)])?;
+/// let centres = FiniteElementSpace::with_choices(&maillage, &[(Interpolation::Lagrange1, QuadratureRule::Reduced)])?;
 /// let un = ElementField::new(&fes, vec!["un".into()])?;
 /// un.get(0)?.write().set_uniform("un", 1.0)?;
 /// // The integral of 1 over each cell is its area: two triangles of 1.
@@ -137,8 +137,11 @@ mod tests {
     }
 
     fn reduced(mesh: &Mesh) -> FiniteElementSpace {
-        FiniteElementSpace::with(mesh, &[(Interpolation::Lagrange1, QuadratureRule::Reduced)])
-            .unwrap()
+        FiniteElementSpace::with_choices(
+            mesh,
+            &[(Interpolation::Lagrange1, QuadratureRule::Reduced)],
+        )
+        .unwrap()
     }
 
     /// The independent oracle: the cell integrals add up to the whole-support

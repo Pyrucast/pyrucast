@@ -659,9 +659,10 @@ d'autres `Coords` que le premier.
 
 Les constructeurs sont `FiniteElementSpace::lagrange1(&mesh)`,
 `FiniteElementSpace::new(&mesh, interpolation)` (Gauss partout) et
-`FiniteElementSpace::with(&mesh, &[(interpolation, quadrature), …])`, un couple
-par zone ; `SubFiniteElementSpace::new(submesh, interpolation, quadrature)`
-construit un sous-espace seul.
+`FiniteElementSpace::with_choices(&mesh, &[(interpolation, quadrature), …])`, un
+couple par zone ;
+`SubFiniteElementSpace::new(submesh, interpolation, quadrature)` construit un
+sous-espace seul.
 
 ```rust,ignore
 {{#include ../../tests/doc_fespace.rs:constructeur}}

@@ -3117,7 +3117,11 @@ mod tests {
         mesh.add_sub(sm_tri).unwrap();
         mesh.add_sub(sm_qua).unwrap();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-        ElementField::with(&fes, &[vec!["k".into()], vec!["E".into(), "k".into()]]).unwrap()
+        ElementField::with_components_per_subspace(
+            &fes,
+            &[vec!["k".into()], vec!["E".into(), "k".into()]],
+        )
+        .unwrap()
     }
 
     #[test]
@@ -3953,7 +3957,7 @@ mod tests {
             let zone = material.get(0).unwrap().read().support();
             let mesh = Mesh::from_zone(zone.read().submesh());
             let reduced = [(Interpolation::Lagrange1, QuadratureRule::Reduced)];
-            let centres = FiniteElementSpace::with(&mesh, &reduced).unwrap();
+            let centres = FiniteElementSpace::with_choices(&mesh, &reduced).unwrap();
             cell_integral(material, &centres).unwrap();
         });
     }
@@ -4417,7 +4421,11 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("subspaces 0 and 1"), "{err}");
-        assert!(ElementField::with(&fes_twice, &[vec!["E".into()], vec!["E".into()]]).is_err());
+        assert!(ElementField::with_components_per_subspace(
+            &fes_twice,
+            &[vec!["E".into()], vec!["E".into()]]
+        )
+        .is_err());
     }
 
     /// A zone on an empty support — what a selection leaves on the zones it

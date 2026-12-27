@@ -215,7 +215,8 @@ fn a_reduced_quadrature_is_refused() -> Result<()> {
         (Interpolation::Hermite3, model::bernoulli as fn(&_) -> _),
         (Interpolation::ModelEmbedded, model::timoshenko),
     ] {
-        let reduced = FiniteElementSpace::with(&mesh, &[(interpolation, QuadratureRule::Reduced)])?;
+        let reduced =
+            FiniteElementSpace::with_choices(&mesh, &[(interpolation, QuadratureRule::Reduced)])?;
         let beams: Model = theory(&reduced)?;
         let Err(err) = model::flux(&reduced, &beams, "f_y") else {
             panic!("a load accepted a reduced {interpolation} space");

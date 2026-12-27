@@ -1150,12 +1150,12 @@ impl FiniteElementSpace {
     /// # let mesh = Mesh::from_submesh(sm);
     /// // One (interpolation, quadrature) pair **per zone**: that is what lets
     /// // one mesh carry different formulations.
-    /// let fes = FiniteElementSpace::with(
+    /// let fes = FiniteElementSpace::with_choices(
     ///     &mesh, &[(Interpolation::Lagrange1, QuadratureRule::Gauss)])?;
     /// assert_eq!(fes.get(0)?.read().interpolation(), Interpolation::Lagrange1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn with(mesh: &Mesh, choices: &[(Interpolation, QuadratureRule)]) -> Result<Self> {
+    pub fn with_choices(mesh: &Mesh, choices: &[(Interpolation, QuadratureRule)]) -> Result<Self> {
         let n_sub = mesh.len();
         if n_sub == 0 {
             return Err(PyrucastError::Message(
@@ -1204,7 +1204,7 @@ impl FiniteElementSpace {
         let choices: Vec<_> = (0..n_sub)
             .map(|_| (interpolation, QuadratureRule::Gauss))
             .collect();
-        Self::with(mesh, &choices)
+        Self::with_choices(mesh, &choices)
     }
 
     /// Build the default Lagrange-1 FE space over `mesh`. Equivalent to
@@ -1267,7 +1267,7 @@ impl FiniteElementSpace {
                 )
             })
             .collect();
-        Self::with(mesh, &choices)
+        Self::with_choices(mesh, &choices)
     }
 
     /// Element view on cell `cell_idx` of subspace `subspace_idx`.
@@ -1347,7 +1347,7 @@ impl FiniteElementSpace {
     /// assert!(H::same_object(&fes.mesh()?.get(0)?, &mesh.get(0)?));
     /// // Two subspaces on one zone: the zone comes back twice, so zone `i`
     /// // stays the support of subspace `i`.
-    /// let centres = FiniteElementSpace::with(
+    /// let centres = FiniteElementSpace::with_choices(
     ///     &mesh, &[(Interpolation::Lagrange1, QuadratureRule::Reduced)])?;
     /// assert_eq!(fes.union(&centres)?.mesh()?.len(), 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -2131,12 +2131,12 @@ mod tests {
         let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::TRI3));
         mesh.add_cell(&[n0.id(), n1.id(), n2.id()]).unwrap();
         let too_few: Vec<(Interpolation, QuadratureRule)> = vec![];
-        assert!(FiniteElementSpace::with(&mesh, &too_few).is_err());
+        assert!(FiniteElementSpace::with_choices(&mesh, &too_few).is_err());
         let too_many = vec![
             (Interpolation::Lagrange1, QuadratureRule::Gauss),
             (Interpolation::Lagrange1, QuadratureRule::Gauss),
         ];
-        assert!(FiniteElementSpace::with(&mesh, &too_many).is_err());
+        assert!(FiniteElementSpace::with_choices(&mesh, &too_many).is_err());
     }
 
     // ── Display ─────────────────────────────────────────────────────────────

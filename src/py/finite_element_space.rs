@@ -214,7 +214,7 @@ impl PyFiniteElementSpace {
                         )
                     })
                     .collect();
-                FiniteElementSpace::with(&mesh.inner, &choices)?
+                FiniteElementSpace::with_choices(&mesh.inner, &choices)?
             }
         };
         Ok(Self { inner: fes })
@@ -227,7 +227,7 @@ impl PyFiniteElementSpace {
         mesh: PyRef<PyMesh>,
         choices: Vec<(Interpolation, QuadratureRule)>,
     ) -> PyResult<Self> {
-        let fes = FiniteElementSpace::with(&mesh.inner, &choices)?;
+        let fes = FiniteElementSpace::with_choices(&mesh.inner, &choices)?;
         Ok(Self { inner: fes })
     }
 

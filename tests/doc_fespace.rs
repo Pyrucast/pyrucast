@@ -56,8 +56,10 @@ fn le_constructeur_par_defaut_pose_lagrange1_et_gauss() -> Result<()> {
 fn le_constructeur_explicite_choisit_par_sous_maillage() -> Result<()> {
     let (_, mesh, _) = triangle()?;
 
-    let fes =
-        FiniteElementSpace::with(&mesh, &[(Interpolation::Lagrange1, QuadratureRule::Gauss)])?;
+    let fes = FiniteElementSpace::with_choices(
+        &mesh,
+        &[(Interpolation::Lagrange1, QuadratureRule::Gauss)],
+    )?;
 
     assert_eq!(fes.len(), 1);
     Ok(())

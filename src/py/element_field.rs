@@ -351,7 +351,8 @@ impl PyElementField {
         fespace: PyRef<PyFiniteElementSpace>,
         components_per_subspace: Vec<Vec<String>>,
     ) -> PyResult<Self> {
-        let ef = ElementField::with(&fespace.inner, &components_per_subspace)?;
+        let ef =
+            ElementField::with_components_per_subspace(&fespace.inner, &components_per_subspace)?;
         Ok(Self { inner: ef })
     }
 
