@@ -107,7 +107,7 @@ utilise :
 
 - **Le calcul continue de là où il en est.** Le déplacement et la température
   sont gardés. L'état des lois (contraintes, variables internes) est repris
-  maille par maille ; une loi, un échange ou une maille qui vient d'être ajouté
+  maille par maille ; une loi, un échange ou une maille qu'on vient d'ajouter
   part du repos.
 - **Une entrée est relue quand `data` contient un autre objet.** Il faut donc
   rendre un nouveau modèle ou un nouveau champ, et non modifier l'ancien sur
@@ -164,8 +164,8 @@ convergence forcée ou piloté), `delta_iterations` (10), `max_substeps` (100),
 `heat_scheme` (`nonlinear`, `linear`, `dupont`), `theta` (1),
 `dupont_relaxation` (¼), `coherence` et `coherence_passes` (10), `automatic`,
 `automatic_target` (1e-3), `indirect_control` (`{"load": F_p, "increment":
-Δτ}`), `augmented_stiffness` (matrice ajoutée à l'opérateur),
-`geometric_stiffness` (vrai en grands déplacements), `trace`. Une
+Δτ}`, et `"region"` si l'on veut), `augmented_stiffness` (matrice ajoutée à
+l'opérateur), `geometric_stiffness` (vrai en grands déplacements), `trace`. Une
 fonctionnalité absente du package (non local, MAN, FEFP, frottement,
 rayonnement de cavité, changement de phase, THM, advection,
 augmentation automatique de la rigidité) est **refusée** avec sa raison, jamais
@@ -333,7 +333,9 @@ d'arrondi, et le pas ne convergerait jamais.
   pas.
 - **Indirect** (`control.indirect_control`) : `F = F_ext + η F_p`, `η` choisi
   pour que la déformation avance de `Δτ` dans sa propre direction au point le
-  plus sollicité.
+  plus sollicité. `region`, un modèle, limite la mesure à ses mailles ; sans
+  elle, toutes les mailles comptent. Celles qu'un crochet a retirées ne
+  comptent plus, et une région qui n'en a plus aucune arrête le calcul.
 
 Ces deux pilotages mesurent la déformation d'un incrément de déplacement. Une
 [loi MFront](mecanique/mfront.md) qui lit le gradient `F` n'en a pas : ils sont

@@ -162,7 +162,8 @@ class Problem:
     transient_heat: bool
     radiating: bool
     weights: object | None
-    indirect_domain: object | None = None
+    # Indirect control: the FE space of the cells whose strain it measures.
+    indirect_space: object | None = None
     # Large displacements: the strain measure the laws read (``"linear"``
     # otherwise), the reference and current configurations, the loads that
     # follow the wall — recomputed at every iterate on the current one — and
@@ -288,6 +289,16 @@ def describe_problem(data, options, t=None):
         strain_measure = _strain_measure(
             mechanics_domain, fespace, displacement_names, first_materials
         )
+        # The cells of the region the model still has: a hook may take some out.
+        region = (options.indirect_control or {}).get("region")
+        indirect_space = (
+            fespace if region is None else fespace.restrict(region.fespace().mesh())
+        )
+        if indirect_space.mesh().cell_count == 0:
+            raise ValueError(
+                "step_by_step: the `region` of `indirect_control` has no cell of the "
+                "mechanical model — there is no strain to measure"
+            )
     else:
         fespace = heat_domain.fespace()
         displacement_names = multiplier_names = translation_names = rotation_names = ()
@@ -295,6 +306,7 @@ def describe_problem(data, options, t=None):
         duality = {}
         weights = None
         strain_measure = "linear"
+        indirect_space = None
 
     large = strain_measure != "linear"
     if strain_measure == "gradient" and (
@@ -381,11 +393,7 @@ def describe_problem(data, options, t=None):
         ),
         radiating=heat is not None and len(model.filter("radiation")) > 0,
         weights=weights,
-        indirect_domain=(
-            (options.indirect_control or {}).get("region") or mechanics_domain
-            if options.indirect_control is not None
-            else None
-        ),
+        indirect_space=indirect_space,
         strain_measure=strain_measure,
         configurations=(configurations(fespace, displacement_names) if large else None),
         follower_loads=follower_loads,

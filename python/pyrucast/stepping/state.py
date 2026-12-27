@@ -161,8 +161,8 @@ def carried_state(state, problem):
     the operators read what they need by node, a constraint just added starting
     from a zero multiplier. The laws' state is carried by
     ``carried_behaviour``. The operator and the predictor belong to the problem
-    before: they start over. Refuses another physics, one less, and nodes the
-    computation did not have: they have no state to go on from.
+    before: they start over. Refuses a physics added or taken away, and nodes
+    the computation did not have: they have no state to go on from.
     """
     for physics, domain, reached in (
         ("mechanical", problem.mechanics_domain, state.solution),

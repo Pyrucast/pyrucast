@@ -516,6 +516,22 @@ def test_a_heat_step_that_diverges_says_so_or_is_taken_shorter():
         math.sqrt(21.0) - 1.0, rel=1e-6
     )
 
+    # The whole flux at once: no step is short enough, and the computation
+    # says so, here from an instant that is not among ``times``.
+    def bounded(data, state, heat):
+        heats.append(heat.converged)
+        assert len(heats) < 100
+
+    heats.clear()
+    with pytest.raises(RuntimeError, match="step exhausted"):
+        run(
+            adaptive_step=True,
+            loads=flux,
+            initial={"time": 0.0},
+            times=[1.0, 2.0],
+            hooks={"after_heat": bounded},
+        )
+
 
 @pytest.mark.parametrize("call", [1, 2])
 def test_the_heat_solves_again_what_its_hook_has_changed(call):
