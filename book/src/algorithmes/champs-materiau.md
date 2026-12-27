@@ -32,7 +32,8 @@ chaque sous-modèle, la zone dont le `SubFiniteElementSpace` correspond au sien,
 un champ couvrant seulement certains sous-espaces reste valide tant que chaque
 sous-modèle gourmand en matériau trouve sa zone.
 
-> Une fois construit, le champ matériau est un `ElementField` ordinaire : on
-> peut le faire varier dans l'espace (écriture par zone, par cellule) ou le
-> mettre à l'échelle (arithmétique de champ) — voir
-> [Champ aux points de Gauss](../element-field.md).
+> Le champ matériau est un `ElementField` ordinaire, qui ne change plus une fois
+> créé. Pour une propriété qui varie dans l'espace, on crée un autre champ :
+> `values=` donne une valeur par point de Gauss, zone par zone. Pour le mettre à
+> l'échelle, l'arithmétique rend un champ neuf. Voir
+> [Un champ se crée, puis ne change plus](../field.md#un-champ-se-crée-puis-ne-change-plus).

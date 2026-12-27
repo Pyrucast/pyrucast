@@ -886,8 +886,8 @@ other is created.
 
 An object is held through a `Handle`, and several objects can hold the same one.
 Two questions follow: may it still be modified, and how is it locked? The eight
-rules below answer them. They are written here and nowhere else; the other files
-point to this part.
+rules below answer them. This part is the reference: the other files point to it,
+and `CLAUDE.md` recalls the main ones in one line.
 
 **The protection is best effort.** Follow these rules and everything works.
 Depart from them and nothing is guaranteed: the program may freeze, or return a
