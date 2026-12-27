@@ -1,0 +1,198 @@
+name = "formation_pasapas_4_solution_bis"
+calculation_type = "THERMO-ELASTICITY 2D PLANE STRAIN, TRANSIENT CONDUCTION, UNILATERAL RELATION, EXCHANGE DEPENDING ON THE CONTACT FORCE"
+castem_element = "QUA4, RAC2"
+source = "None cited: the `.dgibi` file belongs to Cast3M's advanced training on `PASAPAS` and checks no value. The references are the exact solution up to the first contact, then a separate one-dimensional solution."
+dgibi = "formation_pasapas_4_solution_bis.dgibi"
+pyrucast = """`model.heat_conduction`, `model.interface_transfer`, `model.elasticity(fes, "plane_strain")`, \
+`model.mpc(terms, target, sense="<=")`, `stepping.step_by_step` with the hooks `after_mechanics` and \
+`heat_material_update`, without then with `coherence`, QUA4"""
+tolerance_note = """
+the `.dgibi` file checks nothing. The tolerances on the temperatures and the gap are chosen just above
+the error measured with the mesh and the steps of the file, which comes from the length of the steps
+(see the notes): 10 °C and 1 °C, 0.2 mm. An instant has two steps (10000 s) and a period one step (5000 s).
+The coefficient found from the heat received has 1e-9 when a step makes a single pass; it has 1e-2 with
+the passes, which stop once the temperature changes by less than 1e-4 of its maximum. The instant of
+opening and the period of the first computation have a reference but no tolerance: the force
+read one step late moves them by several steps.
+"""
+
+topic = """
+Two bars in line are separated by a gap. The first one is heated from its outer end, expands and
+touches the second one. Heat crosses the gap through an exchange whose coefficient grows with the
+contact force: ten when the bars do not touch, up to five thousand when they are pressed hard. The
+heat that crosses changes the length of both bars, hence the force: the two problems depend on each other.
+"""
+
+goal = """
+Follow the contact, which comes and goes, and check that the exchange has the coefficient of the
+contact force: that of the step before, then, with passes repeated in each step, that of the step itself.
+"""
+
+model = """
+Two bars 1 m long and 0.1 m high, in plane strain, 10 × 1 QUA4 each, separated by a gap of 10 mm.
+100 implicit steps of 5000 s.
+
+| Data | First bar | Second bar |
+|---|---|---|
+| k (W/m/K) | 60 | 80 |
+| c (J/kg/K) | 800 | 100 |
+| ρ (kg/m³) | 7800 | 7800 |
+| E (GPa) | 200 | 200 |
+| ν | 0.3 | 0.3 |
+| α (1/°C), no expansion at 20 °C | 12e-6 | 12e-6 |
+
+- Both bars start at 20 °C. The outer end of the first one is at 500 °C from the first step on, that
+  of the second one stays at 20 °C.
+- The flux through the gap is h (T_1 − T_2), T_1 and T_2 being the temperatures of its two faces. h goes
+  in a straight line from 10 W/m²/K without force to 5000 W/m²/K at F = 10 MN per metre of thickness,
+  and stays at 5000 beyond.
+- u_y = 0 on both bars; u_x = 0 on their two outer ends.
+- At each of the two heights of the faces, u_x(first bar) − u_x(second bar) ≤ 10 mm.
+
+Everything depends on x alone. With nothing in front of them, the two bars would grow together by
+g = (1 + ν)/(1 − ν) α (m_1 + m_2) L, where L = 1 m and m_1, m_2 are the means of T − 20 over each bar.
+The gap is 10 mm − g while this is positive; afterwards F = 0.1 m × M (g − 10 mm)/(2L), with
+M = E (1 − ν)/((1 + ν)(1 − 2ν)) = 269.2 GPa.
+
+- Up to the first contact h is constant: T is the steady solution plus a series of the modes of the two
+  bars linked by the exchange.
+- Afterwards, a separate program solves the heat equation along x with these formulas for g, F and h, by
+  finite volumes (100, 200 and 400 per bar) and a solver that chooses its own steps; the values are
+  extrapolated to an infinite number of volumes. Before the contact it gives those of the series.
+"""
+
+notes = """
+**Cast3M reads the force one step late.** The file asks for heat and mechanics to be repeated in each
+step until they agree (`CONVERGENCE_MEC_THE`), and its procedure `REEV_MEC` writes the force of each pass
+in `WTABLE.CHARGEMENT`. But `PASAPAS` puts back at the start of each pass the loading of the start of the
+step (`CHARGEMENT_I`), and keeps the one `REEV_MEC` wrote only for the next step. The two passes of
+each step then give the same temperatures and the same force, and the file gives the same results without the
+option. The first computation does the same in pyrucast, with one pass per step. Both codes agree on
+the temperatures, the gap and the force at each of the 100 steps to the 9 digits compared.
+
+**With the force of the step itself.** This is what the file intends, and the second computation: the same
+two hooks, with `coherence`. Cast3M gives the same results as pyrucast, to the same 9 digits and with the same
+number of passes in each step, once a line of `REEV_MEC` also writes the force in `WTABLE.CHARGEMENT_I`. Two
+steps, where the gap is about to open, take 12 passes: the limit is raised from 10, the default of both codes, to 30.
+
+**How the coefficient is checked.** What the second bar stores and gives out at its cold end is the heat
+that crossed the gap; divided by T_1 − T_2, it gives h without reading it from the computation. It is compared
+at each step with the h of the force. With passes, the difference follows the criterion that stops them: 1.3e-3
+with a precision of 1e-4 (the default), 1.3e-4 with 1e-5, 1.6e-5 with 1e-6.
+
+**The contact comes and goes: it is the solution, not an error of the steps.** With the bars pressed hard, the heat
+would cross freely and g would tend to 9.93 mm, less than the gap; with the bars apart, it would tend to
+10.52 mm, more than the gap. There is a steady state in between (F = 0.439 MN/m, h = 229 W/m²/K,
+faces at 261.4 and 198.9 °C), but the least deviation from it grows, in minutes: more force lets more heat through, the
+second bar heats up faster than the first one cools down, and the force grows further. The bars never settle there.
+
+**The difference with the reference comes from the length of the steps.** Shorter steps bring both computations
+to the reference; 40 cells per bar with the same steps change almost nothing. "Late" is the first computation,
+"passes" the second one; up to the first contact they are the same.
+
+| Step (s) | T_1, 100000 s (°C) | T_2, 100000 s (°C) | Gap, 50000 s (mm) | Closed at (s) | Opened at (s): late | passes | Period (s): late | passes | F, 125000 s (MN/m): late | passes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 5000 | 392.65 | 60.98 | 2.002 | 115000 | 195000 | 175000 | 145000 | 120000 | 24.40 | 19.59 |
+| 2500 | 396.03 | 61.39 | 1.906 | 110000 | 182500 | 170000 | 132500 | 117500 | 21.79 | 17.48 |
+| 1000 | 398.07 | 61.63 | 1.846 | 108000 | 173000 | 167000 | 124000 | 117000 | 18.66 | 16.96 |
+| 500 | 398.75 | 61.71 | 1.826 | 107000 | 170000 | 166000 | 121000 | 117000 | 17.56 | 16.49 |
+| reference | 399.28 | 61.78 | 1.812 | 106453 | 166308 | 166308 | 117468 | 117468 | 16.51 | 16.51 |
+
+The force at 125000 s and the temperatures at 500000 s of the first computation depend above all on where the cycle
+stands at that instant: they are compared with Cast3M only.
+
+**Beyond the table of h.** The force goes up to 24.5 MN/m, beyond the last point of the curve. Cast3M then
+keeps the last value; pyrucast refuses unless told so, with `out_of_range="clamp"`.
+"""
+
+[[quantity]]
+key = "T_1_100"
+label = "T of the first bar at the gap, t = 100000 s"
+unit = "°C"
+reference = 399.28115201867905
+abs_tolerance = 10.0
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) 'T' p2"
+
+[[quantity]]
+key = "T_2_100"
+label = "T of the second bar at the gap, t = 100000 s"
+unit = "°C"
+reference = 61.778837364959834
+abs_tolerance = 1.0
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 20) 'T' p3"
+
+[[quantity]]
+key = "gap_50"
+label = "width of the gap, t = 50000 s"
+unit = "mm"
+reference = 1.8121207338616854
+abs_tolerance = 0.2
+castem_probe = "1.E3 * (EXTR ljeu 11)"
+
+[[quantity]]
+key = "t_closed"
+label = "end of the first step where the gap is closed"
+unit = "s"
+reference = 106452.94782603494
+abs_tolerance = 1e4
+castem_probe = "EXTR ltps (1 + (POSI 1. 'DANS' ((ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 1) - (ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 101))))"
+
+[[quantity]]
+key = "t_opened"
+label = "force of the step before: end of the step where the gap opens again"
+unit = "s"
+reference = 166307.874
+castem_probe = "EXTR ltps (1 + (POSI (-1.) 'DANS' ((ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 1) - (ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 101))))"
+
+[[quantity]]
+key = "period"
+label = "force of the step before: time between the first two closings"
+unit = "s"
+reference = 117468.259
+castem_probe = "5.E3 * ((EXTR (POSI 1. 'DANS' ((ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 1) - (ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 101)) 'TOUS') 2) - (EXTR (POSI 1. 'DANS' ((ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 1) - (ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 101)) 'TOUS') 1))"
+
+[[quantity]]
+key = "force_125"
+label = "force of the step before: force between the bars, per metre of thickness, t = 125000 s"
+unit = "MN/m"
+castem_probe = "1.E-6 * (MAXI (RESU (EXCO (REDU (tab1 . 'REACTIONS' . 25) l3) 'FX')))"
+
+[[quantity]]
+key = "T_1_end"
+label = "force of the step before: T of the first bar at the gap, t = 500000 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 100) 'T' p2"
+
+[[quantity]]
+key = "T_2_end"
+label = "force of the step before: T of the second bar at the gap, t = 500000 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 100) 'T' p3"
+
+[[quantity]]
+key = "h_before"
+label = "largest relative difference between h found from the heat received and h of the force of the step before"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-9
+
+[[quantity]]
+key = "t_opened_now"
+label = "force of the step itself: end of the step where the gap opens again"
+unit = "s"
+reference = 166307.874
+abs_tolerance = 1e4
+
+[[quantity]]
+key = "period_now"
+label = "force of the step itself: time between the first two closings"
+unit = "s"
+reference = 117468.259
+abs_tolerance = 5e3
+
+[[quantity]]
+key = "h_now"
+label = "largest relative difference between h found from the heat received and h of the force of the step itself"
+unit = ""
+reference = 0.0
+abs_tolerance = 1e-2

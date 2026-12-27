@@ -1,0 +1,134 @@
+name = "thgdep2"
+calculation_type = "THERMO-ELASTICITY 2D PLANE STRAIN, LARGE DISPLACEMENTS"
+castem_element = "QUA4"
+source = "None cited: the `.dgibi` file compares the temperature with the exact conduction through the square as deformed by the same computation."
+dgibi = "thgdep2.dgibi"
+pyrucast = """`model.heat_conduction`, `model.elasticity(fes, "plane_strain", strain_measure="hencky")`, \
+`model.flux` and `node_field.external_forces`, `stepping.step_by_step` with `coherence` and `initial`, QUA4"""
+tolerance_note = """
+criterion of the `.dgibi` file, gap ≤ 1e-4 °C at both instants. The file checks neither the
+temperatures nor the displacements one by one: they have no tolerance.
+"""
+
+topic = """
+A square is pulled and heated on its upper side. It stretches by about 5 %, and the heat
+crosses the square in its deformed shape: the mechanics changes the temperature. Each step
+is repeated until the temperature and the displacements agree. The computation runs up to
+t = 1; its list of times is then extended to t = 2, and it is resumed from the state reached.
+It is the problem of `thgdep1`, where the second call receives the time t = 2 alone.
+"""
+
+goal = """
+Check, at t = 1 and at t = 2, that the temperature of the upper side is the one of the
+conduction through the deformed square: the second part of the computation starts from the
+state reached by the first one.
+"""
+
+model = """
+Square of side 1 m in plane strain, 5 QUA4 along x and 3 along y; steady conduction.
+
+| Data | Value |
+|---|---|
+| E | 2e9 Pa |
+| ν | 0.25 |
+| α | 1e-6 /°C, no expansion at 0 °C |
+| k | 100 W/m/K |
+
+- Lower side y = 0: u_y = 0 and T = 0 °C. Left side x = 0: u_x = 0.
+- Upper side y = 1: a traction of 1e8 Pa along y and a flux of 300 W/m², both multiplied by
+  0 at t = 0, 0.5 at t = 1 and 1 at t = 2. They are turned into nodal forces and nodal heats
+  on the initial square, and keep these values while the side narrows.
+- First call with the times 0 and 1, second call with the times 0, 1 and 2, started from the
+  state reached at t = 1: one step up to t = 1, then one step up to t = 2.
+- Expected temperature of the upper side: T = q/k·(1 + u_y)/(1 + u_x), where q is the flux at
+  this instant, u_y the displacement of the upper side and u_x that of the right side. The heat
+  crosses a height 1 + u_y and a width 1 + u_x.
+"""
+
+notes = """
+The `.dgibi` file gives no unit; SI units are assumed.
+
+**The temperature.** In both codes, each pass computes the conduction on the shape reached by the
+pass before, until the temperature and the displacements agree. The gap to the formula is the same:
+1.1e-6 °C at t = 1 and about 5e-6 °C at t = 2.
+
+**The displacements.** They differ because Hooke's law does not read the same strain in the two
+codes. The deformation is uniform, so each choice has an exact answer (thermal expansion, about
+1e-6, left out):
+
+| Hooke's law on | u_y at t = 1 | u_y at t = 2 | T at t = 1 (°C) | T at t = 2 (°C) |
+|---|---|---|---|---|
+| Truesdell's rate (Cast3M's default in large displacements) | 0.023528 | 0.047234 | 1.5472 | 3.1904 |
+| the Hencky strain (`"hencky"`), used here | 0.024297 | 0.050473 | 1.5488 | 3.2036 |
+| the Green-Lagrange strain (`"green_lagrange"`) | 0.022661 | 0.043937 | 1.5458 | 3.1798 |
+
+Each code gives the displacements of its own law within 0.02 %. The formula reads the
+displacements of the same computation, so it holds whatever the law.
+
+**The list of times of the second call.** Cast3M receives the whole list 0, 1, 2 and skips by itself
+the instants up to t = 1. In pyrucast, the first instant of `times` is the one of `initial`: the
+script gives the instants from t = 1 on. The displacements, the state of the law and the temperature
+of t = 1 are given by `initial`. In both codes, the results at t = 2 are those of a single
+computation from t = 0 to t = 2.
+
+**The header of the `.dgibi` file** says that the last step of the first call is computed again by
+the second one, which shifts the numbers of the results. Cast3M 2026 does not do so: the table holds
+t = 0, 1 and 2 once each.
+"""
+
+improvements = [
+    "`step_by_step` cannot be resumed with the whole list of times: `initial` carries no time, its state is placed at the first instant of `times`, and the steps already done are computed again from it without any message",
+    "Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 %",
+]
+
+[[quantity]]
+key = "gap_1"
+label = "gap between T and the formula, t = 1"
+unit = "°C"
+reference = 0.0
+abs_tolerance = 1e-4
+castem_probe = "ERR1"
+
+[[quantity]]
+key = "gap_2"
+label = "gap between T and the formula, t = 2"
+unit = "°C"
+reference = 0.0
+abs_tolerance = 1e-4
+castem_probe = "ERR2"
+
+[[quantity]]
+key = "T_1"
+label = "T of the upper side, t = 1"
+unit = "°C"
+castem_probe = "TM1"
+
+[[quantity]]
+key = "T_2"
+label = "T of the upper side, t = 2"
+unit = "°C"
+castem_probe = "TM2"
+
+[[quantity]]
+key = "uy_1"
+label = "u_y of the upper side, t = 1"
+unit = "m"
+castem_probe = "UYM1"
+
+[[quantity]]
+key = "uy_2"
+label = "u_y of the upper side, t = 2"
+unit = "m"
+castem_probe = "UYM2"
+
+[[quantity]]
+key = "ux_1"
+label = "u_x of the right side, t = 1"
+unit = "m"
+castem_probe = "UXM1"
+
+[[quantity]]
+key = "ux_2"
+label = "u_x of the right side, t = 2"
+unit = "m"
+castem_probe = "UXM2"

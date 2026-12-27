@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-168 cases: 106 computed by pyrucast, 62 not computable yet, 0 pending.
+170 cases: 108 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -205,6 +205,8 @@ python validation/make_document.py    # this document
 | Thermo-mechanics | [th_non_boucle](#th_non_boucle) | run, within tolerance | 4.8e-11 %; Δ = 6.8e-13 | 3.0e-14 |
 | Thermo-mechanics | [formation_debutant_3_mecanique](#formation_debutant_3_mecanique) | run, within tolerance | 5.44e-05 % | 1.1e-02 |
 | Thermo-mechanics | [formation_pasapas_4_initial](#formation_pasapas_4_initial) | run, within tolerance | 11.4 %; Δ = 0 | 1.8e-14 |
+| Thermo-mechanics | [thgdep2](#thgdep2) | run, within tolerance | Δ = 4.7e-06 | 6.8e-02 |
+| Thermo-mechanics | [formation_pasapas_4_solution_bis](#formation_pasapas_4_solution_bis) | run, within tolerance | 23.4 %; Δ = 0.0013 | 8.6e-13 |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
 | Magneto-static | [Ac3d93](#ac3d93) | gap | missing: magnetostatics | |
 
@@ -262,6 +264,7 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents) | [chaboche2](#chaboche2), [chaboche3](#chaboche3), [solvmec_03](#solvmec_03) | 3 |
 | B-bar (selective integration) against the volumetric locking of QUA4/QUA8 in incompressible plastic flow | [plas7](#plas7), [chaboche2](#chaboche2) | 2 |
 | Drucker-Prager with two surfaces: pyrucast's interpolation driven by H·p departs from Cast3M when K_L < K, or when K_L = K with H ≠ 0 | [plas5](#plas5), [plas9](#plas9) | 2 |
+| Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 % | [thgdep1](#thgdep1), [thgdep2](#thgdep2) | 2 |
 | QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26) | [nafems-le3](#nafems-le3), [nafems-le3-ortho](#nafems-le3-ortho) | 2 |
 | `dirichlet`: a node blocked twice for the same unknown (two supports meeting) makes the matrix singular, and the LU error does not name the cause | [elas2](#elas2), [elas3](#elas3) | 2 |
 | Contact in its weak form (`'FAIB'`) or mortar form (`'MORT'`): with a relation at each node, the pressure is up to 20 % too high when the nodes of the two sides do not face each other | [Hertz-cylindre-plan-2D](#hertz-cylindre-plan-2d) | 1 |
@@ -270,7 +273,6 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | Kirchhoff quadrangle shell (DKQ): 4 % stiffer than Cast3M's COQ4 on elas4, to look into (GitHub issue #26) | [elas4](#elas4) | 1 |
 | Large plastic strains: the plastic strain is subtracted from the Hencky strain ½ ln C, which is right only when the axes of the strain do not turn in the material; in simple shear the stress is 20 % too low at γ = 2 and falls beyond γ = 2.8 although the material hardens. Splitting the motion, F = Fe·Fp, with Hooke's law on the logarithmic strain of the elastic part, or a stress rate as Cast3M does, gives the expected stress | [gdef2](#gdef2) | 1 |
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 10 % of elastic stretch the forces differ by 13 to 16 % | [grot1](#grot1) | 1 |
-| Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 % | [thgdep1](#thgdep1) | 1 |
 | Logarithmic strain in a bar: `truss` in large displacements only has the Green–Lagrange strain, Cast3M's bar follows the logarithmic one | [snap](#snap) | 1 |
 | Recording the steps of `automatic` control: `data["results"]` only keeps the instants of `save_times`, which these steps do not fall on, so the path is collected by the hook `after_step` | [snap](#snap) | 1 |
 | `damage_tc`: no fracture energy nor characteristic length (Cast3M's GVAL and HLEN); A_t has to be worked out by hand | [damage_tc_3d](#damage_tc_3d) | 1 |
@@ -283,6 +285,7 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | `mesh.triangulate_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle | [formation_pasapas_2_initial](#formation_pasapas_2_initial) | 1 |
 | `mesh.triangulate_surface`: one cell size for the whole surface, and cells that grow faster away from a finely cut contour than with Cast3M's `SURF` | [formation_pasapas_2_initial](#formation_pasapas_2_initial) | 1 |
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
+| `step_by_step` cannot be resumed with the whole list of times: `initial` carries no time, its state is placed at the first instant of `times`, and the steps already done are computed again from it without any message | [thgdep2](#thgdep2) | 1 |
 | an ellipse, or the projection of a line onto a plane (Cast3M `PROJ`) | [elas8](#elas8) | 1 |
 | an integration rule of its own for the mass, richer in axisymmetry (issue #28) | [vibr2](#vibr2) | 1 |
 | hardening variables that follow the temperature in the Chaboche laws: keep strains, and compute X and R with the constants of the current temperature | [chaboche3](#chaboche3) | 1 |
@@ -22564,6 +22567,596 @@ def main(out: str | None = None) -> dict[str, float]:
         "force_150": forces[at(150e3)],
         "force_end": forces[-1],
         "gap_end": gaps[-1],
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### thgdep2
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | thgdep2 |
+| Calculation type | THERMO-ELASTICITY 2D PLANE STRAIN, LARGE DISPLACEMENTS |
+| Finite element type (Cast3M) | QUA4 |
+| pyrucast model | `model.heat_conduction`, `model.elasticity(fes, "plane_strain", strain_measure="hencky")`, `model.flux` and `node_field.external_forces`, `stepping.step_by_step` with `coherence` and `initial`, QUA4 |
+| Reference | None cited: the `.dgibi` file compares the temperature with the exact conduction through the square as deformed by the same computation. |
+| Cast3M 2026 `.dgibi` file | `dgibi/thgdep2.dgibi` |
+| Folder | [`15_thermo_mechanics/thgdep2/`](15_thermo_mechanics/thgdep2/) |
+
+**Topic.** A square is pulled and heated on its upper side. It stretches by about 5 %, and the heat
+crosses the square in its deformed shape: the mechanics changes the temperature. Each step
+is repeated until the temperature and the displacements agree. The computation runs up to
+t = 1; its list of times is then extended to t = 2, and it is resumed from the state reached.
+It is the problem of `thgdep1`, where the second call receives the time t = 2 alone.
+
+**Goal.** Check, at t = 1 and at t = 2, that the temperature of the upper side is the one of the
+conduction through the deformed square: the second part of the computation starts from the
+state reached by the first one.
+
+**Model description.**
+
+Square of side 1 m in plane strain, 5 QUA4 along x and 3 along y; steady conduction.
+
+| Data | Value |
+|---|---|
+| E | 2e9 Pa |
+| ν | 0.25 |
+| α | 1e-6 /°C, no expansion at 0 °C |
+| k | 100 W/m/K |
+
+- Lower side y = 0: u_y = 0 and T = 0 °C. Left side x = 0: u_x = 0.
+- Upper side y = 1: a traction of 1e8 Pa along y and a flux of 300 W/m², both multiplied by
+  0 at t = 0, 0.5 at t = 1 and 1 at t = 2. They are turned into nodal forces and nodal heats
+  on the initial square, and keep these values while the side narrows.
+- First call with the times 0 and 1, second call with the times 0, 1 and 2, started from the
+  state reached at t = 1: one step up to t = 1, then one step up to t = 2.
+- Expected temperature of the upper side: T = q/k·(1 + u_y)/(1 + u_x), where q is the flux at
+  this instant, u_y the displacement of the upper side and u_x that of the right side. The heat
+  crosses a height 1 + u_y and a width 1 + u_x.
+
+**Notes.** The `.dgibi` file gives no unit; SI units are assumed.
+
+**The temperature.** In both codes, each pass computes the conduction on the shape reached by the
+pass before, until the temperature and the displacements agree. The gap to the formula is the same:
+1.1e-6 °C at t = 1 and about 5e-6 °C at t = 2.
+
+**The displacements.** They differ because Hooke's law does not read the same strain in the two
+codes. The deformation is uniform, so each choice has an exact answer (thermal expansion, about
+1e-6, left out):
+
+| Hooke's law on | u_y at t = 1 | u_y at t = 2 | T at t = 1 (°C) | T at t = 2 (°C) |
+|---|---|---|---|---|
+| Truesdell's rate (Cast3M's default in large displacements) | 0.023528 | 0.047234 | 1.5472 | 3.1904 |
+| the Hencky strain (`"hencky"`), used here | 0.024297 | 0.050473 | 1.5488 | 3.2036 |
+| the Green-Lagrange strain (`"green_lagrange"`) | 0.022661 | 0.043937 | 1.5458 | 3.1798 |
+
+Each code gives the displacements of its own law within 0.02 %. The formula reads the
+displacements of the same computation, so it holds whatever the law.
+
+**The list of times of the second call.** Cast3M receives the whole list 0, 1, 2 and skips by itself
+the instants up to t = 1. In pyrucast, the first instant of `times` is the one of `initial`: the
+script gives the instants from t = 1 on. The displacements, the state of the law and the temperature
+of t = 1 are given by `initial`. In both codes, the results at t = 2 are those of a single
+computation from t = 0 to t = 2.
+
+**The header of the `.dgibi` file** says that the last step of the first call is computed again by
+the second one, which shifts the numbers of the results. Cast3M 2026 does not do so: the table holds
+t = 0, 1 and 2 once each.
+
+**Improvement points.**
+
+- `step_by_step` cannot be resumed with the whole list of times: `initial` carries no time, its state is placed at the first instant of `times`, and the steps already done are computed again from it without any message
+- Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 %
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| gap between T and the formula, t = 1 (°C) | 0 | — | 1.11052e-06 (Δ = 1.1e-06) | 1.11777e-06 | Δ = 1.1e-06 |
+| gap between T and the formula, t = 2 (°C) | 0 | — | 4.59963e-06 (Δ = 4.6e-06) | 4.6616e-06 | Δ = 4.7e-06 |
+| T of the upper side, t = 1 (°C) | — | — | 1.54725 | 1.54878 |  |
+| T of the upper side, t = 2 (°C) | — | — | 3.19041 | 3.20356 |  |
+| u_y of the upper side, t = 1 (m) | — | — | 0.0235326 | 0.0242954 |  |
+| u_y of the upper side, t = 2 (m) | — | — | 0.0472384 | 0.0504714 |  |
+| u_x of the right side, t = 1 (m) | — | — | -0.00772234 | -0.00796903 |  |
+| u_x of the right side, t = 2 (m) | — | — | -0.0152654 | -0.0162775 |  |
+
+Acceptance: criterion of the `.dgibi` file, gap ≤ 1e-4 °C at both instants. The file checks neither the
+temperatures nor the displacements one by one: they have no tolerance.
+
+pyrucast: the 2 checked quantities are within tolerance.
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""thgdep2 — a computation stopped then resumed by extending its list of times, QUA4.
+
+Problem: a square of side 1, in plane strain, is pulled and heated on its upper side.
+Both loads are nodal, computed once on the initial square, and grow with time up to
+t = 2. The square stretches along y and narrows along x: the same heat crosses a
+longer and narrower part, so the upper side is hotter than on the initial square.
+The computation runs up to t = 1; its list of times is then extended to t = 2, and it
+is resumed from the state reached.
+Reference: the uniform conduction through the deformed square, whose upper side is at
+T = q/k·(1 + u_y)/(1 + u_x), with the displacements of the same computation.
+
+Compared: the gap between the computed temperature and this formula at t = 1 and
+t = 2, then the temperature and the displacements themselves.
+
+Mesh and times: the `.dgibi` file's — 5 x 3 QUA4, times 0 and 1, then 0, 1 and 2.
+
+Running::
+
+    python validation/15_thermo_mechanics/thgdep2/run.py
+"""
+
+import pyrucast as pc
+
+SIDE, NX, NY = 1.0, 5, 3  # m, cells along x and y
+E, NU, ALPHA = 2e9, 0.25, 1e-6  # Pa, -, 1/K
+K = 100.0  # W/m/K
+TRACTION = 1e8  # Pa, on the upper side at t = 2
+FLUX = 300.0  # W/m², into the upper side at t = 2
+LOAD = [(0.0, 0.0), (1.0, 0.5), (2.0, 1.0)]  # (time, load factor)
+FIRST_TIMES = [0.0, 1.0]
+ALL_TIMES = [0.0, 1.0, 2.0]
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+    origin = coords.add_node([0.0, 0.0])
+    bottom = pc.mesh.line(origin, coords.add_node([SIDE, 0.0]), NX)
+    square = pc.mesh.extrude(bottom, [0.0, SIDE], NY)
+    left = pc.mesh.points_on_line(square, [0.0, 0.0], [0.0, SIDE])
+    top = pc.mesh.elements_on(
+        pc.mesh.border(square),
+        pc.mesh.points_on_line(square, [0.0, SIDE], [SIDE, SIDE]),
+    )
+
+    fes = pc.FiniteElementSpace(square)
+    conduction = pc.model.heat_conduction(fes)
+    solid = pc.model.elasticity(fes, "plane_strain", strain_measure="hencky")
+    model = (
+        conduction
+        | solid
+        | pc.model.dirichlet(bottom, conduction, "T")
+        | pc.model.dirichlet(bottom, solid, "u_y")
+        | pc.model.dirichlet(left, solid, "u_x")
+    )
+    materials = pc.element_field.material_field(
+        model, [("k", K), ("E", E), ("nu", NU), ("alpha", ALPHA)]
+    )
+
+    # Nodal forces and heats of the initial square: they do not follow the side.
+    top_space = pc.FiniteElementSpace(top)
+    full = pc.NodeField.empty()
+    for target, dual, density in ((solid, "f_y", TRACTION), (conduction, "q", FLUX)):
+        load = pc.model.flux(top_space, target, dual)
+        values = pc.element_field.material_field(load, [(f"phi_{dual}", density)])
+        full = full | pc.node_field.external_forces(load, values)
+
+    data = {
+        "model": model,
+        "times": FIRST_TIMES,
+        "materials": materials,
+        "loads": pc.Evolution([(t, full * a) for t, a in LOAD], abscissa_type="t"),
+        "coherence": True,
+    }
+    pc.stepping.step_by_step(data)
+    # Each call starts a new list of results: the last record of this one is kept.
+    reached = data["results"][-1]
+
+    # The same table, with the longer list of times. The first instant of `times` is
+    # the one of `initial`: the instants before the state reached are left out.
+    data["times"] = [t for t in ALL_TIMES if t >= reached["time"]]
+    data["initial"] = {
+        name: reached[name] for name in ("displacement", "behaviour", "temperature")
+    }
+    pc.stepping.step_by_step(data)
+
+    values = {}
+    for i, record in enumerate((reached, data["results"][-1]), start=1):
+        t, factor = LOAD[i]
+        assert record["time"] == t
+        u_x = record["displacement"].min("u_x")
+        u_y = record["displacement"].max("u_y")
+        temperature = record["temperature"].max("T")
+        expected = factor * FLUX / K * (1.0 + u_y) / (1.0 + u_x)
+        values[f"gap_{i}"] = abs(temperature - expected)
+        values[f"T_{i}"] = temperature
+        values[f"uy_{i}"] = u_y
+        values[f"ux_{i}"] = u_x
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### formation_pasapas_4_solution_bis
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | formation_pasapas_4_solution_bis |
+| Calculation type | THERMO-ELASTICITY 2D PLANE STRAIN, TRANSIENT CONDUCTION, UNILATERAL RELATION, EXCHANGE DEPENDING ON THE CONTACT FORCE |
+| Finite element type (Cast3M) | QUA4, RAC2 |
+| pyrucast model | `model.heat_conduction`, `model.interface_transfer`, `model.elasticity(fes, "plane_strain")`, `model.mpc(terms, target, sense="<=")`, `stepping.step_by_step` with the hooks `after_mechanics` and `heat_material_update`, without then with `coherence`, QUA4 |
+| Reference | None cited: the `.dgibi` file belongs to Cast3M's advanced training on `PASAPAS` and checks no value. The references are the exact solution up to the first contact, then a separate one-dimensional solution. |
+| Cast3M 2026 `.dgibi` file | `dgibi/formation_pasapas_4_solution_bis.dgibi` |
+| Folder | [`15_thermo_mechanics/formation_pasapas_4_solution_bis/`](15_thermo_mechanics/formation_pasapas_4_solution_bis/) |
+
+**Topic.** Two bars in line are separated by a gap. The first one is heated from its outer end, expands and
+touches the second one. Heat crosses the gap through an exchange whose coefficient grows with the
+contact force: ten when the bars do not touch, up to five thousand when they are pressed hard. The
+heat that crosses changes the length of both bars, hence the force: the two problems depend on each other.
+
+**Goal.** Follow the contact, which comes and goes, and check that the exchange has the coefficient of the
+contact force: that of the step before, then, with passes repeated in each step, that of the step itself.
+
+**Model description.**
+
+Two bars 1 m long and 0.1 m high, in plane strain, 10 × 1 QUA4 each, separated by a gap of 10 mm.
+100 implicit steps of 5000 s.
+
+| Data | First bar | Second bar |
+|---|---|---|
+| k (W/m/K) | 60 | 80 |
+| c (J/kg/K) | 800 | 100 |
+| ρ (kg/m³) | 7800 | 7800 |
+| E (GPa) | 200 | 200 |
+| ν | 0.3 | 0.3 |
+| α (1/°C), no expansion at 20 °C | 12e-6 | 12e-6 |
+
+- Both bars start at 20 °C. The outer end of the first one is at 500 °C from the first step on, that
+  of the second one stays at 20 °C.
+- The flux through the gap is h (T_1 − T_2), T_1 and T_2 being the temperatures of its two faces. h goes
+  in a straight line from 10 W/m²/K without force to 5000 W/m²/K at F = 10 MN per metre of thickness,
+  and stays at 5000 beyond.
+- u_y = 0 on both bars; u_x = 0 on their two outer ends.
+- At each of the two heights of the faces, u_x(first bar) − u_x(second bar) ≤ 10 mm.
+
+Everything depends on x alone. With nothing in front of them, the two bars would grow together by
+g = (1 + ν)/(1 − ν) α (m_1 + m_2) L, where L = 1 m and m_1, m_2 are the means of T − 20 over each bar.
+The gap is 10 mm − g while this is positive; afterwards F = 0.1 m × M (g − 10 mm)/(2L), with
+M = E (1 − ν)/((1 + ν)(1 − 2ν)) = 269.2 GPa.
+
+- Up to the first contact h is constant: T is the steady solution plus a series of the modes of the two
+  bars linked by the exchange.
+- Afterwards, a separate program solves the heat equation along x with these formulas for g, F and h, by
+  finite volumes (100, 200 and 400 per bar) and a solver that chooses its own steps; the values are
+  extrapolated to an infinite number of volumes. Before the contact it gives those of the series.
+
+**Notes.** **Cast3M reads the force one step late.** The file asks for heat and mechanics to be repeated in each
+step until they agree (`CONVERGENCE_MEC_THE`), and its procedure `REEV_MEC` writes the force of each pass
+in `WTABLE.CHARGEMENT`. But `PASAPAS` puts back at the start of each pass the loading of the start of the
+step (`CHARGEMENT_I`), and keeps the one `REEV_MEC` wrote only for the next step. The two passes of
+each step then give the same temperatures and the same force, and the file gives the same results without the
+option. The first computation does the same in pyrucast, with one pass per step. Both codes agree on
+the temperatures, the gap and the force at each of the 100 steps to the 9 digits compared.
+
+**With the force of the step itself.** This is what the file intends, and the second computation: the same
+two hooks, with `coherence`. Cast3M gives the same results as pyrucast, to the same 9 digits and with the same
+number of passes in each step, once a line of `REEV_MEC` also writes the force in `WTABLE.CHARGEMENT_I`. Two
+steps, where the gap is about to open, take 12 passes: the limit is raised from 10, the default of both codes, to 30.
+
+**How the coefficient is checked.** What the second bar stores and gives out at its cold end is the heat
+that crossed the gap; divided by T_1 − T_2, it gives h without reading it from the computation. It is compared
+at each step with the h of the force. With passes, the difference follows the criterion that stops them: 1.3e-3
+with a precision of 1e-4 (the default), 1.3e-4 with 1e-5, 1.6e-5 with 1e-6.
+
+**The contact comes and goes: it is the solution, not an error of the steps.** With the bars pressed hard, the heat
+would cross freely and g would tend to 9.93 mm, less than the gap; with the bars apart, it would tend to
+10.52 mm, more than the gap. There is a steady state in between (F = 0.439 MN/m, h = 229 W/m²/K,
+faces at 261.4 and 198.9 °C), but the least deviation from it grows, in minutes: more force lets more heat through, the
+second bar heats up faster than the first one cools down, and the force grows further. The bars never settle there.
+
+**The difference with the reference comes from the length of the steps.** Shorter steps bring both computations
+to the reference; 40 cells per bar with the same steps change almost nothing. "Late" is the first computation,
+"passes" the second one; up to the first contact they are the same.
+
+| Step (s) | T_1, 100000 s (°C) | T_2, 100000 s (°C) | Gap, 50000 s (mm) | Closed at (s) | Opened at (s): late | passes | Period (s): late | passes | F, 125000 s (MN/m): late | passes |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 5000 | 392.65 | 60.98 | 2.002 | 115000 | 195000 | 175000 | 145000 | 120000 | 24.40 | 19.59 |
+| 2500 | 396.03 | 61.39 | 1.906 | 110000 | 182500 | 170000 | 132500 | 117500 | 21.79 | 17.48 |
+| 1000 | 398.07 | 61.63 | 1.846 | 108000 | 173000 | 167000 | 124000 | 117000 | 18.66 | 16.96 |
+| 500 | 398.75 | 61.71 | 1.826 | 107000 | 170000 | 166000 | 121000 | 117000 | 17.56 | 16.49 |
+| reference | 399.28 | 61.78 | 1.812 | 106453 | 166308 | 166308 | 117468 | 117468 | 16.51 | 16.51 |
+
+The force at 125000 s and the temperatures at 500000 s of the first computation depend above all on where the cycle
+stands at that instant: they are compared with Cast3M only.
+
+**Beyond the table of h.** The force goes up to 24.5 MN/m, beyond the last point of the curve. Cast3M then
+keeps the last value; pyrucast refuses unless told so, with `out_of_range="clamp"`.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| T of the first bar at the gap, t = 100000 s (°C) | 399.281 | — | 392.646 (-1.66 %) | 392.646 | -1.66 % |
+| T of the second bar at the gap, t = 100000 s (°C) | 61.7788 | — | 60.9784 (-1.3 %) | 60.9784 | -1.3 % |
+| width of the gap, t = 50000 s (mm) | 1.81212 | — | 2.00171 (+10.5 %) | 2.00171 | +10.5 % |
+| end of the first step where the gap is closed (s) | 106453 | — | 115000 (+8.03 %) | 115000 | +8.03 % |
+| force of the step before: end of the step where the gap opens again (s) | 166308 | — | 195000 (+17.3 %) | 195000 | +17.3 % |
+| force of the step before: time between the first two closings (s) | 117468 | — | 145000 (+23.4 %) | 145000 | +23.4 % |
+| force of the step before: force between the bars, per metre of thickness, t = 125000 s (MN/m) | — | — | 24.4036 | 24.4036 |  |
+| force of the step before: T of the first bar at the gap, t = 500000 s (°C) | — | — | 332.398 | 332.398 |  |
+| force of the step before: T of the second bar at the gap, t = 500000 s (°C) | — | — | 62.5923 | 62.5923 |  |
+| largest relative difference between h found from the heat received and h of the force of the step before | 0 | — | — | 1.07692e-14 | Δ = 1.1e-14 |
+| force of the step itself: end of the step where the gap opens again (s) | 166308 | — | — | 175000 | +5.23 % |
+| force of the step itself: time between the first two closings (s) | 117468 | — | — | 120000 | +2.16 % |
+| largest relative difference between h found from the heat received and h of the force of the step itself | 0 | — | — | 0.00126779 | Δ = 0.0013 |
+
+Acceptance: the `.dgibi` file checks nothing. The tolerances on the temperatures and the gap are chosen just above
+the error measured with the mesh and the steps of the file, which comes from the length of the steps
+(see the notes): 10 °C and 1 °C, 0.2 mm. An instant has two steps (10000 s) and a period one step (5000 s).
+The coefficient found from the heat received has 1e-9 when a step makes a single pass; it has 1e-2 with
+the passes, which stop once the temperature changes by less than 1e-4 of its maximum. The instant of
+opening and the period of the first computation have a reference but no tolerance: the force
+read one step late moves them by several steps.
+
+pyrucast: the 8 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](15_thermo_mechanics/formation_pasapas_4_solution_bis/T.svg)
+
+![gap](15_thermo_mechanics/formation_pasapas_4_solution_bis/gap.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""formation_pasapas_4_solution_bis — heat crosses a gap, the better the harder it is closed, QUA4.
+
+Problem: two bars in line, 1 m long, are separated by a gap of 0.01 m and held along x at
+their outer ends. The outer end of the first one is brought to 500 °C at t = 0, that of the
+second one stays at 20 °C, the temperature of both bars at the start. Heat crosses the gap
+through an exchange whose coefficient grows with the force between the bars, from 10 W/m²/K
+when they do not touch. The first bar expands and closes the gap; the heat then flows, the
+first bar cools down and shrinks, and the gap opens again: the contact comes and goes. The
+exchange reads the force of the step before, as Cast3M does with this file; a second
+computation repeats heat and mechanics until it reads the force of the step itself.
+Reference: everything depends on x alone. While the gap is open the first time, the
+temperature is a series of the modes of two bars linked by a constant exchange. Afterwards, a
+separate one-dimensional solution, with the force of two bars in series.
+
+Compared: the temperature of the two faces and the width of the gap before the first contact,
+the instants when the gap closes and opens, the force; the coefficient found from the heat
+the second bar receives, against that of the force.
+
+Mesh and times: the `.dgibi` file's — 10 × 1 QUA4 for each bar, 100 steps of 5000 s.
+
+Running::
+
+    python validation/15_thermo_mechanics/formation_pasapas_4_solution_bis/run.py
+"""
+
+import os
+from itertools import pairwise
+
+import pyrucast as pc
+
+LENGTH, HEIGHT = 1.0, 0.1  # m, of each bar
+GAP = 0.01  # m
+N_X = 10  # cells along each bar
+E, NU, ALPHA = 200e9, 0.3, 12e-6  # Pa, -, 1/°C
+RHO = 7800.0  # kg/m³
+K_1, CP_1 = 60.0, 800.0  # W/m/K, J/kg/K, first bar
+K_2, CP_2 = 80.0, 100.0  # second bar
+T_HOT, T_COLD = 500.0, 20.0  # °C; no expansion at T_COLD
+# (N per metre of thickness, W/m²/K); the last value holds beyond the last force.
+H_OF_FORCE = [(0.0, 10.0), (1e7, 5000.0)]
+STEP, N_STEPS = 5e3, 100  # s, -
+PASSES = 30  # at most, of heat and mechanics in a step
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+
+    def bar_from(x: float) -> pc.Mesh:
+        """A bar whose left end is at ``x``."""
+        left_end = pc.mesh.line(
+            coords.add_node([x, 0.0]), coords.add_node([x, HEIGHT]), 1
+        )
+        return pc.mesh.extrude(left_end, [LENGTH, 0.0], N_X)
+
+    def end_side(bar: pc.Mesh, x: float) -> pc.Mesh:
+        """The side of ``bar`` at ``x``, from bottom to top."""
+        return pc.mesh.line(
+            bar.nearest_node([x, 0.0]), bar.nearest_node([x, HEIGHT]), 1
+        )
+
+    bar_1, bar_2 = bar_from(0.0), bar_from(LENGTH + GAP)
+    side_1, side_2 = end_side(bar_1, LENGTH), end_side(bar_2, LENGTH + GAP)
+    face_1, face_2 = pc.mesh.to_poi1(side_1), pc.mesh.to_poi1(side_2)
+    hot_end = pc.mesh.to_poi1(end_side(bar_1, 0.0))
+    cold_end = pc.mesh.to_poi1(end_side(bar_2, 2.0 * LENGTH + GAP))
+
+    space_1, space_2 = pc.FiniteElementSpace(bar_1), pc.FiniteElementSpace(bar_2)
+    heat_1 = pc.model.heat_conduction(space_1)
+    heat_2 = pc.model.heat_conduction(space_2)
+    solid_1 = pc.model.elasticity(space_1, "plane_strain")
+    solid_2 = pc.model.elasticity(space_2, "plane_strain")
+    # The two faces are GAP apart: `tol` accepts them as facing each other.
+    exchange = pc.model.interface_transfer(
+        pc.FiniteElementSpace(side_1),
+        pc.FiniteElementSpace(side_2),
+        heat_1 | heat_2,
+        ["T"],
+        tol=1.1 * GAP,
+    )
+    hot = pc.model.dirichlet(hot_end, heat_1, "T")
+    cold = pc.model.dirichlet(cold_end, heat_2, "T")
+    # At each of the two heights: u_x(face 1) − u_x(face 2) ≤ GAP.
+    contact = pc.model.mpc(
+        [(face_1, "u_x", 1.0), (face_2, "u_x", -1.0)], solid_1 | solid_2, sense="<="
+    )
+    model = (
+        heat_1
+        | heat_2
+        | exchange
+        | solid_1
+        | solid_2
+        | hot
+        | cold
+        | pc.model.dirichlet(bar_1, solid_1, "u_y")
+        | pc.model.dirichlet(bar_2, solid_2, "u_y")
+        | pc.model.dirichlet(hot_end, solid_1, "u_x")
+        | pc.model.dirichlet(cold_end, solid_2, "u_x")
+        | contact
+    )
+    common = [("rho", RHO), ("E", E), ("nu", NU), ("alpha", ALPHA)]
+    bars = pc.element_field.material_field(
+        heat_1 | solid_1, [("k", K_1), ("cp", CP_1), *common]
+    ) | pc.element_field.material_field(
+        heat_2 | solid_2, [("k", K_2), ("cp", CP_2), *common]
+    )
+    h_curve = pc.Evolution(H_OF_FORCE, out_of_range="clamp")
+
+    def h_of(force: float) -> float:
+        """The exchange coefficient under the contact force ``force``."""
+        (h,) = h_curve.interpolate_scalars(force)
+        return h
+
+    def materials_under(force: float) -> pc.ElementField:
+        return bars | pc.element_field.material_field(exchange, [("h_T", h_of(force))])
+
+    def computation(coherence: bool) -> list[dict]:
+        """The records of the steps, the state at t = 0 first."""
+        last = {"force": 0.0}  # the contact force the mechanics last gave
+
+        def note_force(_data, _state, mechanics):
+            # Cᵀλ is the opposite of the reactions.
+            last["force"] = -mechanics.constraint_forces.restrict(face_2).sum("f_x")
+
+        def exchange_under_force(_data, _state):
+            return materials_under(last["force"])
+
+        data = {
+            "model": model,
+            "times": [STEP * i for i in range(N_STEPS + 1)],
+            "materials": materials_under(0.0),
+            "loads": (pc.NodeField(hot.multiplier_mesh(), ["imposed"]) + T_HOT)
+            | (pc.NodeField(cold.multiplier_mesh(), ["imposed"]) + T_COLD)
+            | (pc.NodeField(contact.multiplier_mesh(), ["imposed"]) + GAP),
+            "initial": {"temperature": pc.NodeField(bar_1 | bar_2, ["T"]) + T_COLD},
+            "t_ref": T_COLD,
+            "coherence": coherence,
+            "coherence_passes": PASSES,
+            "hooks": {
+                "after_mechanics": note_force,
+                "heat_material_update": exchange_under_force,
+            },
+        }
+        pc.stepping.step_by_step(data)
+        return data["results"]
+
+    # One pass per step: the heat reads the force of the step before.
+    before = computation(coherence=False)
+    # Passes until the temperature no longer changes: the force of the step itself.
+    now = computation(coherence=True)
+
+    p2 = bar_1.nearest_node([LENGTH, 0.0])
+    p3 = bar_2.nearest_node([LENGTH + GAP, 0.0])
+
+    def t_1(record):
+        return record["temperature"].value(p2, "T")
+
+    def t_2(record):
+        return record["temperature"].value(p3, "T")
+
+    def gap(record):
+        """The width of the gap (mm)."""
+        u = record["displacement"]
+        return 1e3 * (GAP + u.value(p3, "u_x") - u.value(p2, "u_x"))
+
+    def force(record):
+        """The force the first bar exerts on the second one, per metre of thickness (N/m)."""
+        if record["reactions"] is None:  # at t = 0, before any step
+            return 0.0
+        return record["reactions"].restrict(face_2).sum("f_x")
+
+    def heat_in_2(record):
+        """The heat held by the second bar, per metre of thickness (J/m)."""
+        return RHO * CP_2 * pc.measure.integral(record["temperature"], "T", space_2)
+
+    def h_received(start, end):
+        """The coefficient of a step, from the heat the second bar stores and gives out."""
+        stored = (heat_in_2(end) - heat_in_2(start)) / STEP
+        given_out = -end["reactions"].restrict(cold_end).sum("q")
+        flux = (stored + given_out) / HEIGHT
+        return flux / (t_1(end) - t_2(end))
+
+    def changes(records):
+        """The ends of the steps where the gap closes or opens, in order (s)."""
+        touching = [force(record) > 0.0 for record in records[1:]]
+        times = [record["time"] for record in records[1:]]
+        return [
+            times[i] for i in range(1, len(times)) if touching[i] != touching[i - 1]
+        ]
+
+    at = {record["time"]: record for record in before}
+    closed, opened, closed_again = changes(before)[:3]
+    closed_now, opened_now, closed_again_now = changes(now)[:3]
+
+    if out:
+
+        def plot(name, title, curves):
+            """One curve per (records, quantity) pair, against the time."""
+            drawn = pc.Evolution.empty()
+            for records, quantity in curves:
+                points = [(1e-3 * r["time"], quantity(r)) for r in records]
+                drawn = drawn | pc.SubEvolution(points)
+            drawn.plot(
+                x_label="t (1000 s)", title=title, save=os.path.join(out, f"{name}.svg")
+            )
+
+        plot(
+            "gap",
+            "Width of the gap (mm), the exchange reading the force of the step before "
+            "(zone 0), of the step (zone 1)",
+            [(before, gap), (now, gap)],
+        )
+        plot(
+            "T",
+            "T (°C) at the gap, force of the step before: first bar (zone 0), "
+            "second bar (zone 1)",
+            [(before, t_1), (before, t_2)],
+        )
+    return {
+        "T_1_100": t_1(at[100e3]),
+        "T_2_100": t_2(at[100e3]),
+        "gap_50": gap(at[50e3]),
+        "t_closed": closed,
+        "t_opened": opened,
+        "period": closed_again - closed,
+        "force_125": 1e-6 * force(at[125e3]),
+        "T_1_end": t_1(before[-1]),
+        "T_2_end": t_2(before[-1]),
+        "h_before": max(
+            abs(h_received(start, end) / h_of(force(start)) - 1.0)
+            for start, end in pairwise(before)
+        ),
+        "t_opened_now": opened_now,
+        "period_now": closed_again_now - closed_now,
+        "h_now": max(
+            abs(h_received(start, end) / h_of(force(end)) - 1.0)
+            for start, end in pairwise(now)
+        ),
     }
 
 
