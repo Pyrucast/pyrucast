@@ -218,6 +218,203 @@ def test_hooks_see_every_step_and_may_add_a_load():
     ) == pytest.approx(2.0 * L / E, rel=1e-9)
 
 
+@pytest.mark.parametrize(
+    "name, coherence, displaced",
+    [
+        ("after_heat", False, [2.0, 2.0]),
+        ("after_mechanics", False, [1.0, 2.0]),
+        ("after_mechanics", True, [2.0, 2.0]),
+        ("after_step", False, [1.0, 2.0]),
+    ],
+)
+def test_a_change_serves_the_next_solve(name, coherence, displaced):
+    """A hook doubles the load of a strip in tension during the first step: the
+    mechanics that follows is the first to see it — in the same step after the
+    heat, or after the mechanics with coupling passes. There the hook acts after
+    the second pass, when the temperatures agree: one more pass is made."""
+    _mesh, node, solid, _materials, unit = _pulled_strip()
+    conduction = pc.model.heat_conduction(solid.fespace())
+    held, _ = _fix(conduction, [node(0, 0)], "T")
+    model = solid | conduction | held
+    data = {
+        "model": model,
+        "times": [0.0, 1.0, 2.0],
+        "materials": pc.element_field.material_field(
+            model, [("E", E), ("nu", NU), ("k", 1.0)]
+        ),
+        "loads": unit,
+        "coherence": coherence,
+    }
+    calls = []
+
+    def double(*_):
+        calls.append(name)
+        if len(calls) > int(coherence):
+            return {"loads": twice}
+
+    twice = unit * 2.0
+    data["hooks"] = {name: double}
+    pc.stepping.step_by_step(data)
+    end = node(NX, 0)
+    assert [
+        record["displacement"].value(end, "u_x") * E / L for record in data["results"]
+    ] == pytest.approx([0.0, *displaced], rel=1e-9)
+
+
+SIGMA_Y, PULLED, BACK = 2.0, 8e-3, 1e-3
+
+
+def _plastic_strip(space, node, rows):
+    """The strip on ``space``, its nodes in the first ``rows`` rows, perfectly
+    plastic: its right end moves to give the strain ``PULLED`` at t = 1, past
+    the yield strain, then comes back by the strain ``BACK``."""
+    solid = pc.model.plasticity_perfect(space, "plane_stress")
+    moved, support = _fix(solid, [node(NX, j) for j in range(rows)], "u_x")
+    model = (
+        solid
+        | moved
+        | _fix(solid, [node(0, j) for j in range(rows)], "u_x")[0]
+        | _fix(solid, [node(i, 0) for i in range(NX + 1)], "u_y")[0]
+    )
+    strains = [(0.0, 0.0), (1.0, PULLED), (2.0, PULLED - BACK)]
+    return {
+        "model": model,
+        "materials": pc.element_field.material_field(
+            solid, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y)]
+        ),
+        "loads": pc.Evolution(
+            [(t, _value(support, "imposed", strain * L)) for t, strain in strains],
+            abscissa_type="t",
+        ),
+    }
+
+
+def _lower_half(mesh, fes, node):
+    lower = [node(i, j) for j in range(2) for i in range(NX + 1)]
+    return fes.restrict(pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(lower)))
+
+
+def test_cells_taken_out_leave_the_others_their_plastic_strain():
+    """A strip pulled past its yield stress loses its upper half, then is let
+    back by Δε: the lower half unloads elastically, σ = σ_y − E Δε, with the
+    plastic strain it had."""
+    mesh, fes, node = _strip()
+    halved = _plastic_strip(_lower_half(mesh, fes, node), node, 2)
+    data = {
+        **_plastic_strip(fes, node, NY + 1),
+        "times": [0.0, 1.0, 2.0],
+        "hooks": {"after_step": lambda data, state: halved},
+    }
+    pc.stepping.step_by_step(data)
+    _, full, half = data["results"]
+    for record, stress, height, rows in (
+        (full, SIGMA_Y, H, NY + 1),
+        (half, SIGMA_Y - E * BACK, H / 2, 2),
+    ):
+        behaviour = record["behaviour"]
+        for extreme in (behaviour.min, behaviour.max):
+            assert extreme("sigma_xx") == pytest.approx(stress, rel=1e-4)
+            assert extreme("p") == pytest.approx(PULLED - SIGMA_Y / E, rel=1e-3)
+        left = sum(record["reactions"].value(node(0, j), "f_x") for j in range(rows))
+        assert left == pytest.approx(-stress * height, rel=1e-4)
+
+
+def test_cells_put_back_within_a_step_find_their_state():
+    """The upper half of the same strip is taken out at the first coupling
+    pass of the second step and put back at the next one: the whole strip
+    unloads elastically, each cell from the plastic strain it had."""
+    mesh, fes, node = _strip()
+    conduction = pc.model.heat_conduction(fes)
+    heat = conduction | _fix(conduction, [node(0, 0)], "T")[0]
+    conductivity = pc.element_field.material_field(conduction, [("k", 1.0)])
+
+    def heated(problem):
+        return problem | {
+            "model": problem["model"] | heat,
+            "materials": problem["materials"] | conductivity,
+        }
+
+    whole = heated(_plastic_strip(fes, node, NY + 1))
+    halved = heated(_plastic_strip(_lower_half(mesh, fes, node), node, 2))
+    passes = []
+
+    def out_then_back(data, state, mechanics):
+        if state.time == 1.0:
+            passes.append(mechanics)
+            return halved if len(passes) == 1 else whole
+
+    data = {
+        **whole,
+        "times": [0.0, 1.0, 2.0],
+        "coherence": True,
+        "hooks": {"after_mechanics": out_then_back},
+    }
+    pc.stepping.step_by_step(data)
+    assert len(passes) > 2
+    behaviour = data["results"][-1]["behaviour"]
+    for extreme in (behaviour.min, behaviour.max):
+        assert extreme("sigma_xx") == pytest.approx(SIGMA_Y - E * BACK, rel=1e-4)
+
+
+def test_a_law_put_in_place_of_another_starts_at_rest():
+    """A porous law replaces an elastic one after the first step: its porosity
+    starts from ``f_0``, where the elastic law kept none, and stays there under
+    a load that yields nothing."""
+    _mesh, fes, node = _strip()
+    left = [node(0, j) for j in range(NY + 1)]
+    bottom = [node(i, 0) for i in range(NX + 1)]
+    right = [node(NX, j) for j in range(NY + 1)]
+
+    def held(law):
+        return law | _fix(law, left, "u_x")[0] | _fix(law, bottom, "u_y")[0]
+
+    elastic = held(pc.model.elasticity(fes, "plane_strain"))
+    porous = held(pc.model.gurson(fes, "plane_strain"))
+    f_0 = 0.05
+    material = {"E": E, "nu": NU, "sigma_y": 10.0, "q_1": 1.5, "q_2": 1.0}
+    material |= {"q_3": 2.25, "f_0": f_0, "f_c": 0.15, "f_f": 0.25}
+    materials = pc.element_field.material_field(porous, list(material.items()))
+    data = {
+        "model": elastic,
+        "times": [0.0, 1.0, 2.0],
+        "materials": materials,
+        "loads": _edge_traction(right, "f_x", H),
+        "hooks": {"after_step": lambda data, state: {"model": porous}},
+    }
+    pc.stepping.step_by_step(data)
+    behaviour = data["results"][-1]["behaviour"]
+    assert behaviour.min("porosity") == pytest.approx(f_0, rel=1e-12)
+    assert behaviour.max("porosity") == pytest.approx(f_0, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    "returned, message",
+    [
+        (lambda solid, wider: {"times": [0.0, 1.0]}, "returned times"),
+        (lambda solid, wider: 1.0, "returned float"),
+        (lambda solid, wider: {"model": solid}, "adds a mechanical model"),
+        (lambda solid, wider: {"model": wider}, "adds 5 nodes to the thermal model"),
+    ],
+)
+def test_what_a_hook_returns_is_checked(returned, message):
+    mesh, node, solid, _materials, _unit = _pulled_strip()
+    lower = [node(i, j) for j in range(2) for i in range(NX + 1)]
+    part = pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(lower))
+    conduction = pc.model.heat_conduction(solid.fespace().restrict(part))
+    wider = pc.model.heat_conduction(solid.fespace())
+    materials = pc.element_field.material_field(
+        solid | conduction | wider, [("E", E), ("nu", NU), ("k", 1.0)]
+    )
+    data = {
+        "model": conduction | _fix(conduction, [node(0, 0)], "T")[0],
+        "times": [0.0, 1.0, 2.0],
+        "materials": materials,
+        "hooks": {"after_step": lambda data, state: returned(solid, wider)},
+    }
+    with pytest.raises(ValueError, match=message):
+        pc.stepping.step_by_step(data)
+
+
 def test_coupling_passes_settle_on_the_one_pass_answer():
     """Without a feedback of the mechanics on the heat, a second pass gives the
     same temperature: the coherence test stops there, on the same result."""

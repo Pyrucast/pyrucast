@@ -37,17 +37,17 @@ def _plaque():
     conduction = pc.model.heat_conduction(fes)
     solide = pc.model.plasticity_perfect(fes, "plane_stress")
     chauffe, support_chauffe = bloquer(conduction, gauche, "T")
-    modele = (
+    sans_chauffage = (
         conduction
         | solide
-        | chauffe
         | bloquer(solide, gauche, "u_x")[0]
         | bloquer(solide, bas, "u_y")[0]
     )
-    return maillage, noeud, modele, support_chauffe
+    return maillage, noeud, sans_chauffage, chauffe, support_chauffe
 
 
-maillage, noeud, modele, support_chauffe = _plaque()
+maillage, noeud, sans_chauffage, chauffe, support_chauffe = _plaque()
+modele = sans_chauffage | chauffe
 
 
 def _temperature_imposee(valeur):
@@ -113,6 +113,47 @@ assert (
     abs(dernier["displacement"].value(noeud(4, 2), "u_x") - 1.2e-5 * 200.0 * 2.0) < 1e-8
 )
 assert dernier["behaviour"].abs().max("sigma_xx") < 1e3
+
+# ANCHOR: reprise
+# Two more instants, from the last record: the times up to it are skipped.
+suite = data | {
+    "times": [0.0, 100.0, 200.0, 400.0, 600.0, 800.0],
+    "initial": data["results"][-1],
+}
+pc.stepping.step_by_step(suite)
+# ANCHOR_END: reprise
+
+assert [r["time"] for r in suite["results"]] == [400.0, 600.0, 800.0]
+
+
+# ANCHOR: changement
+# The heater is taken away once the far corner has reached 100 °C.
+def retirer_le_chauffage(data, state):
+    if state.temperature.value(noeud(4, 2), "T") > 100.0:
+        return {"model": sans_chauffage}
+
+
+essai = data | {
+    "times": [10.0 * i for i in range(41)],
+    "hooks": {"after_step": retirer_le_chauffage},
+}
+pc.stepping.step_by_step(essai)
+# ANCHOR_END: changement
+
+# Without the heater nothing leaves the plate: its temperature evens out at the
+# mean it had, instead of going up to that of the heater.
+moyennes = [
+    pc.measure.integral(r["temperature"], "T", pc.FiniteElementSpace(maillage)) / 2.0
+    for r in essai["results"]
+]
+retrait = next(
+    i
+    for i, r in enumerate(essai["results"])
+    if r["temperature"].value(noeud(4, 2), "T") > 100.0
+)
+assert abs(moyennes[-1] - moyennes[retrait]) < 1e-6 * moyennes[retrait]
+assert abs(essai["results"][-1]["temperature"].min("T") - moyennes[-1]) < 1e-3
+assert moyennes[-1] < 200.0
 
 # ANCHOR: procedures
 # The same computation, one function at a time: what step_by_step does.

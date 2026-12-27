@@ -37,10 +37,10 @@ def _entry(matrix, mesh, node):
     return (matrix * unit).value(node, "q")
 
 
-def _single_dof(scheme, theta=1.0):
+def _single_dof(scheme, theta=1.0, after_step=None):
     """A rod held at T = 0 at both ends, its middle at T = 1: one free
     temperature. Returns the run and the scalars ``c`` (capacity) and ``k``
-    (conductance) of that temperature."""
+    (conductance) of that temperature, with the materials of the start."""
     mesh, fes, nodes = _rod()
     conduction = pc.model.heat_conduction(fes)
     ends, _ = _held(conduction, [nodes[0], nodes[-1]], "T")
@@ -56,6 +56,7 @@ def _single_dof(scheme, theta=1.0):
         "initial": {"temperature": start},
         "heat_scheme": scheme,
         "theta": theta,
+        "hooks": {"after_step": after_step} if after_step else {},
     }
     pc.stepping.step_by_step(data)
     k = _entry(pc.matrix.stiffness(conduction, materials), mesh, nodes[1])
@@ -167,6 +168,30 @@ def test_dupont_is_its_three_level_recurrence():
         )
     for got, want in zip(middle, expected, strict=True):
         assert got == pytest.approx(want, rel=1e-9, abs=1e-12)
+
+
+def test_dupont_keeps_its_three_levels_when_a_hook_changes_the_materials():
+    """The conductivity doubles after the second step: the recurrence goes on
+    with 2k, still from the two temperatures before."""
+
+    def double(data, state):
+        if state.time > 0.15:
+            materials = [("k", 6.0), ("rho", 2.0), ("cp", 5.0)]
+            return {
+                "materials": pc.element_field.material_field(data["model"], materials)
+            }
+
+    middle, c, k = _single_dof("dupont", after_step=double)
+    dt, lam = 0.1, 0.25
+    expected = [1.0, c / dt / (c / dt + k)]
+    for factor in (1.0, 2.0, 2.0, 2.0):
+        t1, t0 = expected[-1], expected[-2]
+        now = factor * k
+        expected.append(
+            ((c / dt + (2.0 * lam - 0.5) * now) * t1 - lam * now * t0)
+            / (c / dt + (0.5 + lam) * now)
+        )
+    assert middle == pytest.approx(expected, rel=1e-9, abs=1e-12)
 
 
 def _plate():
@@ -482,3 +507,122 @@ def test_a_heat_step_that_diverges_says_so_or_is_taken_shorter():
 
     assert run(adaptive_step=True) == pytest.approx(math.sqrt(21.0) - 1.0, rel=1e-6)
     assert not all(heats[1:]) and len(mechanics) == sum(heats)
+
+    # What a hook changes in a step that is replayed is forgotten with it.
+    def spoil(data, state, heat):
+        return None if heat.converged else {"loads": flux * 100.0}
+
+    assert run(adaptive_step=True, hooks={"after_heat": spoil}) == pytest.approx(
+        math.sqrt(21.0) - 1.0, rel=1e-6
+    )
+
+
+def test_a_hook_adds_an_exchange_then_a_temperature():
+    """A steady strip held at T = 0 at x = 0, insulated at x = L: T = 0
+    everywhere. An exchange added at x = L brings that end to
+    h T_ext / (h + k/L); a temperature imposed there, to its value."""
+    _, mesh, fes, node = _plate()
+    length, k, h, ambient = 2.0, 3.0, 0.5, 40.0
+    conduction = pc.model.heat_conduction(fes)
+    right = [node(4, 0), node(4, 1)]
+    edge = pc.mesh.elements_on(pc.mesh.border(mesh), pc.mesh.poi1_from_nodes(right))
+    exchange = pc.model.boundary_transfer(
+        pc.FiniteElementSpace(edge), conduction, ["T"]
+    )
+    held, _ = _held(conduction, right, "T")
+    insulated = conduction | _held(conduction, [node(0, 0), node(0, 1)], "T")[0]
+    materials = pc.element_field.material_field(conduction, [("k", k)])
+    film = pc.element_field.material_field(exchange, [("h_T", h), ("a_ext_T", ambient)])
+    changes = {
+        1.0: {"model": insulated | exchange, "materials": materials | film},
+        2.0: {
+            "model": insulated | exchange | held,
+            "loads": pc.NodeField(held.multiplier_mesh(), ["imposed"]) + 7.0,
+        },
+    }
+    data = {
+        "model": insulated,
+        "times": [0.0, 1.0, 2.0, 3.0],
+        "materials": materials,
+        "hooks": {"after_step": lambda data, state: changes.get(state.time)},
+    }
+    pc.stepping.step_by_step(data)
+    end = [record["temperature"].value(right[0], "T") for record in data["results"]]
+    assert end == pytest.approx(
+        [0.0, 0.0, h * ambient / (h + k / length), 7.0], rel=1e-9, abs=1e-12
+    )
+
+
+@pytest.mark.parametrize("name", ["after_heat", "after_mechanics"])
+def test_cells_taken_out_within_a_step(name):
+    """Half of a heated strip is taken out during the first step. After the
+    heat, the next step goes on from the temperature that heat gave, as a
+    computation of the half resumed there; after the mechanics, a second
+    coupling pass computes the step again, as if the half had been alone."""
+    _, mesh, fes, node = _plate()
+    left = [node(0, 0), node(0, 1)]
+
+    def problem(space):
+        conduction = pc.model.heat_conduction(space)
+        solid = pc.model.elasticity(space, "plane_stress")
+        hot, support = _held(conduction, left, "T")
+        model = conduction | solid | hot | _held(solid, left, "u_x")[0]
+        constants = {"k": 1.0, "rho": 1.0, "cp": 1.0, "E": 1.0, "nu": 0.3}
+        return {
+            "model": model | _held(solid, left[:1], "u_y")[0],
+            "materials": pc.element_field.material_field(
+                conduction | solid, list(constants.items())
+            ),
+            "loads": pc.NodeField(support, ["imposed"]) + 5.0,
+        }
+
+    near = [node(i, j) for i in range(3) for j in range(2)]
+    half = problem(
+        fes.restrict(pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(near)))
+    )
+    times = {"times": [0.0, 0.5, 1.0, 1.5]}
+    cut = pc.stepping.step_by_step(
+        {
+            **problem(fes),
+            **times,
+            "coherence": name == "after_mechanics",
+            "hooks": {name: lambda *_: half},
+        }
+    )["results"]
+    start = {"initial": cut[1]} if name == "after_heat" else {}
+    alone = pc.stepping.step_by_step({**half, **times, **start})["results"]
+    for got, want in zip(cut[-2:], alone[-2:], strict=True):
+        for n in near:
+            assert got["temperature"].value(n, "T") == pytest.approx(
+                want["temperature"].value(n, "T"), rel=1e-9
+            )
+
+
+def test_a_record_resumes_its_computation():
+    """A transient heating and the expansion it causes, stopped at the third
+    instant and resumed from its record with the whole list of times: the
+    instants already computed are skipped, the others are those of a single
+    computation."""
+    _, _mesh, fes, node = _plate()
+    conduction = pc.model.heat_conduction(fes)
+    solid = pc.model.elasticity(fes, "plane_stress")
+    left = [node(0, 0), node(0, 1)]
+    hot, support = _held(conduction, left, "T")
+    model = conduction | solid | hot | _held(solid, left, "u_x")[0]
+    model = model | _held(solid, left[:1], "u_y")[0]
+    constants = {"k": 1.0, "rho": 1.0, "cp": 1.0, "E": 1.0, "nu": 0.3, "alpha": 1e-3}
+    data = {
+        "model": model,
+        "times": [0.0, 0.5, 1.0, 1.5, 2.0],
+        "materials": pc.element_field.material_field(model, list(constants.items())),
+        "loads": pc.NodeField(support, ["imposed"]) + 50.0,
+    }
+    whole = pc.stepping.step_by_step(dict(data))["results"]
+    begun = pc.stepping.step_by_step({**data, "times": [0.0, 0.5, 1.0]})["results"]
+    resumed = pc.stepping.step_by_step({**data, "initial": begun[-1]})["results"]
+    assert [record["time"] for record in resumed] == [1.0, 1.5, 2.0]
+    end = node(4, 1)
+    for field, name in (("temperature", "T"), ("displacement", "u_x")):
+        assert [record[field].value(end, name) for record in resumed] == pytest.approx(
+            [record[field].value(end, name) for record in whole[2:]], rel=1e-12
+        )
