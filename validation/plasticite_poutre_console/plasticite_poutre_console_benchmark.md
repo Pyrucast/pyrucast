@@ -29,9 +29,7 @@ Common parameters: `E = 210000`, `ν = 0.3`, `σy = 250`, `L = 10`, `H = 1`,
 **Measurement protocol**: Linux, Cast3M **and** pyrucast are **multithreaded** —
 a comparison at equal resources. Each run is launched **alone**, on an idle
 machine (no other concurrent computation), median wall-clock time over several
-runs. Figures taken on `HEAD` after the field-arithmetic refactor
-(`merge_components`), which sped pyrucast up relative to the earlier
-measurements.
+runs.
 
 ---
 
@@ -172,38 +170,6 @@ in the counts comes from the convergence criteria, not from the operator.
   pyrucast operators (strain, behaviour, internal forces, solve) — the driving
   loop, the only part interpreted in Python, weighs less and less as the mesh
   grows. Python is therefore a façade with no notable penalty here.
-
-## Non-regression: `residual-first` against `master`
-
-The tables above compare pyrucast to Cast3M, at equal resources, on **one given
-machine**: their figures are not updated one at a time, they are re-measured
-together or not at all. To watch the code evolve, something else is needed — the
-**same measurement on both sides of a change**, on the same machine, within the
-same minute.
-
-Residual overhaul (`Σ f_int = Σ f_ext` asked of the model, `Domain` split off
-from `Behavior`, the distributed load turned into a physics, divergence by
-prefix), measured on 4 cores, `cargo clean` then `--release` compilation on both
-sides, binaries **alternated** run by run so as to cancel any drift:
-
-| Example | Mesh | `master` | `residual-first` | gap |
-|---|---|---:|---:|---:|
-| reference | 200×40 | 2.612 s | 2.591 s | **−0.8 %** |
-| Anderson | 200×40 | 1.684 s | 1.655 s | **−1.7 %** |
-| reference | 400×80 | 17.830 s | 17.611 s | **−1.2 %** |
-| Anderson | 400×80 | 10.076 s | 9.888 s | **−1.9 %** |
-
-Median of 5 repetitions in 200×40, 3 in 400×80. A first campaign, not
-alternated, had given the same gaps (−0.9 % / −1.3 % / −0.9 % / −0.5 %):
-**eight comparisons out of eight in the same direction**. Each gap taken in
-isolation fits within the internal spread of a series (~1–2 %); it is the
-constancy of the sign, over two campaigns of different orderings, that makes the
-signal. No regression, and a slight gain whose cause we do not claim to name.
-
-The check that matters more than the timings: the complete output of both
-examples — deflections, iteration counts, cumulated plasticity, at every step —
-is **character-identical** between the two branches. The overhaul therefore
-moved nothing numerically, which is exactly what was asked of it.
 
 ---
 
