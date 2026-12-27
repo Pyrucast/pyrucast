@@ -263,9 +263,9 @@ pour chaque sous-pas (max_substeps au plus)
 appliquée (`F_s` : la plus grande force interne au début du pas). Un résidu
 de force est accepté s'il est inférieur à `max(precision · F_ref, plancher)`,
 et un résidu de moment s'il l'est de même avec `M_ref`, la précision des
-moments et le plancher des moments. Le plancher (`roundoff_forces`), calculé
-séparément pour les forces et pour les moments, vaut cent fois l'epsilon
-machine fois le plus grand coefficient de `K` fois le déplacement atteint :
+moments et le plancher des moments. Le plancher, calculé séparément pour les
+forces et pour les moments, vaut cent fois l'epsilon machine fois le plus grand
+coefficient de `K` fois le déplacement atteint :
 les termes `K_ij·u_j` d'une ligne se compensent jusqu'à un résidu dont
 l'erreur reste de cet ordre, en dessous duquel le résidu ne dit plus rien.
 `F_NL = K Δx − ΔR⁰ + r` mesure ce que l'opérateur n'a pas prévu ; le pas

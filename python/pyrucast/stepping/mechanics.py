@@ -28,6 +28,7 @@ import math
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from functools import partial
 
 from .. import element_field, matrix, measure, node_field, solver
 from .._pyrucast import NodeField
@@ -51,7 +52,6 @@ __all__ = [
     "mechanics_at",
     "nonlinear_predictor",
     "reference_forces",
-    "roundoff_forces",
     "step_data",
 ]
 
@@ -304,42 +304,16 @@ def _mass(problem, state, materials):
 # ─── F_ref, and the predictor of the next step ──────────────────────────────
 
 
-def roundoff_forces(problem, operator, solution, first_correction):
-    """The force and the moment below which a residual is only round-off.
-
-    The terms ``K_ij·u_j`` of one row cancel down to a residual whose error
-    stays of the order of ``eps · max|K| · max|u|`` — below that, a residual
-    says nothing. ``max|K|`` is read on the operator for each pair of a row
-    variable (``duals``) and a column variable: the translations with what
-    moved (``‖uₙ‖∞ + ‖δu⁰‖∞``, the strain being computed on the total
-    displacement), the rotations with what turned. The filters drop the
-    constraint's coefficients, unrelated to the stiffness, and tell the
-    forces from the moments; without rotation the lists are empty and the
-    norm is 0.
-    """
-    moved, turned = (
-        solution.norm(0, names) + first_correction.norm(0, names)
-        for names in (problem.translation_names, problem.rotation_names)
-    )
-    return tuple(
-        _ROUNDOFF
-        * (
-            operator.norm(0, duals, problem.translation_names) * moved
-            + operator.norm(0, duals, problem.rotation_names) * turned
-        )
-        for duals in (problem.force_names, problem.moment_names)
-    )
-
-
 def reference_forces(
     problem,
     step,
+    operator,
+    solution,
     first_correction,
     balance_start,
     internal_scale,
     options,
-    roundoff,
-    floor=0.0,
+    floor,
 ):
     """The force and moment scales the residual is compared to (``F_ref``,
     ``M_ref``), from the first solve of the step.
@@ -351,13 +325,30 @@ def reference_forces(
     ``M_ref`` divides the same work by the largest rotation. Each falls back to
     1 when vanishing (a step with nothing applied).
 
-    ``roundoff`` (from :func:`roundoff_forces`) bounds the references from
-    below too, each over its precision: the force floor over
-    ``options.precision``, the moment floor over
-    ``options.moment_precision``. A residual below its floor passes whatever
-    the reference says. A step that moves the body without straining it thus
-    converges at once, instead of comparing round-off to round-off.
+    Round-off bounds them from below too, each over its precision. The terms
+    ``K_ij·u_j`` of one row cancel down to a residual whose error stays of the
+    order of ``eps · max|K| · max|u|``: below that, a residual says nothing and
+    passes whatever the reference says. A step that moves the body without
+    straining it thus converges at once, instead of comparing round-off to
+    round-off. ``max|K|`` is read on ``operator`` for each pair of a row
+    variable and a column variable: the translations with what moved
+    (``‖uₙ‖∞ + ‖δu⁰‖∞``, ``uₙ`` in ``solution``, the strain being computed on
+    the total displacement), the rotations with what turned. The names drop the
+    constraint's coefficients, unrelated to the stiffness, and tell the forces
+    from the moments; without rotation the lists are empty and the norm is 0.
     """
+    moved, turned = (
+        solution.norm(0, names) + first_correction.norm(0, names)
+        for names in (problem.translation_names, problem.rotation_names)
+    )
+    roundoff_force, roundoff_moment = (
+        _ROUNDOFF
+        * (
+            operator.norm(0, duals, problem.translation_names) * moved
+            + operator.norm(0, duals, problem.rotation_names) * turned
+        )
+        for duals in (problem.force_names, problem.moment_names)
+    )
     applied = sum(
         (node_field.restrict_like(load, balance_start.system) for load in step.loads),
         NodeField.empty(),
@@ -376,7 +367,7 @@ def reference_forces(
         force,
         applied.norm(0, problem.force_names),
         floor,
-        roundoff[0] / options.precision,
+        roundoff_force / options.precision,
     )
     if force < _TINY:
         force = 1.0
@@ -385,7 +376,7 @@ def reference_forces(
         moment = (
             work / (first_correction.norm(0, problem.rotation_names) + _TINY) + _TINY
         )
-    moment = max(moment, roundoff[1] / options.moment_precision)
+    moment = max(moment, roundoff_moment / options.moment_precision)
     return force, moment
 
 
@@ -680,9 +671,9 @@ def equilibrium_iterations(
             solution = controller.after_solve(
                 i, start.solution, solution, step.materials
             )
-            level = controller.pending()
-            if level is not None:
-                step = control_step(level)
+        if options.indirect_control is not None:
+            # The multiplier has just moved: the loads follow before the balance.
+            step = control_step(controller.multiplier)
         # A continuum cell turned inside out, J = det F ≤ 0 at one of its Gauss
         # points: only in large displacements — a linear kinematics never turns
         # a cell over — and only on the zones that fill the space, a bar or a
@@ -718,7 +709,7 @@ def equilibrium_iterations(
             step,
             inertia(solution) if inertia else None,
         )
-        if controller is not None:
+        if options.automatic:
             level = controller.after_balance(start.solution, solution, current)
             if level is not None:
                 step = control_step(level)
@@ -989,19 +980,17 @@ def mechanical_step(data, problem, state, t_end, temperature, options):
                 floor = (operator * start.solution[problem.displacement_names]).norm(
                     0, problem.force_names
                 )
-            # Once per step: one walk over the operator's values, negligible
-            # beside the solve.
-            roundoff = roundoff_forces(
-                problem, operator, start.solution, first_correction
-            )
+            # Once per step: it walks over the operator's values, which is
+            # negligible beside the solve.
             reference = reference_forces(
                 problem,
                 step,
+                operator,
+                start.solution,
                 first_correction,
                 first,
                 internal_scale,
                 options,
-                roundoff,
                 floor,
             )
         controller, control_step = _controller(
@@ -1152,11 +1141,7 @@ def _controller(
 
         measure = None
         if "automatic_measure" in options.hooks:
-            hook = options.hook("automatic_measure")
-
-            def measure(increment, elastic):
-                return hook(data, state, increment, elastic)
-
+            measure = partial(options.hook("automatic_measure"), data, state)
         controller = AutomaticControl(
             problem,
             fraction,

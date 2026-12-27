@@ -71,15 +71,6 @@ class _NormalEquations:
         return (self.j1 / self.a1, 0.0, 0.0)
 
 
-def _near(weights, one_at):
-    """Whether the weights are within 0.1 of the unit vector ``one_at``,
-    weight by weight (``max |wₖ − δₖ| < 0.1``): the combination would only
-    return to the residual of that earlier iteration."""
-    return all(
-        abs(w - (1.0 if k == one_at else 0.0)) < 0.1 for k, w in enumerate(weights)
-    )
-
-
 def anderson_correction(directions, residuals):
     """The correction to subtract from the residual.
 
@@ -116,15 +107,19 @@ def anderson_correction(directions, residuals):
         weights = ((f11**0.5 + f22**0.5) / (2.0 * f11**0.5), 0.0, 0.0)
     else:
         weights = equations.three()
-    # A combination landing back on a point already visited is no progress:
-    # one direction fewer, down to none. Each fallback has fewer non-zero
-    # weights than the one before, so this ends.
+    # A combination landing back on a point already visited — weights within 0.1
+    # of a unit vector — is no progress: one direction fewer, down to none. Each
+    # fallback has fewer non-zero weights than the one before, so this ends.
     while any(weights):
-        if _near(weights, 0):
+        visited = [
+            max(abs(w - float(k == j)) for k, w in enumerate(weights)) < 0.1
+            for j in range(3)
+        ]
+        if visited[0]:
             weights = (0.0, 0.0, 0.0)
-        elif _near(weights, 1):
+        elif visited[1]:
             weights = equations.one()
-        elif _near(weights, 2):
+        elif visited[2]:
             weights = equations.two()
         else:
             break

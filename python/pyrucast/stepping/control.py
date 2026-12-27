@@ -130,10 +130,6 @@ class AutomaticControl:
         rescaled = start_u + moved * scale
         return rescaled | solution[self.problem.multiplier_names]
 
-    def pending(self):
-        """No level change before the balance: ``α`` moves after it."""
-        return
-
     def after_balance(self, start, solution, balance):
         """The new fraction, or ``None`` when it stays."""
         before = self.fraction
@@ -176,10 +172,3 @@ class IndirectControl:
         self.multiplier += change
         moved = u + response * change
         return moved | solution[self.problem.multiplier_names]
-
-    def pending(self):
-        """The multiplier just moved: the loads follow before the balance."""
-        return self.multiplier
-
-    def after_balance(self, start, solution, balance):
-        return None
