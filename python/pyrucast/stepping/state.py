@@ -5,13 +5,13 @@ the behaviour state, the iteration operator while it stays valid, what the
 next step's predictor needs — gathered in one mutable ``State``.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from .. import element_field
+from .. import element_field, solver
 from .._pyrucast import NodeField
 from .materials import materials_at
 
-__all__ = ["State", "carried_behaviour", "initial_state"]
+__all__ = ["State", "carried_behaviour", "initial_state", "solve_system"]
 
 
 @dataclass
@@ -44,10 +44,9 @@ class State:
     # materials it was built from and, in dynamics, the time step.
     operator: object | None = None
     operator_key: tuple = (None, None)
-    # Whether the LU succeeded where the factorization the matrix calls for was
-    # refused: it does every solve of that physics from then on.
-    mechanics_lu: bool = False
-    heat_lu: bool = False
+    # The physics, ``"mechanics"`` or ``"heat"``, solved by the LU: it succeeded
+    # where the factorization their matrix calls for was refused.
+    lu_physics: frozenset = frozenset()
     mass: object | None = None
     mass_materials: object | None = None
     # What the next step's predictor reads.
@@ -66,7 +65,23 @@ class State:
     # Indirect control: the load multiplier reached.
     load_multiplier: float = 0.0
     replays: int = 0
-    log: list = field(default_factory=list)
+
+
+def solve_system(state, operator, rhs, physics):
+    """The solution of ``operator · x = rhs``, a system of ``physics``
+    (``"mechanics"`` or ``"heat"``): by ``ldlt`` or ``ldmt``, as the matrix is
+    symmetric or not. When that factorization is refused, by the LU, which then
+    does every later solve of the same physics."""
+    if physics in state.lu_physics:
+        return solver.solve(operator, rhs)
+    try:
+        return solver.solve(
+            operator, rhs, method="ldlt" if operator.symmetric else "ldmt"
+        )
+    except RuntimeError:
+        solution = solver.solve(operator, rhs)
+        state.lu_physics |= {physics}
+        return solution
 
 
 def initial_state(data, problem, options):

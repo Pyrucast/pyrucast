@@ -30,12 +30,13 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 
-from .. import element_field, matrix, measure, node_field, solver
+from .. import element_field, matrix, measure, node_field
 from .._pyrucast import NodeField
 from .anderson import Accelerator
 from .control import AutomaticControl, IndirectControl
 from .fields import STRAIN_PREFIXES
 from .materials import gauss_variables, materials_at
+from .state import solve_system
 
 __all__ = [
     "Balance",
@@ -524,7 +525,6 @@ class Equilibrium:
     iterations: int
     accelerations: int
     step: StepData
-    controller: object | None = None
 
 
 def equilibrium_iterations(
@@ -626,7 +626,6 @@ def equilibrium_iterations(
                     i - 1,
                     accelerations,
                     step,
-                    controller,
                 )
             mechanics = mechanics_at(problem, solution)
             operator = iteration_operator(
@@ -650,14 +649,7 @@ def equilibrium_iterations(
                 pause = 2
                 accelerations += 1
                 rhs = rhs - node_field.restrict_like(correction, rhs)
-        method = "ldlt" if operator.symmetric else "ldmt"
-        try:
-            increment = solver.solve(
-                operator, rhs, method="lu" if state.mechanics_lu else method
-            )
-        except RuntimeError:
-            increment = solver.solve(operator, rhs)
-            state.mechanics_lu = True
+        increment = solve_system(state, operator, rhs, "mechanics")
         previous_increment = increment[problem.displacement_names]
         reached = solution
         # Displacement + δu; the multipliers come back as totals.
@@ -694,7 +686,6 @@ def equilibrium_iterations(
                     i,
                     accelerations,
                     step,
-                    controller,
                 )
         previous_strain = strain
         strain, behaviour = integrate_increment(
@@ -736,7 +727,6 @@ def equilibrium_iterations(
                 i,
                 accelerations,
                 step,
-                controller,
             )
 
         # How much the constraint forces moved: from none, all of them. Each evaluation
@@ -813,7 +803,6 @@ def equilibrium_iterations(
                 i,
                 accelerations,
                 step,
-                controller,
             )
         if tracker.relaxation < relaxation and retarget is not None:
             step = retarget(tracker.relaxation)
@@ -954,14 +943,7 @@ def mechanical_step(data, problem, state, t_end, temperature, options):
             step,
             inertia(start.solution) if inertia else None,
         )
-        method = "ldlt" if operator.symmetric else "ldmt"
-        try:
-            first_correction = solver.solve(
-                operator, first.system, method="lu" if state.mechanics_lu else method
-            )
-        except RuntimeError:
-            first_correction = solver.solve(operator, first.system)
-            state.mechanics_lu = True
+        first_correction = solve_system(state, operator, first.system, "mechanics")
         # This step's load increment: the first residual, less what the
         # previous step left unbalanced.
         increment = first.out_of_balance[forces]
@@ -1157,14 +1139,7 @@ def _controller(
         settings = options.indirect_control
         pilot = settings["load"]
         load = node_field.restrict_like(pilot, first.system)
-        method = "ldlt" if operator.symmetric else "ldmt"
-        try:
-            response = solver.solve(
-                operator, load, method="lu" if state.mechanics_lu else method
-            )
-        except RuntimeError:
-            response = solver.solve(operator, load)
-            state.mechanics_lu = True
+        response = solve_system(state, operator, load, "mechanics")
 
         def control_step(level):
             loads = step.loads + (pilot * level,)
