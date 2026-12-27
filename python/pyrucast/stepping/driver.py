@@ -32,15 +32,9 @@ def _call_hook(name, data, state, options, *outcome):
     data.update(changes)
 
 
-def _is_current(problem, data):
-    """Whether ``data`` still holds the entries ``problem`` was read from: the
-    same objects."""
-    return all(data.get(key) is entry for key, entry in problem.entries.items())
-
-
 def _current(data, problem, state, start, options):
     """The problem ``data`` holds and the state on it: the two given, unless a
-    hook has replaced an entry since.
+    hook has put another object in place of an entry since.
 
     The state is then taken from ``start``, that of the start of the step: cells
     taken out in one pass and put back in the next one find theirs again. The
@@ -51,7 +45,7 @@ def _current(data, problem, state, start, options):
     Refuses a physics added or taken away, and nodes the computation did not
     have: they have no state to go on from.
     """
-    if _is_current(problem, data):
+    if all(data.get(key) is entry for key, entry in problem.entries.items()):
         return problem, state
     problem = describe_problem(data, replace(options, start=start.time))
     for physics, domain, reached in (
@@ -102,8 +96,8 @@ def _one_step(data, problem, state, instant, options):
     temperature = state.temperature
     solution = state.solution
     previous = None
+    problem, state = _current(data, problem, state, start, options)
     for k in range(options.coupling_passes):
-        problem, state = _current(data, problem, state, start, options)
         begun = problem
         if problem.heat is not None:
             # In large displacements, on the configuration X + u the mechanics
@@ -137,7 +131,8 @@ def _one_step(data, problem, state, instant, options):
         if options.coupling_passes == 1:
             break
         # What a hook has replaced during the pass, the whole pass has not solved.
-        if problem is begun and _is_current(problem, data):
+        problem, state = _current(data, problem, state, start, options)
+        if problem is begun:
             # Without a thermal model there is no temperature to agree on.
             if problem.heat is None:
                 break

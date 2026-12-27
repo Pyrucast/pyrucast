@@ -117,11 +117,11 @@ def step_data(data, problem, state, start, t_end, temperature, options):
     )
 
 
-# ─── Algo 5: the laws ───────────────────────────────────────────────────────
+# ─── The laws ───────────────────────────────────────────────────────────────
 
 
 def integrate_increment(problem, solution, step, behaviour_start):
-    """The laws integrated from the substep start to ``solution`` (Algo 5).
+    """The laws integrated from the substep start to ``solution``.
 
     The strain each law reads comes from the model's own strain operator,
     minus the imposed strain; the laws step from ``behaviour_start``, the
@@ -444,7 +444,7 @@ def nonlinear_predictor(
     return previous * amplitude
 
 
-# ─── Algo 6: is it over? ────────────────────────────────────────────────────
+# ─── Is it over? ────────────────────────────────────────────────────────────
 
 
 @dataclass
@@ -465,7 +465,7 @@ class Tracker:
 
 def convergence_status(tracker, i, measures, options, skip, controlled):
     """``"converged"``, ``"relaxed"``, ``"failed"`` or ``"continue"`` after
-    iteration ``i`` (Algo 6).
+    iteration ``i``.
 
     ``measures`` holds ``force`` and ``moment`` (residual over its
     reference), ``strain_change`` (strain change over the iteration) and
@@ -518,7 +518,7 @@ def convergence_status(tracker, i, measures, options, skip, controlled):
     return "continue"
 
 
-# ─── Algo 4: the equilibrium iterations ─────────────────────────────────────
+# ─── The equilibrium iterations ─────────────────────────────────────────────
 
 
 @dataclass
@@ -553,7 +553,7 @@ def equilibrium_iterations(
     controller=None,
     control_step=None,
 ):
-    """Iterate a substep to equilibrium (Algo 4).
+    """Iterate a substep to equilibrium.
 
     ``mechanics`` is the model ``operator`` was assembled on (see
     ``balance``), ``start`` the substep's starting point (solution,
@@ -839,7 +839,7 @@ def equilibrium_iterations(
             )
 
 
-# ─── Algo 3: the step ───────────────────────────────────────────────────────
+# ─── The step ───────────────────────────────────────────────────────────────
 
 
 @dataclass
@@ -906,7 +906,7 @@ def _newmark(problem, state, step, dt):
 
 
 def mechanical_step(data, problem, state, t_end, temperature, options):
-    """Solve the mechanics from ``state.time`` to ``t_end`` (Algo 3).
+    """Solve the mechanics from ``state.time`` to ``t_end``.
 
     Substeps of forced convergence: when the iterations stall, the iterate
     reached becomes the start of a new substep — toward a closer target when

@@ -100,8 +100,8 @@ correction tombe sous `precision` (\\( 10^{-4} \\) par défaut) relativement
 l'opérateur, lui, reste celui du début du pas, sauf quand une loi donne `cp` ou
 `rho` : il est alors refait à chaque itération, tangente comprise. Comme il contient la dérivée de
 \\( T^4 \\), une ou deux corrections suffisent quand le pas de temps est
-raisonnable (algorithme détaillé dans [Calcul pas à pas](pas-a-pas.md),
-Algo 2).
+raisonnable (algorithme détaillé dans
+[Calcul pas à pas](pas-a-pas.md#la-thermique-heat_step-heatheat_step_linear-heatheat_step_dupont)).
 
 La raideur, film linéarisé autour de \\( T\_\infty \\), est une matrice
 constante : employée seule à chaque itération, elle donne une itération de
