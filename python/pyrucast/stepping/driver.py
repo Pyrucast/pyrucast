@@ -49,7 +49,7 @@ def _current(data, problem, state, start, options):
     the next one find theirs again."""
     if _is_current(problem, data):
         return problem, state
-    problem = describe_problem(data, options)
+    problem = describe_problem(data, options, start.time)
     return problem, carried_state(start, problem)
 
 
@@ -85,7 +85,7 @@ def _one_step(data, problem, state, instant, options):
             if not heat.converged:
                 return problem, state, heat, None, temperature
             problem, state = _current(data, problem, state, start, options)
-            if problem is not begun and problem.heat is not None:
+            if problem is not begun:
                 behaviour = carried_behaviour(
                     heat.behaviour, problem.heat_domain, state.materials
                 )
@@ -188,9 +188,10 @@ def step_by_step(data):
 
     To resume a computation, give a record of its results as ``initial``: its
     ``time`` is the instant to start from, and the ``times`` up to it are
-    skipped. With the heat scheme ``dupont``, which reads the two temperatures
-    before the step, the first resumed step is made by ``nonlinear``, like the
-    first step of any computation: the values differ from those of a single run.
+    skipped. The first resumed step is like the first step of any computation,
+    which changes the values of two settings: the heat scheme ``dupont`` makes
+    it by ``nonlinear``, for want of the temperature before, and
+    ``adaptive_step`` goes straight to the next of ``times``.
     """
     options = resolve_options(data)
     problem = describe_problem(data, options)

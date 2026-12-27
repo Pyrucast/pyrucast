@@ -76,8 +76,8 @@ def initial_state(data, problem, options):
     of ``times`` otherwise), ``displacement``, ``behaviour`` (stresses and
     internal variables), ``temperature``, ``velocity``, ``acceleration`` and
     ``load_multiplier``: a record of ``results`` holds them all, and resumes its
-    computation. It does not hold the temperature before its own: Dupont's
-    scheme starts as in a first step.
+    computation. It holds neither the temperature before its own nor the length
+    of its step: Dupont's scheme and ``adaptive_step`` start as in a first step.
 
     What is not given starts at rest: zero displacement, motion and multiplier,
     the laws' rest state (``element_field.initial_state``), and, with a thermal
@@ -88,7 +88,7 @@ def initial_state(data, problem, options):
     from.
     """
     initial = data.get("initial", {})
-    t0 = float(initial.get("time", options.times[0]))
+    t0 = options.start
 
     if problem.heat is not None:
         temperature = initial.get("temperature")
@@ -115,10 +115,13 @@ def initial_state(data, problem, options):
             initial[key] if initial.get(key) is not None else NodeField(mesh, names)
         )
         state.solution = at_rest("displacement")
-        state.behaviour = initial.get("behaviour")
-        if state.behaviour is None:
+        if initial.get("behaviour") is None:
             state.behaviour = element_field.initial_state(
                 problem.mechanics_domain, state.materials
+            )
+        else:
+            state.behaviour = carried_behaviour(
+                initial["behaviour"], problem.mechanics_domain, state.materials
             )
         if options.dynamics:
             state.velocity = at_rest("velocity")
@@ -142,8 +145,8 @@ def carried_behaviour(behaviour, domain, materials):
     before, after = behaviour.support(), domain.fespace()
     if _misses(before, after) and _misses(after, before):
         raise ValueError(
-            "step_by_step: a hook gives cells another interpolation or quadrature, "
-            "where the state of their laws cannot follow — keep those they had"
+            "step_by_step: cells have another interpolation or quadrature than the "
+            "state they start from, which cannot follow — keep those they had"
         )
     rest = element_field.initial_state(domain, materials)
     held = element_field.restrict_like(behaviour * 0.0 + 1.0, rest)
@@ -158,20 +161,21 @@ def carried_state(state, problem):
     the operators read what they need by node, a constraint just added starting
     from a zero multiplier. The laws' state is carried by
     ``carried_behaviour``. The operator and the predictor belong to the problem
-    before: they start over. Refuses a physics and nodes the computation did
-    not have: they have no state to go on from.
+    before: they start over. Refuses another physics, one less, and nodes the
+    computation did not have: they have no state to go on from.
     """
     for physics, domain, reached in (
         ("mechanical", problem.mechanics_domain, state.solution),
         ("thermal", problem.heat_domain, state.temperature),
     ):
+        if (domain is None) != (reached is None):
+            change = "takes away the" if domain is None else "adds a"
+            raise ValueError(
+                f"step_by_step: a hook {change} {physics} model — a computation keeps "
+                "the physics it starts with"
+            )
         if domain is None:
             continue
-        if reached is None:
-            raise ValueError(
-                f"step_by_step: a hook adds a {physics} model to a computation that had "
-                "none — give it from the start"
-            )
         nodes = mesh.consolidate(mesh.to_poi1(domain.fespace().mesh()))
         added = mesh.difference(nodes, mesh.to_poi1(reached.support())).cell_count
         if added > 0:
