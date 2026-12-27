@@ -7,8 +7,8 @@ right face ramped from 0 to `PMAX`):
 | Method | File | Non-linear solver | Iteration operator |
 |---|---|---|---|
 | **Cast3M** (`PASAPAS`) | [`plasticite_poutre_console.dgibi`](plasticite_poutre_console.dgibi) | **Modified** Newton | constant **elastic** `K` (recycled factorisation) |
-| **pyrucast** (reference) | [`plasticite_poutre_console.rs`](plasticite_poutre_console.rs) · [`.py`](plasticite_poutre_console.py) | **Modified** Newton | constant **elastic** `K` (cached factorisation) |
-| **pyrucast + Anderson** | [`plasticite_poutre_console_anderson.rs`](plasticite_poutre_console_anderson.rs) · [`.py`](plasticite_poutre_console_anderson.py) | Modified Newton **+ Anderson acceleration (m=3)** | elastic `K` + extrapolation over the last 3 `(u, g=K⁻¹r)` |
+| **pyrucast** (reference) | [`plasticite_poutre_console.rs`](../../examples/plasticite_poutre_console.rs) · [`.py`](../../examples/plasticite_poutre_console.py) | **Modified** Newton | constant **elastic** `K` (cached factorisation) |
+| **pyrucast + Anderson** | [`plasticite_poutre_console_anderson.rs`](../../examples/plasticite_poutre_console_anderson.rs) · [`.py`](../../examples/plasticite_poutre_console_anderson.py) | Modified Newton **+ Anderson acceleration (m=3)** | elastic `K` + extrapolation over the last 3 `(u, g=K⁻¹r)` |
 
 The **three methods all use the same modified Newton**: iteration operator =
 constant **elastic** matrix, factorisation **recycled** from one step/iteration
