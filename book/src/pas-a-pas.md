@@ -46,7 +46,7 @@ déplacements, `behaviour` contient la contrainte qu'écrit la loi (`S_*` ou
 | `material_laws` | lois scalaires de l'état, `E(T)`, `σ_y(T, φ)`, `E(t)`…, chacune sur son support ([Évolution](evolution.md#où-sapplique-une-loi)) |
 | `loads` | charges nodales et valeurs imposées, champ ou `Evolution` |
 | `variables` | variables imposées aux points de Gauss, champ par éléments ou `Evolution` de tels champs : sa composante `T` est la température imposée, sans modèle thermique ; les autres (`phi`…) sont lues par les lois |
-| `initial` | `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration` ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`) et, avec un modèle thermique, une température uniforme `t_ref` |
+| `initial` | l'état de départ : `time`, son instant (défaut : le premier de `times`), `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration` ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`) et, avec un modèle thermique, une température uniforme `t_ref` |
 | `t_ref` | température sans dilatation |
 | `hooks` | crochets utilisateur, par nom : `after_mechanics`, `after_heat`, `after_step`, `extra_mechanical_load`, `extra_heat_load`, `heat_material_update`, `automatic_measure` (`stepping.HOOKS`) |
 
@@ -57,6 +57,63 @@ temps courant sous le nom `t` : elle se construit avec `abscissa_type="t"`
 aux nœuds ; sans modèle thermique, il vaut `None`, une température imposée
 passant par `variables`. Donner un `T` dans `variables` à côté d'un modèle
 thermique est refusé : le modèle le calcule.
+
+### Reprendre un calcul
+
+Un enregistrement des résultats contient tout ce que lit `initial`, son
+instant `time` compris. On le donne tel quel, avec la liste complète des
+instants ; ceux qui ne dépassent pas `time` sont sautés :
+
+```python
+{{#include ../../tests/python/test_doc_pas_a_pas.py:reprise}}
+```
+
+La nouvelle liste de résultats commence par l'état de départ. Un état donné
+sans `time` est placé au premier instant de `times` : pour partir d'un état
+atteint à t = 1, la liste doit alors commencer à 1.
+
+### Changer le problème pendant le calcul
+
+Un jeu se ferme et laisse passer la chaleur, un appui est retiré, une maille
+cassée disparaît : le problème à résoudre dépend de ce que le calcul vient de
+trouver. Les crochets `after_heat`, `after_mechanics` et `after_step` peuvent
+alors rendre les entrées de `data` à remplacer, parmi `model`, `materials`,
+`material_laws`, `loads` et `variables` ; ils rendent `None` quand rien ne
+change.
+
+```python
+{{#include ../../tests/python/test_doc_pas_a_pas.py:changement}}
+```
+
+`data` contient ensuite les nouvelles entrées, et la résolution suivante les
+utilise :
+
+| crochet | appelé | première résolution qui voit le changement |
+|---|---|---|
+| `after_heat` | après la thermique, à chaque passe | la mécanique de la même passe |
+| `after_mechanics` | après la mécanique, à chaque passe | la passe suivante avec `coherence`, le pas suivant sinon |
+| `after_step` | après chaque pas réussi | le pas suivant |
+
+- **Le calcul continue de là où il en est.** Le déplacement et la température
+  sont gardés. L'état des lois (contraintes, variables internes) est repris
+  maille par maille ; une loi ou un échange qui vient d'être ajouté part du
+  repos.
+- **Une entrée est relue quand `data` contient un autre objet.** Il faut donc
+  rendre un nouveau modèle ou un nouveau champ, et non modifier l'ancien sur
+  place. Rendre à chaque appel le même objet ne coûte rien.
+- **Avec `coherence`**, un problème qui vient de changer demande toujours une
+  passe de plus. S'il change encore à la dernière passe permise, le calcul
+  s'arrête en le disant.
+- **Avec `adaptive_step`**, un pas rejoué repart des entrées qu'il avait : ce
+  que ses crochets ont changé est oublié. Un crochet appelé pendant le pas doit
+  donc décider d'après l'état qu'il reçoit, et non d'après un souvenir de ses
+  appels précédents.
+- **Relancer le calcul depuis le début** demande de redonner les entrées du
+  départ, puisque `data` contient celles de la fin.
+
+Le nouveau modèle peut perdre des mailles, changer de lois, gagner ou perdre des
+contraintes et des échanges. Une physique ou des nœuds que le calcul n'avait
+pas sont refusés : ils n'ont pas d'état d'où repartir.
 
 ### Lois par matériau
 
@@ -93,7 +150,7 @@ convergence forcée ou piloté), `delta_iterations` (10), `max_substeps` (100),
 Δτ}`), `augmented_stiffness` (matrice ajoutée à l'opérateur),
 `geometric_stiffness` (vrai en grands déplacements), `trace`. Une
 fonctionnalité absente du package (non local, MAN, FEFP, frottement,
-rayonnement de cavité, changement de phase, modèle évolutif, THM, advection,
+rayonnement de cavité, changement de phase, THM, advection,
 augmentation automatique de la rigidité) est **refusée** avec sa raison, jamais
 ignorée.
 
@@ -107,12 +164,16 @@ pour chaque instant cible TI de times
   pas adaptatif : instant ← adjust_time_step (Δt/√2 au-delà de 20 itérations,
                   Δt·√2 en deçà de 7, Δt/2 après un échec, sans dépasser TI)
   pour chaque passe (une ; jusqu'à coherence_passes avec coherence)
-    thermique jusqu'à l'instant                                  // heat_step
-    mécanique jusqu'à l'instant, à la température atteinte       // mechanical_step
+    thermique jusqu'à l'instant ; crochet after_heat             // heat_step
+    mécanique jusqu'à l'instant, à la température atteinte ;
+      crochet after_mechanics                                    // mechanical_step
     coherence : sortir si T n'a plus bougé d'une passe à l'autre
+                et si aucun crochet n'a changé le problème
   échec : pas adaptatif → rejouer, Δt divisé par 2 ; sinon erreur
   t ← instant (pilotage automatique : t ← t + α (instant − t), et rejouer TI)
   store_step ; crochet after_step
+avant chaque résolution : si un crochet a remplacé une entrée de data,
+  problème ← describe_problem, et l'état est repris sur ce problème
 ```
 
 ### La thermique (`heat_step`, `heat.heat_step_linear`, `heat.heat_step_dupont`)

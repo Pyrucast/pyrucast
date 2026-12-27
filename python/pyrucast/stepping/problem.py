@@ -2,8 +2,9 @@
 
 The model is split by physics, each part with its own supports; the loads, the
 materials and the prescribed variables become functions of time; the names
-the convergence tests read are listed. A ``Problem`` never changes during the
-computation: everything that does lives in the ``State``.
+the convergence tests read are listed. A ``Problem`` never changes: what moves
+from one step to the next lives in the ``State``, and when a hook replaces an
+entry of the input, another ``Problem`` is described.
 """
 
 from collections.abc import Callable
@@ -20,7 +21,11 @@ from .._pyrucast import (
 )
 from .configuration import configurations
 
-__all__ = ["Problem", "describe_problem"]
+__all__ = ["ENTRIES", "Problem", "describe_problem"]
+
+# The entries of ``data`` that say what is solved: a ``Problem`` is read from
+# them, and a hook may replace them during the computation.
+ENTRIES = ("model", "materials", "material_laws", "loads", "variables")
 
 
 def _of_time(spec, interpolate):
@@ -125,6 +130,8 @@ class Problem:
     """
 
     model: object
+    # The entries of ``data`` it was read from.
+    entries: dict
     mechanics: object | None
     mechanics_domain: object | None
     heat: object | None
@@ -339,6 +346,7 @@ def describe_problem(data, options):
 
     return Problem(
         model=model,
+        entries={key: data.get(key) for key in ENTRIES},
         mechanics=mechanics,
         mechanics_domain=mechanics_domain,
         heat=heat,

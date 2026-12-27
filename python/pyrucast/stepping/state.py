@@ -5,13 +5,13 @@ the behaviour state, the iteration operator while it stays valid, what the
 next step's predictor needs — gathered in one mutable ``State``.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from .. import element_field
+from .. import element_field, mesh
 from .._pyrucast import NodeField
 from .materials import materials_at
 
-__all__ = ["State", "initial_state"]
+__all__ = ["State", "carried_behaviour", "carried_state", "initial_state"]
 
 
 @dataclass
@@ -70,11 +70,13 @@ class State:
 
 
 def initial_state(data, problem, options):
-    """The state at the first instant.
+    """The state the computation starts from.
 
-    ``data["initial"]`` may give ``displacement``, ``behaviour`` (stresses and
-    internal variables), ``temperature``, ``velocity`` and ``acceleration``;
-    what it does not give starts at rest: zero displacement and motion, the
+    ``data["initial"]`` may give ``time``, the instant of this state — the first
+    of ``times`` otherwise —, ``displacement``, ``behaviour`` (stresses and
+    internal variables), ``temperature``, ``velocity`` and ``acceleration``: a
+    record of ``results`` holds them all, and resumes its computation. What is
+    not given starts at rest: zero displacement and motion, the
     laws' rest state (``element_field.initial_state``), and, with a thermal
     model, a uniform temperature equal to ``t_ref`` (the stress-free
     temperature). Without one there is no computed temperature: a prescribed
@@ -83,7 +85,7 @@ def initial_state(data, problem, options):
     from.
     """
     initial = data.get("initial", {})
-    t0 = options.times[0]
+    t0 = float(initial.get("time", options.times[0]))
 
     if problem.heat is not None:
         temperature = initial.get("temperature")
@@ -117,4 +119,57 @@ def initial_state(data, problem, options):
         if options.dynamics:
             state.velocity = at_rest("velocity")
             state.acceleration = at_rest("acceleration")
+    return state
+
+
+def carried_behaviour(behaviour, domain, materials):
+    """The laws' state ``behaviour`` on the laws of ``domain``: cell by cell,
+    each component it holds; at rest where it holds none (a law or an exchange
+    just added)."""
+    rest = element_field.initial_state(domain, materials)
+    held = element_field.restrict_like(behaviour * 0.0 + 1.0, rest)
+    return rest * (1.0 - held) + element_field.restrict_like(behaviour, rest)
+
+
+def carried_state(state, problem):
+    """``state`` on ``problem``, the one described after a hook has replaced an
+    entry of ``data``.
+
+    The displacement, the temperature and the multipliers are kept as they are:
+    the operators read what they need by node, a constraint just added starting
+    from a zero multiplier. The laws' state is carried by
+    ``carried_behaviour``. The operator and the predictor belong to the problem
+    before: they start over. Refuses a physics and nodes the computation did
+    not have: they have no state to go on from.
+    """
+    for physics, domain, reached in (
+        ("mechanical", problem.mechanics_domain, state.solution),
+        ("thermal", problem.heat_domain, state.temperature),
+    ):
+        if domain is None:
+            continue
+        if reached is None:
+            raise ValueError(
+                f"step_by_step: a hook adds a {physics} model to a computation that had "
+                "none — give it from the start"
+            )
+        nodes = mesh.consolidate(mesh.to_poi1(domain.fespace().mesh()))
+        added = mesh.difference(nodes, mesh.to_poi1(reached.support())).cell_count
+        if added > 0:
+            raise ValueError(
+                f"step_by_step: a hook adds {added} nodes to the {physics} model, which "
+                "have no state to go on from — a model may only lose nodes"
+            )
+    materials = materials_at(problem, state.temperature, state.time)
+    state = replace(
+        state, materials=materials, operator=None, mass=None, nonlinear_forces=None
+    )
+    if problem.mechanics_domain is not None:
+        state.behaviour = carried_behaviour(
+            state.behaviour, problem.mechanics_domain, materials
+        )
+    if problem.heat_domain is not None:
+        state.heat_behaviour = carried_behaviour(
+            state.heat_behaviour, problem.heat_domain, materials
+        )
     return state

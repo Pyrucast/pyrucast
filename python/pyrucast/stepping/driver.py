@@ -1,13 +1,15 @@
 """The loop over time."""
 
 import math
+from dataclasses import replace
 
+from .. import node_field
 from .heat import heat_step, heat_step_dupont, heat_step_linear
 from .mechanics import mechanical_step
 from .options import resolve_options
-from .problem import describe_problem
+from .problem import ENTRIES, describe_problem
 from .results import store_step
-from .state import initial_state
+from .state import carried_behaviour, carried_state, initial_state
 from .time_step import adjust_time_step
 
 __all__ = ["step_by_step"]
@@ -15,16 +17,57 @@ __all__ = ["step_by_step"]
 _HEAT = {"nonlinear": heat_step, "linear": heat_step_linear, "dupont": heat_step_dupont}
 
 
+def _call(name, data, state, options, *outcome):
+    """Call the hook ``name``, one of the three ``after_*``, and put in ``data``
+    the entries it returns."""
+    changes = options.hook(name)(data, state, *outcome)
+    if changes is None:
+        return
+    if not isinstance(changes, dict) or not changes.keys() <= set(ENTRIES):
+        given = (
+            ", ".join(map(str, changes))
+            if isinstance(changes, dict)
+            else type(changes).__name__
+        )
+        raise ValueError(
+            f"step_by_step: the hook `{name}` returned {given} — expected None, or a dict "
+            f"of the entries to replace, among {', '.join(ENTRIES)}"
+        )
+    data.update(changes)
+
+
+def _is_current(problem, data):
+    """Whether ``data`` still holds the entries ``problem`` was read from: the
+    same objects."""
+    return all(data.get(key) is entry for key, entry in problem.entries.items())
+
+
+def _current(data, problem, state, start, options):
+    """The problem ``data`` holds and the state on it: the two given, unless a
+    hook has replaced an entry since. The state is then carried from ``start``,
+    that of the start of the step: cells taken out in one pass and put back in
+    the next one find theirs again."""
+    if _is_current(problem, data):
+        return problem, state
+    problem = describe_problem(data, options)
+    return problem, carried_state(start, problem)
+
+
 def _one_step(data, problem, state, instant, options):
     """Heat then mechanics from ``state.time`` to ``instant``, repeated in
     passes until the temperature no longer changes when ``coherence`` is on.
-    Returns the outcomes ``(heat, mechanics)``; the state is not touched."""
-    hook = options.hook
+
+    Each solve is that of the problem ``data`` holds then: a hook may have
+    replaced it. Returns the problem of the last one, the state it started from
+    and the outcomes, ``(problem, state, heat, mechanics, temperature)``; the
+    state is not advanced."""
+    start = state
     heat = mechanics = None
     temperature = state.temperature
     solution = state.solution
     previous = None
     for k in range(options.coupling_passes):
+        problem, state = _current(data, problem, state, start, options)
         if problem.heat is not None:
             # In large displacements, on the configuration X + u the mechanics
             # last reached — at the start of the step, then in the pass before —
@@ -35,15 +78,22 @@ def _one_step(data, problem, state, instant, options):
                 data, problem, state, instant, solution, options
             )
             temperature = heat.temperature
-            hook("after_heat")(data, state, heat)
+            _call("after_heat", data, state, options, heat)
             # No mechanics at a temperature that is not the solution.
             if not heat.converged:
-                return heat, None, temperature
+                return problem, state, heat, None, temperature
+            heated = problem
+            problem, state = _current(data, problem, state, start, options)
+            if problem is not heated and problem.heat is not None:
+                behaviour = carried_behaviour(
+                    heat.behaviour, problem.heat_domain, state.materials
+                )
+                heat = replace(heat, behaviour=behaviour)
         if problem.mechanics is not None:
             mechanics = mechanical_step(
                 data, problem, state, instant, temperature, options
             )
-            hook("after_mechanics")(data, state, mechanics)
+            _call("after_mechanics", data, state, options, mechanics)
             # No heat on a shape that is not the solution.
             if not mechanics.converged:
                 break
@@ -51,19 +101,23 @@ def _one_step(data, problem, state, instant, options):
         # Without a thermal model there is no temperature to agree on.
         if options.coupling_passes == 1 or problem.heat is None:
             break
-        if previous is not None:
+        # A problem the last hook has just replaced is still to be solved.
+        if previous is not None and _is_current(problem, data):
             # Two passes agreeing on the temperature, relative to its size.
-            change = (temperature["T"] - previous["T"]).norm(0)
+            reached = temperature["T"]
+            change = (reached - node_field.restrict_like(previous["T"], reached)).norm(
+                0
+            )
             size = max(temperature.norm(0, ["T"]), 1e-300)
             if change <= options.coherence_tolerance * size:
                 break
         if k == options.coupling_passes - 1:
             raise RuntimeError(
-                f"step_by_step: the temperature still changes after {k + 1} coupling passes "
-                f"at t = {instant}"
+                "step_by_step: the temperature, or the problem a hook gives, still "
+                f"changes after {k + 1} coupling passes at t = {instant}"
             )
         previous = temperature
-    return heat, mechanics, temperature
+    return problem, state, heat, mechanics, temperature
 
 
 def _commit(problem, state, instant, heat, mechanics, temperature):
@@ -122,6 +176,17 @@ def step_by_step(data):
     results are recorded at ``save_times``. With ``adaptive_step`` the
     instants between two targets are chosen from the iteration counts and a
     failed step is replayed shorter. Returns ``data``.
+
+    The hooks ``after_heat``, ``after_mechanics`` and ``after_step`` may change
+    the problem on the way: they return the entries of ``data`` to replace
+    among ``model``, ``materials``, ``material_laws``, ``loads`` and
+    ``variables``, or ``None``. ``data`` then holds them, and what is solved
+    next is solved with them, from the state reached; a step replayed shorter
+    starts again from the entries it had.
+
+    To resume a computation, give a record of its results as ``initial``: its
+    ``time`` is the instant to start from, and the ``times`` up to it are
+    skipped.
     """
     options = resolve_options(data)
     problem = describe_problem(data, options)
@@ -143,12 +208,16 @@ def step_by_step(data):
             instant, dt = adjust_time_step(state, target, dt)
         else:
             instant = target
-        heat, mechanics, temperature = _one_step(data, problem, state, instant, options)
+        given = {key: data.get(key) for key in ENTRIES}
+        solved, start, heat, mechanics, temperature = _one_step(
+            data, problem, state, instant, options
+        )
         failed = (mechanics is not None and not mechanics.converged) or (
             heat is not None and not heat.converged
         )
         if failed and options.adaptive_step:
-            # Not kept: the step is replayed, halved.
+            # Not kept: the step is replayed, halved, with the entries it had.
+            data.update(given)
             state.failed_before = True
             state.converged = False
             if dt < 1e-10 * (target - options.times[0]):
@@ -172,9 +241,10 @@ def step_by_step(data):
                 f"step_by_step: no convergence at t = {instant} "
                 f"({options.max_substeps} substeps of forced convergence)"
             )
+        problem, state = solved, start
         _commit(problem, state, instant, heat, mechanics, temperature)
         store_step(data, problem, state, options)
-        options.hook("after_step")(data, state)
+        _call("after_step", data, state, options)
         if math.isclose(state.time, target, rel_tol=1e-12, abs_tol=1e-12):
             k += 1
             state.replays = 0

@@ -32,6 +32,8 @@ calls, one Python function per procedure. The data dictionary given to
 | `ACT3` | `stepping.anderson.anderson_correction` |
 | `AUTOPILO`, `PILOINDI` | `stepping.control.automatic_control` (or the `automatic_measure` hook), `indirect_control` |
 | `REEV_MEC`, `REEV_THE`, `PERSO1`, `CHARMECA`, `CHARTHER`, `PARATHER` | hooks `after_mechanics`, `after_heat`, `after_step`, `extra_mechanical_load`, `extra_heat_load`, `heat_material_update` |
+| the entries of `WTABLE` a user procedure replaces (`MODELE`, `CARACTERISTIQUES`, `BLOCAGES_*`, `CHARGEMENT`) | the entries of `data` returned by `after_step`, `after_heat`, `after_mechanics` |
+| calling `PASAPAS` again on the same table with a longer `TEMPS_CALCULES` | `initial` = the last record, `times` = the whole list |
 | `GRANDS_DEPLACEMENTS`, `LAGRANGIEN` | the laws' measure (`strain_measure`); always the total Lagrangian |
 | `K_SIGMA` | `geometric_stiffness` |
 | `FORM` (GEOM2) | `stepping.configuration.Configurations` |
@@ -89,6 +91,10 @@ The sections of *L'algorithme* on the book page follow the numbering of the
 - **A failed adaptive step is not kept**: it is replayed, reduced, from the
   last converged state.
 - **The initial temperature** is `t_ref` when it is not given.
+- **A problem changed by a hook under `coherence`** is always solved once more.
+  `PASAPAS` tests the temperature only, and puts the loading of the start of the
+  step back at each pass: what `REEV_MEC` writes in `CHARGEMENT` serves the next
+  step, not the next pass (`formation_pasapas_4_solution_bis.dgibi`).
 - **The tangent** (`tangent`) is the law's consistent tangent, where `KTAN`
   gives the continuum tangent.
 - **The augmented stiffness** is a given matrix (`augmented_stiffness`);
