@@ -10,54 +10,53 @@ strip the indentation of an included excerpt): pytest runs it at collection.
 import pyrucast as pc
 
 
-def _plaque():
+def _plate():
     """A 4×2 QUA4 plate on [0, 2]×[0, 1]: conduction and plane-stress
     plasticity on the same mesh, the left edge heated, the plate held on its
     left (in x) and bottom (in y) edges."""
     c = pc.Coords(2)
-    grille = [c.add_node([0.5 * i, 0.5 * j]) for j in range(3) for i in range(5)]
+    grid = [c.add_node([0.5 * i, 0.5 * j]) for j in range(3) for i in range(5)]
 
-    def noeud(i, j):
-        return grille[j * 5 + i]
+    def node(i, j):
+        return grid[j * 5 + i]
 
-    maillage = pc.Mesh(c, "QUA4")
+    mesh = pc.Mesh(c, "QUA4")
     for j in range(2):
         for i in range(4):
-            maillage.unit().add_cell(
-                [noeud(i, j), noeud(i + 1, j), noeud(i + 1, j + 1), noeud(i, j + 1)]
+            mesh.unit().add_cell(
+                [node(i, j), node(i + 1, j), node(i + 1, j + 1), node(i, j + 1)]
             )
-    fes = pc.FiniteElementSpace(maillage)
+    fes = pc.FiniteElementSpace(mesh)
 
-    def bloquer(cible, noeuds, variable):
-        blocage = pc.model.dirichlet(pc.mesh.poi1_from_nodes(noeuds), cible, variable)
-        return blocage, blocage.multiplier_mesh()
+    def hold(target, nodes, variable):
+        constraint = pc.model.dirichlet(
+            pc.mesh.poi1_from_nodes(nodes), target, variable
+        )
+        return constraint, constraint.multiplier_mesh()
 
-    gauche = [noeud(0, j) for j in range(3)]
-    bas = [noeud(i, 0) for i in range(5)]
+    left = [node(0, j) for j in range(3)]
+    bottom = [node(i, 0) for i in range(5)]
     conduction = pc.model.heat_conduction(fes)
-    solide = pc.model.plasticity_perfect(fes, "plane_stress")
-    chauffe, support_chauffe = bloquer(conduction, gauche, "T")
-    sans_chauffage = (
-        conduction
-        | solide
-        | bloquer(solide, gauche, "u_x")[0]
-        | bloquer(solide, bas, "u_y")[0]
+    solid = pc.model.plasticity_perfect(fes, "plane_stress")
+    heater, heater_support = hold(conduction, left, "T")
+    unheated = (
+        conduction | solid | hold(solid, left, "u_x")[0] | hold(solid, bottom, "u_y")[0]
     )
-    return maillage, noeud, sans_chauffage, chauffe, support_chauffe
+    return mesh, node, unheated, heater, heater_support
 
 
-maillage, noeud, sans_chauffage, chauffe, support_chauffe = _plaque()
-modele = sans_chauffage | chauffe
+mesh, node, unheated, heater, heater_support = _plate()
+model = unheated | heater
 
 
-def _temperature_imposee(valeur):
-    return pc.NodeField(support_chauffe, [("imposed", valeur)])
+def _imposed_temperature(value):
+    return pc.NodeField(heater_support, [("imposed", value)])
 
 
-# ANCHOR: donnees
+# ANCHOR: data
 # The left edge goes from 20 to 220 °C; the modulus halves on the way.
-materiaux = pc.element_field.material_field(
-    modele,
+materials = pc.element_field.material_field(
+    model,
     [
         ("k", 1.0),
         ("rho", 1.0),
@@ -68,112 +67,110 @@ materiaux = pc.element_field.material_field(
         ("sigma_y", 250e6),
     ],
 )
-module = pc.Evolution(
+modulus = pc.Evolution(
     [(20.0, 200e9), (220.0, 100e9)],
     abscissa_type="T",
     ordinate_type="E",
     out_of_range="extrapolate",
 )
 data = {
-    "model": modele,  # heat + mechanics + supports
+    "model": model,  # heat + mechanics + supports
     "times": [0.0, 100.0, 200.0, 400.0],  # the instants computed
-    "materials": materiaux,  # a field, or an Evolution of fields
-    "material_laws": module,  # E(T), applied to the temperature
+    "materials": materials,  # a field, or an Evolution of fields
+    "material_laws": modulus,  # E(T), applied to the temperature
     "loads": pc.Evolution(
-        [(0.0, _temperature_imposee(20.0)), (100.0, _temperature_imposee(220.0))],
+        [(0.0, _imposed_temperature(20.0)), (100.0, _imposed_temperature(220.0))],
         out_of_range="clamp",
         abscissa_type="t",
     ),
-    "initial": {"temperature": pc.NodeField(maillage, ["T"]) + 20.0},
+    "initial": {"temperature": pc.NodeField(mesh, ["T"]) + 20.0},
     "t_ref": 20.0,  # the stress-free temperature
 }
-# ANCHOR_END: donnees
+# ANCHOR_END: data
 
-# ANCHOR: lancement
+# ANCHOR: run
 pc.stepping.step_by_step(data)
 for record in data["results"]:
     print(record["time"], record["iterations"], record["converged"])
-# ANCHOR_END: lancement
+# ANCHOR_END: run
 
 assert [r["time"] for r in data["results"]] == [0.0, 100.0, 200.0, 400.0]
 assert all(r["converged"] for r in data["results"])
 
-# ANCHOR: resultats
-dernier = data["results"][-1]
-dernier["temperature"]  # T at the nodes
-dernier["displacement"]  # u, multipliers left out
-dernier["reactions"]  # the forces the supports exert, the heat they bring in, −Cᵀλ
-dernier["behaviour"]  # stresses, internal variables, strains at the Gauss points
-# ANCHOR_END: resultats
+# ANCHOR: results
+last = data["results"][-1]
+last["temperature"]  # T at the nodes
+last["displacement"]  # u, multipliers left out
+last["reactions"]  # the forces the supports exert, the heat they bring in, −Cᵀλ
+last["behaviour"]  # stresses, internal variables, strains at the Gauss points
+# ANCHOR_END: results
 
 # Heated, the free plate expands without stress: the heat has spread to
 # 220 °C everywhere by the last instant.
-assert abs(dernier["temperature"].value(noeud(4, 2), "T") - 220.0) < 1e-3
-assert (
-    abs(dernier["displacement"].value(noeud(4, 2), "u_x") - 1.2e-5 * 200.0 * 2.0) < 1e-8
-)
-assert dernier["behaviour"].abs().max("sigma_xx") < 1e3
+assert abs(last["temperature"].value(node(4, 2), "T") - 220.0) < 1e-3
+assert abs(last["displacement"].value(node(4, 2), "u_x") - 1.2e-5 * 200.0 * 2.0) < 1e-8
+assert last["behaviour"].abs().max("sigma_xx") < 1e3
 
-# ANCHOR: reprise
+# ANCHOR: resume
 # Two more instants, from the last record: the times up to it are skipped.
-suite = data | {
+resumed = data | {
     "times": [0.0, 100.0, 200.0, 400.0, 600.0, 800.0],
     "initial": data["results"][-1],
 }
-pc.stepping.step_by_step(suite)
-# ANCHOR_END: reprise
+pc.stepping.step_by_step(resumed)
+# ANCHOR_END: resume
 
-assert [r["time"] for r in suite["results"]] == [400.0, 600.0, 800.0]
+assert [r["time"] for r in resumed["results"]] == [400.0, 600.0, 800.0]
 
 
-# ANCHOR: changement
+# ANCHOR: change
 # The heater is taken away once the far corner has reached 100 °C.
-def retirer_le_chauffage(data, state):
-    if state.temperature.value(noeud(4, 2), "T") > 100.0:
-        return {"model": sans_chauffage}
+def remove_the_heater(data, state):
+    if state.temperature.value(node(4, 2), "T") > 100.0:
+        return {"model": unheated}
 
 
-essai = data | {
+switched_off = data | {
     "times": [10.0 * i for i in range(41)],
-    "hooks": {"after_step": retirer_le_chauffage},
+    "hooks": {"after_step": remove_the_heater},
 }
-pc.stepping.step_by_step(essai)
-# ANCHOR_END: changement
+pc.stepping.step_by_step(switched_off)
+# ANCHOR_END: change
 
 # Without the heater nothing leaves the plate: its temperature evens out at the
 # mean it had, instead of going up to that of the heater.
-moyennes = [
-    pc.measure.integral(r["temperature"], "T", pc.FiniteElementSpace(maillage)) / 2.0
-    for r in essai["results"]
+means = [
+    pc.measure.integral(r["temperature"], "T", pc.FiniteElementSpace(mesh)) / 2.0
+    for r in switched_off["results"]
 ]
-retrait = next(
+removal = next(
     i
-    for i, r in enumerate(essai["results"])
-    if r["temperature"].value(noeud(4, 2), "T") > 100.0
+    for i, r in enumerate(switched_off["results"])
+    if r["temperature"].value(node(4, 2), "T") > 100.0
 )
-assert abs(moyennes[-1] - moyennes[retrait]) < 1e-6 * moyennes[retrait]
-assert abs(essai["results"][-1]["temperature"].min("T") - moyennes[-1]) < 1e-3
-assert moyennes[-1] < 200.0
+assert abs(means[-1] - means[removal]) < 1e-6 * means[removal]
+assert abs(switched_off["results"][-1]["temperature"].min("T") - means[-1]) < 1e-3
+assert means[-1] < 200.0
 
 # ANCHOR: procedures
 # The same computation, one function at a time: what step_by_step does.
 options = pc.stepping.resolve_options(data)
-probleme = pc.stepping.describe_problem(data, options)
-etat = pc.stepping.initial_state(data, probleme, options)
-instant, _ = pc.stepping.adjust_time_step(etat, 100.0, None)
-chaleur = pc.stepping.heat_step(data, probleme, etat, instant, etat.solution, options)
-meca = pc.stepping.mechanical_step(
-    data, probleme, etat, instant, chaleur.temperature, options
+problem = pc.stepping.describe_problem(data, options)
+state = pc.stepping.initial_state(data, problem, options)
+instant, _ = pc.stepping.adjust_time_step(state, 100.0, None)
+heat = pc.stepping.heat_step(data, problem, state, instant, state.solution, options)
+mechanics = pc.stepping.mechanical_step(
+    data, problem, state, instant, heat.temperature, options
 )
-materiaux_fin = pc.stepping.materials_at(probleme, chaleur.temperature, instant)
+end_materials = pc.stepping.materials_at(problem, heat.temperature, instant)
 # ANCHOR_END: procedures
 
-assert meca.converged
+assert mechanics.converged
 assert abs(
-    meca.solution.value(noeud(4, 2), "u_x")
-    - data["results"][1]["displacement"].value(noeud(4, 2), "u_x")
-) <= 1e-9 * abs(data["results"][1]["displacement"].value(noeud(4, 2), "u_x"))
-assert materiaux_fin.min("E") < 200e9  # softened by the heat
-resultats = {"results": []}
-pc.stepping.store_step(resultats, probleme, etat, options, initial=True)
-assert resultats["results"][0]["time"] == 0.0
+    mechanics.solution.value(node(4, 2), "u_x")
+    - data["results"][1]["displacement"].value(node(4, 2), "u_x")
+) <= 1e-9 * abs(data["results"][1]["displacement"].value(node(4, 2), "u_x"))
+assert end_materials.min("E") < 200e9  # softened by the heat
+recorded = {"results": []}
+pc.stepping.store_step(recorded, problem, state, options, initial=True)
+assert recorded["results"][0]["time"] == 0.0

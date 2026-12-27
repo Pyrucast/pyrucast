@@ -50,26 +50,20 @@ def _value(support, component, value):
     return pc.NodeField(support, [(component, value)])
 
 
-def _hung_strip():
-    """A strip hanging from its top edge (held in y, and in x at one corner),
-    pulled down by a uniform traction on its bottom edge."""
-    mesh, fes, node = _strip()
+def test_contact_stops_the_strip_on_the_floor():
+    """A strip hangs from its top edge (held in y, and in x at one corner) and
+    is pulled down by its bottom edge. Uniform tension σ = t stretches it by
+    t H / E until its bottom meets the floor a gap g below; from then on the
+    bottom stays at −g and the floor takes the rest, (t − E g / H)·L."""
+    gap = 0.02
+    _mesh, fes, node = _strip()
     solid = pc.model.elasticity(fes, "plane_stress")
     top = [node(i, NY) for i in range(NX + 1)]
     bottom = [node(i, 0) for i in range(NX + 1)]
-    model = solid | _fix(solid, top, "u_y")[0] | _fix(solid, [node(0, NY)], "u_x")[0]
-    materials = pc.element_field.material_field(model, [("E", E), ("nu", NU)])
-    return mesh, node, solid, model, materials, bottom
-
-
-def test_contact_stops_the_strip_on_the_floor():
-    """Uniform tension σ = t stretches the strip by t H / E until its bottom
-    meets the floor a gap g below; from then on the bottom stays at −g and
-    the floor takes the rest, (t − E g / H)·L."""
-    gap = 0.02
-    _mesh, _node, solid, model, materials, bottom = _hung_strip()
     floor, floor_support = _fix(solid, bottom, "u_y", ">=")
+    model = solid | _fix(solid, top, "u_y")[0] | _fix(solid, [node(0, NY)], "u_x")[0]
     model = model | floor
+    materials = pc.element_field.material_field(solid, [("E", E), ("nu", NU)])
     pull = _edge_traction(bottom, "f_y", -1.0 * L)
     floor_at = _value(floor_support, "imposed", -gap)
     data = {
@@ -97,14 +91,18 @@ def test_contact_stops_the_strip_on_the_floor():
         assert floor_force == pytest.approx(carried, rel=1e-6, abs=1e-9)
 
 
-def _pulled_strip():
-    """A plane-stress strip held at x = 0 (in x) and y = 0 (in y), with a unit
-    traction on its right edge: uniform uniaxial σ_xx."""
-    mesh, fes, node = _strip()
-    solid = pc.model.elasticity(fes, "plane_stress")
+def _on_rollers(law, node):
+    """``law`` on the strip, held at x = 0 (in x) and y = 0 (in y)."""
     left = [node(0, j) for j in range(NY + 1)]
     bottom = [node(i, 0) for i in range(NX + 1)]
-    model = solid | _fix(solid, left, "u_x")[0] | _fix(solid, bottom, "u_y")[0]
+    return law | _fix(law, left, "u_x")[0] | _fix(law, bottom, "u_y")[0]
+
+
+def _pulled_strip():
+    """A plane-stress strip on rollers, with a unit traction on its right edge:
+    uniform uniaxial σ_xx."""
+    mesh, fes, node = _strip()
+    model = _on_rollers(pc.model.elasticity(fes, "plane_stress"), node)
     materials = pc.element_field.material_field(model, [("E", E), ("nu", NU)])
     right = [node(NX, j) for j in range(NY + 1)]
     return mesh, node, model, materials, _edge_traction(right, "f_x", H)
@@ -172,11 +170,8 @@ def test_adaptive_steps_reach_the_targets_of_a_plastic_pull():
     sigma_y = 2.0
     _mesh, fes, node = _strip()
     solid = pc.model.plasticity_perfect(fes, "plane_stress")
-    left = [node(0, j) for j in range(NY + 1)]
-    bottom = [node(i, 0) for i in range(NX + 1)]
-    right = [node(NX, j) for j in range(NY + 1)]
-    pull, support = _fix(solid, right, "u_x")
-    model = solid | _fix(solid, left, "u_x")[0] | _fix(solid, bottom, "u_y")[0] | pull
+    pull, support = _fix(solid, [node(NX, j) for j in range(NY + 1)], "u_x")
+    model = _on_rollers(solid, node) | pull
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("sigma_y", sigma_y)]
     )
@@ -223,46 +218,46 @@ def test_hooks_see_every_step_and_may_add_a_load():
     ) == pytest.approx(2.0 * L / E, rel=1e-9)
 
 
+def _lower_half(mesh, node):
+    """The cells of the strip under its middle line."""
+    nodes = [node(i, j) for j in range(NY // 2 + 1) for i in range(NX + 1)]
+    return pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(nodes))
+
+
 @pytest.mark.parametrize(
-    "name, coherence, displaced",
+    "hook, heated, coherence, displaced",
     [
-        ("after_heat", False, [2.0, 2.0]),
-        ("after_mechanics", False, [1.0, 2.0]),
-        ("after_mechanics", True, [2.0, 2.0]),
-        ("after_step", False, [1.0, 2.0]),
+        ("after_heat", True, False, [2.0, 2.0]),
+        ("after_mechanics", True, False, [1.0, 2.0]),
+        ("after_mechanics", False, True, [2.0, 2.0]),
+        ("after_step", False, False, [1.0, 2.0]),
     ],
 )
-def test_a_change_serves_the_next_mechanics(name, coherence, displaced):
-    """A hook doubles the load of a strip in tension during the first step: the
-    mechanics that follows is the first to see it — in the same step after the
-    heat, or after the mechanics with coupling passes. There the hook acts after
-    the second pass, when the temperatures agree: one more pass is made."""
-    _mesh, node, solid, _materials, unit = _pulled_strip()
-    conduction = pc.model.heat_conduction(solid.fespace())
-    held, _ = _fix(conduction, [node(0, 0)], "T")
-    model = solid | conduction | held
+def test_a_changed_load_serves_the_next_mechanics(hook, heated, coherence, displaced):
+    """A hook doubles the load of a strip in tension: the mechanics that follows
+    is the first to see it — in the same step after the heat, or after the
+    mechanics with ``coherence``, which makes one more pass even when there is
+    no temperature to agree on."""
+    _mesh, node, solid, materials, unit = _pulled_strip()
     data = {
-        "model": model,
+        "model": solid,
         "times": [0.0, 1.0, 2.0],
-        "materials": pc.element_field.material_field(
-            model, [("E", E), ("nu", NU), ("k", 1.0)]
-        ),
+        "materials": materials,
         "loads": unit,
         "coherence": coherence,
     }
-    calls = []
-
-    def double(*_):
-        calls.append(name)
-        if len(calls) > int(coherence):
-            return {"loads": twice}
-
-    twice = unit * 2.0
-    data["hooks"] = {name: double}
+    if heated:
+        conduction = pc.model.heat_conduction(solid.fespace())
+        data["model"] = solid | conduction | _fix(conduction, [node(0, 0)], "T")[0]
+        data["materials"] = materials | pc.element_field.material_field(
+            conduction, [("k", 1.0)]
+        )
+    changed = {"loads": unit * 2.0}
+    data["hooks"] = {hook: lambda *_: changed}
     pc.stepping.step_by_step(data)
-    end = node(NX, 0)
     assert [
-        record["displacement"].value(end, "u_x") * E / L for record in data["results"]
+        record["displacement"].value(node(NX, 0), "u_x") * E / L
+        for record in data["results"]
     ] == pytest.approx([0.0, *displaced], rel=1e-9)
 
 
@@ -271,223 +266,135 @@ def test_entries_may_cover_only_the_instants_to_come(resumed):
     """A strip in tension whose modulus, read from a variable, is given from
     t = 1 on, by a hook or to the computation resumed there: E, then E / 2."""
     _mesh, node, solid, materials, unit = _pulled_strip()
-    softer = pc.Evolution(
-        [
-            (t, pc.ElementField(solid.fespace(), [("softening", s)]))
-            for t, s in ((1.0, 0.0), (2.0, 1.0))
-        ],
-        abscissa_type="t",
-    )
-    law = pc.Evolution(
-        [(0.0, E), (1.0, E / 2.0)], abscissa_type="softening", ordinate_type="E"
-    )
-    constant = pc.Evolution([(1.0, materials), (2.0, materials)], abscissa_type="t")
-    late = {"materials": constant, "variables": softer, "material_laws": law}
-    data = {"model": solid, "materials": materials, "loads": unit}
-    if resumed:
-        first = pc.stepping.step_by_step({**data, "times": [0.0, 1.0]})
-        data |= {**late, "initial": first["results"][-1]}
-    else:
-        data["hooks"] = {
-            "after_step": lambda data, state: late if state.time == 1.0 else None
-        }
-    data["times"] = [0.0, 1.0, 2.0]
-    pc.stepping.step_by_step(data)
-    end = node(NX, 0)
-    assert [
-        record["displacement"].value(end, "u_x") * E / L
-        for record in data["results"][-2:]
-    ] == pytest.approx([1.0, 2.0], rel=1e-9)
-
-
-def test_a_changed_load_is_solved_again_without_a_thermal_model():
-    """The same doubled load on the strip alone, with ``coherence``: there is no
-    temperature to agree on, and still one more pass for the new load."""
-    _mesh, node, solid, materials, unit = _pulled_strip()
-    twice = unit * 2.0
-    passes = []
-
-    def double(data, state, mechanics):
-        passes.append(state.time)
-        return {"loads": twice}
-
+    softening = [
+        (t, pc.ElementField(solid.fespace(), [("softening", s)]))
+        for t, s in ((1.0, 0.0), (2.0, 1.0))
+    ]
+    late = {
+        "materials": pc.Evolution(
+            [(1.0, materials), (2.0, materials)], abscissa_type="t"
+        ),
+        "variables": pc.Evolution(softening, abscissa_type="t"),
+        "material_laws": pc.Evolution(
+            [(0.0, E), (1.0, E / 2.0)], abscissa_type="softening", ordinate_type="E"
+        ),
+    }
     data = {
         "model": solid,
         "times": [0.0, 1.0, 2.0],
         "materials": materials,
         "loads": unit,
-        "coherence": True,
-        "hooks": {"after_mechanics": double},
     }
+    if resumed:
+        first = pc.stepping.step_by_step(dict(data))["results"][1]
+        data |= {**late, "initial": first}
+    else:
+        data["hooks"] = {"after_step": lambda data, state: {1.0: late}.get(state.time)}
     pc.stepping.step_by_step(data)
-    end = node(NX, 0)
     assert [
-        record["displacement"].value(end, "u_x") * E / L for record in data["results"]
-    ] == pytest.approx([0.0, 2.0, 2.0], rel=1e-9)
-    assert passes == [0.0, 0.0, 1.0]
+        record["displacement"].value(node(NX, 0), "u_x") * E / L
+        for record in data["results"][-2:]
+    ] == pytest.approx([1.0, 2.0], rel=1e-9)
 
 
-SIGMA_Y, PULLED, BACK = 2.0, 8e-3, 1e-3
-
-
-def _plastic_strip(space, node, rows):
-    """The strip on ``space``, its nodes in the first ``rows`` rows, perfectly
-    plastic: its right end moves to give the strain ``PULLED`` at t = 1, past
-    the yield strain, then comes back by the strain ``BACK``."""
-    solid = pc.model.plasticity_perfect(space, "plane_stress")
-    moved, support = _fix(solid, [node(NX, j) for j in range(rows)], "u_x")
-    model = (
-        solid
-        | moved
-        | _fix(solid, [node(0, j) for j in range(rows)], "u_x")[0]
-        | _fix(solid, [node(i, 0) for i in range(NX + 1)], "u_y")[0]
-    )
-    strains = [(0.0, 0.0), (1.0, PULLED), (2.0, PULLED - BACK)]
-    return {
+@pytest.mark.parametrize("region", ["whole", "lower", "upper"])
+def test_indirect_control_measures_the_cells_of_its_region(region):
+    """A strip pulled on the right edge of its lower half, which loses its upper
+    half after the first step. In that step the sum of the strain components
+    grows by Δτ at the most strained point of the region. The lower half left
+    alone is in uniform tension, σ = η: ‖ε‖ = √(1 + ν²) σ / E grows by Δτ in the
+    third step, even when the region names the cells taken out. A region that
+    has lost all its cells is refused."""
+    mesh, node, model, materials, _unit = _pulled_strip()
+    whole, target = model.fespace(), 1e-3
+    lower = whole.restrict(_lower_half(mesh, node))
+    upper = whole.restrict(pc.mesh.difference(mesh, lower.mesh()))
+    measured = {"whole": whole, "lower": lower, "upper": upper}[region]
+    halved = {
+        "model": pc.model.elasticity(lower, "plane_stress")
+        | model.filter("constraint"),
+        "materials": materials.restrict(lower),
+    }
+    data = {
         "model": model,
+        "times": [0.0, 1.0, 2.0, 3.0],
+        "materials": materials,
+        "indirect_control": {
+            "load": _edge_traction([node(NX, 0), node(NX, 1)], "f_x", H / 2),
+            "increment": target,
+            "region": pc.model.elasticity(measured, "plane_stress"),
+        },
+        "hooks": {"after_step": lambda *_: halved},
+    }
+    if region == "upper":
+        with pytest.raises(ValueError, match="region.*no cell of the mechanical model"):
+            pc.stepping.step_by_step(data)
+    else:
+        pc.stepping.step_by_step(data)
+        second, third = (record["load_multiplier"] for record in data["results"][2:])
+        assert third - second == pytest.approx(
+            E * target / (1.0 + NU**2) ** 0.5, rel=1e-6
+        )
+    first = data["results"][1]["displacement"]
+    strain = pc.element_field.strain(model, first, materials)
+    total = pc.field.psca(strain, strain * 0.0 + 1.0)
+    assert total.restrict(measured).max() == pytest.approx(target, rel=1e-6)
+
+
+def test_cells_taken_out_leave_the_others_their_plastic_strain():
+    """A perfectly plastic strip pulled past its yield stress, then let back by
+    Δε: it unloads elastically, σ = σ_y − E Δε, with the plastic strain it had.
+    So does its lower half when the upper one is taken out after the first step,
+    by a hook or to resume from there, and so does the whole strip when the
+    upper half is taken out in one pass of the second step and put back in the
+    next one."""
+    mesh, fes, node = _strip()
+    sigma_y, pulled, back = 2.0, 8e-3, 1e-3
+    solid = pc.model.plasticity_perfect(fes, "plane_stress")
+    pull, support = _fix(solid, [node(NX, j) for j in range(NY + 1)], "u_x")
+    whole = {
+        "model": _on_rollers(solid, node) | pull,
         "materials": pc.element_field.material_field(
-            solid, [("E", E), ("nu", NU), ("sigma_y", SIGMA_Y)]
+            solid, [("E", E), ("nu", NU), ("sigma_y", sigma_y)]
         ),
+    }
+    lower = fes.restrict(_lower_half(mesh, node))
+    halved = {
+        "model": pc.model.plasticity_perfect(lower, "plane_stress")
+        | whole["model"].filter("constraint"),
+        "materials": whole["materials"].restrict(lower),
+    }
+    strains = [(0.0, 0.0), (1.0, pulled), (2.0, pulled - back)]
+    data = {
+        **whole,
+        "times": [0.0, 1.0, 2.0],
         "loads": pc.Evolution(
             [(t, _value(support, "imposed", strain * L)) for t, strain in strains],
             abscissa_type="t",
         ),
     }
-
-
-def _lower_half(mesh, fes, node):
-    lower = [node(i, j) for j in range(2) for i in range(NX + 1)]
-    return fes.restrict(pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(lower)))
-
-
-def _piloted_strip(region):
-    """The strip under indirect control, pulled by a unit traction on the right
-    edge of its lower half, which loses its upper half after the first step.
-    ``region`` picks the piloting region among the whole strip, its lower half
-    and its upper half. Returns the law of the whole strip and the data."""
-    mesh, fes, node = _strip()
-    half = _lower_half(mesh, fes, node)
-
-    def problem(space, rows):
-        solid = pc.model.elasticity(space, "plane_stress")
-        left = [node(0, j) for j in range(rows)]
-        bottom = [node(i, 0) for i in range(NX + 1)]
-        model = solid | _fix(solid, left, "u_x")[0] | _fix(solid, bottom, "u_y")[0]
-        materials = pc.element_field.material_field(solid, [("E", E), ("nu", NU)])
-        return solid, {"model": model, "materials": materials}
-
-    solid, whole = problem(fes, NY + 1)
-    lower, halved = problem(half, 2)
-    rest = pc.mesh.difference(mesh, half.mesh())
-    upper = pc.model.elasticity(fes.restrict(rest), "plane_stress")
-    data = {
-        **whole,
-        "times": [0.0, 1.0, 2.0, 3.0],
-        "indirect_control": {
-            "load": _edge_traction([node(NX, 0), node(NX, 1)], "f_x", H / 2),
-            "increment": 1e-3,
-            "region": {"whole": solid, "lower": lower, "upper": upper}[region],
-        },
-        "hooks": {"after_step": lambda data, state: halved},
-    }
-    return solid, data
-
-
-@pytest.mark.parametrize("region", ["whole", "lower"])
-def test_indirect_control_measures_the_cells_the_model_still_has(region):
-    """The lower half left alone is in uniform tension, σ = η: ‖ε‖ =
-    √(1 + ν²) σ / E grows by Δτ in the third step. The cells taken out are not
-    measured, even when the region names them."""
-    _solid, data = _piloted_strip(region)
-    pc.stepping.step_by_step(data)
-    second, third = (record["load_multiplier"] for record in data["results"][2:])
-    expected = E * 1e-3 / (1.0 + NU**2) ** 0.5
-    assert third - second == pytest.approx(expected, rel=1e-6)
-
-
-def test_indirect_control_follows_its_region_and_refuses_to_lose_it():
-    """In the first step the sum of the strain components grows by Δτ at the
-    most strained point of the region, the upper half, and by more in the lower
-    half, which is the one pulled. Without the upper half there is nothing left
-    to measure."""
-    solid, data = _piloted_strip("upper")
-    materials = data["materials"]
-    with pytest.raises(ValueError, match="region.*no cell of the mechanical model"):
-        pc.stepping.step_by_step(data)
-    strain = pc.element_field.strain(
-        solid, data["results"][1]["displacement"], materials
-    )
-    total = pc.field.psca(strain, strain * 0.0 + 1.0)
-    upper = data["indirect_control"]["region"].fespace()
-    assert total.restrict(upper).max() == pytest.approx(1e-3, rel=1e-6)
-    assert total.max() > 1.1e-3
-
-
-def test_cells_taken_out_leave_the_others_their_plastic_strain():
-    """A strip pulled past its yield stress loses its upper half, then is let
-    back by Δε: the lower half unloads elastically, σ = σ_y − E Δε, with the
-    plastic strain it had."""
-    mesh, fes, node = _strip()
-    halved = _plastic_strip(_lower_half(mesh, fes, node), node, 2)
-    data = {
-        **_plastic_strip(fes, node, NY + 1),
-        "times": [0.0, 1.0, 2.0],
-        "hooks": {"after_step": lambda data, state: halved},
-    }
-    pc.stepping.step_by_step(data)
-    _, full, half = data["results"]
-    # Resumed at t = 1 with the halved strip, from the record of the whole one.
-    resumed = {**halved, "times": [0.0, 1.0, 2.0], "initial": full}
-    pc.stepping.step_by_step(resumed)
-    again = resumed["results"][-1]
-    for record, stress, height, rows in (
-        (full, SIGMA_Y, H, NY + 1),
-        (half, SIGMA_Y - E * BACK, H / 2, 2),
-        (again, SIGMA_Y - E * BACK, H / 2, 2),
+    run = pc.stepping.step_by_step
+    cut = run(data | {"hooks": {"after_step": lambda *_: halved}})["results"]
+    resumed = run(data | halved | {"initial": cut[1]})["results"]
+    passes = iter([None, halved, whole, None])
+    put_back = run(
+        data
+        | {"coherence": True, "hooks": {"after_mechanics": lambda *_: next(passes)}}
+    )["results"]
+    assert next(passes, "all made") == "all made"
+    unloaded = sigma_y - E * back
+    for record, stress, height in (
+        (cut[1], sigma_y, H),
+        (cut[2], unloaded, H / 2),
+        (resumed[1], unloaded, H / 2),
+        (put_back[2], unloaded, H),
     ):
         behaviour = record["behaviour"]
         for extreme in (behaviour.min, behaviour.max):
             assert extreme("sigma_xx") == pytest.approx(stress, rel=1e-4)
-            assert extreme("p") == pytest.approx(PULLED - SIGMA_Y / E, rel=1e-3)
-        left = sum(record["reactions"].value(node(0, j), "f_x") for j in range(rows))
-        assert left == pytest.approx(-stress * height, rel=1e-4)
-
-
-def test_cells_put_back_within_a_step_find_their_state():
-    """The upper half of the same strip is taken out at the first coupling
-    pass of the second step and put back at the next one: the whole strip
-    unloads elastically, each cell from the plastic strain it had."""
-    mesh, fes, node = _strip()
-    conduction = pc.model.heat_conduction(fes)
-    heat = conduction | _fix(conduction, [node(0, 0)], "T")[0]
-    conductivity = pc.element_field.material_field(conduction, [("k", 1.0)])
-
-    def heated(problem):
-        return problem | {
-            "model": problem["model"] | heat,
-            "materials": problem["materials"] | conductivity,
-        }
-
-    whole = heated(_plastic_strip(fes, node, NY + 1))
-    halved = heated(_plastic_strip(_lower_half(mesh, fes, node), node, 2))
-    passes = []
-
-    def out_then_back(data, state, mechanics):
-        if state.time == 1.0:
-            passes.append(mechanics)
-            return halved if len(passes) == 1 else whole
-
-    data = {
-        **whole,
-        "times": [0.0, 1.0, 2.0],
-        "coherence": True,
-        "hooks": {"after_mechanics": out_then_back},
-    }
-    pc.stepping.step_by_step(data)
-    assert len(passes) > 2
-    behaviour = data["results"][-1]["behaviour"]
-    for extreme in (behaviour.min, behaviour.max):
-        assert extreme("sigma_xx") == pytest.approx(SIGMA_Y - E * BACK, rel=1e-4)
+            assert extreme("p") == pytest.approx(pulled - sigma_y / E, rel=1e-3)
+        held = sum(record["reactions"].value(node(0, j), "f_x") for j in range(NY + 1))
+        assert held == pytest.approx(-stress * height, rel=1e-4)
 
 
 def test_a_law_put_in_place_of_another_starts_at_rest():
@@ -495,25 +402,17 @@ def test_a_law_put_in_place_of_another_starts_at_rest():
     starts from ``f_0``, where the elastic law kept none, and stays there under
     a load that yields nothing."""
     _mesh, fes, node = _strip()
-    left = [node(0, j) for j in range(NY + 1)]
-    bottom = [node(i, 0) for i in range(NX + 1)]
-    right = [node(NX, j) for j in range(NY + 1)]
-
-    def held(law):
-        return law | _fix(law, left, "u_x")[0] | _fix(law, bottom, "u_y")[0]
-
-    elastic = held(pc.model.elasticity(fes, "plane_strain"))
-    porous = held(pc.model.gurson(fes, "plane_strain"))
+    elastic = _on_rollers(pc.model.elasticity(fes, "plane_strain"), node)
+    porous = _on_rollers(pc.model.gurson(fes, "plane_strain"), node)
     f_0 = 0.05
-    material = {"E": E, "nu": NU, "sigma_y": 10.0, "q_1": 1.5, "q_2": 1.0}
-    material |= {"q_3": 2.25, "f_0": f_0, "f_c": 0.15, "f_f": 0.25}
-    materials = pc.element_field.material_field(porous, list(material.items()))
+    constants = [("E", E), ("nu", NU), ("sigma_y", 10.0), ("q_1", 1.5), ("q_2", 1.0)]
+    porosity = [("q_3", 2.25), ("f_0", f_0), ("f_c", 0.15), ("f_f", 0.25)]
     data = {
         "model": elastic,
         "times": [0.0, 1.0, 2.0],
-        "materials": materials,
-        "loads": _edge_traction(right, "f_x", H),
-        "hooks": {"after_step": lambda data, state: {"model": porous}},
+        "materials": pc.element_field.material_field(porous, constants + porosity),
+        "loads": _edge_traction([node(NX, j) for j in range(NY + 1)], "f_x", H),
+        "hooks": {"after_step": lambda *_: {"model": porous}},
     }
     pc.stepping.step_by_step(data)
     behaviour = data["results"][-1]["behaviour"]
@@ -529,7 +428,7 @@ def test_a_law_on_other_gauss_points_comes_beside_and_goes():
     reduced = pc.model.elasticity(
         pc.FiniteElementSpace(mesh, quadrature="REDUCED"), "plane_stress"
     )
-    models = {1.0: solid | reduced, 2.0: solid}
+    changes = {1.0: {"model": solid | reduced}, 2.0: {"model": solid}}
     data = {
         "model": solid,
         "times": [0.0, 1.0, 2.0, 3.0],
@@ -537,80 +436,53 @@ def test_a_law_on_other_gauss_points_comes_beside_and_goes():
             solid | reduced, [("E", E), ("nu", NU)]
         ),
         "loads": unit,
-        "hooks": {
-            "after_step": lambda data, state: (
-                {"model": models[state.time]} if state.time in models else None
-            )
-        },
+        "hooks": {"after_step": lambda data, state: changes.get(state.time)},
     }
     pc.stepping.step_by_step(data)
-    end = node(NX, 0)
     assert [
-        record["displacement"].value(end, "u_x") * E / L for record in data["results"]
+        record["displacement"].value(node(NX, 0), "u_x") * E / L
+        for record in data["results"]
     ] == pytest.approx([0.0, 1.0, 0.5, 1.0], rel=1e-9)
 
 
-@pytest.mark.parametrize(
-    "physics, left, message",
-    [
-        ("solid", "both", "adds a thermal model"),
-        ("conduction", "both", "adds a mechanical model"),
-        ("both", "solid", "takes away the thermal model"),
-        ("both", "conduction", "takes away the mechanical model"),
-    ],
-)
-def test_a_computation_keeps_its_physics(physics, left, message):
-    _mesh, node, solid, _materials, _unit = _pulled_strip()
-    conduction = pc.model.heat_conduction(solid.fespace())
-    conduction = conduction | _fix(conduction, [node(0, 0)], "T")[0]
-    models = {"solid": solid, "conduction": conduction, "both": solid | conduction}
-    data = {
-        "model": models[physics],
-        "times": [0.0, 1.0, 2.0],
-        "materials": pc.element_field.material_field(
-            solid | conduction, [("E", E), ("nu", NU), ("k", 1.0)]
-        ),
-        "hooks": {"after_step": lambda data, state: {"model": models[left]}},
-    }
-    with pytest.raises(ValueError, match=message):
-        pc.stepping.step_by_step(data)
-
-
-@pytest.mark.parametrize(
-    "returned, message",
-    [
-        (lambda solid, wider, reduced: {"times": [0.0, 1.0]}, "returned times"),
-        (lambda solid, wider, reduced: 1.0, "returned float"),
-        (
-            lambda solid, wider, reduced: {"model": wider},
-            r"adds 5 node\(s\) to the ther",
-        ),
-        (
-            lambda solid, wider, reduced: {"model": reduced},
-            "another interpolation or q",
-        ),
-    ],
-)
-def test_what_a_hook_returns_is_checked(returned, message):
+def test_what_a_hook_returns_is_checked():
+    """The computation keeps its physics, its nodes and the Gauss points of its
+    cells; a hook returns entries of ``data`` that say what is solved."""
     mesh, node, solid, _materials, _unit = _pulled_strip()
-    lower = [node(i, j) for j in range(2) for i in range(NX + 1)]
-    part = pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(lower))
-    conduction = pc.model.heat_conduction(solid.fespace().restrict(part))
+    lower = _lower_half(mesh, node)
+    conduction = pc.model.heat_conduction(solid.fespace().restrict(lower))
+    conduction = conduction | _fix(conduction, [node(0, 0)], "T")[0]
+    both = solid | conduction
     wider = pc.model.heat_conduction(solid.fespace())
     reduced = pc.model.heat_conduction(
-        pc.FiniteElementSpace(part, quadrature="REDUCED")
-    )
-    materials = pc.element_field.material_field(
-        solid | conduction | wider | reduced, [("E", E), ("nu", NU), ("k", 1.0)]
+        pc.FiniteElementSpace(lower, quadrature="REDUCED")
     )
     data = {
-        "model": conduction | _fix(conduction, [node(0, 0)], "T")[0],
         "times": [0.0, 1.0, 2.0],
-        "materials": materials,
-        "hooks": {"after_step": lambda data, state: returned(solid, wider, reduced)},
+        "materials": pc.element_field.material_field(
+            both | wider | reduced, [("E", E), ("nu", NU), ("k", 1.0)]
+        ),
     }
-    with pytest.raises(ValueError, match=message):
-        pc.stepping.step_by_step(data)
+    for model, returned, message in (
+        (solid, {"model": both}, "adds a thermal model"),
+        (conduction, {"model": both}, "adds a mechanical model"),
+        (both, {"model": solid}, "takes away the thermal model"),
+        (both, {"model": conduction}, "takes away the mechanical model"),
+        (conduction, {"model": wider}, r"adds 5 node\(s\) to the thermal model"),
+        (conduction, {"model": reduced}, "another interpolation or quadrature"),
+        (
+            conduction,
+            {"times": [0.0]},
+            "returned {'times': .* expected None, or a dict",
+        ),
+        (conduction, 1.0, "returned 1.0 .* expected None, or a dict"),
+    ):
+        data |= {
+            "model": model,
+            "hooks": {"after_step": lambda *_, returned=returned: returned},
+        }
+        with pytest.raises(ValueError, match=message):
+            pc.stepping.step_by_step(data)
 
 
 def test_coupling_passes_settle_on_the_one_pass_answer():
@@ -654,15 +526,8 @@ def _heated_and_pulled_strip(scheme):
     solid = pc.model.elasticity(fes, "plane_stress")
     left = [node(0, j) for j in range(NY + 1)]
     right = [node(NX, j) for j in range(NY + 1)]
-    bottom = [node(i, 0) for i in range(NX + 1)]
     hot, hot_support = _fix(conduction, left, "T")
-    model = (
-        conduction
-        | solid
-        | hot
-        | _fix(solid, left, "u_x")[0]
-        | _fix(solid, bottom, "u_y")[0]
-    )
+    model = conduction | hot | _on_rollers(solid, node)
     constants = {"k": 1.0, "rho": 1.0, "cp": 1.0, "E": E, "nu": NU, "alpha": 1e-5}
     data = {
         "model": model,

@@ -3,13 +3,14 @@
 import math
 from dataclasses import replace
 
-from .. import node_field
+from .. import mesh, node_field
 from .heat import heat_step, heat_step_dupont, heat_step_linear
+from .materials import materials_at
 from .mechanics import mechanical_step
 from .options import resolve_options
 from .problem import ENTRIES, describe_problem
 from .results import store_step
-from .state import carried_behaviour, carried_state, initial_state
+from .state import carried_behaviour, initial_state
 from .time_step import adjust_time_step
 
 __all__ = ["step_by_step"]
@@ -17,21 +18,16 @@ __all__ = ["step_by_step"]
 _HEAT = {"nonlinear": heat_step, "linear": heat_step_linear, "dupont": heat_step_dupont}
 
 
-def _call(name, data, state, options, *outcome):
-    """Call the hook ``name``, one of the three ``after_*``, and put in ``data``
-    the entries it returns."""
+def _call_hook(name, data, state, options, *outcome):
+    """Call what the user gave as the hook ``name``, one of the three
+    ``after_*``, and put in ``data`` the entries it returns."""
     changes = options.hook(name)(data, state, *outcome)
     if changes is None:
         return
     if not isinstance(changes, dict) or not changes.keys() <= set(ENTRIES):
-        given = (
-            ", ".join(map(str, changes))
-            if isinstance(changes, dict)
-            else type(changes).__name__
-        )
         raise ValueError(
-            f"step_by_step: the hook `{name}` returned {given} — expected None, or a dict "
-            f"of the entries to replace, among {', '.join(ENTRIES)}"
+            f"step_by_step: the hook `{name}` returned {changes!r} — expected None, or a "
+            f"dict of the entries to replace, among {', '.join(ENTRIES)}"
         )
     data.update(changes)
 
@@ -44,13 +40,52 @@ def _is_current(problem, data):
 
 def _current(data, problem, state, start, options):
     """The problem ``data`` holds and the state on it: the two given, unless a
-    hook has replaced an entry since. The state is then carried from ``start``,
-    that of the start of the step: cells taken out in one pass and put back in
-    the next one find theirs again."""
+    hook has replaced an entry since.
+
+    The state is then taken from ``start``, that of the start of the step: cells
+    taken out in one pass and put back in the next one find theirs again. The
+    displacement, the temperature and the multipliers are kept as they are: the
+    operators read what they need by node, a constraint just added starting from
+    a zero multiplier. The laws' state is carried by ``carried_behaviour``. The
+    operator and the predictor belong to the problem before: they start over.
+    Refuses a physics added or taken away, and nodes the computation did not
+    have: they have no state to go on from.
+    """
     if _is_current(problem, data):
         return problem, state
-    problem = describe_problem(data, options, start.time)
-    return problem, carried_state(start, problem)
+    problem = describe_problem(data, replace(options, start=start.time))
+    for physics, domain, reached in (
+        ("mechanical", problem.mechanics_domain, start.solution),
+        ("thermal", problem.heat_domain, start.temperature),
+    ):
+        if (domain is None) != (reached is None):
+            change = "takes away the" if domain is None else "adds a"
+            raise ValueError(
+                f"step_by_step: a hook {change} {physics} model — a computation keeps "
+                "the physics it starts with"
+            )
+        if domain is None:
+            continue
+        nodes = mesh.consolidate(mesh.to_poi1(domain.fespace().mesh()))
+        added = mesh.difference(nodes, mesh.to_poi1(reached.support())).cell_count
+        if added > 0:
+            raise ValueError(
+                f"step_by_step: a hook adds {added} node(s) to the {physics} model, which "
+                "have no state to go on from — a model may only lose nodes"
+            )
+    materials = materials_at(problem, start.temperature, start.time)
+    state = replace(
+        start, materials=materials, operator=None, mass=None, nonlinear_forces=None
+    )
+    if problem.mechanics_domain is not None:
+        state.behaviour = carried_behaviour(
+            state.behaviour, problem.mechanics_domain, materials
+        )
+    if problem.heat_domain is not None:
+        state.heat_behaviour = carried_behaviour(
+            state.heat_behaviour, problem.heat_domain, materials
+        )
+    return problem, state
 
 
 def _one_step(data, problem, state, instant, options):
@@ -80,7 +115,7 @@ def _one_step(data, problem, state, instant, options):
                 data, problem, state, instant, solution, options
             )
             temperature = heat.temperature
-            _call("after_heat", data, state, options, heat)
+            _call_hook("after_heat", data, state, options, heat)
             # No mechanics at a temperature that is not the solution.
             if not heat.converged:
                 return problem, state, heat, None, temperature
@@ -94,7 +129,7 @@ def _one_step(data, problem, state, instant, options):
             mechanics = mechanical_step(
                 data, problem, state, instant, temperature, options
             )
-            _call("after_mechanics", data, state, options, mechanics)
+            _call_hook("after_mechanics", data, state, options, mechanics)
             # No heat on a shape that is not the solution.
             if not mechanics.converged:
                 break
@@ -249,7 +284,7 @@ def step_by_step(data):
         problem, state = solved, start
         _commit(problem, state, instant, heat, mechanics, temperature)
         store_step(data, problem, state, options)
-        _call("after_step", data, state, options)
+        _call_hook("after_step", data, state, options)
         if math.isclose(state.time, target, rel_tol=1e-12, abs_tol=1e-12):
             k += 1
             state.replays = 0
