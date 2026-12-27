@@ -150,7 +150,7 @@ fn un_champ_aux_points_de_gauss_porte_le_materiau() -> Result<()> {
     }
 
     // Components per subspace (multi-material):
-    let mat2 = ElementField::with(
+    let mat2 = ElementField::with_components_per_subspace(
         &fes,
         &[vec!["E".into(), "nu".into()]], // une liste par sous-espace
     )?;

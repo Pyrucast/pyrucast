@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn another_definition_is_not_read() {
         let g = grid();
-        let reduced = FiniteElementSpace::with(
+        let reduced = FiniteElementSpace::with_choices(
             &g.grid,
             &[(Interpolation::Lagrange1, QuadratureRule::Reduced)],
         )

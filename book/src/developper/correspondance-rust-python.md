@@ -101,7 +101,7 @@ champ se crée des deux côtés :
 | `ElementField::from_sub(SubElementField::from_values(sous_espace, noms, valeurs)?)` | `ElementField(sous_espace, noms, values=a)` |
 | `ElementField::from_sub(SubElementField::new(sous_espace, noms)?)` | `ElementField(sous_espace, noms)` (`fes[i]` : un champ d'une zone) |
 | `NodeField::with_components_per_submesh(&maillage, &listes)?` | `NodeField.with_components_per_submesh(maillage, listes)` |
-| `ElementField::with(&fes, &listes)?` | `ElementField.with_components_per_subspace(fes, listes)` |
+| `ElementField::with_components_per_subspace(&fes, &listes)?` | `ElementField.with_components_per_subspace(fes, listes)` |
 
 En Rust, les valeurs sont **déplacées** dans la zone (`Vec<f64>`) ; en Python,
 le tableau est lu par le protocole tampon puis copié une fois.

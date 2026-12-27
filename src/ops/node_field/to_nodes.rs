@@ -213,7 +213,7 @@ mod tests {
     fn grid_nodes_count_their_cells() {
         let (mesh, ids) = grid(4, 3);
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
-        let centres = FiniteElementSpace::with(
+        let centres = FiniteElementSpace::with_choices(
             &mesh,
             &[
                 (Interpolation::Lagrange1, QuadratureRule::Reduced),

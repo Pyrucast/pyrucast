@@ -1701,7 +1701,7 @@ pub fn element_pointwise(
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let mesh = Mesh::from_submesh(sm);
 /// let zone = FiniteElementSpace::lagrange1(&mesh)?.get(0)?;
-/// let centroid = FiniteElementSpace::with(
+/// let centroid = FiniteElementSpace::with_choices(
 ///     &mesh, &[(Interpolation::Lagrange1, QuadratureRule::Reduced)])?.get(0)?;
 /// let ones = SubElementField::from_uniform_per_component(zone.clone(), vec!["ones".into()], &[1.0])?;
 /// // The integral of 1 over each cell: its area, one value per cell.
@@ -3080,8 +3080,8 @@ mod tests {
         let embedded = [(Interpolation::ModelEmbedded, QuadratureRule::Gauss)];
         let one_point = [(Interpolation::Lagrange1, QuadratureRule::Reduced)];
         let spaces = [
-            FiniteElementSpace::with(&mesh, &embedded).unwrap(),
-            FiniteElementSpace::with(&mesh, &one_point).unwrap(),
+            FiniteElementSpace::with_choices(&mesh, &embedded).unwrap(),
+            FiniteElementSpace::with_choices(&mesh, &one_point).unwrap(),
         ];
         let written = spaces.iter().map(|s| s.get(0).unwrap()).collect();
         let [fes, points] = spaces;

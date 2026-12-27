@@ -1081,11 +1081,11 @@ impl ElementField {
     /// # let zone = fes.get(0).unwrap();
     /// // A list of components **per zone**: that is what lets a
     /// // multi-physics model carry `k` here and `E`, `nu` there.
-    /// let f = ElementField::with(&fes, &[vec!["k".into()]])?;
+    /// let f = ElementField::with_components_per_subspace(&fes, &[vec!["k".into()]])?;
     /// assert_eq!(f.get(0)?.read().components(), &["k".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    pub fn with(
+    pub fn with_components_per_subspace(
         fespace: &FiniteElementSpace,
         components_per_subspace: &[Vec<String>],
     ) -> Result<Self> {
@@ -1630,7 +1630,7 @@ mod tests {
         let mesh = make_mesh_with_tri_and_qua();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
         let comps = vec![vec!["k".into()], vec!["E".into(), "nu".into()]];
-        let ef = ElementField::with(&fes, &comps).unwrap();
+        let ef = ElementField::with_components_per_subspace(&fes, &comps).unwrap();
         assert_eq!(ef.len(), 2);
         assert_eq!(ef.get(0).unwrap().read().components(), &["k"]);
         assert_eq!(ef.get(1).unwrap().read().components(), &["E", "nu"]);
@@ -1641,9 +1641,9 @@ mod tests {
         let mesh = make_mesh_with_tri_and_qua();
         let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
         let comps_one = vec![vec!["k".into()]];
-        assert!(ElementField::with(&fes, &comps_one).is_err());
+        assert!(ElementField::with_components_per_subspace(&fes, &comps_one).is_err());
         let comps_three = vec![vec!["k".into()], vec!["k".into()], vec!["k".into()]];
-        assert!(ElementField::with(&fes, &comps_three).is_err());
+        assert!(ElementField::with_components_per_subspace(&fes, &comps_three).is_err());
     }
 
     #[test]
@@ -1732,7 +1732,9 @@ mod tests {
     #[test]
     fn support_gives_back_each_zones_subspace_in_order() {
         let fes = FiniteElementSpace::lagrange1(&make_mesh_with_tri_and_qua()).unwrap();
-        let mat = ElementField::with(&fes, &[vec!["k".into()], vec!["E".into()]]).unwrap();
+        let mat =
+            ElementField::with_components_per_subspace(&fes, &[vec!["k".into()], vec!["E".into()]])
+                .unwrap();
         // A second zone on the first subspace: the space lists it a second time.
         let extra = SubElementField::new(fes.get(0).unwrap(), vec!["nu".into()]).unwrap();
         let f = mat.union_sub(&Handle::new(extra)).unwrap();
