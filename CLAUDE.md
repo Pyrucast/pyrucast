@@ -45,7 +45,7 @@ No guard catches these:
 - Geometry uses fixed-size types (`Point3`/`Vector3`), with stack buffers. 2-D means z = 0.
 - Hot loops and Gauss points: no tests, no allocations, no copies. Initialise beforehand.
 - Parallelism: `rayon` with `with_min_len(MIN_PARALLEL_LEN)`. Drivers live in `models::kernel`. Zero-copy: hold read-guards and borrow in place.
-- Locks: one lock per object, taken once and held for the whole operation except for `Coords`. Lower levels borrow. Never write an object while holding a guard on it: `to_poi1` writes the `Coords`, building a field or a space on a zone seals the zone.
+- Locks: an operator takes its guards when it starts and keeps them until its work is done, except on the `Coords`, locked as briefly as possible. The functions below borrow a plain `&T`. Never write an object while holding a guard on it. The rules and their usual exceptions are in `CONVENTIONS.md`, part "Shared objects and locks".
 - A changed archived member means bumping the archive `FORMAT` (bincode).
 - Naming: a component carries the name of its content. Check for collisions with grep over code and book. "Field" means FE field; a struct member is a "member".
 - Python stepping code uses explicit forms (no `reduce`, no `:=`).
