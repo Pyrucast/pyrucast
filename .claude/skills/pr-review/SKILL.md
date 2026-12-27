@@ -27,13 +27,13 @@ git fetch origin pull/N/head:pr-N   # read changed files in context with git sho
 ## 2. Review
 Against the issue and the rules of `master`:
 - correctness, with the input that breaks it when you claim a bug;
-- scope: nothing outside the issue;
+- scope: nothing outside the issue, except the fix of a rule already broken in a file the diff changes, which `CLAUDE.md` asks for;
 - tests prove something no other test proves;
 - documentation and `book/` follow the change (`CLAUDE.md` lists what no guard catches).
 
 Then the rules, as a separate pass over the whole diff, at every round. Take each `##` section of `CLAUDE.md` and of `CONVENTIONS.md` in turn:
 - decide whether the diff touches what the section is about;
-- if it does, compare the added lines with each rule of the section, one by one: search for what the rule forbids, open the code around it, count the callers. An overall impression is not a check;
+- if it does, compare the changed files, not only their added lines, with each rule of the section, one by one: search for what the rule forbids, open the code around it, count the callers. An overall impression is not a check;
 - a broken rule is an item of the verdict, like a bug, and quotes the rule. A rule that the CI already checks (formatting, `script/check_doc.sh`) needs no second check.
 
 A pull request that changes `CLAUDE.md`, `CONVENTIONS.md`, `.github/`, `script/` or a ratchet file under `script/` always needs the maintainer, whatever its author.

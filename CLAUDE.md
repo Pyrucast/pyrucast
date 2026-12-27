@@ -8,6 +8,7 @@ Rust finite-element library with Python bindings (maturin, mixed layout, abi3-py
 - No code change: run `script/check_doc.sh` if `book/` changed, nothing otherwise. Doc comments in `src/` count as code.
 - Tests: `cargo test --workspace --features viz`, never `--all-features`.
 - Fix every warning you meet, even a pre-existing one.
+- In a file you change, also fix what breaks a rule of this file or of `CONVENTIONS.md`, even if it was there before.
 - Long background jobs: wait for the notification, no polling loop.
 - A suite is run ONCE, output to a file, then analysed.
 
@@ -22,6 +23,7 @@ Process: `process/README.md`.
 - Code, docstrings, comments and `.md` files: English. `book/` only: French.
 - Comments describe the present state; history belongs in the commit.
 - Book prose: plain vocabulary, no jargon, describe the effect. Tutorial scripts are linear and simple.
+- No comparison with another code, anywhere: code, comments, docstrings, tests, examples, `book/`, `.md` files. Exceptions: `CONVENTIONS.md`, "No comparison with another code".
 - Never copy a figure from memory or from an older doc: measure it.
 
 ## Conventions
