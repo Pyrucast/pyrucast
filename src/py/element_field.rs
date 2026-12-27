@@ -266,8 +266,9 @@ impl PyElementField {
     /// `FiniteElementSpace` of one subspace), `names` are bare names, the last
     /// index of `a` in order, and `a` has the shape `numpy.asarray` gives —
     /// `(cell_count, gauss_count, len(names))`, or `(cell_count, gauss_count)`
-    /// for one component. A list nested the same way does too. The values are
-    /// copied once into the field, and a field does not change afterwards.
+    /// for one component. A list nested the same way is accepted too. The
+    /// values are copied once into the field, and a field does not change
+    /// afterwards.
     ///
     /// # Raises
     ///

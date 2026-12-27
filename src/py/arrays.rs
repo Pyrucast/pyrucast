@@ -147,8 +147,9 @@ fn read_nested(
     }
     let mut count = 0;
     let mut inner: Option<Vec<usize>> = None;
-    for item in obj.try_iter()? {
-        let shape = read_nested(&item?, depth - 1, values)?;
+    // A sequence only: a `set` or a `dict` has no order to give the values in.
+    for item in obj.extract::<Vec<Bound<'_, PyAny>>>()? {
+        let shape = read_nested(&item, depth - 1, values)?;
         if *inner.get_or_insert_with(|| shape.clone()) != shape {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "values: nested lists of different lengths",
