@@ -3,7 +3,7 @@
 //!
 //! A macro only pays for itself through its **number of expansions**: the
 //! transform method is generated eleven times per family, the binary slot eight
-//! times, the component mutator four. Rarer shapes — `min`, `sum`,
+//! times, the component method four. Rarer shapes — `min`, `sum`,
 //! `components`, `__pow__`, `__richcmp__`… — are written by hand in
 //! `node_field.rs` and `element_field.rs`, where they read in one go.
 //!
@@ -271,9 +271,9 @@ macro_rules! impl_subfield_binary_pyslot {
     };
 }
 
-/// Generates, on an **aggregate**, a component mutation by a scalar
-/// (`add_to_component` and its three siblings). The mutation reaches down to the
-/// zones defining the component, and the method returns nothing.
+/// Generates, on an **aggregate**, a method that combines one component with a
+/// scalar (`add_to_component` and its three siblings) and returns a field of the
+/// same flavour.
 ///
 /// Arguments: the documentation as `///`, the list of types, the method name —
 /// which is also the name of the `Field` trait method called.
@@ -297,42 +297,46 @@ macro_rules! impl_subfield_binary_pyslot {
 /// #[pyclass]
 /// struct Nodal { inner: NodeField }
 ///
-/// pyrucast::impl_field_mutator_pymethod! {
-///     /// Add `scalar` to `component` on every zone that defines it.
+/// pyrucast::impl_field_component_pymethod! {
+///     /// A new field with `scalar` added to `component`.
 ///     [Nodal], add_to_component
 /// }
 ///
 /// // `temp`: a nodal field, `T = 4` on every node.
 /// let field = Nodal { inner: temp };
-/// field.add_to_component("T", 1.0)?;
-/// assert_eq!(field.inner.get(0)?.read().value(n[0].id(), "T")?, 5.0);
+/// let warmer = field.add_to_component("T", 1.0)?;
+/// assert_eq!(warmer.inner.get(0)?.read().value(n[0].id(), "T")?, 5.0);
+/// assert_eq!(field.inner.get(0)?.read().value(n[0].id(), "T")?, 4.0);
 /// # Ok::<(), PyErr>(())
 /// ```
 #[macro_export]
-macro_rules! impl_field_mutator_pymethod {
+macro_rules! impl_field_component_pymethod {
     ($(#[doc = $doc:literal])* [$($T:ident),+ $(,)?], $nom:ident) => {
         $crate::impl_pymethods_for_each!(stub [$($T),+] {
             $(#[doc = $doc])*
-            fn $nom(&self, component: &str, scalar: f64) -> ::pyo3::PyResult<()> {
+            fn $nom(&self, component: &str, scalar: f64) -> ::pyo3::PyResult<Self> {
                 use $crate::containers::field::Field;
-                self.inner.$nom(component, scalar)?;
-                Ok(())
+                let out = self.inner.$nom(component, scalar)?;
+                Ok(Self { inner: out })
             }
         });
     };
 }
 
-/// The same, on a **sub-container**: the mutation happens in place, in its own
-/// zone, under the only **write** guard these macros take.
+/// The same, on a **sub-container**: the zone is copied, and the copy changed
+/// before it gets its handle.
 #[macro_export]
-macro_rules! impl_subfield_mutator_pymethod {
+macro_rules! impl_subfield_component_pymethod {
     ($(#[doc = $doc:literal])* [$($T:ident),+ $(,)?], $nom:ident) => {
         $crate::impl_pymethods_for_each!(stub [$($T),+] {
             $(#[doc = $doc])*
-            fn $nom(&self, component: &str, scalar: f64) -> ::pyo3::PyResult<()> {
+            fn $nom(&self, component: &str, scalar: f64) -> ::pyo3::PyResult<Self> {
                 use $crate::containers::field::SubField;
-                self.handle.write_checked()?.$nom(component, scalar)?;
-                Ok(())
+                let mut out = (*self.handle.read()).clone();
+                out.$nom(component, scalar)?;
+                Ok(Self {
+                    handle: $crate::handle::Handle::new(out),
+                })
             }
         });
     };

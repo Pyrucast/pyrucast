@@ -30,14 +30,12 @@ droite.unit().add_cell([n[1], n[3], n[2]])
 # ── lire ───────────────────────────────────────────────────
 
 # ANCHOR: champ_lire
-# T sur les deux zones, q sur celle de droite seulement.
-t = pyrucast.NodeField(gauche, ["T"])
-for noeud, valeur in zip(n[:3], (0.0, 10.0, 20.0)):
-    t[0].set_value(noeud, "T", valeur)
-tq = pyrucast.NodeField(droite, ["T", "q"])
-for noeud, valeur in zip((n[1], n[3], n[2]), (10.0, 30.0, 20.0)):
-    tq[0].set_value(noeud, "T", valeur)
-tq[0].add_to_component("q", 5.0)
+# T sur les deux zones, q sur celle de droite seulement. Une valeur de T par
+# nœud, ou un couple (T, q), dans l'ordre où la zone cite ses nœuds.
+t = pyrucast.NodeField(gauche, ["T"], values=[0.0, 10.0, 20.0])
+tq = pyrucast.NodeField(
+    droite, ["T", "q"], values=[(10.0, 5.0), (30.0, 5.0), (20.0, 5.0)]
+)
 champ = t | tq
 
 print(champ.components())  # ['T', 'q'] : les composantes de toutes les zones
@@ -71,22 +69,21 @@ assert (champ.max("T"), garde.max("T")) == (31.0, 30.0)
 # ── par composante ─────────────────────────────────────────
 
 # ANCHOR: par_composante
-champ.add_to_component("T", -1.0)  # en place : T seulement, sur ses deux zones
-champ.mul_to_component("q", 2.0)
+# Un nouveau champ : T seulement change, sur ses deux zones.
+froid = champ.add_to_component("T", -1.0)
+print(froid.max("T"), froid.max("q"))  # 30.0 6.0
+champ = froid.mul_to_component("q", 2.0)
 print(champ.max("T"), champ.max("q"))  # 30.0 12.0
 # ANCHOR_END: par_composante
+assert (froid.max("T"), froid.max("q")) == (30.0, 6.0)
 assert (champ.max("T"), champ.max("q")) == (30.0, 12.0)
 
 # ── entre deux champs ──────────────────────────────────────
 
 # ANCHOR: champ_binaire
 # a porte T et q, b porte T et p, sur la même zone.
-a = pyrucast.NodeField(gauche, ["T", "q"])
-a[0].add_to_component("T", 10.0)
-a[0].add_to_component("q", 1.0)
-b = pyrucast.NodeField(gauche, ["T", "p"])
-b[0].add_to_component("T", 3.0)
-b[0].add_to_component("p", 4.0)
+a = pyrucast.NodeField(gauche, [("T", 10.0), ("q", 1.0)])
+b = pyrucast.NodeField(gauche, [("T", 3.0), ("p", 4.0)])
 
 d = a - b  # T se combine ; q et p, d'un seul côté, passent tels quels
 print(d.components())  # ['T', 'q', 'p']
@@ -98,10 +95,8 @@ assert (d.value(n[0], "T"), d.value(n[0], "q"), d.value(n[0], "p")) == (7.0, 1.0
 
 # ANCHOR: meme_support
 # Deux régions qui se touchent par la diagonale, chacune sur sa zone.
-g = pyrucast.NodeField(gauche, ["T"])
-g[0].add_to_component("T", 1.0)
-dr = pyrucast.NodeField(droite, ["T"])
-dr[0].add_to_component("T", 2.0)
+g = pyrucast.NodeField(gauche, [("T", 1.0)])
+dr = pyrucast.NodeField(droite, [("T", 2.0)])
 
 try:
     g + dr  # deux supports distincts : n1 vaudrait 1 dans une zone, 2 dans l'autre
@@ -218,10 +213,8 @@ print(len(compagnon | pyrucast.mesh.to_poi1(tri)))  # 1 — une seule zone
 
 # Deux champs posés sur tri partagent donc leur support : ils se combinent
 # nœud à nœud.
-f = pyrucast.NodeField(tri, ["T"])
-g = pyrucast.NodeField(tri, ["T"])
-f[0].set_value(a, "T", 1.0)
-g[0].set_value(a, "T", 0.25)
+f = pyrucast.NodeField(tri, [("T", 1.0)])
+g = pyrucast.NodeField(tri, [("T", 0.25)])
 print((f - g).value(a, "T"))  # 0.75
 
 # Ajouter une maille oublie le cache : le compagnon suivant est une autre zone.
@@ -351,28 +344,30 @@ carre = bas | haut
 T = pyrucast.NodeField(carre, [("T", 15.0)])
 print(len(T), T.node_count)  # 2 4 — a et d sont rangés dans les deux zones
 
-# En place, dans toutes les zones qui portent T ; puis dans une zone seulement.
-T.add_to_component("T", 5.0)
-T[1].set_value(e, "T", 25.0)  # e n'appartient qu'à la zone du haut
+# Une valeur par nœud : une zone à la fois, dans l'ordre où elle cite ses nœuds.
+# L'union vérifie que les deux zones s'accordent sur a et d.
+T = pyrucast.NodeField(bas, ["T"], values=[20.0, 20.0, 30.0])  # a, b, d
+T = T | pyrucast.NodeField(haut, ["T"], values=[20.0, 30.0, 25.0])  # a, d, e
+T.check()  # refait cette vérification : une erreur en cas de désaccord
 
 # Lire par le champ : la première zone qui porte le nœud répond.
 print(T.value(e, "T"))  # 25.0
-print(T.values([a, b, d, e], "T"))  # [20.0, 20.0, 20.0, 25.0]
-print(T.sum("T"))  # 85.0 — a et d ne comptent qu'une fois
+print(T.values([a, b, d, e], "T"))  # [20.0, 20.0, 30.0, 25.0]
+print(T.sum("T"))  # 95.0 — a et d ne comptent qu'une fois
 
-# Une zone est une vue : écrire dans zone, c'est écrire dans T.
+# Lire dans une zone.
 zone = T[0]
 print(zone)  # SubNodeField: 3 node(s), 1 component(s) [T]
-print(zone[d, "T"], zone.get(2, 0))  # 20.0 20.0 — d est la ligne 2 de la zone
+print(zone[d, "T"], zone.get(2, 0))  # 30.0 30.0 — d est la ligne 2 de la zone
 
-# Écrire un nœud partagé dans une seule zone rompt la deuxième règle.
-zone[d, "T"] = 30.0
-try:
-    T.check()
-except RuntimeError as err:
-    print(err)  # incoherent NodeField: node 2, component T: 30 ≠ 20
-T[1][d, "T"] = 30.0
-T.check()  # les deux zones s'accordent de nouveau
+# Une valeur dépend de la position : on part des coordonnées.
+rampe = (10.0 * pyrucast.node_field.positions(carre, ["X"])).rename_component("X", "T")
+print(rampe.values([a, b, d, e], "T"))  # [0.0, 10.0, 10.0, 0.0]
+
+# Ajouter à quelques nœuds : un champ sur ces nœuds, ramené sur le maillage.
+ici = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([d]), [("T", 5.0)])
+print((T + ici.restrict(carre)).values([a, b, d, e], "T"))  # [20.0, 20.0, 35.0, 25.0]
+print(T.value(d, "T"))  # 30.0 — T, lui, n'a pas changé
 
 # Une liste de composantes par zone.
 mixte = pyrucast.NodeField.with_components_per_submesh(carre, [["T", "ux"], ["T"]])
@@ -386,6 +381,8 @@ print(len(cumul), cumul.components())  # 2 ['q_x', 'q_y']
 # ANCHOR_END: node_field_api
 assert T.values([a, b, d, e], "T") == [20.0, 20.0, 30.0, 25.0]
 assert T.sum("T") == 95.0
+assert rampe.values([a, b, d, e], "T") == [0.0, 10.0, 10.0, 0.0]
+assert (T + ici.restrict(carre)).values([a, b, d, e], "T") == [20.0, 20.0, 35.0, 25.0]
 assert [z.components() for z in mixte] == [["T", "ux"], ["T"]]
 
 # ── node field support ─────────────────────────────────────
@@ -423,7 +420,7 @@ try:
     T | coin
 except RuntimeError as err:
     print(err)  # incoherent NodeField: node 2, component T: 30 ≠ 0
-coin.unit()[d, "T"] = 30.0
+coin = pyrucast.NodeField(coin.support(), [("T", 30.0)])
 print(len(T | coin))  # 3
 
 # merge est cette même union.
@@ -567,13 +564,14 @@ fes = pyrucast.FiniteElementSpace(mesh)
 # Une zone par sous-espace de fes. Chaque composante part d'une valeur
 # uniforme : un couple (nom, valeur), ou un nom seul pour zéro.
 mat = pyrucast.ElementField(fes, [("E", 210e9), "nu"])
-z = mat.unit()  # la zone, une vue : écrire dans z, c'est écrire dans mat
-print(z)  # SubElementField: 2 cell(s) × 3 gauss × 2 component(s) [E, nu]
+print(mat.unit())  # SubElementField: 2 cell(s) × 3 gauss × 2 component(s) [E, nu]
 
-# Écrire : toute la zone, une maille entière, un point.
-z.set_uniform("nu", 0.3)
-z.set_cell_uniform(1, "E", 70e9)  # la maille 1, à tous ses points de Gauss
-z[1, 2, "nu"] = 0.33  # la maille 1, son point de Gauss 2
+# Des valeurs qui varient : par maille, puis par point de Gauss, un couple
+# (E, nu). La maille 1 est en aluminium, avec un autre nu à son dernier point.
+acier, alu = (210e9, 0.3), (70e9, 0.3)
+valeurs = [[acier, acier, acier], [alu, alu, (70e9, 0.33)]]
+mat = pyrucast.ElementField(fes, ["E", "nu"], values=valeurs)
+z = mat.unit()  # la seule zone de mat
 
 # Lire : par nom, par indice de composante, ou un point entier.
 print(z.value(0, 0, "E"))  # 210000000000.0
@@ -631,9 +629,7 @@ materiau = pyrucast.element_field.material_field(
 print([zone.components() for zone in materiau])  # [['E', 'nu'], ['k']]
 
 # Une température T = x aux nœuds, portée aux points de Gauss.
-T = pyrucast.NodeField(mesh, ["T"])
-for n in (a, b, d, e):
-    T[0].set_value(n, "T", n.position()[0])
+T = pyrucast.node_field.positions(mesh, ["X"]).rename_component("X", "T")
 T_g = pyrucast.element_field.interp_to_gauss(T, fes)
 print([T_g.unit().value(0, g, "T") for g in range(3)])  # [0.5, 1.0, 0.5]
 grad = pyrucast.element_field.gradient(T, fes)
@@ -736,9 +732,10 @@ K = pyrucast.matrix.stiffness(modele, materiaux)
 
 # Les données que porte le modèle : ici la source, ∫ phi_q·N dx.
 donnees = pyrucast.node_field.external_forces(modele, materiaux)
-# Un flux de 1 entrant en x = 1, écrit à la main sur les nœuds de la barre.
-ponctuel = pyrucast.NodeField(barre, ["q"])
-ponctuel.unit().set_value(l, "q", 1.0)
+# Un flux de 1 entrant en x = 1, écrit à la main sur ce nœud, puis posé sur
+# ceux de la barre, à zéro ailleurs.
+bout = pyrucast.mesh.poi1_from_nodes([l])
+ponctuel = pyrucast.NodeField(bout, [("q", 1.0)]).restrict(barre)
 # La valeur imposée par la contrainte : T = 2 en x = 0.
 imposees = gauche.constraint_rhs([(o, 2.0)])
 

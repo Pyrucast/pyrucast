@@ -41,7 +41,7 @@ hold:
 3. it is one of:
    - an **accessor** (`node_count`, `components`, `get`, …);
    - a **mutation that preserves the container's invariant** (`set`,
-     `add_cell`, `add_to_component`, …);
+     `add_cell`, …);
    - a **cheap derived view** of that single container
      (`to_poi1_submesh` = the field's support seen as POI1).
 
@@ -265,8 +265,10 @@ change semantics between the two languages. The `py/` wrapper does not
 ### Accepted exception: low-level Rust, curated Python
 
 A single asymmetry is tolerated between the two surfaces: **Python may hide what
-builds an aggregate by hand** (the direct constructors of the `Sub*`
-sub-objects, `add_sub`, `add_subs`), which Rust, for its part, exposes as `pub`.
+builds an object by hand** (the direct constructors of the `Sub*` sub-objects,
+`add_sub`, `add_subs`, the setters of a field zone), which Rust, for its part,
+exposes as `pub`. In Rust a zone is filled through `&mut self`, before a `Handle`
+shares it; Python only ever holds a shared one.
 
 - **Rust side (low-level layer).** `SubMesh::new`, `SubElementField::new`,
   `SubMatrix::new`, `SubModel::heat_conduction` / `dirichlet`, … stay `pub`.
@@ -416,8 +418,7 @@ Three mechanical consequences:
    method on the parent (zero re-coding): we expose `.unit()` — the **view of
    the single sub-object**, a clear error if the aggregate is not exactly
    unitary — and we write `parent.unit().method(...)`
-   (`mesh.unit().add_cell(...)`, `ef.unit().set_uniform(...)`,
-   `K.unit().add_entry(...)`). It is more honest than `parent[0]` (which
+   (`mesh.unit().add_cell(...)`, `K.unit().add_entry(...)`). It is more honest than `parent[0]` (which
    silently takes the first of several) and keeps the user aware that they are
    handling a unitary aggregate. Careful **not** to confuse it with the parent
    methods that *really aggregate* — sum/union/list/global (`Mesh::cell_count`,
@@ -496,7 +497,7 @@ The name follows three rules, in this order:
    is unary, the produced method takes **no** argument.
 2. **It names the Python species produced**, since the repository has a Rust
    side and a binding: `pymethod` for an ordinary method, `pyslot` for a slot,
-   `pyfunction` for a free function. `mutator` alone would designate
+   `pyfunction` for a free function. `component` alone would designate
    `Field::add_to_component` just as well, which is Rust.
 3. **It carries the prefix of what it does to the declaration**: `impl_` when it
    adds methods to an already declared type, `define_` when it creates a fresh
@@ -515,7 +516,7 @@ matter of taste: it follows the direction of the dependency.
 
 **Downstream** — the macro lives in a module that already imports the types
 served. It names them, and takes the **list** of those it serves:
-`impl_field_mutator_pymethod! { /// … [PyNodeField, PyElementField], add_to_component }`,
+`impl_field_component_pymethod! { /// … [PyNodeField, PyElementField], add_to_component }`,
 the `///` doc at the head of the call. One call per family instead of four
 calls, and above all the documentation written **only once** — one type per call
 would have it copied as many times as there are flavours. That is the shape of
@@ -896,10 +897,7 @@ through. The main protections are:
 - a mesh zone on which a finite-element space, a node field or a matrix is built
   is **sealed**: its cells no longer change. So is a block of an assembled
   matrix;
-- a field zone lent to numpy (buffer protocol) refuses to be written: `lend`
-  counts the arrays that read it, and `write_checked` refuses while one is left.
-  A Python method that writes an existing field zone goes through
-  `write_checked`;
+- Python has no method that writes a field (rule 1);
 - `read()` and `write()` keep a reader from seeing an object half written.
 
 The rules are not enforced further, on purpose: a justified exception stays
@@ -938,6 +936,11 @@ aggregate (`Mesh`, `NodeField`, …) is a list of zones: it shows them as they a
 
 1. **An object on which another one depends is not modified.** Create a new one.
    As long as nothing depends on it, an object is modified freely.
+
+   A field goes further: it does not change once it is created, and every
+   operation returns a new one. A numpy array can therefore read a zone in place
+   (buffer protocol) for as long as it lives. In Rust, the setters of a zone
+   (`&mut self`) fill it before a `Handle` shares it.
 
 2. **An object that changes detaches from its shortcuts.** They are built again
    on demand. The former shortcut is left intact: other objects may depend on it.

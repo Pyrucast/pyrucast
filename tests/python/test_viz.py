@@ -174,11 +174,8 @@ def _build_field_on_nodes(c, nodes, components, values_per_component):
     poi1 = pyrucast.Mesh(c, "POI1")
     for n in nodes:
         poi1.unit().add_cell([n])
-    nf = pyrucast.NodeField(poi1, list(components))
-    for ci, comp in enumerate(components):
-        for ni, n in enumerate(nodes):
-            nf[0].set_value(n, comp, values_per_component[ci][ni])
-    return nf
+    rows = [list(row) for row in zip(*values_per_component)]
+    return pyrucast.NodeField(poi1, list(components), values=rows)
 
 
 def test_mesh_plot_with_field_writes_overlay_label(tmp_path):

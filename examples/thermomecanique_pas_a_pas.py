@@ -91,10 +91,8 @@ def main():
     )
 
     # ── Temperature history: an Evolution with a FIELD value (t ∈ [0, 1]) ────
-    cold = pc.NodeField(th_mult, ["imposed"])
-    cold[0].add_to_component("imposed", T_REF)
-    hot = pc.NodeField(th_mult, ["imposed"])
-    hot[0].add_to_component("imposed", T_HOT)
+    cold = pc.NodeField(th_mult, [("imposed", T_REF)])
+    hot = pc.NodeField(th_mult, [("imposed", T_HOT)])
     loads = pc.Evolution(
         [(0.0, cold), (1.0, hot)], out_of_range="clamp", abscissa_type="t"
     )

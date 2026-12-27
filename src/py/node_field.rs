@@ -66,9 +66,10 @@ fn extract_node_ids(
 /// an array of shape `(node_count, component_count)`: one row per node of
 /// `support()`, in the order of its cells, one column per name of
 /// `components()`, in that order. `memoryview(zone)` gives the same block
-/// without numpy. While such an array is alive, writing the zone (`set_value`,
-/// `zone[node, "T"] = …`, `add_to_component`…) raises `BufferError`; the
-/// writes work again once the last array is gone.
+/// without numpy.
+///
+/// The values of a zone never change: `NodeField(support, names, values=a)`
+/// gives a field the values it needs, and every operation returns a new one.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass(name = "SubNodeField")]
 pub struct PySubNodeField {
@@ -83,9 +84,8 @@ impl PySubNodeField {
     ///
     /// # Safety
     ///
-    /// Called by CPython with a valid `view`. The zone's values are never
-    /// reallocated, and the loan the view keeps refuses every write until
-    /// CPython calls `__releasebuffer__`.
+    /// Called by CPython with a valid `view`. The zone's values are neither
+    /// written nor reallocated once Python holds the zone.
     unsafe fn __getbuffer__(
         slf: Bound<'_, Self>,
         view: *mut pyo3::ffi::Py_buffer,
@@ -111,14 +111,14 @@ impl PySubNodeField {
         }
     }
 
-    /// End a view: the zone's count of views goes down by one.
+    /// End a view.
     ///
     /// # Safety
     ///
     /// Called once by CPython, with a view `__getbuffer__` filled.
     unsafe fn __releasebuffer__(_slf: Bound<'_, Self>, view: *mut pyo3::ffi::Py_buffer) {
         // SAFETY: see the method's contract above.
-        unsafe { crate::py::arrays::release_values::<SubNodeField>(view) }
+        unsafe { crate::py::arrays::release_values(view) }
     }
 }
 
@@ -136,27 +136,10 @@ impl PySubNodeField {
         Ok(self.handle.read().get(node_idx, comp_idx)?)
     }
 
-    /// Set the value at node index `node_idx`, component index `comp_idx`.
-    fn set(&self, node_idx: usize, comp_idx: usize, value: f64) -> PyResult<()> {
-        self.handle
-            .write_checked()?
-            .set(node_idx, comp_idx, value)?;
-        Ok(())
-    }
-
     /// Value at `node`, component index `comp_idx`.
     fn get_by_node(&self, node: PyRef<'_, PyNode>, comp_idx: usize) -> PyResult<f64> {
         let nid = node.id_in(Some(&self.handle.read().coords()))?;
         Ok(self.handle.read().get_by_node(nid, comp_idx)?)
-    }
-
-    /// Set the value at `node`, component index `comp_idx`.
-    fn set_by_node(&self, node: PyRef<'_, PyNode>, comp_idx: usize, value: f64) -> PyResult<()> {
-        let nid = node.id_in(Some(&self.handle.read().coords()))?;
-        self.handle
-            .write_checked()?
-            .set_by_node(nid, comp_idx, value)?;
-        Ok(())
     }
 
     /// All component values at node index `node_idx`, in order.
@@ -176,36 +159,6 @@ impl PySubNodeField {
     fn value(&self, node: PyRef<'_, PyNode>, component: &str) -> PyResult<f64> {
         let nid = node.id_in(Some(&self.handle.read().coords()))?;
         Ok(self.handle.read().value(nid, component)?)
-    }
-
-    /// Set the value at `node` for the named `component`.
-    fn set_value(&self, node: PyRef<'_, PyNode>, component: &str, value: f64) -> PyResult<()> {
-        let nid = node.id_in(Some(&self.handle.read().coords()))?;
-        self.handle
-            .write_checked()?
-            .set_value(nid, component, value)?;
-        Ok(())
-    }
-
-    /// Set `component` to `value` at every node of the zone.
-    fn set_uniform(&self, component: &str, value: f64) -> PyResult<()> {
-        use crate::containers::field::SubField;
-        self.handle.write_checked()?.set_uniform(component, value)?;
-        Ok(())
-    }
-
-    // ── Arithmetic operators (return a new sub-field) ───────────────────
-    //
-    // `rhs` may be a float (scalar broadcast over every node × component) or
-    // another `SubNodeField` (per-component union with passthrough on a shared
-    // support). Division does not guard against zero (inf/nan).
-
-    /// `subfield[node, "UX"] = v` — raises if the node or component is absent.
-    fn __setitem__(&self, key: (PyRef<'_, PyNode>, String), value: f64) -> PyResult<()> {
-        let (node, comp) = key;
-        let nid = node.id_in(Some(&self.handle.read().coords()))?;
-        self.handle.write_checked()?.set_value(nid, &comp, value)?;
-        Ok(())
     }
 
     /// Smallest value of the named `component` — or, called without one, the
@@ -362,7 +315,9 @@ impl PyNodeField {
     /// `names` are bare names, the columns of `a` in order, and `a` has the
     /// shape `numpy.asarray` gives — `(node_count, len(names))`, one row per
     /// node of the zone's support in the order of its cells, or `(node_count,)`
-    /// for one component. The values are copied once into the field.
+    /// for one component. A list nested the same way does too:
+    /// `[[1.0, 0.0], [2.0, 0.0]]` for two nodes and two components. The values
+    /// are copied once into the field, and a field does not change afterwards.
     ///
     /// # Raises
     ///
@@ -370,8 +325,8 @@ impl PyNodeField {
     ///   `values` comes with a `(name, value)` pair, or if `values` is an array
     ///   that is not C-contiguous float64
     ///   (`numpy.ascontiguousarray(a, dtype=float)` gives one).
-    /// - `ValueError` if `values` comes with a support of several zones, or
-    ///   does not have the zone's shape.
+    /// - `ValueError` if `values` comes with a support of several zones, does
+    ///   not have the zone's shape, or nests lists of different lengths.
     /// - `RuntimeError` for an empty or repeated component name.
     #[new]
     #[pyo3(signature = (support, components, values = None))]
@@ -510,8 +465,6 @@ impl PyNodeField {
             inner: self.inner.support(),
         }
     }
-
-    // ── Per-component scalar ops (in place, on every zone defining it) ──
 
     // ── Arithmetic operators (return a new field) ───────────────────────
     //

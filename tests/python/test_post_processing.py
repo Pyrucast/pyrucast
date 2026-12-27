@@ -40,11 +40,8 @@ def test_a_gauss_field_of_the_space_reads_back_exactly_on_hex20():
     at points inside the cells gives the polynomial back, as the nodal field
     does: each cell's fit holds what its space holds."""
     volume = _hex20_bar()
-    nodal = pc.NodeField(volume, ["a"])
-    nodes = pc.mesh.consolidate(pc.mesh.to_poi1(volume))
-    for i in range(nodes.cell_count):
-        node = nodes.node(0, i, 0)
-        nodal[0].set_value(node, "a", _quadratic(*node.position()))
+    points = [node.position() for cell in volume[0].to_poi1() for node in cell]
+    nodal = pc.NodeField(volume, ["a"], values=[_quadratic(*p) for p in points])
     gauss = pc.element_field.interp_to_gauss(nodal, pc.FiniteElementSpace(volume))
 
     at = [[0.3, 0.2, 0.7], [1.5, 0.5, 0.5], [1.9, 0.9, 0.1]]
@@ -68,9 +65,9 @@ def test_a_line_across_two_cells_shows_their_jump():
     read their own cell's value, nothing averaged — and the curve along the
     line jumps there."""
     volume = _hex20_bar()
-    field = pc.ElementField(pc.FiniteElementSpace(volume), ["s"])
-    field[0].set_cell_uniform(0, "s", 1.0)
-    field[0].set_cell_uniform(1, "s", 5.0)
+    fes = pc.FiniteElementSpace(volume)
+    count = fes[0].gauss_count
+    field = pc.ElementField(fes, ["s"], values=[[1.0] * count, [5.0] * count])
     xs = [0.25, 0.75, 0.95, 1.05, 1.25, 1.75]
     line, points = _points([[x, 0.5, 0.5] for x in xs])
 
@@ -89,10 +86,9 @@ def test_along_gives_one_curve_per_component_against_the_distance():
     coords = pc.Coords(2)
     nodes = [coords.add_node(p) for p in ([0.0, 0.0], [3.0, 0.0], [3.0, 4.0])]
     line = pc.mesh.poi1_from_nodes(nodes)
-    field = pc.NodeField(line, ["T", "q"])
-    for node, t in zip(nodes, [10.0, 40.0, 80.0]):
-        field[0].set_value(node, "T", t)
-        field[0].set_value(node, "q", -t)
+    field = pc.NodeField(
+        line, ["T", "q"], values=[[10.0, -10.0], [40.0, -40.0], [80.0, -80.0]]
+    )
 
     every = pc.evolution.along(field, line)
     assert [sub.ordinate_type() for sub in every] == ["T", "q"]

@@ -40,9 +40,9 @@ def test_fick_recovers_the_linear_profile():
     load = pyrucast.Mesh(c, "POI1")
     load.unit().add_cell([nodes[0]])
     load.unit().add_cell([mult])
-    rhs = pyrucast.NodeField(load, ["imposed", "j_H2"])
-    rhs[0].set_value(nodes[0], "j_H2", flux)
-    rhs[0].set_value(mult, "imposed", c_imposed)
+    rhs = pyrucast.NodeField(
+        load, ["imposed", "j_H2"], values=[[0.0, flux], [c_imposed, 0.0]]
+    )
 
     stiffness = pyrucast.matrix.stiffness(model, materials)
     solution = pyrucast.solver.solve(stiffness, rhs)

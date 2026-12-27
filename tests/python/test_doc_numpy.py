@@ -42,16 +42,6 @@ print(m[:, :, 0].mean(axis=1))  # E moyen de chaque maille : [210000. 210000.]
 # ANCHOR_END: numpy_lire_gauss
 assert m.shape == (2, materiau[0].gauss_count, 2)
 
-# ANCHOR: numpy_pret
-try:
-    zone.set_uniform("UX", 1.0)  # le tableau `a` lit la zone
-except BufferError as erreur:
-    print(erreur)  # object is read by 1 buffer view(s) …: release them before writing
-del a  # le dernier tableau sur la zone disparaît
-zone.set_uniform("UX", 1.0)  # l'écriture passe
-# ANCHOR_END: numpy_pret
-assert zone.max("UX") == 1.0
-
 # ANCHOR: numpy_construire_noeuds
 x = np.asarray(pyrucast.node_field.positions(maillage)[0])[:, 0]  # l'abscisse des nœuds
 T = pyrucast.NodeField(maillage, ["T"], values=20.0 + 5.0 * x)  # une composante : (4,)
@@ -59,10 +49,10 @@ print(T.values(_nodes, "T"))  # [20.0, 25.0, 30.0, 35.0]
 deux_fois = pyrucast.NodeField(
     zone.support(), zone.components(), values=2.0 * np.asarray(zone)
 )
-print(deux_fois.max("UX"))  # 2.0
+print(deux_fois.max("UX"))  # 0.6
 # ANCHOR_END: numpy_construire_noeuds
 assert T.values(_nodes, "T") == [20.0, 25.0, 30.0, 35.0]
-assert deux_fois.max("UX") == 2.0
+assert deux_fois.max("UX") == 0.6
 
 # ANCHOR: numpy_construire_gauss
 points = fes[0].gauss_count

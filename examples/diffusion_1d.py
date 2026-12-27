@@ -69,9 +69,10 @@ def profil_stationnaire() -> None:
     load = pyrucast.Mesh(c, "POI1")
     load.unit().add_cell([nodes[0]])
     load.unit().add_cell([mult])
-    rhs = pyrucast.NodeField(load, ["imposed", f"j_{SPECIES}"])
-    rhs[0].set_value(nodes[0], f"j_{SPECIES}", J)
-    rhs[0].set_value(mult, "imposed", C_IMPOSED)
+    #    One row per node of `load`, one column per component.
+    rhs = pyrucast.NodeField(
+        load, ["imposed", f"j_{SPECIES}"], values=[[0.0, J], [C_IMPOSED, 0.0]]
+    )
 
     # ── Assemblage + résolution ─────────────────────────────────────────────
     stiffness = pyrucast.matrix.stiffness(model, materials)

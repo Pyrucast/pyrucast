@@ -59,8 +59,7 @@ def main(out: str | None = None) -> dict[str, float]:
         ordinate_type="k",
         out_of_range="extrapolate",
     )
-    imposed = pc.NodeField(blocked.multiplier_mesh(), ["imposed"])
-    imposed[0].add_to_component("imposed", T0)
+    imposed = pc.NodeField(blocked.multiplier_mesh(), [("imposed", T0)])
     data = {
         "model": model,
         "times": [0.0, 1.0],

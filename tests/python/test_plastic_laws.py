@@ -32,11 +32,9 @@ def _stress(model, materials, c, nodes, corners, fes, exx):
     u_mesh = pyrucast.Mesh(c, "POI1")
     for n in nodes:
         u_mesh.unit().add_cell([n])
-    u = pyrucast.NodeField(u_mesh, ["u_x", "u_y", "u_z"])
-    for node, p in zip(nodes, corners):
-        u[0].set_value(node, "u_x", exx * p[0])
-        u[0].set_value(node, "u_y", 0.0)
-        u[0].set_value(node, "u_z", 0.0)
+    u = pyrucast.NodeField(
+        u_mesh, ["u_x", "u_y", "u_z"], values=[[exx * p[0], 0.0, 0.0] for p in corners]
+    )
     strain = pyrucast.element_field.deformation(u, fes)
     state = pyrucast.element_field.integrate_behavior(
         model, pyrucast.element_field.initial_state(model, materials), strain, materials

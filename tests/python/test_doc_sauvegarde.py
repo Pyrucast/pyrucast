@@ -42,8 +42,7 @@ def _maillage_et_materiaux():
     mesh = pyrucast.Mesh(c, "TRI3")
     mesh.unit().add_cell(n)
     fes = pyrucast.FiniteElementSpace(mesh)
-    mat = pyrucast.ElementField(fes, ["k"])
-    mat[0].set_uniform("k", 1.0)
+    mat = pyrucast.ElementField(fes, [("k", 1.0)])
     return c, mesh, fes, mat, n
 
 
@@ -105,8 +104,7 @@ _mult = _appui.multiplier_mesh()
 
 modele = cible | _appui
 materiaux = pyrucast.element_field.material_field(modele, [("k", 1.0)])
-chargement = pyrucast.NodeField(_mult, ["imposed"])
-chargement[0].set_value(_mult.node(0, 0, 0), "imposed", 1.0)
+chargement = pyrucast.NodeField(_mult, [("imposed", 1.0)])
 pyrucast.save(
     "etude.pyr",
     {"modele": modele, "materiaux": materiaux, "chargement": chargement},
@@ -143,8 +141,7 @@ c = pyrucast.Coords(2)
 a, b = c.add_node([0.0, 0.0]), c.add_node([1.0, 0.0])
 ligne = pyrucast.Mesh(c, "SEG2")
 ligne.unit().add_cell([a, b])
-t = pyrucast.NodeField(pyrucast.mesh.to_poi1(ligne), ["T"])
-t[0].set_value(b, "T", 20.0)
+t = pyrucast.NodeField(ligne, ["T"], values=[10.0, 20.0])  # a, puis b
 pyrucast.save("ligne.pyr", {"ligne": ligne, "T": t})
 
 relu = pyrucast.load("ligne.pyr")

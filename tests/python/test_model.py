@@ -16,8 +16,7 @@ def _seg2_heat_model(length=1.0, k=1.0, dirichlet_left=False):
     sub = fes[0]
 
     # ElementField aggregate: one SubElementField per FE subspace.
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", k)
+    materials = pyrucast.ElementField(fes, [("k", k)])
 
     model = pyrucast.model.heat_conduction(fes)
     if dirichlet_left:
@@ -77,8 +76,7 @@ def test_two_seg2_assembly_is_tridiagonal():
     mesh.unit().add_cell([n0, n1])
     mesh.unit().add_cell([n1, n2])
     fes = pyrucast.FiniteElementSpace(mesh)
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", 1.0)
+    materials = pyrucast.ElementField(fes, [("k", 1.0)])
 
     model = pyrucast.model.heat_conduction(fes)
     K = pyrucast.matrix.stiffness(model, materials)

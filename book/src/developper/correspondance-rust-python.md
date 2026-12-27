@@ -87,8 +87,10 @@ en lecture seule que rendent les fonctions d'échange (`export.to_arrays`…),
 lisible sans copie par `numpy.asarray`.
 
 Une zone de champ se lit de même par `numpy.asarray(zone)`, sans copie : c'est
-le protocole tampon de `SubNodeField` et `SubElementField`, qui prend un prêt
-(`Handle::lend`) le temps de la vue. Dans l'autre sens, les constructeurs à
+le protocole tampon de `SubNodeField` et `SubElementField`. En Rust, les setters
+d'une zone (`set`, `set_value`, `set_uniform`, `set_cell_uniform`,
+`set_by_node`) la remplissent avant qu'elle soit partagée ; Python ne les a pas,
+car il ne reçoit que des zones partagées. Dans l'autre sens, les constructeurs à
 tableau correspondent à une zone construite puis élevée en agrégat :
 
 | Rust | Python |
@@ -479,8 +481,7 @@ valeur).
 | `NodeField` / `ElementField` | `f + s`, `f - s`, `f * s`, `f / s`, `f ** s` | le scalaire appliqué à chaque valeur de toutes les zones | `Field::combine_scalar` |
 | `NodeField` / `ElementField` | `f + g`, `f - g`, `f * g`, `f / g`, `f ** g` | champ + champ **par `(support, composante)`** : une composante des deux côtés est combinée, une composante d'un seul côté passe telle quelle | `Field::merge_field` |
 | `NodeField` / `ElementField` | `f + sub`, `f - sub`, … (`sub` = sous-champ) | mise à jour **ciblée** de la zone de même support (composantes combinées comme ci-dessus), les autres zones inchangées | `Field::merge_subfield` |
-| zone & agrégat | `add_to_component(c, s)`, `sub_/mul_/div_to_component` | scalaire sur **une** composante, en place | `SubField`/`Field::map_component` |
-| `SubElementField` | `set_uniform(c, v)` | force une composante à `v` | `SubField::set_uniform` |
+| zone & agrégat | `add_to_component(c, s)`, `sub_/mul_/div_to_component` | scalaire sur **une** composante, nouveau champ | `Field::add_to_component`… (nouveau champ) ; `SubField::add_to_component`… (en place, sur une zone qu'on remplit) |
 
 > `f + s` / `f + g` renvoie un **nouveau** champ ; `+=` n'est pas surchargé. La
 > **composition** de zones n'est **pas** sur `+` : c'est l'union `|` (`union`
@@ -519,8 +520,8 @@ vaut `k`, `k + k` vaut `2k`.
 
 | Classe | Opérateurs Python | Clé | Côté Rust |
 |---|---|---|---|
-| `SubNodeField` | `f[nid, "c"]`, `f[nid, "c"] = v` | `(NodeId, composante)` | `Index`/`IndexMut<(NodeId, &str)>` |
-| `SubElementField` | `f[cell, g, "c"]`, `f[cell, g, "c"] = v` | `(maille, point de Gauss, composante)` | méthodes `value` / `set_value` (pas de trait `Index`) |
+| `SubNodeField` | `f[nœud, "c"]` (lecture seule) | `(nœud, composante)` | `Index`/`IndexMut<(NodeId, &str)>` |
+| `SubElementField` | `f[cell, g, "c"]` (lecture seule) | `(maille, point de Gauss, composante)` | méthodes `value` / `set_value` (pas de trait `Index`) |
 
 ### Protocole séquence — `len(x)`, `x[i]`, `for _ in x`
 

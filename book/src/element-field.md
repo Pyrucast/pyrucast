@@ -34,18 +34,21 @@ sous-espace de `fes`, avec ces composantes. Un couple `(nom, valeur)` donne à l
 composante cette valeur en tout point de Gauss, un nom seul la met à zéro. Sur
 un seul sous-espace (`fes[i]`), le champ a une zone.
 `pyrucast.ElementField.empty()` est un champ vide, que `|` complète.
-`ElementField(fes[i], noms, values=a)` remplit une zone à partir d'un tableau
-(voir [Échanger avec numpy](#échanger-avec-numpy)).
+`ElementField(fes[i], noms, values=a)` donne une valeur par point de Gauss, à
+partir d'une liste ou d'un tableau (voir [Échanger avec
+numpy](#échanger-avec-numpy)).
 `ElementField.with_components_per_subspace(fes, [["E", "nu"], ["k"]])` donne
 une liste de composantes **par** sous-espace. Une liste vide, un nom en double
 ou un nombre de listes qui ne correspond pas aux sous-espaces sont refusés.
 
-On lit et on écrit **dans une zone** : `champ[i]` ou `champ.unit()` la rendent,
-et ce sont des vues (écrire dans la zone, c'est écrire dans le champ). Un point
-s'y désigne par trois indices : la **maille**, dans l'ordre des mailles de la
-zone de maillage ; le **point de Gauss** dans la maille, dans l'ordre de la
-quadrature ; la **composante**, par son nom ou par son rang. Un indice hors
-bornes ou une composante inconnue lèvent une erreur.
+On lit **dans une zone** : `champ[i]` ou `champ.unit()` la rendent. Un point s'y
+désigne par trois indices : la **maille**, dans l'ordre des mailles de la zone de
+maillage ; le **point de Gauss** dans la maille, dans l'ordre de la quadrature ;
+la **composante**, par son nom ou par son rang. Un indice hors bornes ou une
+composante inconnue lèvent une erreur.
+
+Un champ créé [ne change plus](field.md#un-champ-se-crée-puis-ne-change-plus) :
+une opération en rend un nouveau.
 
 ```python
 {{#include ../../tests/python/test_doc_conteneurs.py:element_field_api}}
@@ -59,7 +62,7 @@ bornes ou une composante inconnue lèvent une erreur.
 | `min(c)`, `max(c)`, `sum(c)` | sur toutes les zones qui portent `c` |
 | `norm(p)`, `norm(p, [c, …])` | la norme des valeurs aux points de Gauss, sans poids, de toutes les composantes ou de celles nommées, `p = 2` par défaut, `p = 0` pour la plus grande valeur absolue |
 | `champ["c"]`, `filter_components([…])`, `rename_component(a, b)` | un champ réduit à ces composantes, ou une composante renommée |
-| `add_to_component(c, s)`, `mul_to_component(c, s)`… | une opération sur une composante, en place |
+| `add_to_component(c, s)`, `mul_to_component(c, s)`… | un nouveau champ, avec une opération sur une composante |
 | `consolidate()` | fond les zones posées sur un même sous-espace (voir [Combiner](#combiner-des-champs)) |
 | `restrict(espace)`, `restrict_like(cible)` | le champ relu sur d'autres sous-espaces, à mailles et définition égales (voir [Le support](#le-support--un-espace-éléments-finis)) |
 | `plot(…)` | le tracé, voir [Visualisation](#visualisation) |
@@ -71,9 +74,6 @@ bornes ou une composante inconnue lèvent une erreur.
 | `value(maille, g, "c")`, `zone[maille, g, "c"]` | une valeur, par nom de composante |
 | `get(maille, g, rang)` | une valeur, par rang de composante |
 | `point_values(maille, g)` | toutes les composantes d'un point, dans l'ordre |
-| `set_value`, `zone[…] = v`, `set` | écrire une valeur |
-| `set_uniform("c", v)` | la composante `c` à `v` en tout point |
-| `set_cell_uniform(maille, "c", v)` | la composante `c` à `v` en tout point d'une maille |
 | `components()`, `component_index("c")` | les composantes, le rang de l'une |
 | `numpy.asarray(zone)`, `memoryview(zone)` | ses valeurs, lues sans copie (voir [Échanger avec numpy](#échanger-avec-numpy)) |
 
@@ -94,13 +94,14 @@ quadrature, les composantes de `zone.components()`.
 {{#include ../../tests/python/test_doc_numpy.py:numpy_lire_gauss}}
 ```
 
-Tant que le tableau existe, la zone refuse toute écriture (`BufferError`), comme
-une zone aux nœuds (voir [Modèle mémoire](memory-model.md#prêter-la-mémoire-à-numpy)).
-`numpy.array(zone)` en fait une copie, `memoryview(zone)` donne le même bloc sans
-numpy. Le champ entier n'est pas un tableau : on lit zone par zone.
+Le tableau garde la zone en vie (voir [Modèle
+mémoire](memory-model.md#prêter-la-mémoire-à-numpy)). `numpy.array(zone)` en fait
+une copie, `memoryview(zone)` donne le même bloc sans numpy. Le champ entier n'est
+pas un tableau : on lit zone par zone.
 
 Dans l'autre sens, `ElementField(fes, noms, values=a)` construit une zone à
-partir d'un tableau :
+partir d'un tableau numpy, ou de listes Python de même forme (une liste par
+maille, qui contient une liste par point de Gauss) :
 
 - `fes` donne **un** sous-espace : `fes[i]`, ou un espace d'un seul
   sous-espace ;
@@ -113,8 +114,8 @@ partir d'un tableau :
 ```
 
 Les valeurs sont copiées une fois, dans la mémoire du champ. Les refus sont
-ceux d'une zone aux nœuds (voir [Échanger avec
-numpy](node-field.md#échanger-avec-numpy)) : une forme qui ne correspond pas, un
+ceux d'une zone aux nœuds (voir [Donner les
+valeurs](node-field.md#donner-les-valeurs)) : une forme qui ne correspond pas, un
 tableau qui n'est pas en float64 C-contigu, un couple `(nom, valeur)`, un espace
 de plusieurs sous-espaces.
 
@@ -129,8 +130,7 @@ zone de l'élasticité et `k` sur celle de la thermique.
 `champ["E"]` et `champ.filter_components(["E", "nu"])` rendent un nouveau champ
 réduit à ces composantes. Une zone qui n'en porte aucune disparaît ; une zone
 qui n'en porte pas d'autres est **partagée** avec le champ d'origine, sans
-copie, si bien qu'écrire dans l'une modifie l'autre ; une zone dont il faut
-retirer des composantes est recopiée.
+copie ; une zone dont il faut retirer des composantes est recopiée.
 
 ## Le support : un espace éléments finis
 

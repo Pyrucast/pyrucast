@@ -166,8 +166,9 @@ def main() -> None:
 
     # FR — Température imposée, posée sur le maillage des multiplicateurs.
     # EN — Imposed temperature, set on the multipliers' mesh.
-    temperature_imposee = pc.NodeField(blocage_T.multiplier_mesh(), ["imposed"])
-    temperature_imposee[0].add_to_component("imposed", T_IMPOSEE)
+    temperature_imposee = pc.NodeField(
+        blocage_T.multiplier_mesh(), [("imposed", T_IMPOSEE)]
+    )
     # ANCHOR_END: charges_conduction
 
     # ANCHOR: resolution_conduction

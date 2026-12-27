@@ -1705,57 +1705,93 @@ where
         self.map_subs(|s| Ok(s.map_all(f)))
     }
 
-    /// Apply `f` **in place** to the named component, on every zone that
-    /// defines it.
-    ///
-    /// # Errors
-    ///
-    /// - **no** zone defines the component;
-    /// - a zone defining it is read by a buffer view
-    ///   ([`PyrucastError::Lent`]): every such zone is asked before any is
-    ///   written, so the field is left as it was.
+    /// A new field whose zones carrying `component` are rebuilt by `f`. The
+    /// others are carried **unchanged** (handle shared). Errors if **no** zone
+    /// carries `component`.
+    fn map_subs_carrying(
+        &self,
+        component: &str,
+        f: impl Fn(&Self::Sub) -> Result<Self::Sub>,
+    ) -> Result<Self>
+    where
+        Self: Sized,
+    {
+        let mut out = Self::default();
+        let mut found = false;
+        for h in self.iter() {
+            // The guard is dropped before `add_sub`, which reads the zone.
+            let zone = {
+                let s = h.read();
+                if s.component_index(component).is_some() {
+                    found = true;
+                    Handle::new(f(&s)?)
+                } else {
+                    h.clone()
+                }
+            };
+            out.add_sub(zone)?;
+        }
+        if !found {
+            return Err(PyrucastError::Message(format!(
+                "no zone carries component `{component}`"
+            )));
+        }
+        Ok(out)
+    }
+
+    /// A new field with `f` applied to the named component, on every zone
+    /// carrying it. Errors if none does.
     fn map_component(
         &self,
         component: &str,
         f: impl Fn(f64) -> f64 + Copy + Sync + Send,
-    ) -> Result<()> {
-        let defining: Vec<&Handle<Self::Sub>> = self
-            .iter()
-            .filter(|h| h.read().component_index(component).is_some())
-            .collect();
-        if defining.is_empty() {
-            return Err(PyrucastError::Message(format!(
-                "no sub-field defines component {}",
-                component
-            )));
-        }
-        for h in &defining {
-            drop(h.write_checked()?);
-        }
-        for h in defining {
-            h.write_checked()?.map_component(component, f)?;
-        }
-        Ok(())
+    ) -> Result<Self>
+    where
+        Self: Sized,
+        Self::Sub: Clone,
+    {
+        self.map_subs_carrying(component, |s| {
+            let mut out = s.clone();
+            out.map_component(component, f)?;
+            Ok(out)
+        })
     }
 
-    /// Add `scalar` to the named component, in place, on every zone defining it.
-    fn add_to_component(&self, component: &str, scalar: f64) -> Result<()> {
+    /// A new field with `scalar` added to the named component, on every zone
+    /// defining it.
+    fn add_to_component(&self, component: &str, scalar: f64) -> Result<Self>
+    where
+        Self: Sized,
+        Self::Sub: Clone,
+    {
         self.map_component(component, move |v| v + scalar)
     }
 
-    /// Subtract `scalar` from the named component, in place, on every zone.
-    fn sub_to_component(&self, component: &str, scalar: f64) -> Result<()> {
+    /// A new field with `scalar` subtracted from the named component.
+    fn sub_to_component(&self, component: &str, scalar: f64) -> Result<Self>
+    where
+        Self: Sized,
+        Self::Sub: Clone,
+    {
         self.map_component(component, move |v| v - scalar)
     }
 
-    /// Multiply the named component by `scalar`, in place, on every zone.
-    fn mul_to_component(&self, component: &str, scalar: f64) -> Result<()> {
+    /// A new field with the named component multiplied by `scalar`.
+    fn mul_to_component(&self, component: &str, scalar: f64) -> Result<Self>
+    where
+        Self: Sized,
+        Self::Sub: Clone,
+    {
         self.map_component(component, move |v| v * scalar)
     }
 
-    /// Divide the named component by `scalar`, in place, on every zone.
-    /// Errors if `scalar` is zero.
-    fn div_to_component(&self, component: &str, scalar: f64) -> Result<()> {
+    /// A new field with the named component divided by `scalar`. Errors if
+    /// `scalar` is zero.
+    fn div_to_component(&self, component: &str, scalar: f64) -> Result<Self>
+    where
+        Self: Sized,
+        Self::Sub: Clone,
+    {
         if scalar == 0.0 {
             return Err(PyrucastError::Message(
                 "div_to_component: division by zero".into(),
@@ -2053,28 +2089,7 @@ where
     where
         Self: Sized,
     {
-        let mut out = Self::default();
-        let mut found = false;
-        for h in self.iter() {
-            // The guard is dropped before `add_sub`, which reads the zone.
-            let zone = {
-                let s = h.read();
-                if s.component_index(from).is_some() {
-                    found = true;
-                    Handle::new(s.rename_component(from, to)?)
-                } else {
-                    h.clone()
-                }
-            };
-            out.add_sub(zone)?;
-        }
-        if !found {
-            return Err(PyrucastError::Message(format!(
-                "rename_component: no zone carries component `{}`",
-                from
-            )));
-        }
-        Ok(out)
+        self.map_subs_carrying(from, |s| s.rename_component(from, to))
     }
 }
 
@@ -3715,21 +3730,12 @@ mod tests {
     fn field_add_to_component_present_zones_only() {
         let ef = make_two_zone_element_field(); // zone0 ["k"], zone1 ["E","k"]
         ef.get(1).unwrap().write().set_uniform("E", 100.0).unwrap();
-        ef.add_to_component("E", 1.0).unwrap(); // E only on zone 1
-        assert_eq!(ef.get(1).unwrap().read().value(0, 0, "E").unwrap(), 101.0);
+        let out = ef.add_to_component("E", 1.0).unwrap(); // E only on zone 1
+        assert_eq!(out.get(1).unwrap().read().value(0, 0, "E").unwrap(), 101.0);
+        // The zone without "E" is the same one, and the original keeps its values.
+        assert!(out.get(0).unwrap().same_object(&ef.get(0).unwrap()));
+        assert_eq!(ef.get(1).unwrap().read().value(0, 0, "E").unwrap(), 100.0);
         assert!(ef.add_to_component("missing", 1.0).is_err());
-    }
-
-    #[test]
-    fn field_add_to_component_on_a_lent_zone_leaves_every_zone_as_it_was() {
-        let ef = make_two_zone_element_field(); // "k" on both zones
-        let view = ef.get(1).unwrap().lend();
-        let err = ef.add_to_component("k", 1.0).unwrap_err();
-        assert!(matches!(err, PyrucastError::Lent(1)), "{err}");
-        assert_eq!(ef.get(0).unwrap().read().value(0, 0, "k").unwrap(), 0.0);
-        drop(view);
-        ef.add_to_component("k", 1.0).unwrap();
-        assert_eq!(ef.get(0).unwrap().read().value(0, 0, "k").unwrap(), 1.0);
     }
 
     #[test]
@@ -4087,7 +4093,7 @@ mod tests {
     fn a_node_two_zones_share_counts_once_in_the_reductions() {
         let (_, _, both, _) = square_in_two();
         let u = NodeField::new(&both, vec!["T".into()]).unwrap();
-        u.add_to_component("T", 1.0).unwrap();
+        let u = u.add_to_component("T", 1.0).unwrap();
         // Four nodes, two of them in both zones: each counted once.
         assert_eq!(Field::sum(&u, "T").unwrap(), 4.0);
         assert_eq!(Field::xtx(&u, None), 4.0);
@@ -4099,7 +4105,7 @@ mod tests {
             vec!["T".into()],
         )
         .unwrap();
-        one.add_to_component("T", 1.0).unwrap();
+        let one = one.add_to_component("T", 1.0).unwrap();
         assert_eq!(Field::sum(&one, "T").unwrap(), 4.0);
     }
 
@@ -4170,8 +4176,8 @@ mod tests {
             &[vec!["T".into(), "P".into()], vec!["T".into()]],
         )
         .unwrap();
-        u.add_to_component("T", 1.0).unwrap();
-        u.add_to_component("P", 2.0).unwrap();
+        let u = u.add_to_component("T", 1.0).unwrap();
+        let u = u.add_to_component("P", 2.0).unwrap();
         // Four distinct nodes carry T = 1, three carry P = 2.
         assert_eq!(Field::xtx(&u, None), 4.0 * 1.0 + 3.0 * 4.0);
         assert_eq!(Field::xtx(&u, Some(&["T"])), 4.0);
@@ -4271,9 +4277,9 @@ mod tests {
     fn regions_meeting_at_a_node_cannot_be_combined_unlike() {
         let (left, _, both, n) = square_in_two();
         let g = NodeField::new(&left, vec!["T".into()]).unwrap();
-        g.add_to_component("T", 1.0).unwrap();
+        let g = g.add_to_component("T", 1.0).unwrap();
         let c = NodeField::new(&both, vec!["T".into()]).unwrap();
-        c.add_to_component("T", 10.0).unwrap();
+        let c = c.add_to_component("T", 10.0).unwrap();
         // Left zone: computed from both fields; right zone: `c` alone. At the
         // shared nodes the two would disagree (11 against 10).
         let err = (&g + &c).unwrap_err().to_string();
@@ -4291,9 +4297,9 @@ mod tests {
     fn a_component_moved_on_every_zone_needs_no_check() {
         let (_, _, both, n) = square_in_two();
         let u = NodeField::new(&both, vec!["u_x".into(), "u_y".into()]).unwrap();
-        u.add_to_component("u_y", 5.0).unwrap();
+        let u = u.add_to_component("u_y", 5.0).unwrap();
         let du = NodeField::new(&both, vec!["u_x".into()]).unwrap();
-        du.add_to_component("u_x", 1.0).unwrap();
+        let du = du.add_to_component("u_x", 1.0).unwrap();
         // `u_x` computed in every zone, `u_y` passed through in every zone.
         let s = (&u + &du).unwrap();
         assert_eq!(s.len(), 2);

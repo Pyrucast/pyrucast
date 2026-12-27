@@ -374,8 +374,7 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("h", THICKNESS)]
     )
-    load = pc.NodeField(pc.mesh.poi1_from_nodes([p3]), ["f_z"])
-    load[0].set_value(p3, "f_z", FORCE)
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([p3]), [("f_z", FORCE)])
     u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
 
     if out:
@@ -528,8 +527,7 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("h", THICKNESS)]
     )
-    load = pc.NodeField(pc.mesh.poi1_from_nodes([p3]), ["f_z"])
-    load[0].set_value(p3, "f_z", FORCE)
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([p3]), [("f_z", FORCE)])
     u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
 
     if out:
@@ -683,14 +681,16 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("h", THICKNESS)]
     )
-    load = pc.NodeField(pc.mesh.poi1_from_nodes(loaded), ["f_z"])
-    for node, (_, force) in zip(loaded, END_FORCES):
-        load[0].set_value(node, "f_z", force)
+    load = pc.NodeField(
+        pc.mesh.poi1_from_nodes(loaded),
+        ["f_z"],
+        values=[force for _, force in END_FORCES],
+    )
     u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
 
     strain = pc.element_field.strain(model, u, materials)
     forces = pc.element_field.integrate_behavior(
-        model, strain, pc.element_field.initial_state(model, materials), materials
+        model, pc.element_field.initial_state(model, materials), strain, materials
     )
     at_a = pc.node_field.to_nodes(forces)
 
@@ -1262,15 +1262,15 @@ def main(out: str | None = None) -> dict[str, float]:
     )
 
     # The `.dgibi` file's loads: Q·L/(2n) at both ends of each cell.
+    # An inner node belongs to two cells, A and B to one.
     nodal = Q * LENGTH / (2.0 * N_CELLS)
-    load = pc.NodeField(line, ["f_y", "m_z"])
-    for i in range(line.cell_count):
-        for k in range(2):
-            node = line.node(0, i, k)
-            load[0].set_value(node, "f_y", load.value(node, "f_y") + nodal)
-    load[0].set_value(d, "f_y", load.value(d, "f_y") + F_D)
-    load[0].set_value(a, "m_z", -M_END)
-    load[0].set_value(b, "m_z", M_END)
+    point_loads = pc.NodeField(
+        pc.mesh.poi1_from_nodes([a, b, d]),
+        ["f_y", "m_z"],
+        values=[[-nodal, -M_END], [-nodal, M_END], [F_D, 0.0]],
+    )
+    load = pc.NodeField(line, [("f_y", 2.0 * nodal), "m_z"])
+    load = load + point_loads.restrict(line)
 
     u = pc.solver.solve(stiffness, load)
     reactions = -pc.node_field.internal_forces(
@@ -1278,7 +1278,7 @@ def main(out: str | None = None) -> dict[str, float]:
     )
     strain = pc.element_field.strain(beam, u, materials)
     forces = pc.element_field.integrate_behavior(
-        beam, strain, pc.element_field.initial_state(beam, materials), materials
+        beam, pc.element_field.initial_state(beam, materials), strain, materials
     )
     at_d = pc.node_field.project(forces, line, pc.mesh.poi1_from_nodes([d]))
 
@@ -5520,8 +5520,7 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("E", E), ("A", AREA), ("rho", RHO)]
     )
-    thrust = pc.NodeField(pc.mesh.poi1_from_nodes([p1]), ["f_y"])
-    thrust[0].set_value(p1, "f_y", THRUST)
+    thrust = pc.NodeField(pc.mesh.poi1_from_nodes([p1]), [("f_y", THRUST)])
     data = {
         "model": model,
         "times": TIMES,
@@ -6322,8 +6321,7 @@ def main(out: str | None = None) -> dict[str, float]:
         | pc.model.flux(pc.FiniteElementSpace(outer_edge), conduction, "q")
     )
     materials = pc.element_field.material_field(model, [("k", K_1), ("phi_q", FLUX_1)])
-    imposed = pc.NodeField(blocked.multiplier_mesh(), ["imposed"])
-    imposed[0].add_to_component("imposed", T_IN_1)
+    imposed = pc.NodeField(blocked.multiplier_mesh(), [("imposed", T_IN_1)])
     rhs = pc.node_field.external_forces(model, materials) | imposed
     t1 = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
     t_case_1 = t1.value(p3, "T")
@@ -6352,8 +6350,7 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("k", K_2), ("phi_q", SOURCE_2)]
     )
-    imposed = pc.NodeField(blocked.multiplier_mesh(), ["imposed"])
-    imposed[0].add_to_component("imposed", T_IN_2)
+    imposed = pc.NodeField(blocked.multiplier_mesh(), [("imposed", T_IN_2)])
     rhs = pc.node_field.external_forces(model, materials) | imposed
     t2 = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
     t_case_2 = t2.value(p3, "T")
@@ -6369,8 +6366,7 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("k", K_3), ("h_T", H_3), ("a_ext_T", T_EXT_3)]
     )
-    imposed = pc.NodeField(blocked.multiplier_mesh(), ["imposed"])
-    imposed[0].add_to_component("imposed", T_IN_3)
+    imposed = pc.NodeField(blocked.multiplier_mesh(), [("imposed", T_IN_3)])
     rhs = pc.node_field.external_forces(model, materials) | imposed
     t3 = pc.solver.solve(pc.matrix.stiffness(model, materials), rhs)
     t_case_3 = t3.value(p3, "T")
@@ -6561,8 +6557,7 @@ def main(out: str | None = None) -> dict[str, float]:
         ordinate_type="k",
         out_of_range="extrapolate",
     )
-    imposed = pc.NodeField(blocked.multiplier_mesh(), ["imposed"])
-    imposed[0].add_to_component("imposed", T0)
+    imposed = pc.NodeField(blocked.multiplier_mesh(), [("imposed", T0)])
     data = {
         "model": model,
         "times": [0.0, 1.0],

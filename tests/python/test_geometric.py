@@ -26,10 +26,7 @@ def test_geometric_stiffness_uniaxial():
     model = pyrucast.model.elasticity(fes, "plane_stress")
     materials = pyrucast.element_field.material_field(model, [("E", 1.0), ("nu", 0.3)])
 
-    stress = pyrucast.ElementField(fes, ["sigma_xx", "sigma_yy", "sigma_xy"])
-    stress[0].set_uniform("sigma_xx", sig)
-    stress[0].set_uniform("sigma_yy", 0.0)
-    stress[0].set_uniform("sigma_xy", 0.0)
+    stress = pyrucast.ElementField(fes, [("sigma_xx", sig), "sigma_yy", "sigma_xy"])
 
     kg = pyrucast.matrix.geometric(model, materials, stress)
     tol = 1e-12
@@ -48,10 +45,7 @@ def test_model_geometric_matrix_method():
     fes, n = _unit_quad()
     model = pyrucast.model.elasticity(fes, "plane_stress")
     materials = pyrucast.element_field.material_field(model, [("E", 1.0), ("nu", 0.3)])
-    stress = pyrucast.ElementField(fes, ["sigma_xx", "sigma_yy", "sigma_xy"])
-    stress[0].set_uniform("sigma_xx", sig)
-    stress[0].set_uniform("sigma_yy", 0.0)
-    stress[0].set_uniform("sigma_xy", 0.0)
+    stress = pyrucast.ElementField(fes, [("sigma_xx", sig), "sigma_yy", "sigma_xy"])
 
     kg = model.geometric_matrix(materials, stress)
     tol = 1e-12

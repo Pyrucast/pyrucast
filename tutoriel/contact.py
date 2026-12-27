@@ -158,9 +158,7 @@ def main() -> None:
     #      0 à 1 sur le temps fictif, en 20 pas.
     # EN — The weight, shared between the nodes of the support's axis, and
     #      ramped from 0 to 1 over the fictitious time, in 20 steps.
-    poids = pc.NodeField(axe, ["f_z"])
-    for i in range(axe.cell_count):
-        poids[0].set_value(axe.node(0, i, 0), "f_z", -POIDS / axe.cell_count)
+    poids = pc.NodeField(axe, [("f_z", -POIDS / axe.cell_count)])
     instants = []
     for i in range(N_PAS + 1):
         instants.append(i * T_FINAL / N_PAS)

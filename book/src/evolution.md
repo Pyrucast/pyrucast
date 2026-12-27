@@ -117,13 +117,9 @@ abscisse.
 {{#include ../../tests/python/test_doc_evolution.py:champ}}
 ```
 
-L'évolution **partage** les champs qu'on lui donne, elle ne les copie pas :
-modifier un champ ensuite modifie l'évolution, et `frames()` rend ces champs
-eux-mêmes. Pour figer une valeur, on passe `champ * 1.0`, un champ neuf.
-
-```python
-{{#include ../../tests/python/test_doc_evolution.py:partage}}
-```
+L'évolution **partage** les champs qu'on lui donne, elle ne les copie pas, et
+`frames()` rend ces champs eux-mêmes. Comme un champ ne change plus une fois créé,
+les valeurs tabulées restent celles qu'on lui a données.
 
 ## Une abscisse à plusieurs variables
 

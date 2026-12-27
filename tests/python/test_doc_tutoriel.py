@@ -114,9 +114,8 @@ milieu = cotes[1:-1]  # ni la première ni la dernière
 
 seulement_T = temperature["T"]  # un nom entre crochets : une composante
 
-champ = pc.NodeField(ligne, ["T"])  # un champ nul aux nœuds de la ligne
-champ[0][a, "T"] = 20.0  # une valeur : la zone, puis (nœud, composante)
-print(champ[0][a, "T"])  # 20.0
+champ = pc.NodeField(ligne, [("T", 20.0)])  # 20 à chaque nœud de la ligne
+print(champ[0][a, "T"])  # 20.0 — une valeur : la zone, puis (nœud, composante)
 # ANCHOR_END: crochets
 
 assert (len(sauf_bas), len(milieu)) == (3, 2)

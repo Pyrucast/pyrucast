@@ -33,9 +33,8 @@ def test_export_node_field_point_data(tmp_path):
     support = pyrucast.Mesh(c, "POI1")
     for n in nodes:
         support.unit().add_cell([n])
-    field = pyrucast.NodeField(support, ["T"])
-    for i, n in enumerate(nodes):
-        field[0].set_value(n, "T", float(i))
+    values = [float(i) for i in range(len(nodes))]
+    field = pyrucast.NodeField(support, ["T"], values=values)
 
     out = tmp_path / "field.vtk"
     pyrucast.export.export_vtk(mesh, str(out), field=field)
@@ -69,8 +68,7 @@ def test_export_evolution_as_a_series(tmp_path):
     _c, mesh, _nodes = _square()
     fes = pyrucast.FiniteElementSpace(mesh)
     cold = pyrucast.ElementField(fes, ["s"])
-    hot = pyrucast.ElementField(fes, ["s"])
-    hot[0].set_uniform("s", 5.0)
+    hot = pyrucast.ElementField(fes, [("s", 5.0)])
     series = pyrucast.Evolution([(0.0, cold), (10.0, hot)])
     index = tmp_path / "run.vtk.series"
     pyrucast.export.export_vtk(mesh, str(index), field=series)

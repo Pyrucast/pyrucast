@@ -32,10 +32,7 @@ def _line_field(values, component="T"):
     mesh = pyrucast.Mesh(c, "POI1")
     for n in nodes:
         mesh.unit().add_cell([n])
-    f = pyrucast.NodeField(mesh, [component])
-    for n, v in zip(nodes, values):
-        f[0].set_value(n, component, v)
-    return f, nodes
+    return pyrucast.NodeField(mesh, [component], values=values), nodes
 
 
 def _values(field, nodes, component="T"):
@@ -92,10 +89,10 @@ def main() -> None:
     vmesh = pyrucast.Mesh(c, "POI1")
     for n in vnodes:
         vmesh.unit().add_cell([n])
-    depl = pyrucast.NodeField(vmesh, ["UX", "UY"])
-    for n, ux, uy in zip(vnodes, [1.0, -2.0, 3.0], [-1.0, 2.0, -3.0]):
-        depl[0].set_value(n, "UX", ux)
-        depl[0].set_value(n, "UY", uy)
+    # One row per node, one column per component.
+    depl = pyrucast.NodeField(
+        vmesh, ["UX", "UY"], values=[[1.0, -1.0], [-2.0, 2.0], [3.0, -3.0]]
+    )
 
     # A "positive" mask on UX only: UY stays at 1.0 (the product's identity), so
     # `depl * m` zeroes UX < 0 but leaves UY untouched.

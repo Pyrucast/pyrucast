@@ -49,7 +49,7 @@ No guard catches these:
 - Naming: a component carries the name of its content. Check for collisions with grep over code and book. "Field" means FE field; a struct member is a "member".
 - Python stepping code uses explicit forms (no `reduce`, no `:=`).
 - Wherever a model author could forget a step, add a guard.
-- `Handle<T>` wraps a shared `Arc<RwLock<T>>` and counts the open buffer views.
+- `Handle<T>` wraps a shared `Arc<RwLock<T>>`.
 
 ## Tests
 - A test proves what no other test proves.

@@ -55,11 +55,14 @@ def _displacement(nodes, fes, size):
     """A displacement of amplitude ``size`` straining every component, not
     uniformly."""
     axes = "xyz"[: len(nodes[0].position())]
-    u = pc.NodeField(fes.mesh().deduplicate(), [f"u_{a}" for a in axes])
-    for i, node in enumerate(nodes):
-        for j, a in enumerate(axes):
-            u[0].set_value(node, f"u_{a}", size * math.sin(1.0 + 2.3 * i + 1.7 * j))
-    return u
+    return pc.NodeField(
+        fes.mesh().deduplicate(),
+        [f"u_{a}" for a in axes],
+        values=[
+            [size * math.sin(1.0 + 2.3 * i + 1.7 * j) for j in range(len(axes))]
+            for i in range(len(nodes))
+        ],
+    )
 
 
 def _entries(matrix, nodes):
@@ -240,9 +243,7 @@ def _pulled_strip(law):
 
 
 def _imposed(support, value):
-    field = pc.NodeField(support, ["imposed"])
-    field[0].add_to_component("imposed", value)
-    return field
+    return pc.NodeField(support, [("imposed", value)])
 
 
 def test_a_creep_relaxes_as_its_closed_form_under_a_varying_temperature(library):
@@ -452,8 +453,8 @@ def test_the_tangent_of_a_finite_strain_law_derives_the_internal_forces(
     for node, a in dofs:
         forces = []
         for step in (h, -h):
-            moved = _displacement(nodes, fes, 0.15)
-            moved[0].set_value(node, f"u_{a}", u.value(node, f"u_{a}") + step)
+            push = pc.NodeField(pc.mesh.poi1_from_nodes([node]), [(f"u_{a}", step)])
+            moved = u + push.restrict(u.support())
             forces.append(
                 pc.node_field.internal_forces(law, state(moved)[1], moved, materials)
             )

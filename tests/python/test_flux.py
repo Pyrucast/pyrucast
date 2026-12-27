@@ -42,8 +42,7 @@ def test_density_from_element_field_matches_the_uniform_one():
     phi = 7.5
     model = pyrucast.model.flux(fes, pyrucast.model.heat_conduction(fes), "q")
 
-    by_hand = pyrucast.ElementField(fes, ["phi_q"])
-    by_hand[0].set_uniform("phi_q", phi)
+    by_hand = pyrucast.ElementField(fes, [("phi_q", phi)])
     from_field = pyrucast.node_field.external_forces(model, by_hand)
 
     spread = pyrucast.element_field.material_field(model, [("phi_q", phi)])

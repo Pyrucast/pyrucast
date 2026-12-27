@@ -47,10 +47,7 @@ def test_cantilever_bending_and_torsion():
 
     load = pyrucast.Mesh(c, "POI1")
     load.unit().add_cell([nodes[-1]])
-    rhs = pyrucast.NodeField(load, ["f_y", "f_z", "m_x"])
-    rhs[0].set_value(nodes[-1], "f_y", PY)
-    rhs[0].set_value(nodes[-1], "f_z", PZ)
-    rhs[0].set_value(nodes[-1], "m_x", MX)
+    rhs = pyrucast.NodeField(load, [("f_y", PY), ("f_z", PZ), ("m_x", MX)])
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
 
     tip = nodes[-1]

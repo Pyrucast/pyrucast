@@ -55,10 +55,7 @@ gmsh.option.setNumber("General.Terminal", 0)
 _TMP = tempfile.TemporaryDirectory()
 _CWD = os.getcwd()
 os.chdir(_TMP.name)
-temperature = pyrucast.NodeField(piece, ["T"])
-for _z in range(len(temperature)):
-    for _i in range(temperature[_z].node_count):
-        temperature[_z].set(_i, 0, float(_i))
+temperature = pyrucast.node_field.positions(piece, ["X"]).rename_component("X", "T")
 
 # ANCHOR: export-to_gmsh
 # A new gmsh model: the meshes as physical groups, the fields as views.

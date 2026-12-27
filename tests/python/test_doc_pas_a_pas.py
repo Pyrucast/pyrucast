@@ -51,9 +51,7 @@ maillage, noeud, modele, support_chauffe = _plaque()
 
 
 def _temperature_imposee(valeur):
-    champ = pc.NodeField(support_chauffe, ["imposed"])
-    champ[0].add_to_component("imposed", valeur)
-    return champ
+    return pc.NodeField(support_chauffe, [("imposed", valeur)])
 
 
 # ANCHOR: donnees

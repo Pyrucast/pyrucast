@@ -419,9 +419,7 @@ def test_matrix_mul_field_returns_matrix_vector_product():
     x_mesh = pyrucast.Mesh(c, "POI1")
     x_mesh.unit().add_cell([a])
     x_mesh.unit().add_cell([b])
-    x = pyrucast.NodeField(x_mesh, ["T"])
-    x[0].set_value(a, "T", 1.0)
-    x[0].set_value(b, "T", 1.0)
+    x = pyrucast.NodeField(x_mesh, [("T", 1.0)])
 
     y = k * x
     assert y.value(a, "q") == 1.0
@@ -587,9 +585,7 @@ def _bar_with_a_stretched_configuration():
     materials = pyrucast.element_field.material_field(
         model, [("k", 1.0), ("rho", 1.0), ("cp", 1.0)]
     )
-    stretch = pyrucast.NodeField(mesh, ["u_x"])
-    for n, x in zip(nodes, (0.0, 0.5, 1.0), strict=True):
-        stretch[0].set_value(n, "u_x", x)
+    stretch = pyrucast.NodeField(mesh, ["u_x"], values=[0.0, 0.5, 1.0])
     stretched = c.add_config("stretched")
     pyrucast.coords.displace_from(stretch, c.active, stretched, ["u_x"])
     return model, materials, c, stretched, nodes[1]
@@ -799,8 +795,7 @@ def test_a_lumped_mass_describes_itself_like_any_matrix(tmp_path):
     # Row sums of a unit capacity on two SEG2 of length 1/2: 1/4, 1/2, 1/4.
     assert [v for *_, v in lumped.entries()] == pytest.approx([0.25, 0.5, 0.25])
 
-    rhs = pyrucast.NodeField(bar, ["q"])
-    rhs.unit().set_uniform("q", 1.0)
+    rhs = pyrucast.NodeField(bar, [("q", 1.0)])
     t = lumped.solve(rhs)
     assert t.value(a, "T") == pytest.approx(4.0)
     assert (lumped * t).value(a, "q") == pytest.approx(1.0)

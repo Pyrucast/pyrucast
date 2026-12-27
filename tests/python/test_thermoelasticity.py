@@ -56,9 +56,7 @@ def _uniform_temperature(c, grid, fes, value):
     t_mesh = pyrucast.Mesh(c, "POI1")
     for node in grid:
         t_mesh.unit().add_cell([node])
-    t_nodal = pyrucast.NodeField(t_mesh, ["T"])
-    for node in grid:
-        t_nodal[0].set_value(node, "T", value)
+    t_nodal = pyrucast.NodeField(t_mesh, [("T", value)])
     return pyrucast.element_field.interp_to_gauss(t_nodal, fes)
 
 
@@ -79,20 +77,6 @@ def _thermal_load(model, materials, eps_th, fes):
         .rename_component("div_sigma_x", "f_x")
         .rename_component("div_sigma_y", "f_y")
     )
-
-
-def _displacement(solution, c, grid):
-    """Clean (u_x, u_y) field over `grid`, dropped multiplier DOFs — `deformation`
-    wants exactly space_dim components (the solve output also carries the Lagrange
-    multipliers)."""
-    u_mesh = pyrucast.Mesh(c, "POI1")
-    for node in grid:
-        u_mesh.unit().add_cell([node])
-    u = pyrucast.NodeField(u_mesh, ["u_x", "u_y"])
-    for node in grid:
-        u[0].set_value(node, "u_x", solution.value(node, "u_x"))
-        u[0].set_value(node, "u_y", solution.value(node, "u_y"))
-    return u
 
 
 def test_fully_constrained_bar_thermal_stress():
@@ -116,7 +100,7 @@ def test_fully_constrained_bar_thermal_stress():
 
     f_th = _thermal_load(model, materials, eps_th, fes)
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), f_th)
-    u = _displacement(solution, c, grid)
+    u = solution[["u_x", "u_y"]]  # without the Lagrange multipliers
 
     # Real stress σ = D:(ε(u) − ε_th).
     sigma = pyrucast.element_field.integrate_behavior(
@@ -155,7 +139,7 @@ def test_free_bar_expands_without_stress():
 
     f_th = _thermal_load(model, materials, eps_th, fes)
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), f_th)
-    u = _displacement(solution, c, grid)
+    u = solution[["u_x", "u_y"]]  # without the Lagrange multipliers
 
     hx, hy = L / NX, H / NY
     for j in range(NY + 1):

@@ -45,10 +45,26 @@ liste deux fois le même sous-espace : l'union `maillage | maillage` garde
 chaque zone une fois.
 
 La seconde se vérifie à l'union, et en sortie d'une opération entre deux champs
-quand c'est nécessaire ([plus bas](#entre-deux-champs)). Seule l'écriture dans
-une zone peut encore la rompre : `champ[i].set_value(…)` ne touche pas les
-autres zones qui portent le même nœud. Sur un champ aux nœuds, `champ.check()`
-la vérifie à la demande.
+quand c'est nécessaire ([plus bas](#entre-deux-champs)). Un champ créé ne change
+plus : ce qui a été vérifié une fois le reste. Sur un champ aux nœuds,
+`champ.check()` refait la vérification à la demande.
+
+## Un champ se crée, puis ne change plus
+
+Aucune méthode ne modifie un champ. Pour d'autres valeurs, on en crée un autre :
+
+- **la même valeur partout** : `NodeField(maillage, [("T", 20.0)])` ;
+- **une valeur par nœud ou par point de Gauss** : `values=` reçoit une liste ou un
+  tableau numpy, pour une zone à la fois ;
+- **une valeur qui dépend de la position** : on part des coordonnées, par exemple
+  `(25.0 * positions(maillage, ["X"])).rename_component("X", "T")` ;
+- **changer quelques nœuds** : on ajoute un champ posé sur ces nœuds, ramené sur
+  le maillage, `T + ajout.restrict(maillage)` ;
+- **changer tout, ou une composante** : l'arithmétique, et
+  `champ.add_to_component("T", 5.0)`.
+
+Les exemples sont dans [Champ aux nœuds](node-field.md#créer-et-lire-un-champ) et
+[Champ aux points de Gauss](element-field.md#créer-et-lire-un-champ).
 
 ## Lire un champ
 
@@ -75,14 +91,13 @@ Une composante qu'aucune zone ne porte lève une erreur.
 
 Une **zone** se lit aussi comme un tableau numpy, sans copie :
 `numpy.asarray(champ[i])` rend `(nœuds, composantes)` pour un champ aux nœuds,
-`(mailles, points de Gauss, composantes)` pour un champ aux points de Gauss.
-Tant que ce tableau existe, la zone refuse les écritures (`BufferError`). Voir
+`(mailles, points de Gauss, composantes)` pour un champ aux points de Gauss. Voir
 [Échanger avec numpy](node-field.md#échanger-avec-numpy).
 
 `champ["c"]` laisse de côté une zone qui ne porte aucune des composantes
 demandées. Une zone qui n'en porte pas d'autres est **partagée** avec le champ
-d'origine, sans copie : écrire dans l'une modifie l'autre. Une zone dont il faut
-retirer des composantes est recopiée. `rename_component` partage de même les
+d'origine, sans copie. Une zone dont il faut retirer des composantes est
+recopiée. `rename_component` partage de même les
 zones qui ne portent pas `a`.
 
 `sum(c)` ajoute une valeur par nœud : un nœud que deux zones partagent n'a
@@ -108,26 +123,23 @@ change le signe de chaque valeur. Il en va de même sur une zone.
 ```
 
 `champ += 1.0` construit lui aussi un nouveau champ, et le range sous le même
-nom : une autre variable qui désignait l'ancien le garde tel quel. Pour
-modifier un champ lui-même, on passe par les opérations par composante.
+nom : une autre variable qui désignait l'ancien le garde tel quel.
 
 Aucune valeur n'est protégée : une division par zéro donne `inf`, la puissance
 fractionnaire d'un nombre négatif donne `nan`, comme avec numpy. La forme
 `pow(champ, s, m)`, avec un modulo, est refusée.
 
-### Sur une composante, en place
+### Sur une composante
 
 `add_to_component(c, s)`, `sub_to_component`, `mul_to_component` et
-`div_to_component` modifient le champ lui-même : seule la composante `c`
-change, sur toutes les zones qui la portent. Elles lèvent une erreur si aucune
-zone ne porte `c`, et `div_to_component` refuse une division par zéro.
+`div_to_component` rendent un nouveau champ où seule la composante `c` change,
+sur toutes les zones qui la portent. Les zones qui ne la portent pas sont
+partagées avec le champ d'origine. Elles lèvent une erreur si aucune zone ne
+porte `c`, et `div_to_component` refuse une division par zéro.
 
 ```python
 {{#include ../../tests/python/test_doc_conteneurs.py:par_composante}}
 ```
-
-Sur une zone, `set_uniform(c, v)` donne la valeur `v` à la composante `c` en
-chaque nœud ou point de Gauss.
 
 ### Entre deux champs
 
@@ -252,8 +264,7 @@ ci-dessus possibles ou rapides :
   même support et se combinent nœud à nœud : c'est ce qui fait marcher `a - b`
   et `restrict(…, carre)` dans les exemples ci-dessus ;
 - **la table qui donne la ligne d'un nœud** dans ce support, construite à la
-  première lecture d'un nœud : `value(nœud, c)`, `set_value` et les opérateurs
-  trouvent la ligne d'un nœud sans parcourir la liste ;
+  première lecture d'un nœud : `value(nœud, c)` et les opérateurs trouvent la ligne d'un nœud sans parcourir la liste ;
 - **les tables de l'espace éléments finis** (points et poids de Gauss,
   fonctions de forme et leurs dérivées) et la coloration de ses mailles, pour
   un champ aux points de Gauss (voir [Champ aux points de

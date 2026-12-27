@@ -38,8 +38,7 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("E", E), ("A", AREA), ("rho", RHO)]
     )
-    thrust = pc.NodeField(pc.mesh.poi1_from_nodes([p1]), ["f_y"])
-    thrust[0].set_value(p1, "f_y", THRUST)
+    thrust = pc.NodeField(pc.mesh.poi1_from_nodes([p1]), [("f_y", THRUST)])
     data = {
         "model": model,
         "times": TIMES,

@@ -40,34 +40,27 @@ def main() -> None:
 
     # ── 1. Integral of a *nodal* field (through the shape functions N_i) ─────
     # f ≡ 1  ⇒  ∫₀¹ 1 dx = longueur = 1.
-    unite = pyrucast.NodeField(pts, ["f"])
-    for n in nodes:
-        unite[0].set_value(n, "f", 1.0)
+    unite = pyrucast.NodeField(pts, [("f", 1.0)])
     mesure = pyrucast.measure.integral(unite, "f", fespace=fes)
     print(f"∫ 1 dx          = {mesure:.6f}   (attendu 1.0 = longueur)")
     assert abs(mesure - 1.0) < 1e-12
 
     # f(x) = x  ⇒  ∫₀¹ x dx = 1/2  (Lagrange-1 intègre le linéaire exactement).
-    rampe = pyrucast.NodeField(pts, ["f"])
-    for i, n in enumerate(nodes):
-        rampe[0].set_value(n, "f", i / N)
+    rampe = pyrucast.NodeField(pts, ["f"], values=[i / N for i in range(N + 1)])
     aire = pyrucast.measure.integral(rampe, "f", fespace=fes)
     print(f"∫ x dx          = {aire:.6f}   (attendu 0.5)")
     assert abs(aire - 0.5) < 1e-12
 
     # ── 2. The same integral, of a field *by element* (values already at Gauss) ─
     # Constant density c ≡ 3 ⇒ ∫₀¹ 3 dx = 3. No fespace: direct quadrature.
-    densite = pyrucast.ElementField(fes, ["c"])
-    densite[0].set_uniform("c", 3.0)
+    densite = pyrucast.ElementField(fes, [("c", 3.0)])
     total = pyrucast.measure.integral(densite, "c")
     print(f"∫ 3 dx (Gauss)  = {total:.6f}   (attendu 3.0)")
     assert abs(total - 3.0) < 1e-12
 
     # ── 3. Resultant of a field of *nodal* forces: sum node by node ──────────
-    forces = pyrucast.NodeField(pts, ["fx", "fy"])
-    for n in nodes:
-        forces[0].set_value(n, "fx", 2.0)  # +2 along x at every node
-        forces[0].set_value(n, "fy", -1.0)  # -1 along y at every node
+    # +2 along x and -1 along y at every node
+    forces = pyrucast.NodeField(pts, [("fx", 2.0), ("fy", -1.0)])
     rx, ry = forces.sum("fx"), forces.sum("fy")
     print(f"resultant       = ({rx:.1f}, {ry:.1f})   over {N + 1} nodes")
     assert rx == 2.0 * (N + 1) and ry == -1.0 * (N + 1)

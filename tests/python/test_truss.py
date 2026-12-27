@@ -28,8 +28,7 @@ def test_truss_bar_axial_elongation():
 
     load_mesh = pyrucast.Mesh(c, "POI1")
     load_mesh.unit().add_cell([n1])
-    rhs = pyrucast.NodeField(load_mesh, ["f_x"])
-    rhs[0].set_value(n1, "f_x", F)
+    rhs = pyrucast.NodeField(load_mesh, [("f_x", F)])
 
     K = pyrucast.matrix.stiffness(model, materials)
     solution = pyrucast.solver.solve(K, rhs)

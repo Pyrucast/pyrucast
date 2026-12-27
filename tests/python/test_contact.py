@@ -173,10 +173,9 @@ def test_update_contact_pairs_the_slaves_again():
     gap — measured on the positions at rest with the new pairing — is still
     `G0`, the floor being flat. The method and the function agree."""
     _c, _bottom, top, _model, contact, materials = _two_blocks()
-    u = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes(top), ["u_x", "u_y"])
-    for n in top:
-        u[0].set_value(n, "u_x", 0.5 * H)
-        u[0].set_value(n, "u_y", -G0)
+    u = pyrucast.NodeField(
+        pyrucast.mesh.poi1_from_nodes(top), [("u_x", 0.5 * H), ("u_y", -G0)]
+    )
     updated = pyrucast.model.update_contact(contact, u)
     first = updated.multiplier_mesh().node(0, 0, 0)
     assert first.id == contact.multiplier_mesh().node(0, 0, 0).id

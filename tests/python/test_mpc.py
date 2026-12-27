@@ -22,8 +22,7 @@ def _heat_bar():
     for i in range(N_ELEMS):
         mesh.unit().add_cell([nodes[i], nodes[i + 1]])
     fes = pyrucast.FiniteElementSpace(mesh)
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", 1.0)
+    materials = pyrucast.ElementField(fes, [("k", 1.0)])
     return c, nodes, fes, materials
 
 
@@ -58,9 +57,7 @@ def test_mpc_difference_relation_recovers_linear_solution():
     rhs_mesh = pyrucast.Mesh(c, "POI1")
     rhs_mesh.unit().add_cell([dir_mult])
     rhs_mesh.unit().add_cell([mpc_mult])
-    rhs = pyrucast.NodeField(rhs_mesh, ["imposed"])
-    rhs[0].set_value(dir_mult, "imposed", 0.0)
-    rhs[0].set_value(mpc_mult, "imposed", 1.0)
+    rhs = pyrucast.NodeField(rhs_mesh, ["imposed"], values=[0.0, 1.0])
 
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
 
@@ -209,9 +206,7 @@ def test_mpc_elimination_matches_lagrange():
     rhs_mesh = pyrucast.Mesh(c, "POI1")
     rhs_mesh.unit().add_cell([dir_mult])
     rhs_mesh.unit().add_cell([mpc_mult])
-    rhs = pyrucast.NodeField(rhs_mesh, ["imposed"])
-    rhs[0].set_value(dir_mult, "imposed", 0.0)
-    rhs[0].set_value(mpc_mult, "imposed", 1.5)
+    rhs = pyrucast.NodeField(rhs_mesh, ["imposed"], values=[0.0, 1.5])
 
     k = pyrucast.matrix.stiffness(model, materials)
     lagrange = pyrucast.solver.solve(k, rhs)

@@ -13,8 +13,7 @@ def test_divergence_uniform_1d_telescopes():
     fes = pyrucast.FiniteElementSpace(mesh)
 
     a = 3.0
-    field = pyrucast.ElementField(fes, ["F_x"])
-    field[0].set_uniform("F_x", a)
+    field = pyrucast.ElementField(fes, [("F_x", a)])
 
     div = pyrucast.node_field.divergence(field, "F")
     assert abs(div.value(n[0], "div_F") + a) < 1e-12  # −a
@@ -51,8 +50,7 @@ def test_divergence_of_a_tensor_is_a_vector():
     mesh.unit().add_cell(n)
     fes = pyrucast.FiniteElementSpace(mesh)
 
-    sig = pyrucast.ElementField(fes, ["sigma_xx", "sigma_xy", "sigma_yy"])
-    sig[0].set_uniform("sigma_xx", 100.0)
+    sig = pyrucast.ElementField(fes, [("sigma_xx", 100.0), "sigma_xy", "sigma_yy"])
 
     div = pyrucast.node_field.divergence(sig, "sigma")
     assert div[0].components() == ["div_sigma_x", "div_sigma_y"]

@@ -93,9 +93,7 @@ def main() -> None:
 
     # Imposed value T = 20 at the multiplier nodes' "imposed" slot.
     imposed_mesh = pyrucast.mesh.poi1_from_nodes(mults)
-    imposed_load = pyrucast.NodeField(imposed_mesh, ["imposed"])
-    for m in mults:
-        imposed_load[0].set_value(m, "imposed", T_IMPOSED)
+    imposed_load = pyrucast.NodeField(imposed_mesh, [("imposed", T_IMPOSED)])
 
     # Loading = the edge's flux + the imposed values (union of the zones).
     rhs = source | imposed_load

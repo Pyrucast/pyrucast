@@ -184,9 +184,9 @@ def test_une_etude_complete(tmp_path):
     charge = pyrucast.Mesh(c, "POI1")
     charge.unit().add_cell([nodes[0]])
     charge.unit().add_cell([mult[0][0][0]])
-    rhs = pyrucast.NodeField(charge, ["imposed", "q"])
-    rhs[0].set_value(nodes[0], "q", 10.0)
-    rhs[0].set_value(mult[0][0][0], "imposed", 20.0)
+    rhs = pyrucast.NodeField(
+        charge, ["imposed", "q"], values=[[0.0, 10.0], [20.0, 0.0]]
+    )
 
     k = pyrucast.matrix.stiffness(modele, materiaux)
     avant = pyrucast.solver.solve(k, rhs)

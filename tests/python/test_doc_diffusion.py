@@ -29,8 +29,7 @@ appui = pyrucast.model.dirichlet(pyrucast.mesh.poi1_from_nodes([droite]), fick, 
 modele = fick | appui
 materiaux = pyrucast.element_field.material_field(modele, [("D_H2", 0.5)])
 
-source = pyrucast.NodeField(barre, ["j_H2"])
-source.unit().set_value(gauche, "j_H2", 1.0)
+source = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([gauche]), [("j_H2", 1.0)])
 c_h2 = pyrucast.matrix.stiffness(modele, materiaux).solve(
     source | appui.constraint_rhs([(droite, 0.0)])
 )

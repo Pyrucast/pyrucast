@@ -37,8 +37,7 @@ def main():
     for i in range(N_ELEMS):
         mesh.unit().add_cell([nodes[i], nodes[i + 1]])
     fes = pyrucast.FiniteElementSpace(mesh)
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", 1.0)
+    materials = pyrucast.ElementField(fes, [("k", 1.0)])
 
     base = pyrucast.model.heat_conduction(fes)
 

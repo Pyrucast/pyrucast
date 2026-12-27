@@ -196,9 +196,7 @@ for r in range(N + 1):
 # ANCHOR: model-update_contact
 # The upper block slid a quarter to the right: each slave node is paired
 # again at its displaced position; the multipliers stay the same.
-slid = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes(top), ["u_x", "u_y"])
-for n in top:
-    slid[0].set_value(n, "u_x", 0.25)
+slid = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes(top), [("u_x", 0.25), "u_y"])
 updated = contact.update_contact(slid)  # or pyrucast.model.update_contact(…)
 assert updated.multiplier_mesh().node(0, 0, 0).id == mult_mesh.node(0, 0, 0).id
 # ANCHOR_END: model-update_contact

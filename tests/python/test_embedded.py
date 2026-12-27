@@ -36,8 +36,7 @@ def test_immersed_node_follows_host_interpolation():
     host = pyrucast.Mesh(c, "HEX8")
     host.unit().add_cell(corners)
     fes = pyrucast.FiniteElementSpace(host)
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", 1.0)
+    materials = pyrucast.ElementField(fes, [("k", 1.0)])
     base = pyrucast.model.heat_conduction(fes)
 
     # Dirichlet pinning all eight corners to the linear field.
@@ -57,12 +56,9 @@ def test_immersed_node_follows_host_interpolation():
     for i in range(len(corners)):
         rhs_mesh.unit().add_cell([dirichlet.multiplier_mesh().node(0, i, 0)])
     rhs_mesh.unit().add_cell([emb_mult])
-    rhs = pyrucast.NodeField(rhs_mesh, ["imposed"])
-    for i, x in enumerate(CORNERS):
-        rhs[0].set_value(
-            dirichlet.multiplier_mesh().node(0, i, 0), "imposed", _field(x)
-        )
-    rhs[0].set_value(emb_mult, "imposed", 0.0)
+    rhs = pyrucast.NodeField(
+        rhs_mesh, ["imposed"], values=[_field(x) for x in CORNERS] + [0.0]
+    )
 
     solution = pyrucast.solver.solve(pyrucast.matrix.stiffness(model, materials), rhs)
 

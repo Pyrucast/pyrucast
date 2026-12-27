@@ -23,8 +23,9 @@ maillage, avec ces composantes, et refuse un maillage qui liste deux fois la
 même zone ; sur une seule zone de maillage (`SubMesh`), le champ a une zone. Un
 couple `(nom, valeur)` donne à la composante cette valeur en tout nœud, un nom
 seul la met à zéro. `pyrucast.NodeField.empty()` est un champ vide, que `|`
-complète. `NodeField(zone, noms, values=a)` remplit une zone à partir d'un
-tableau (voir [Échanger avec numpy](#échanger-avec-numpy)).
+complète. `NodeField(zone, noms, values=a)` donne une valeur par nœud, dans
+l'ordre où la zone cite ses nœuds, à partir d'une liste ou d'un tableau (voir
+[Donner les valeurs](#donner-les-valeurs)).
 `NodeField.with_components_per_submesh(maillage, [["T", "ux"], ["T"]])` donne
 une liste de composantes **par** zone. Une liste vide, un nom en double, un
 nombre de listes qui ne correspond pas aux zones sont refusés, comme une même
@@ -37,13 +38,12 @@ valeurs dans le même ordre ; `nœuds` est une liste de `Node`, ou une zone ou u
 maillage dont la connectivité est lue dans l'ordre (pour une zone POI1, ses
 nœuds). Un nœud d'un autre `Coords` est refusé.
 
-On écrit **dans une zone** : `champ[i]` ou `champ.unit()` la rendent, et ce
-sont des vues (écrire dans la zone, c'est écrire dans le champ). Dans une
-zone, un nœud se désigne par lui-même (`zone[nœud, "T"]`, `set_value`) ou par
-sa **ligne**, son rang dans le support de la zone (`get(ligne, rang)`, `set`,
-`node_values`). Les opérations par composante, comme `add_to_component`,
-s'appliquent au champ entier, en place, dans toutes les zones qui portent la
-composante.
+On lit aussi **une zone** : `champ[i]` ou `champ.unit()` la rendent. Un nœud s'y
+désigne par lui-même (`zone[nœud, "T"]`) ou par sa **ligne**, son rang dans le
+support de la zone (`get(ligne, rang)`, `node_values`).
+
+Un champ créé [ne change plus](field.md#un-champ-se-crée-puis-ne-change-plus) :
+une opération en rend un nouveau.
 
 ```python
 {{#include ../../tests/python/test_doc_conteneurs.py:node_field_api}}
@@ -59,7 +59,7 @@ composante.
 | `min(c)`, `max(c)`, `sum(c)` | sur toutes les zones qui portent `c` ; `sum` compte une fois un nœud partagé |
 | `norm(p)`, `norm(p, [c, …])` | la norme des valeurs, de toutes les composantes ou de celles nommées, `p = 2` par défaut, `p = 0` pour la plus grande valeur absolue ; un nœud partagé compté une fois |
 | `champ["c"]`, `filter_components([…])`, `rename_component(a, b)` | un champ réduit à ces composantes, ou une composante renommée |
-| `add_to_component(c, s)`, `mul_to_component(c, s)`… | une opération sur une composante, en place |
+| `add_to_component(c, s)`, `mul_to_component(c, s)`… | un nouveau champ, avec une opération sur une composante |
 | `check()` | vérifie que les zones s'accordent sur les nœuds qu'elles partagent |
 | `consolidate()` | fond les zones posées sur un même support (voir [Combiner](#combiner-des-champs)) |
 | `plot(…)` | le tracé, voir [Visualisation](#visualisation) |
@@ -69,11 +69,9 @@ composante.
 | `support()` | son support, une zone POI1 partagée |
 | `node_count`, `component_count` | ses deux dimensions |
 | `value(nœud, "c")`, `zone[nœud, "c"]` | une valeur, par nœud et nom de composante |
-| `set_value(nœud, "c", v)`, `zone[nœud, "c"] = v` | écrire une valeur |
-| `get(ligne, rang)`, `set(ligne, rang, v)` | par ligne et rang de composante |
-| `get_by_node(nœud, rang)`, `set_by_node(nœud, rang, v)` | par nœud et rang de composante |
+| `get(ligne, rang)` | par ligne et rang de composante |
+| `get_by_node(nœud, rang)` | par nœud et rang de composante |
 | `node_values(ligne)` | toutes les composantes d'une ligne, dans l'ordre |
-| `set_uniform("c", v)` | la composante `c` à `v` en tout nœud |
 | `components()`, `component_index("c")` | les composantes, le rang de l'une |
 | `numpy.asarray(zone)`, `memoryview(zone)` | ses valeurs, lues sans copie (voir [Échanger avec numpy](#échanger-avec-numpy)) |
 
@@ -91,17 +89,18 @@ Une zone se lit comme un tableau : `numpy.asarray(zone)` rend ses valeurs
 {{#include ../../tests/python/test_doc_numpy.py:numpy_lire_noeuds}}
 ```
 
-Le tableau lit la mémoire même du champ : tant qu'il existe, la zone refuse
-toute écriture (`BufferError`), et l'accepte de nouveau quand le dernier
-tableau a disparu (voir [Modèle mémoire](memory-model.md#prêter-la-mémoire-à-numpy)).
-`numpy.array(zone)` en fait une copie, que l'on peut garder et modifier sans
-bloquer la zone. `memoryview(zone)` donne le même bloc sans numpy.
+Le tableau lit la mémoire même du champ, et la garde en vie (voir [Modèle
+mémoire](memory-model.md#prêter-la-mémoire-à-numpy)). `numpy.array(zone)` en fait
+une copie, que l'on peut modifier. `memoryview(zone)` donne le même bloc sans
+numpy.
 
 Le champ entier n'est pas un tableau : ses zones peuvent porter des
 composantes différentes et partager des nœuds. On lit donc zone par zone.
 
+### Donner les valeurs
+
 Dans l'autre sens, `NodeField(support, noms, values=a)` construit une zone à
-partir d'un tableau :
+partir d'un tableau numpy ou de listes Python :
 
 - `support` donne **une** zone : un `SubMesh`, ou un maillage d'une seule zone ;
 - `noms` sont des noms seuls, ceux des colonnes de `a`, dans l'ordre ;
@@ -122,7 +121,9 @@ Les valeurs sont copiées une fois, dans la mémoire du champ. Sont refusés :
 - un support de plusieurs zones : on construit une zone par zone, puis on les
   assemble avec `|`.
 
-Une liste Python plate convient pour une seule composante.
+Une liste a la même forme que le tableau : une ligne par nœud,
+`values=[[1.0, 0.0], [2.0, 0.5]]`, ou une liste plate pour une seule composante.
+Des lignes de longueurs différentes sont refusées.
 
 ## Le support : une zone POI1
 
@@ -174,17 +175,15 @@ ont en commun. Le champ s'appuie sur elle :
   nœud et cette composante ;
 - `sum`, `norm`, `node_count`, `pyrucast.measure.xtx` et `xty` comptent un nœud
   partagé une fois ;
-- `add_to_component` et les autres opérations par composante modifient toutes
-  les zones à la fois, et gardent donc la règle.
+- `add_to_component` et les autres opérations par composante s'appliquent à
+  toutes les zones à la fois, et gardent donc la règle.
 
 L'union la vérifie (voir [Combiner](#combiner-des-champs)), et une opération
 entre deux champs vérifie son résultat quand une composante y est calculée
 dans une zone et recopiée dans une autre (voir
-[Champ](field.md#entre-deux-champs)). Écrire dans une zone, en revanche, ne
-touche pas les autres :
-`T[0][d, "T"] = 30.0` laisse l'ancienne valeur de `d` dans la zone du haut.
-`champ.check()` compare alors les valeurs exactement et lève une erreur au
-premier désaccord.
+[Champ](field.md#entre-deux-champs)). `champ.check()` refait la vérification à la
+demande : elle compare les valeurs exactement et lève une erreur au premier
+désaccord.
 
 ## Combiner des champs
 
@@ -257,8 +256,7 @@ caches des zones de maillage (détaillés dans
   maillage : ils se combinent nœud à nœud. Il épargne aussi le dédoublonnage
   des nœuds de la zone à chaque nouveau champ ;
 - **l'index des nœuds**, gardé par le support : la table « nœud → ligne »,
-  construite à la première lecture par nœud (`value`, `set_value`, `values`,
-  les opérateurs qui lisent le champ nœud par nœud). Elle sert ensuite à tous
+  construite à la première lecture par nœud (`value`, `values`, les opérateurs qui lisent le champ nœud par nœud). Elle sert ensuite à tous
   les champs posés sur ce support : trouver la ligne d'un nœud ne parcourt plus
   la liste.
 

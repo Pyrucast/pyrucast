@@ -229,13 +229,11 @@ def test_to_gmsh_then_from_gmsh_gives_the_mesh_and_fields_back(session):
     coords = pyrucast.Coords(dim=2)
     regions, _ = pyrucast.mesh.from_gmsh(coords)
     plate = regions["plate"]
-    temperature = pyrucast.NodeField(plate, ["T"])
-    for z in range(len(temperature)):
-        for i in range(temperature[z].node_count):
-            temperature[z].set(i, 0, float(i))
+    xy = pyrucast.node_field.positions(plate)  # one value per node: x + 10 y
+    x, y = (xy.rename_component(axis, "T")["T"] for axis in ("X", "Y"))
+    temperature = x + 10.0 * y
     fes = pyrucast.FiniteElementSpace(plate)
-    stress = pyrucast.ElementField(fes, ["s"])
-    stress[0].set_uniform("s", 3.0)
+    stress = pyrucast.ElementField(fes, [("s", 3.0)])
     cold = pyrucast.NodeField(plate, ["T"])
     series = pyrucast.Evolution([(0.0, cold), (1.0, temperature)])
 

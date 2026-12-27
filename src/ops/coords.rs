@@ -467,8 +467,8 @@ mod tests {
             SubNodeField::from_poi1(&alone, vec!["u_x".into()]).unwrap(),
         ))
         .unwrap();
-        f.add_to_component("u_x", 1.0).unwrap();
-        f.add_to_component("u_y", 2.0).unwrap();
+        let f = f.add_to_component("u_x", 1.0).unwrap();
+        let f = f.add_to_component("u_y", 2.0).unwrap();
 
         displace(&f, None).unwrap();
         let c = coords.read();

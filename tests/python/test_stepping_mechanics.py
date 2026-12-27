@@ -45,9 +45,7 @@ def _fix(target, nodes, variable, sense="="):
 
 def _on(support, component, value):
     """A load field: ``value`` on ``component`` at every node of ``support``."""
-    field = pc.NodeField(support, [component])
-    field[0].add_to_component(component, value)
-    return field
+    return pc.NodeField(support, [(component, value)])
 
 
 def _supported_strip(law="elasticity", **kinematics):
@@ -346,7 +344,7 @@ def test_newmark_conserves_the_energy_of_a_free_vibration():
     """Average acceleration (γ = ½, β = ¼) conserves ½ vᵀMv + ½ uᵀKu exactly
     for a linear free vibration: every step keeps the kinetic energy given at
     the start."""
-    mesh, _fes, node, solid, model = _supported_strip()
+    mesh, _fes, _node, solid, model = _supported_strip()
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("rho", 8e-9)]
     )
@@ -355,12 +353,12 @@ def test_newmark_conserves_the_energy_of_a_free_vibration():
         "times": [k * 2e-6 for k in range(8)],
         "materials": materials,
         "dynamics": True,
-        "initial": {"velocity": _ramp(mesh, node)},
+        "initial": {"velocity": _ramp(mesh)},
     }
     pc.stepping.step_by_step(data)
     stiffness = pc.matrix.stiffness(solid, materials)
     mass = pc.matrix.mass(solid, materials)
-    given = 0.5 * _quadratic(mass, _ramp(mesh, node))
+    given = 0.5 * _quadratic(mass, _ramp(mesh))
     assert given > 0.0
     for record in data["results"][1:]:
         energy = 0.5 * _quadratic(mass, record["velocity"]) + 0.5 * _quadratic(
@@ -371,14 +369,10 @@ def test_newmark_conserves_the_energy_of_a_free_vibration():
     assert data["results"][-1]["displacement"].abs().max("u_x") > 0.0
 
 
-def _ramp(mesh, node):
+def _ramp(mesh):
     """A velocity u̇_x = x (zero on the held edge), the shape of the first mode."""
-    field = pc.NodeField(mesh, ["u_x", "u_y"])
     x = pc.node_field.positions(mesh, ["X"])
-    for i in range(NX + 1):
-        for j in range(NY + 1):
-            field[0].set_value(node(i, j), "u_x", x.value(node(i, j), "X") * 1e3)
-    return field
+    return (x * 1e3).rename_component("X", "u_x") | pc.NodeField(mesh, ["u_y"])
 
 
 def _quadratic(matrix, field):

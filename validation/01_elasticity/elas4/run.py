@@ -58,9 +58,11 @@ def main(out: str | None = None) -> dict[str, float]:
     materials = pc.element_field.material_field(
         model, [("E", E), ("nu", NU), ("h", THICKNESS)]
     )
-    load = pc.NodeField(pc.mesh.poi1_from_nodes(loaded), ["f_z"])
-    for node, (_, force) in zip(loaded, END_FORCES):
-        load[0].set_value(node, "f_z", force)
+    load = pc.NodeField(
+        pc.mesh.poi1_from_nodes(loaded),
+        ["f_z"],
+        values=[force for _, force in END_FORCES],
+    )
     u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
 
     strain = pc.element_field.strain(model, u, materials)

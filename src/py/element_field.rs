@@ -22,10 +22,10 @@ use pyo3::prelude::*;
 /// an array of shape `(cell_count, gauss_count, component_count)`: the cells
 /// of the zone in their order, then the Gauss points in the order of the
 /// integration rule, then one entry per name of `components()`, in that order.
-/// `memoryview(zone)` gives the same block without numpy. While such an array
-/// is alive, writing the zone (`set_value`, `zone[cell, gauss, "E"] = …`,
-/// `add_to_component`…) raises `BufferError`; the writes work again once the
-/// last array is gone.
+/// `memoryview(zone)` gives the same block without numpy.
+///
+/// The values of a zone never change: `ElementField(fes, names, values=a)`
+/// gives a field the values it needs, and every operation returns a new one.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass(name = "SubElementField")]
 pub struct PySubElementField {
@@ -40,9 +40,8 @@ impl PySubElementField {
     ///
     /// # Safety
     ///
-    /// Called by CPython with a valid `view`. The zone's values are never
-    /// reallocated, and the loan the view keeps refuses every write until
-    /// CPython calls `__releasebuffer__`.
+    /// Called by CPython with a valid `view`. The zone's values are neither
+    /// written nor reallocated once Python holds the zone.
     unsafe fn __getbuffer__(
         slf: Bound<'_, Self>,
         view: *mut pyo3::ffi::Py_buffer,
@@ -72,14 +71,14 @@ impl PySubElementField {
         }
     }
 
-    /// End a view: the zone's count of views goes down by one.
+    /// End a view.
     ///
     /// # Safety
     ///
     /// Called once by CPython, with a view `__getbuffer__` filled.
     unsafe fn __releasebuffer__(_slf: Bound<'_, Self>, view: *mut pyo3::ffi::Py_buffer) {
         // SAFETY: see the method's contract above.
-        unsafe { crate::py::arrays::release_values::<SubElementField>(view) }
+        unsafe { crate::py::arrays::release_values(view) }
     }
 }
 
@@ -111,57 +110,14 @@ impl PySubElementField {
         Ok(self.handle.read().get(cell, gauss, comp)?)
     }
 
-    /// Set the value at `(cell, gauss)` for component index `comp`.
-    fn set(&self, cell: usize, gauss: usize, comp: usize, value: f64) -> PyResult<()> {
-        self.handle.write_checked()?.set(cell, gauss, comp, value)?;
-        Ok(())
-    }
-
     /// Value at `(cell, gauss)` for the named `component`.
     fn value(&self, cell: usize, gauss: usize, component: &str) -> PyResult<f64> {
         Ok(self.handle.read().value(cell, gauss, component)?)
     }
 
-    /// Set the value at `(cell, gauss)` for the named `component`.
-    fn set_value(&self, cell: usize, gauss: usize, component: &str, value: f64) -> PyResult<()> {
-        self.handle
-            .write_checked()?
-            .set_value(cell, gauss, component, value)?;
-        Ok(())
-    }
-
     /// All component values at `(cell, gauss)`, in component order.
     fn point_values(&self, cell: usize, gauss: usize) -> PyResult<Vec<f64>> {
         Ok(self.handle.read().point_values(cell, gauss)?.to_vec())
-    }
-
-    /// Set `component` to `value` at every point.
-    fn set_uniform(&self, component: &str, value: f64) -> PyResult<()> {
-        self.handle.write_checked()?.set_uniform(component, value)?;
-        Ok(())
-    }
-
-    /// Set `component` to `value` at every point of `cell`.
-    fn set_cell_uniform(&self, cell: usize, component: &str, value: f64) -> PyResult<()> {
-        self.handle
-            .write_checked()?
-            .set_cell_uniform(cell, component, value)?;
-        Ok(())
-    }
-
-    // ── Arithmetic operators (return a new sub-field) ───────────────────
-    //
-    // `rhs` may be a float (scalar broadcast over every point × component) or
-    // another `SubElementField` (per-component union with passthrough on a
-    // shared support). Division does not guard against zero (inf/nan).
-
-    /// `field[cell, gauss, "name"] = value`.
-    fn __setitem__(&self, key: (usize, usize, String), value: f64) -> PyResult<()> {
-        let (cell, gauss, comp) = key;
-        self.handle
-            .write_checked()?
-            .set_value(cell, gauss, &comp, value)?;
-        Ok(())
     }
 
     /// Smallest value of the named `component` — or, called without one, the
@@ -310,7 +266,8 @@ impl PyElementField {
     /// `FiniteElementSpace` of one subspace), `names` are bare names, the last
     /// index of `a` in order, and `a` has the shape `numpy.asarray` gives —
     /// `(cell_count, gauss_count, len(names))`, or `(cell_count, gauss_count)`
-    /// for one component. The values are copied once into the field.
+    /// for one component. A list nested the same way does too. The values are
+    /// copied once into the field, and a field does not change afterwards.
     ///
     /// # Raises
     ///
@@ -318,8 +275,8 @@ impl PyElementField {
     ///   `SubFiniteElementSpace`, if `values` comes with a `(name, value)` pair,
     ///   or if `values` is an array that is not C-contiguous float64
     ///   (`numpy.ascontiguousarray(a, dtype=float)` gives one).
-    /// - `ValueError` if `values` comes with a space of several subspaces, or
-    ///   does not have the zone's shape.
+    /// - `ValueError` if `values` comes with a space of several subspaces, does
+    ///   not have the zone's shape, or nests lists of different lengths.
     /// - `RuntimeError` for an empty or repeated component name.
     #[new]
     #[pyo3(signature = (fespace, components, values = None))]
@@ -426,8 +383,6 @@ impl PyElementField {
         )?;
         Ok(())
     }
-
-    // ── Per-component scalar ops (in place, on every zone defining it) ──
 
     /// The finite-element space this field lives on: each zone's subspace,
     /// one per zone, in order — `f.support()[i]` is `f[i].support()`, shared,

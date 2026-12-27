@@ -33,8 +33,9 @@ materiaux = pyrucast.element_field.material_field(
     modele, [("k", 2.0), ("rho", 1.0), ("cp", 3.0)]
 )
 
-source = pyrucast.NodeField(barre, ["q"])  # on the nodes of the bar
-source.unit().set_value(gauche, "q", 10.0)
+# 10 at the left end, zero on the other nodes of the bar.
+bout = pyrucast.mesh.poi1_from_nodes([gauche])
+source = pyrucast.NodeField(bout, [("q", 10.0)]).restrict(barre)
 second_membre = source | appui.constraint_rhs([(droite, 20.0)])
 
 K = pyrucast.matrix.stiffness(modele, materiaux)
@@ -72,8 +73,7 @@ assert abs(f_int.value(gauche, "q") - 10.0) < 1e-12
 
 # ANCHOR: transitoire
 C = pyrucast.matrix.mass(modele, materiaux)  # la capacité ρ·cp ; l'appui n'y entre pas
-T0 = pyrucast.NodeField(barre, ["T"])
-T0.unit().set_uniform("T", 20.0)
+T0 = pyrucast.NodeField(barre, [("T", 20.0)])
 
 dt = 0.01
 A = C / dt + K  # Euler implicite : (C/Δt + K)·T₁ = F + (C/Δt)·T₀
@@ -115,8 +115,7 @@ materiaux = pyrucast.element_field.material_field(
     modele, [("k", 20.0), ("emis", 0.8), ("T_inf", 300.0)]
 )
 
-T = pyrucast.NodeField(carre, ["T"])
-T.unit().set_uniform("T", 1000.0)  # en kelvins
+T = pyrucast.NodeField(carre, [("T", 1000.0)])  # en kelvins
 entree = pyrucast.element_field.strain(modele, T, materiaux)  # ∇T dedans, T au bord
 repos = pyrucast.element_field.initial_state(modele, materiaux)
 sortie = pyrucast.element_field.integrate_behavior(modele, repos, entree, materiaux)

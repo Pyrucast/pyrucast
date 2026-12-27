@@ -20,8 +20,7 @@ def test_poisson_1d_dirichlet_at_both_ends_recovers_linear_solution():
     for i in range(n_elems):
         mesh.unit().add_cell([nodes[i], nodes[i + 1]])
     fes = pyrucast.FiniteElementSpace(mesh)
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", 1.0)
+    materials = pyrucast.ElementField(fes, [("k", 1.0)])
 
     imposed_left = pyrucast.mesh.poi1_from_nodes([nodes[0]])
     imposed_right = pyrucast.mesh.poi1_from_nodes([nodes[-1]])
@@ -36,9 +35,7 @@ def test_poisson_1d_dirichlet_at_both_ends_recovers_linear_solution():
     rhs_mesh = pyrucast.Mesh(c, "POI1")
     rhs_mesh.unit().add_cell([mult_left])
     rhs_mesh.unit().add_cell([mult_right])
-    rhs = pyrucast.NodeField(rhs_mesh, ["imposed"])
-    rhs[0].set_value(mult_left, "imposed", 0.0)
-    rhs[0].set_value(mult_right, "imposed", 1.0)
+    rhs = pyrucast.NodeField(rhs_mesh, ["imposed"], values=[0.0, 1.0])
 
     K = pyrucast.matrix.stiffness(model, materials)
     solution = pyrucast.solver.solve(K, rhs)
@@ -63,8 +60,7 @@ def test_solver_singular_matrix_errors():
     mesh = pyrucast.Mesh(c, "SEG2")
     mesh.unit().add_cell([a, b])
     fes = pyrucast.FiniteElementSpace(mesh)
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", 1.0)
+    materials = pyrucast.ElementField(fes, [("k", 1.0)])
 
     model = pyrucast.model.heat_conduction(fes)
     K = pyrucast.matrix.stiffness(model, materials)
@@ -93,8 +89,7 @@ def test_solver_with_nonzero_neumann():
     for i in range(n_elems):
         mesh.unit().add_cell([nodes[i], nodes[i + 1]])
     fes = pyrucast.FiniteElementSpace(mesh)
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", 2.0)
+    materials = pyrucast.ElementField(fes, [("k", 2.0)])
 
     imposed_left = pyrucast.mesh.poi1_from_nodes([nodes[0]])
     conduction = pyrucast.model.heat_conduction(fes)
@@ -108,9 +103,9 @@ def test_solver_with_nonzero_neumann():
     load_mesh = pyrucast.Mesh(c, "POI1")
     load_mesh.unit().add_cell([nodes[-1]])
     load_mesh.unit().add_cell([mult_left])
-    rhs = pyrucast.NodeField(load_mesh, ["imposed", "q"])
-    rhs[0].set_value(mult_left, "imposed", 5.0)
-    rhs[0].set_value(nodes[-1], "q", 1.0)
+    rhs = pyrucast.NodeField(
+        load_mesh, ["imposed", "q"], values=[[0.0, 1.0], [5.0, 0.0]]
+    )
 
     K = pyrucast.matrix.stiffness(model, materials)
     solution = pyrucast.solver.solve(K, rhs)
@@ -178,8 +173,7 @@ def test_check_singular_names_an_unknown_of_the_part_nothing_holds(method, relat
     materials = pyrucast.element_field.material_field(model, [("E", 2e11), ("nu", 0.3)])
     k = pyrucast.matrix.stiffness(model, materials)
     corner = held.nearest_node([1.0, 1.0])
-    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([corner]), ["f_y"])
-    load[0].set_value(corner, "f_y", 1.0)
+    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([corner]), [("f_y", 1.0)])
 
     k.solve(load, method=method, relations=relations)
     with pytest.raises(RuntimeError, match="singular to rounding") as refusal:
@@ -207,8 +201,7 @@ def test_check_singular_tells_a_hinged_beam_from_a_clamped_one():
     for component in ("u_x", "u_y"):
         hinged = hinged | pyrucast.model.dirichlet(end, beam, component)
     clamped = hinged | pyrucast.model.dirichlet(end, beam, "r_z")
-    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([right]), ["f_y"])
-    load[0].set_value(right, "f_y", 1.0)
+    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([right]), [("f_y", 1.0)])
 
     def solve(model, check):
         materials = pyrucast.element_field.material_field(
@@ -245,8 +238,7 @@ def test_check_singular_bears_on_the_final_contact_status(method, relations):
     sliding = elastic | pyrucast.model.dirichlet(bottom, elastic, "u_y", sense=">=")
     guided = sliding | pyrucast.model.dirichlet(edge, elastic, "u_x")
     top = plate.nearest_node([0.5, 1.0])
-    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([top]), ["f_y"])
-    load[0].set_value(top, "f_y", -1e3)
+    load = pyrucast.NodeField(pyrucast.mesh.poi1_from_nodes([top]), [("f_y", -1e3)])
 
     def solve(model):
         materials = pyrucast.element_field.material_field(
@@ -282,8 +274,7 @@ def test_check_singular_accepts_a_contact_whatever_the_units(conductivity, heat_
     k = pyrucast.matrix.stiffness(
         model, pyrucast.element_field.material_field(model, [("k", conductivity)])
     )
-    load = pyrucast.NodeField(stop, ["q"])
-    load[0].set_value(right, "q", heat_in)
+    load = pyrucast.NodeField(stop, [("q", heat_in)])
     solution = k.solve(load, relations="eliminate", check_singular=True)
     if heat_in < 0.0:
         # The whole load goes into the stop, whose reaction is minus the multiplier.

@@ -35,11 +35,7 @@ def _champ_nodal(mesh, noeuds, composantes, valeurs, support=None):
     pair node to node (`xty`) would then return zero.
     """
     support = support or pyrucast.mesh.poi1_from_nodes(noeuds)
-    f = pyrucast.NodeField(support, composantes)
-    for noeud, ligne in zip(noeuds, valeurs):
-        for composante, v in zip(composantes, ligne):
-            f[0].set_value(noeud, composante, v)
-    return f
+    return pyrucast.NodeField(support, composantes, values=valeurs)
 
 
 # ── Sélection : d'un champ vers un maillage ─────────────────────────────────
@@ -51,8 +47,7 @@ _, mesh, fes, n = _plaque()
 temperature = _champ_nodal(
     mesh, n, ["T"], [[t] for t in (10.0, 50.0, 90.0, 30.0, 70.0, 100.0)]
 )
-sigma = pyrucast.ElementField(fes, ["vm"])
-sigma[0].set_uniform("vm", 300e6)
+sigma = pyrucast.ElementField(fes, [("vm", 300e6)])
 # ANCHOR: mesh-select
 # Nodes whose temperature lies between 20 and 80 °C (inclusive bounds).
 chauds = pyrucast.mesh.select(temperature, ge=20.0, le=80.0)
@@ -251,8 +246,9 @@ plasticite = pyrucast.model.plasticity_perfect(fes, "plane_stress")
 materiaux = pyrucast.element_field.material_field(
     plasticite, [("E", 200e9), ("nu", 0.0), ("sigma_y", 1e6)]
 )
-dilatation = pyrucast.ElementField(fes, ["eps_xx", "eps_xy", "eps_yy", "eps_zz"])
-dilatation[0].set_uniform("eps_xx", 1e-3)
+dilatation = pyrucast.ElementField(
+    fes, [("eps_xx", 1e-3), "eps_xy", "eps_yy", "eps_zz"]
+)
 # ANCHOR: element_field-elastic_stress
 # The stress an imposed strain would cause if nothing yielded: D:ε.
 sigma = pyrucast.element_field.elastic_stress(plasticite, dilatation, materiaux)
@@ -265,10 +261,8 @@ assert abs(retour[0].value(0, 0, "eps_xx") - 1e-3) < 1e-15
 # ── contrainte équivalente ─────────────────────────────────
 
 contraintes = pyrucast.ElementField(
-    fes, ["sigma_xx", "sigma_yy", "sigma_zz", "sigma_xy"]
+    fes, [("sigma_xx", 120e6), "sigma_yy", "sigma_zz", ("sigma_xy", 40e6)]
 )
-contraintes[0].set_uniform("sigma_xx", 120e6)
-contraintes[0].set_uniform("sigma_xy", 40e6)
 # ANCHOR: element_field-von_mises
 # von Mises at each Gauss point, from the stresses the law writes; the model
 # says which ones to read (here a plane stress: σzz = 0).
@@ -287,8 +281,7 @@ assert abs(hill[0].value(0, 0, "von_mises") - attendu) < 1e-3
 # ── intégrale par maille, ramener aux nœuds ────────────────
 
 _, mesh, fes, n = _plaque()
-un = pyrucast.ElementField(fes, ["un"])
-un[0].set_uniform("un", 1.0)
+un = pyrucast.ElementField(fes, [("un", 1.0)])
 # ANCHOR: node_field-to_nodes
 # One point per cell, at its centroid: where per-cell values live.
 centres = pyrucast.FiniteElementSpace(mesh, quadrature="REDUCED")
@@ -297,9 +290,8 @@ aires = pyrucast.element_field.cell_integral(un, centres)  # ∫ 1 = the cell's 
 volumes = pyrucast.node_field.to_nodes(aires, "sum")
 # A field that jumps from one cell to the next, read at the nodes: by default,
 # the mean of the cells around each node.
-s = pyrucast.ElementField(fes, ["s"])
-s[0].set_cell_uniform(0, "s", 1.0)
-s[0].set_cell_uniform(1, "s", 5.0)
+points = fes[0].gauss_count
+s = pyrucast.ElementField(fes, ["s"], values=[[1.0] * points, [5.0] * points])
 lu = s.to_nodes()
 # ANCHOR_END: node_field-to_nodes
 assert abs(aires[0].value(1, 0, "un") - 1.0) < 1e-12
@@ -311,15 +303,13 @@ assert abs(lu.value(n[2], "s") - 5.0) < 1e-12
 # ── contracted products of two tensors ─────────────────────
 
 _, mesh, fes, n = _plaque()
-a = pyrucast.ElementField(fes, ["A_xx", "A_xy", "A_yy"])
-for name, value in (("A_xx", 1.0), ("A_xy", 2.0), ("A_yy", 3.0)):
-    a[0].set_uniform(name, value)
-b = pyrucast.ElementField(fes, ["B_xx", "B_xy", "B_yx", "B_yy"])
-for name, value in (("B_xx", 4.0), ("B_xy", 5.0), ("B_yx", 6.0), ("B_yy", 7.0)):
-    b[0].set_uniform(name, value)
-identity = pyrucast.ElementField(fes, ["I_xx", "I_xy", "I_yy", "I_zz"])
-for name in ("I_xx", "I_yy", "I_zz"):
-    identity[0].set_uniform(name, 1.0)
+a = pyrucast.ElementField(fes, [("A_xx", 1.0), ("A_xy", 2.0), ("A_yy", 3.0)])
+b = pyrucast.ElementField(
+    fes, [("B_xx", 4.0), ("B_xy", 5.0), ("B_yx", 6.0), ("B_yy", 7.0)]
+)
+identity = pyrucast.ElementField(
+    fes, [("I_xx", 1.0), "I_xy", ("I_yy", 1.0), ("I_zz", 1.0)]
+)
 # ANCHOR: element_field-tensor_dot
 # A = [[1, 2], [2, 3]] is stored symmetric (A_xx, A_xy, A_yy); B = [[4, 5],
 # [6, 7]] whole, since it carries B_yx. Their product A·B at each point:
@@ -404,9 +394,10 @@ assert temperature.project(mesh, points).value(cibles[1], "T") == portee.value(
 )
 
 # A field at the Gauss points: one value per cell, 1 on the left, 5 on the right.
-par_maille = pyrucast.ElementField(fes, ["s"])
-par_maille[0].set_cell_uniform(0, "s", 1.0)
-par_maille[0].set_cell_uniform(1, "s", 5.0)
+points_de_gauss = fes[0].gauss_count
+par_maille = pyrucast.ElementField(
+    fes, ["s"], values=[[1.0] * points_de_gauss, [5.0] * points_de_gauss]
+)
 # ANCHOR: projection_gauss
 # A field at the Gauss points read at points: each point takes the value its
 # own cell's Gauss points give there — nothing averaged with the neighbour.

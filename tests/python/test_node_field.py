@@ -131,8 +131,8 @@ def test_components_per_submesh():
 def test_values_fill_a_zone_and_read_back_through_numpy():
     np = pytest.importorskip("numpy")
     _c, _nodes, mesh = _two_zone_mesh()
-    z = pyrucast.NodeField(mesh, [("UX", 1.0), ("UY", -2.0)])[1]
-    z.set(0, 1, 5.0)
+    rows = [[1.0, 5.0], [1.0, -2.0], [3.0, -2.0]]
+    z = pyrucast.NodeField(mesh[1], ["UX", "UY"], values=rows)[0]
     again = pyrucast.NodeField(z.support(), z.components(), values=np.asarray(z))
     assert len(again) == 1
     assert np.asarray(again[0]).tolist() == np.asarray(z).tolist()
@@ -167,26 +167,27 @@ def test_values_refusals():
 # ─── Zone view (SubNodeField) ────────────────────────────────────────────────
 
 
-def test_get_set_multi_component():
-    _c, _nodes, sm = _poi1_with(2)
-    f = pyrucast.NodeField(sm, ["UX", "UY", "UZ"])
-    sub = f.unit()
-    sub.set(0, 0, 1.0)
-    sub.set(0, 1, 2.0)
-    sub.set(0, 2, 3.0)
-    sub.set(1, 1, -7.0)
-    assert sub.node_values(0) == [1.0, 2.0, 3.0]
-    assert sub.node_values(1) == [0.0, -7.0, 0.0]
-
-
-def test_by_node_id_access():
+def test_a_value_is_read_by_index_by_node_and_by_name():
+    """`values` as nested lists: per node, per component. Every number is
+    different, so a swapped index would show."""
     _c, nodes, sm = _poi1_with(2)
-    f = pyrucast.NodeField(sm, ["T", "P"])
+    f = pyrucast.NodeField(sm, ["UX", "UY", "UZ"], values=[[1.0, 2.0, 3.0], [4, 5, 6]])
     sub = f.unit()
-    ci_p = sub.component_index("P")
-    assert ci_p == 1
-    sub.set_by_node(nodes[1], ci_p, 42.0)
-    assert sub.get_by_node(nodes[1], ci_p) == 42.0
+    assert sub.node_values(0) == [1.0, 2.0, 3.0]
+    assert sub.component_index("UY") == 1
+    assert sub.get(1, 1) == sub.get_by_node(nodes[1], 1) == 5.0
+    assert sub.value(nodes[1], "UY") == f[0][nodes[1], "UY"] == 5.0
+
+
+def test_nested_lists_that_do_not_make_an_array_are_refused():
+    _c, _nodes, sm = _poi1_with(2)
+    for uneven in ([[1.0, 2.0], [1.0]], [[1.0, 2.0], 1.0]):
+        with pytest.raises(ValueError, match="different lengths"):
+            pyrucast.NodeField(sm, ["UX", "UY"], values=uneven)
+    with pytest.raises(ValueError, match=r"shape \(2,\)"):
+        pyrucast.NodeField(sm, ["UX", "UY"], values=[1.0, 2.0])
+    with pytest.raises(TypeError):
+        pyrucast.NodeField(sm, ["UX"], values=["hot", "cold"])
 
 
 def test_unknown_node_or_component():
@@ -205,38 +206,25 @@ def test_unknown_node_or_component():
         raise AssertionError("expected RuntimeError for unknown NodeId")
 
 
-def test_subfield_getitem_setitem():
-    _c, nodes, sm = _poi1_with(2)
-    f = pyrucast.NodeField(sm, ["UX", "UY"])
-    f[0][nodes[0], "UX"] = 7.0
-    f[0][nodes[1], "UY"] = -3.0
-    assert f[0][nodes[0], "UX"] == 7.0
-    assert f[0][nodes[1], "UY"] == -3.0
-    assert f[0][nodes[0], "UY"] == 0.0
-
-
 # ─── Lending the values (buffer protocol) ────────────────────────────────────
 
 
 def test_a_zone_lends_its_values_as_a_read_only_block():
     """`memoryview` needs no numpy: one row per node, one column per component."""
     _c, _nodes, sm = _poi1_with(3)
-    z = pyrucast.NodeField(sm, [("UX", 1.0), ("UY", 2.0)])[0]
-    z.set(1, 0, -4.0)
-    m = memoryview(z)
+    rows = [[1.0, 2.0], [-4.0, 5.0], [6.0, 7.0]]
+    m = memoryview(pyrucast.NodeField(sm, ["UX", "UY"], values=rows)[0])
     assert (m.ndim, m.shape, m.format, m.readonly) == (2, (3, 2), "d", True)
-    assert m.tolist() == [[z.get(i, c) for c in range(2)] for i in range(3)]
+    assert m.tolist() == rows
 
 
 def test_numpy_reads_a_zone_in_place_rows_in_the_order_of_its_support():
     np = pytest.importorskip("numpy")
     _c, _nodes, mesh = _two_zone_mesh()
-    z = pyrucast.NodeField(mesh, ["T", "Q"])[1]
+    xy = pyrucast.node_field.positions(mesh)
+    z = (xy | (1.0 - xy["X"]).rename_component("X", "Q"))[1]
     support = z.support()
     rows = [support[i].nodes()[0] for i in range(len(support))]
-    for i, node in enumerate(rows):
-        z.set_value(node, "T", 10.0 * i)
-        z.set_value(node, "Q", -float(i))
     a = np.asarray(z)
     assert a.tolist() == [[z.value(n, c) for c in z.components()] for n in rows]
     assert np.shares_memory(a, np.asarray(z))
@@ -244,66 +232,7 @@ def test_numpy_reads_a_zone_in_place_rows_in_the_order_of_its_support():
         a[0, 0] = 1.0
 
 
-_ZONE_WRITES = {
-    "set": lambda z, n: z.set(0, 0, 1.0),
-    "set_by_node": lambda z, n: z.set_by_node(n, 0, 1.0),
-    "set_value": lambda z, n: z.set_value(n, "T", 1.0),
-    "set_uniform": lambda z, n: z.set_uniform("T", 1.0),
-    "setitem": lambda z, n: z.__setitem__((n, "T"), 1.0),
-    "add_to_component": lambda z, n: z.add_to_component("T", 1.0),
-    "sub_to_component": lambda z, n: z.sub_to_component("T", 1.0),
-    "mul_to_component": lambda z, n: z.mul_to_component("T", 3.0),
-    "div_to_component": lambda z, n: z.div_to_component("T", 4.0),
-}
-
-
-@pytest.mark.parametrize("write", _ZONE_WRITES.values(), ids=_ZONE_WRITES.keys())
-def test_a_zone_refuses_every_write_while_a_view_reads_it(write):
-    _c, nodes, sm = _poi1_with(2)
-    z = pyrucast.NodeField(sm, [("T", 2.0)])[0]
-    view = memoryview(z)
-    with pytest.raises(BufferError, match="1 buffer view"):
-        write(z, nodes[0])
-    assert view.tolist() == [[2.0], [2.0]]
-    view.release()
-    write(z, nodes[0])
-    assert z.get(0, 0) != 2.0
-
-
-def test_the_loan_follows_the_zone_and_a_refused_write_changes_no_zone():
-    """`f[1]` is a new wrapper each time, on the same zone: the view on one is
-    seen from the field, which then writes none of its zones."""
-    _c, _nodes, mesh = _two_zone_mesh()
-    f = pyrucast.NodeField(mesh, [("T", 1.0)])
-    view = memoryview(f[1])
-    with pytest.raises(BufferError):
-        f.add_to_component("T", 1.0)
-    assert f[0].max("T") == 1.0
-    view.release()
-    f.add_to_component("T", 1.0)
-    assert f[0].max("T") == f[1].max("T") == 2.0
-
-
 # ─── Aggregate reads, coherence ──────────────────────────────────────────────
-
-
-def test_value_first_zone_wins_and_check():
-    _c, nodes, mesh = _two_zone_mesh()
-    f = pyrucast.NodeField(mesh, ["T"])
-    interface = nodes[1]
-    # Diverging values at the interface: reads pick zone 0, check() raises.
-    f[0].set_value(interface, "T", 1.0)
-    f[1].set_value(interface, "T", 2.0)
-    assert f.value(interface, "T") == 1.0
-    try:
-        f.check()
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("expected RuntimeError from check() on conflict")
-    # Re-aligned values: check() passes.
-    f[1].set_value(interface, "T", 1.0)
-    f.check()
 
 
 def test_field_counts_its_nodes_once_its_support_is_dropped():
@@ -333,9 +262,7 @@ def test_field_counts_its_nodes_once_its_support_is_dropped():
 
 def test_values_batch_list_submesh_and_mesh():
     c, nodes, sm = _poi1_with(4)
-    f = pyrucast.NodeField(sm, ["T"])
-    for i, n in enumerate(nodes):
-        f[0].set_value(n, "T", float(i * 10))  # 0, 10, 20, 30
+    f = pyrucast.NodeField(sm, ["T"], values=[0.0, 10.0, 20.0, 30.0])
 
     # 1) A plain list of nodes → values in the same order (duplicates kept).
     assert f.values([nodes[2], nodes[0], nodes[2]], "T") == [20.0, 0.0, 20.0]
@@ -440,13 +367,10 @@ def test_set_positions_writes_positions():
     mesh.unit().add_cell([a])
     mesh.unit().add_cell([b])
 
-    # Read current positions into a field, move node a, write it all back.
-    f = pyrucast.node_field.positions(mesh)  # components X, Y
-    f[0][a, "X"] = 10.0
-    f[0][a, "Y"] = 20.0
+    f = pyrucast.NodeField(mesh, ["X", "Y"], values=[[10.0, 20.0], [1.0, 3.0]])
     pyrucast.coords.set(f)  # default components ["X", "Y"]
     assert a.position() == [10.0, 20.0]
-    assert b.position() == [1.0, 1.0]
+    assert b.position() == [1.0, 3.0]
 
 
 def test_displace_adds_displacement():
@@ -457,10 +381,7 @@ def test_displace_adds_displacement():
     mesh.unit().add_cell([a])
     mesh.unit().add_cell([b])
 
-    d = pyrucast.NodeField(mesh, ["u_x", "u_y"])
-    d[0][a, "u_x"] = 5.0
-    d[0][a, "u_y"] = -1.0
-    d[0][b, "u_x"] = 2.0
+    d = pyrucast.NodeField(mesh, ["u_x", "u_y"], values=[[5.0, -1.0], [2.0, 0.0]])
     pyrucast.coords.displace(d)  # default components ["u_x", "u_y"]
     assert a.position() == [5.0, -1.0]
     assert b.position() == [3.0, 1.0]
@@ -482,9 +403,7 @@ def test_repr_str_node_field():
 
 def test_subfield_add_scalar():
     _c, nodes, sm = _poi1_with(2)
-    f = pyrucast.NodeField(sm, ["T"])
-    f[0].set_value(nodes[0], "T", 1.0)
-    f[0].set_value(nodes[1], "T", 2.0)
+    f = pyrucast.NodeField(sm, ["T"], values=[1.0, 2.0])
     g = f[0] + 10.0
     assert g.value(nodes[0], "T") == 11.0
     assert g.value(nodes[1], "T") == 12.0
@@ -494,9 +413,7 @@ def test_subfield_add_scalar():
 
 def test_subfield_pow_scalar():
     _c, nodes, sm = _poi1_with(2)
-    f = pyrucast.NodeField(sm, ["T"])
-    f[0].set_value(nodes[0], "T", 2.0)
-    f[0].set_value(nodes[1], "T", 3.0)
+    f = pyrucast.NodeField(sm, ["T"], values=[2.0, 3.0])
     g = f[0] ** 2.0
     assert g.value(nodes[0], "T") == 4.0
     assert g.value(nodes[1], "T") == 9.0
@@ -509,8 +426,7 @@ def test_subfield_pow_scalar():
 
 def test_field_pow_scalar_aggregate():
     _c, nodes, sm = _poi1_with(2)
-    f = pyrucast.NodeField(sm, ["T"])
-    f[0].set_value(nodes[0], "T", 3.0)
+    f = pyrucast.NodeField(sm, [("T", 3.0)])
     g = f**3.0
     assert g.value(nodes[0], "T") == 27.0
 
@@ -518,21 +434,16 @@ def test_field_pow_scalar_aggregate():
 def test_subfield_pow_field_elementwise():
     # field ** field is strict and element-by-element.
     _c, nodes, sm = _poi1_with(2)
-    base = pyrucast.NodeField(sm, ["T"])
-    expo = pyrucast.NodeField(sm, ["T"])
-    base[0].set_value(nodes[0], "T", 2.0)
-    base[0].set_value(nodes[1], "T", 5.0)
-    expo[0].set_value(nodes[0], "T", 3.0)
-    expo[0].set_value(nodes[1], "T", 2.0)
+    base = pyrucast.NodeField(sm, ["T"], values=[2.0, 5.0])
+    expo = pyrucast.NodeField(sm, ["T"], values=[3.0, 2.0])
     g = base[0] ** expo[0]
     assert g.value(nodes[0], "T") == 8.0
     assert g.value(nodes[1], "T") == 25.0
 
 
 def test_pow_rejects_modulo():
-    _c, nodes, sm = _poi1_with(1)
-    f = pyrucast.NodeField(sm, ["T"])
-    f[0].set_value(nodes[0], "T", 2.0)
+    _c, _nodes, sm = _poi1_with(1)
+    f = pyrucast.NodeField(sm, [("T", 2.0)])
     # Ternary pow(base, exp, mod) is meaningless on float fields.
     try:
         pow(f[0], 2.0, 3.0)
@@ -547,10 +458,7 @@ def test_pow_rejects_modulo():
 
 def test_unary_math_on_aggregate_and_subfield():
     _c, nodes, sm = _poi1_with(3)
-    f = pyrucast.NodeField(sm, ["T"])
-    f[0].set_value(nodes[0], "T", 0.0)
-    f[0].set_value(nodes[1], "T", math.pi)
-    f[0].set_value(nodes[2], "T", 4.0)
+    f = pyrucast.NodeField(sm, ["T"], values=[0.0, math.pi, 4.0])
 
     cosf = pyrucast.field.cos(f)  # aggregate → aggregate
     assert abs(cosf.value(nodes[0], "T") - 1.0) < 1e-12
@@ -581,9 +489,7 @@ def test_unary_math_matches_the_standard_library(function, reference):
     # value: the standard library is the independent reference.
     values = [0.25, 0.5, 1.5]
     _c, nodes, sm = _poi1_with(len(values))
-    f = pyrucast.NodeField(sm, ["T"])
-    for node, v in zip(nodes, values):
-        f[0].set_value(node, "T", v)
+    f = pyrucast.NodeField(sm, ["T"], values=values)
 
     image = function(f)
     for node, v in zip(nodes, values):
@@ -592,8 +498,7 @@ def test_unary_math_matches_the_standard_library(function, reference):
 
 def test_unary_math_log_unguarded_is_nan():
     _c, nodes, sm = _poi1_with(1)
-    f = pyrucast.NodeField(sm, ["T"])
-    f[0].set_value(nodes[0], "T", -1.0)
+    f = pyrucast.NodeField(sm, [("T", -1.0)])
     assert math.isnan(pyrucast.field.log(f).value(nodes[0], "T"))
 
 
@@ -610,9 +515,8 @@ def test_union_is_structural_merge():
     # `a | b` unites zones (shared handles) — it does NOT add values. The two
     # zones live on distinct support SubMeshes, so they stay separate.
     _c, nodes, mesh = _two_zone_mesh()
-    a = pyrucast.NodeField(mesh[0], ["T"])
+    a = pyrucast.NodeField(mesh[0], [("T", 1.0)])
     b = pyrucast.NodeField(mesh[1], ["P"])
-    a[0].set_value(nodes[0], "T", 1.0)
     f = a | b
     assert len(f) == 2
     assert f.components() == ["T", "P"]
@@ -633,8 +537,7 @@ def test_union_subfield_plus_aggregate_still_fuses_same_support():
     # and `finalize()` still fuses zones sharing a support — same result as
     # `agg | sub`, only the zone order differs.
     _c, nodes, mesh = _two_zone_mesh()
-    a = pyrucast.NodeField(mesh[0], ["T"])
-    a[0].set_value(nodes[0], "T", 1.0)
+    a = pyrucast.NodeField(mesh[0], [("T", 1.0)])
     b = pyrucast.NodeField(mesh, ["P"])
     f = a[0] | b
     assert len(f) == 2
@@ -679,12 +582,9 @@ def test_merge_compatible_and_conflict():
     sm_b = pyrucast.Mesh(c, "POI1")
     sm_b.unit().add_cell([n1])
     sm_b.unit().add_cell([n2])
-    a = pyrucast.NodeField(sm_a, ["T"])
-    b = pyrucast.NodeField(sm_b, ["T"])
-    a[0].set_value(n0, "T", 5.0)
-    a[0].set_value(n1, "T", 3.0)
-    b[0].set_value(n1, "T", 3.0)  # same value at the shared node → compatible
-    b[0].set_value(n2, "T", 9.0)
+    a = pyrucast.NodeField(sm_a, ["T"], values=[5.0, 3.0])
+    # Same value at the shared node → compatible.
+    b = pyrucast.NodeField(sm_b, ["T"], values=[3.0, 9.0])
 
     m = pyrucast.node_field.merge(a, b)
     assert m.node_count == 3
@@ -693,7 +593,7 @@ def test_merge_compatible_and_conflict():
     assert m.value(n2, "T") == 9.0
 
     # Conflicting value at the shared node → error.
-    b[0].set_value(n1, "T", 7.0)
+    b = pyrucast.NodeField(sm_b, ["T"], values=[7.0, 9.0])
     try:
         pyrucast.node_field.merge(a, b)
     except RuntimeError:
@@ -704,9 +604,7 @@ def test_merge_compatible_and_conflict():
 
 def test_restrict_to_mesh_subset():
     c, nodes, sm = _poi1_with(3)
-    f = pyrucast.NodeField(sm, ["T"])
-    for i, n in enumerate(nodes):
-        f[0].set_value(n, "T", float(i + 1))
+    f = pyrucast.NodeField(sm, ["T"], values=[1.0, 2.0, 3.0])
 
     # Mesh covering only nodes[0] and nodes[2].
     mesh = pyrucast.Mesh(c, "POI1")
@@ -752,11 +650,7 @@ def test_restrict_twice_to_element_mesh_is_subtractable():
         sm = pyrucast.Mesh(c, "POI1")
         for n in (a, b, d):
             sm.unit().add_cell([n])
-        f = pyrucast.NodeField(sm, ["v"])
-        f[0].set_value(a, "v", va)
-        f[0].set_value(b, "v", vb)
-        f[0].set_value(d, "v", vd)
-        return f
+        return pyrucast.NodeField(sm, ["v"], values=[va, vb, vd])
 
     a2 = pyrucast.node_field.restrict(field(1.0, 2.0, 3.0), tri)
     b2 = pyrucast.node_field.restrict(field(0.5, 0.5, 0.5), tri)
@@ -778,11 +672,12 @@ def test_restrict_like_lands_on_target_support():
     target = pyrucast.NodeField(tmesh, ["u_x", "u_y"])
 
     # Source (`du`-like): all 3 nodes, extra `lambda` component (multiplier).
-    source = pyrucast.NodeField(sm, ["u_x", "u_y", "lambda"])
-    source[0].set_value(nodes[0], "u_x", 1.0)
-    source[0].set_value(nodes[1], "u_y", 2.0)
-    source[0].set_value(nodes[2], "u_x", 9.0)  # node dropped
-    source[0].set_value(nodes[0], "lambda", 7.0)  # component dropped
+    # The third node and the third component are dropped.
+    source = pyrucast.NodeField(
+        sm,
+        ["u_x", "u_y", "lambda"],
+        values=[[1.0, 0.0, 7.0], [0.0, 2.0, 0.0], [9.0, 0.0, 0.0]],
+    )
 
     r = pyrucast.node_field.restrict_like(source, target)
     assert r.node_count == 2
@@ -814,11 +709,10 @@ def test_restrict_and_restrict_like_give_an_empty_field_for_an_empty_field():
 
 
 def test_min_max_per_component():
-    _c, nodes, sm = _poi1_with(3)
-    f = pyrucast.NodeField(sm, ["U", "V"])
-    for i, n in enumerate(nodes):
-        f[0].set_value(n, "U", float(i + 1))  # 1, 2, 3
-        f[0].set_value(n, "V", -float(i + 1))  # -1, -2, -3
+    _c, _nodes, sm = _poi1_with(3)
+    f = pyrucast.NodeField(
+        sm, ["U", "V"], values=[[1.0, -1.0], [2.0, -2.0], [3.0, -3.0]]
+    )
     # Zone view and aggregate agree on a single-zone field.
     assert f[0].min("U") == 1.0
     assert f.min("U") == 1.0
@@ -834,11 +728,10 @@ def test_min_max_per_component():
 
 
 def test_min_max_without_component_pool_every_component():
-    _c, nodes, sm = _poi1_with(3)
-    f = pyrucast.NodeField(sm, ["U", "V"])
-    for i, n in enumerate(nodes):
-        f[0].set_value(n, "U", float(i + 1))  # 1, 2, 3
-        f[0].set_value(n, "V", -float(i + 1))  # -1, -2, -3
+    _c, _nodes, sm = _poi1_with(3)
+    f = pyrucast.NodeField(
+        sm, ["U", "V"], values=[[1.0, -1.0], [2.0, -2.0], [3.0, -3.0]]
+    )
     # Without a component: the smallest (resp. largest) value of the whole field.
     assert f[0].min() == -3.0  # in V
     assert f[0].max() == 3.0  # in U
@@ -847,10 +740,9 @@ def test_min_max_without_component_pool_every_component():
 
 
 def test_min_max_fold_across_zones():
-    _c, nodes, mesh = _two_zone_mesh()
-    f = pyrucast.NodeField(mesh, ["T"])
-    f[0].set_value(nodes[0], "T", -2.0)
-    f[1].set_value(nodes[3], "T", 5.0)
+    _c, _nodes, mesh = _two_zone_mesh()
+    f = pyrucast.NodeField(mesh[0], ["T"], values=[-2.0, 0.0, 0.0])  # n0, n1, n2
+    f = f | pyrucast.NodeField(mesh[1], ["T"], values=[0.0, 5.0, 0.0])  # n1, n3, n2
     assert f.min("T") == -2.0
     assert f.max("T") == 5.0
     # Without a component, the reduction crosses the zones too.
@@ -866,30 +758,14 @@ def test_consolidate_node_keeps_distinct_supports_separate():
     # SubMeshes, so consolidate_node keeps both — but the shared interface node
     # (same value) passes the cross-support check.
     _c, nodes, mesh = _two_zone_mesh()
-    f = pyrucast.NodeField(mesh, ["T"])
-    f[0].set_value(nodes[0], "T", 1.0)
-    f[0].set_value(nodes[1], "T", 2.0)
-    f[1].set_value(nodes[1], "T", 2.0)  # interface: same value
-    f[1].set_value(nodes[3], "T", 4.0)
+    f = pyrucast.NodeField(mesh[0], ["T"], values=[1.0, 2.0, 0.0])  # n0, n1, n2
+    f = f | pyrucast.NodeField(mesh[1], ["T"], values=[2.0, 4.0, 0.0])  # n1, n3, n2
 
     g = pyrucast.node_field.consolidate(f)
     assert len(g) == 2
     assert g.node_count == 4
     assert g.value(nodes[1], "T") == 2.0
     assert g.value(nodes[3], "T") == 4.0
-
-
-def test_consolidate_node_rejects_incoherent_field():
-    _c, nodes, mesh = _two_zone_mesh()
-    f = pyrucast.NodeField(mesh, ["T"])
-    f[0].set_value(nodes[1], "T", 1.0)
-    f[1].set_value(nodes[1], "T", 2.0)
-    try:
-        pyrucast.node_field.consolidate(f)
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("expected RuntimeError on incoherent field")
 
 
 def test_consolidate_node_keeps_distinct_component_sets_separate():
@@ -929,12 +805,8 @@ def _two_poi1_zones():
 def test_subfield_plus_subfield_same_support():
     # Two node fields on the *same* POI1 mesh share the support handle.
     _c, nodes, sm = _poi1_with(2)
-    a = pyrucast.NodeField(sm, ["T"])[0]
-    b = pyrucast.NodeField(sm, ["T"])[0]
-    a.set_value(nodes[0], "T", 1.0)
-    a.set_value(nodes[1], "T", 2.0)
-    b.set_value(nodes[0], "T", 10.0)
-    b.set_value(nodes[1], "T", 20.0)
+    a = pyrucast.NodeField(sm, ["T"], values=[1.0, 2.0])[0]
+    b = pyrucast.NodeField(sm, ["T"], values=[10.0, 20.0])[0]
     s = a + b
     assert s.value(nodes[0], "T") == 11.0
     assert s.value(nodes[1], "T") == 22.0
@@ -944,10 +816,8 @@ def test_subfield_plus_subfield_disjoint_components_passes_through():
     # Union/passthrough arithmetic: disjoint components each pass through raw,
     # no error (mirrors the Rust `subfield_operator_uses_union_passthrough`).
     _c, nodes, sm = _poi1_with(1)
-    a = pyrucast.NodeField(sm, ["T"])[0]
-    a.set_value(nodes[0], "T", 5.0)
-    b = pyrucast.NodeField(sm, ["P"])[0]
-    b.set_value(nodes[0], "P", 9.0)
+    a = pyrucast.NodeField(sm, [("T", 5.0)])[0]
+    b = pyrucast.NodeField(sm, [("P", 9.0)])[0]
     s = a + b
     assert s.components() == ["T", "P"]
     assert s.value(nodes[0], "T") == 5.0
@@ -956,33 +826,28 @@ def test_subfield_plus_subfield_disjoint_components_passes_through():
 
 def test_field_plus_field_same_decomposition():
     _c, nodes, sm = _poi1_with(2)
-    a = pyrucast.NodeField(sm, ["T"])
-    b = pyrucast.NodeField(sm, ["T"])
-    a[0].set_value(nodes[0], "T", 1.0)
-    b[0].set_value(nodes[0], "T", 5.0)
+    a = pyrucast.NodeField(sm, [("T", 1.0)])
+    b = pyrucast.NodeField(sm, [("T", 5.0)])
     s = a + b
     assert s.value(nodes[0], "T") == 6.0
 
 
 def test_field_scalar_and_per_component():
     _c, nodes, sm = _poi1_with(2)
-    f = pyrucast.NodeField(sm, ["T"])
-    f[0].set_value(nodes[0], "T", 1.0)
+    f = pyrucast.NodeField(sm, [("T", 1.0), ("P", 7.0)])
     g = f * 3.0
-    assert g.value(nodes[0], "T") == 3.0
-    assert f.value(nodes[0], "T") == 1.0  # original untouched
-    f.add_to_component("T", 100.0)
-    assert f.value(nodes[0], "T") == 101.0
+    h = f.add_to_component("T", 100.0)
+    assert [g.value(nodes[0], c) for c in ("T", "P")] == [3.0, 21.0]
+    assert [h.value(nodes[0], c) for c in ("T", "P")] == [101.0, 7.0]
+    # The original is untouched.
+    assert [f.value(nodes[0], c) for c in ("T", "P")] == [1.0, 7.0]
 
 
 def test_field_plus_subfield_targets_matching_zone():
     _c, nodes, za, zb = _two_poi1_zones()
-    f = pyrucast.NodeField(za, ["T"]) | pyrucast.NodeField(zb, ["T"])
+    f = pyrucast.NodeField(za, [("T", 1.0)]) | pyrucast.NodeField(zb, [("T", 7.0)])
     assert len(f) == 2
-    f[0].set_value(nodes[0], "T", 1.0)
-    f[1].set_value(nodes[1], "T", 7.0)
-    sub = pyrucast.NodeField(za, ["T"])[0]  # same support as zone 0
-    sub.set_value(nodes[0], "T", 10.0)
+    sub = pyrucast.NodeField(za, [("T", 10.0)])[0]  # same support as zone 0
     g = f + sub
     assert len(g) == 2
     assert g.value(nodes[0], "T") == 11.0  # matching zone updated
@@ -1044,16 +909,12 @@ def test_project_carries_a_field_onto_another_mesh():
     """A linear field T = 1 + 2x − y, projected by the cells of a coarse grid
     onto the nodes of a finer one shifted half out of it (another Coords):
     exact inside, zero outside — a patch — and the method gives the same."""
-    mesh, nodes = _square(2)
-    field = pyrucast.NodeField(mesh, ["T"])
-    for n in nodes:
-        x, y = n.position()
-        field[0].set_value(n, "T", 1.0 + 2.0 * x - y)
+    mesh, _nodes = _square(2)
+    xy = pyrucast.node_field.positions(mesh)
+    x, y = (xy.rename_component(axis, "T")["T"] for axis in ("X", "Y"))
+    field = 1.0 + 2.0 * x - y
     finer, fine_nodes = _square(5)
-    shift = pyrucast.NodeField(finer, ["u_x", "u_y"])
-    for n in fine_nodes:
-        shift[0].set_value(n, "u_x", 0.5)
-    pyrucast.coords.displace(shift)
+    pyrucast.coords.displace(pyrucast.NodeField(finer, [("u_x", 0.5), "u_y"]))
 
     carried = pyrucast.node_field.project(field, mesh, finer)
     assert carried.components() == ["T"]
@@ -1077,8 +938,7 @@ def test_project_refuses_a_field_off_its_mesh():
 def test_a_scalar_on_the_left_mirrors_the_right():
     c = pyrucast.Coords(1)
     a, b = c.add_node([0.0]), c.add_node([1.0])
-    f = pyrucast.NodeField(a | b, ["T"])
-    f[0].set_value(a, "T", 1.5)
+    f = pyrucast.NodeField(a | b, [("T", 1.5)])
     assert (2.0 * f).value(a, "T") == (f * 2.0).value(a, "T") == 3.0
     assert (2.0 + f).value(a, "T") == (f + 2.0).value(a, "T") == 3.5
     # Not commutative: the scalar on the left is the left operand.
@@ -1102,18 +962,6 @@ def test_a_scalar_on_the_left_mirrors_the_right():
             call()
 
 
-def test_set_uniform_sets_one_component_on_every_node():
-    c = pyrucast.Coords(1)
-    a, b = c.add_node([0.0]), c.add_node([1.0])
-    f = pyrucast.NodeField(a | b, ["T", "q"])
-    f[0].set_value(a, "q", 7.0)
-    f[0].set_uniform("T", 20.0)
-    assert [f.value(a, "T"), f.value(b, "T")] == [20.0, 20.0]
-    assert [f.value(a, "q"), f.value(b, "q")] == [7.0, 0.0]  # q untouched
-    with pytest.raises(RuntimeError, match="unknown component"):
-        f[0].set_uniform("p", 1.0)
-
-
 def _square_in_two():
     """A unit square cut along its diagonal into two TRI3 zones sharing nodes
     1 and 2: (left, right, both, nodes)."""
@@ -1128,8 +976,7 @@ def _square_in_two():
 
 def test_a_node_two_zones_share_counts_once():
     _, _, both, _ = _square_in_two()
-    u = pyrucast.NodeField(both, ["T"])
-    u.add_to_component("T", 1.0)
+    u = pyrucast.NodeField(both, [("T", 1.0)])
     # Four nodes, two of them in both zones: each counted once.
     assert u.sum("T") == 4.0
     assert pyrucast.measure.xtx(u) == 4.0
@@ -1163,18 +1010,15 @@ def test_xtx_ignores_a_component_the_field_does_not_carry():
 
 def test_regions_meeting_at_a_node_are_brought_onto_the_same_supports_first():
     left, right, both, n = _square_in_two()
-    g = pyrucast.NodeField(left, ["T"])
-    g.add_to_component("T", 1.0)
-    d = pyrucast.NodeField(right, ["T"])
-    d.add_to_component("T", 2.0)
+    g = pyrucast.NodeField(left, [("T", 1.0)])
+    d = pyrucast.NodeField(right, [("T", 2.0)])
     # Side by side, n1 would read 1 in one zone and 2 in the other.
     with pytest.raises(RuntimeError, match="restrict_like"):
         g + d
     s = g.restrict(both) + d.restrict(both)
     assert [s[i].value(n[1], "T") for i in range(len(s))] == [3.0, 3.0]
     # A field on part of the zones, too: n1 would read 1 + 10 and 10.
-    c = pyrucast.NodeField(both, ["T"])
-    c.add_to_component("T", 10.0)
+    c = pyrucast.NodeField(both, [("T", 10.0)])
     with pytest.raises(RuntimeError, match="restrict_like"):
         g + c
     assert (pyrucast.node_field.restrict_like(g, c) + c).value(n[1], "T") == 11.0
@@ -1182,10 +1026,8 @@ def test_regions_meeting_at_a_node_are_brought_onto_the_same_supports_first():
 
 def test_a_component_moved_on_every_zone_needs_no_check():
     _, _, both, n = _square_in_two()
-    u = pyrucast.NodeField(both, ["u_x", "u_y"])
-    u.add_to_component("u_y", 5.0)
-    du = pyrucast.NodeField(both, ["u_x"])
-    du.add_to_component("u_x", 1.0)
+    u = pyrucast.NodeField(both, ["u_x", ("u_y", 5.0)])
+    du = pyrucast.NodeField(both, [("u_x", 1.0)])
     s = u + du  # u_x computed in every zone, u_y passed through in every zone
     assert (s.value(n[1], "u_x"), s.value(n[1], "u_y")) == (1.0, 5.0)
 
@@ -1215,10 +1057,9 @@ def test_a_field_on_a_poi1_zone_listing_a_node_twice_lands_on_its_distinct_nodes
 def test_norm_counts_a_node_two_zones_share_once():
     """Two zones sharing nodes n1 and n2, holding the same value in both:
     every order counts each node once, and the default is the Euclidean norm."""
-    _, (n0, n1, n2, n3), mesh = _two_zone_mesh()
-    f = pyrucast.NodeField(mesh, ["T"])
-    f[0][n0, "T"], f[0][n1, "T"], f[0][n2, "T"] = 3.0, -4.0, 12.0
-    f[1][n1, "T"], f[1][n3, "T"], f[1][n2, "T"] = -4.0, 0.0, 12.0
+    _, _nodes, mesh = _two_zone_mesh()
+    f = pyrucast.NodeField(mesh[0], ["T"], values=[3.0, -4.0, 12.0])  # n0, n1, n2
+    f = f | pyrucast.NodeField(mesh[1], ["T"], values=[-4.0, 0.0, 12.0])  # n1, n3, n2
     assert f.norm(1) == 19.0  # 3 + 4 + 12 + 0
     assert f.norm() == 13.0  # √(9 + 16 + 144)
     assert f.norm() == math.sqrt(pyrucast.measure.xtx(f))
@@ -1238,18 +1079,16 @@ def test_norm_does_not_hide_an_undefined_value(order):
     measured alone, and so is the zone that does not carry the NaN."""
     c = pyrucast.Coords(dim=1)
     nodes = [c.add_node([float(i)]) for i in range(1000)]
-    f = pyrucast.NodeField(
-        pyrucast.mesh.poi1_from_nodes(nodes), [("T", 1.0), ("lambda", 2.0)]
-    )
+    support = pyrucast.mesh.poi1_from_nodes(nodes)
     last = pyrucast.mesh.poi1_from_nodes([c.add_node([1000.0])])
-    both = f | pyrucast.NodeField(last, [("T", 5.0)])
-    for node in (nodes[0], nodes[500], nodes[-1]):
-        f[0][node, "T"] = math.nan
+    for rank in (0, -1, 500):
+        rows = [[1.0, 2.0] for _ in nodes]
+        rows[rank][0] = math.nan
+        f = pyrucast.NodeField(support, ["T", "lambda"], values=rows)
+        both = f | pyrucast.NodeField(last, [("T", 5.0)])
         assert math.isnan(f.norm(order))
         assert math.isnan(f.norm(order, ["T"]))
         assert math.isnan(both.norm(order))
-        f[0][node, "T"] = 1.0
-    f[0][nodes[500], "T"] = math.nan
     assert f.norm(order, ["lambda"]) == pytest.approx(
         2.0 * 1000 ** (1 / order) if order else 2.0
     )

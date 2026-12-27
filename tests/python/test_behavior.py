@@ -20,17 +20,14 @@ def _heat_setup(n_elems=4, length=1.0, k=2.0):
     for i in range(n_elems):
         mesh.unit().add_cell([nodes[i], nodes[i + 1]])
     fes = pyrucast.FiniteElementSpace(mesh)
-    materials = pyrucast.ElementField(fes, ["k"])
-    materials[0].set_uniform("k", k)
+    materials = pyrucast.ElementField(fes, [("k", k)])
     model = pyrucast.model.heat_conduction(fes)
 
     # Nodal temperature T(x) = x over a POI1 support of all nodes.
     t_mesh = pyrucast.Mesh(c, "POI1")
     for n in nodes:
         t_mesh.unit().add_cell([n])
-    t = pyrucast.NodeField(t_mesh, ["T"])
-    for i, n in enumerate(nodes):
-        t[0].set_value(n, "T", i * h)  # T = x
+    t = pyrucast.NodeField(t_mesh, ["T"], values=[i * h for i in range(len(nodes))])
     return model, fes, materials, t
 
 
@@ -120,10 +117,12 @@ def test_deformation_linearized_strain_2d():
     u_mesh = pyrucast.Mesh(c, "POI1")
     for n in (a, b, cc):
         u_mesh.unit().add_cell([n])
-    u = pyrucast.NodeField(u_mesh, ["u_x", "u_y"])
-    for n, x, y in [(a, 0.0, 0.0), (b, 1.0, 0.0), (cc, 0.0, 1.0)]:
-        u[0].set_value(n, "u_x", 2.0 * x + 0.5 * y)
-        u[0].set_value(n, "u_y", 0.1 * x + 3.0 * y)
+    corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)]
+    u = pyrucast.NodeField(
+        u_mesh,
+        ["u_x", "u_y"],
+        values=[[2.0 * x + 0.5 * y, 0.1 * x + 3.0 * y] for x, y in corners],
+    )
 
     strain = pyrucast.element_field.deformation(u, fes)
     sub = strain[0]

@@ -33,8 +33,7 @@ def _held(target, nodes, variable):
 def _entry(matrix, mesh, node):
     """The diagonal entry of a nodal matrix at ``node``: the product with the
     unit field at that node, read back there."""
-    unit = pc.NodeField(mesh, ["T"])
-    unit[0].set_value(node, "T", 1.0)
+    unit = pc.NodeField(pc.mesh.poi1_from_nodes([node]), [("T", 1.0)])
     return (matrix * unit).value(node, "q")
 
 
@@ -49,8 +48,7 @@ def _single_dof(scheme, theta=1.0):
     materials = pc.element_field.material_field(
         conduction, [("k", 3.0), ("rho", 2.0), ("cp", 5.0)]
     )
-    start = pc.NodeField(mesh, ["T"])
-    start[0].set_value(nodes[1], "T", 1.0)
+    start = pc.NodeField(mesh, ["T"], values=[0.0, 1.0, 0.0])
     data = {
         "model": model,
         "times": [0.1 * k for k in range(6)],
@@ -210,9 +208,7 @@ def _held2(target, nodes):
 
 
 def _value(support, value):
-    field = pc.NodeField(support, ["imposed"])
-    field[0].add_to_component("imposed", value)
-    return field
+    return pc.NodeField(support, [("imposed", value)])
 
 
 def test_steady_radiation_balances_the_conducted_flux():
@@ -254,10 +250,7 @@ def test_steady_radiation_balances_the_conducted_flux():
 
 
 def _uniform(mesh, value):
-    field = pc.NodeField(mesh, ["T"])
-    for zone in field:
-        zone.add_to_component("T", value)
-    return field
+    return pc.NodeField(mesh, [("T", value)])
 
 
 def test_a_chained_relation_is_solved_with_its_multipliers():
@@ -298,8 +291,7 @@ def test_a_heat_capacity_law_makes_the_heat_transient():
         mesh, fes, nodes = _rod()
         conduction = pc.model.heat_conduction(fes)
         ends, _ = _held(conduction, [nodes[0], nodes[-1]], "T")
-        start = pc.NodeField(mesh, ["T"])
-        start[0].set_value(nodes[1], "T", 1.0)
+        start = pc.NodeField(mesh, ["T"], values=[0.0, 1.0, 0.0])
         data = {
             "model": conduction | ends,
             "times": [0.1 * k for k in range(4)],
@@ -387,10 +379,9 @@ def test_a_coupled_problem_keeps_the_mechanical_and_thermal_reactions():
         model,
         [[("k", 1.0)], [("E", 1.0), ("nu", 0.3)], [("phi_q", 2.0)], [], [], []],
     )
-    pull = pc.NodeField(mesh, ["f_x"])
     each = 0.5
-    for j in (0, 1):
-        pull[0].set_value(node(2, j), "f_x", each)
+    end = pc.mesh.poi1_from_nodes([node(2, 0), node(2, 1)])
+    pull = pc.NodeField(end, [("f_x", each)])
     injected = pc.node_field.external_forces(source, materials).sum("q")
     data = {
         "model": model,

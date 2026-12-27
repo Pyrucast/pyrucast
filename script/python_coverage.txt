@@ -10,5 +10,4 @@ geometric_matrix
 get_by_node
 mass_matrix
 node_values
-set_by_node
 sub_to_component

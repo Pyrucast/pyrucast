@@ -40,27 +40,18 @@ def test_mesh_refuses_a_foreign_node(setup):
 
 def test_node_field_refuses_a_foreign_node(setup):
     _, a, b, x, y = setup
-    f = pyrucast.NodeField(a | b, ["T"])
-    f[0].set_value(a, "T", 7.0)
+    f = pyrucast.NodeField(a | b, [("T", 7.0)])
     zone = f[0]
-
-    def set_item():
-        zone[x, "T"] = 1.0
-
     for call in (
         lambda: f.value(x, "T"),
         lambda: f.values([a, x], "T"),
         lambda: f.values(x | y, "T"),
         lambda: zone.value(x, "T"),
-        lambda: zone.set_value(x, "T", 1.0),
         lambda: zone[x, "T"],
-        set_item,
         lambda: zone.get_by_node(x, 0),
-        lambda: zone.set_by_node(x, 0, 1.0),
     ):
         _refused(call)
-    assert f.value(a, "T") == 7.0  # the homonym was never written through
-    assert f.values([a, b], "T") == [7.0, 0.0]
+    assert f.values([a, b], "T") == [7.0, 7.0]
 
 
 def test_matrix_refuses_a_foreign_node(setup):

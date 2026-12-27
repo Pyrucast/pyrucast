@@ -158,9 +158,9 @@ def test_gauss_rules_are_declared_in_meds_reference_element(element_type, tmp_pa
         meshes["cell"], "lagrange2" if quadratic else "lagrange1"
     )
     sub = fes[0]
-    field = pyrucast.ElementField(fes, ["s"])
-    for g in range(sub.gauss_count):
-        field[0].set_value(0, g, "s", float(g + 1))
+    field = pyrucast.ElementField(
+        fes, ["s"], values=[[float(g + 1) for g in range(sub.gauss_count)]]
+    )
     path = tmp_path / "g.med"
     pyrucast.export.to_medcoupling(meshes, {"s": field}).write(str(path), 2)
 
@@ -242,11 +242,10 @@ def test_mesh_and_groups_round_trip(tmp_path):
 def test_node_fields_and_evolutions_round_trip(tmp_path):
     meshes = solid()
     body = meshes["solid"]
-    temperature = pyrucast.NodeField(body, ["T", "p"])
-    for z in range(len(temperature)):
-        for i in range(temperature[z].node_count):
-            temperature[z].set(i, 0, 1.5 * i)
-            temperature[z].set(i, 1, -float(i))
+    xyz = pyrucast.node_field.positions(body)  # one value per node: x + 10 y + 100 z
+    x, y, z = (xyz.rename_component(axis, "T")["T"] for axis in ("X", "Y", "Z"))
+    t = x + 10.0 * y + 100.0 * z
+    temperature = t | (-1.0 * t).rename_component("T", "p")
     cold = pyrucast.NodeField(body, ["T", "p"])
     series = pyrucast.Evolution([(0.0, cold), (4.0, temperature)])
     path = tmp_path / "t.med"
@@ -266,13 +265,12 @@ def test_element_fields_round_trip(tmp_path, gauss):
     meshes = solid()
     body = meshes["solid"]
     fes = pyrucast.FiniteElementSpace(body)
-    stress = pyrucast.ElementField(fes, ["sxx", "syy"])
-    for z in range(len(stress)):
-        sub = stress[z]
-        for c in range(sub.cell_count):
-            for g in range(sub.gauss_count):
-                sub.set_value(c, g, "sxx", 10.0 * z + g)
-                sub.set_value(c, g, "syy", -1.0 * g)
+    stress = pyrucast.ElementField.empty()
+    for z, sub in enumerate(fes):
+        cell = [[10.0 * z + g, -1.0 * g] for g in range(sub.gauss_count)]
+        stress = stress | pyrucast.ElementField(
+            sub, ["sxx", "syy"], values=[cell] * sub.cell_count
+        )
     path = tmp_path / "s.med"
     pyrucast.export.to_medcoupling(meshes, {"S": stress}, gauss=gauss).write(
         str(path), 2
