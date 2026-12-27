@@ -2271,6 +2271,36 @@ mod tests {
     }
 
     #[test]
+    fn nf_union_with_a_zone_fuses_like_the_union_of_fields() {
+        // The operand is a zone rather than a field: same support, `T` on both
+        // sides. Equal values fuse, different ones are refused.
+        let (_cfg, nodes, sm) = make_poi1_with(1);
+        let zone = |names: &[&str], values: &[f64]| {
+            let names = names.iter().map(|s| s.to_string()).collect();
+            Handle::new(SubNodeField::from_values(&sm, names, values.to_vec()).unwrap())
+        };
+        let t = zone(&["T"], &[1.0]);
+        let mut f = NodeField::empty();
+        f.add_sub(t.clone()).unwrap();
+
+        let same = zone(&["T", "q"], &[1.0, 2.0]);
+        for u in [
+            f.union_sub(&same),
+            f.union_sub_first(&same),
+            NodeField::union_subs(&t, &same),
+        ] {
+            let u = u.unwrap();
+            assert_eq!(u.len(), 1);
+            assert_eq!(u.value(nodes[0].id(), "T").unwrap(), 1.0);
+            assert_eq!(u.value(nodes[0].id(), "q").unwrap(), 2.0);
+        }
+
+        let other = zone(&["T"], &[5.0]);
+        assert!(f.union_sub(&other).is_err());
+        assert!(NodeField::union_subs(&t, &other).is_err());
+    }
+
+    #[test]
     fn nf_check_push_rejects_mismatched_cfg() {
         let (_cfg, _nodes, mesh) = make_two_zone_mesh();
         let mut f = NodeField::new(&mesh, vec!["T".into()]).unwrap();
