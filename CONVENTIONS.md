@@ -267,8 +267,8 @@ change semantics between the two languages. The `py/` wrapper does not
 A single asymmetry is tolerated between the two surfaces: **Python may hide what
 builds an object by hand** (the direct constructors of the `Sub*` sub-objects,
 `add_sub`, `add_subs`, the setters of a field zone), which Rust, for its part,
-exposes as `pub`. In Rust a zone is filled through `&mut self`, before a `Handle`
-shares it; Python only ever holds a shared one.
+exposes as `pub`. In Rust, the code that builds a field fills its zones through
+`&mut self` while nobody else holds them; Python only ever holds a shared one.
 
 - **Rust side (low-level layer).** `SubMesh::new`, `SubElementField::new`,
   `SubMatrix::new`, `SubModel::heat_conduction` / `dirichlet`, … stay `pub`.
@@ -940,7 +940,9 @@ aggregate (`Mesh`, `NodeField`, …) is a list of zones: it shows them as they a
    A field goes further: it does not change once it is created, and every
    operation returns a new one. A numpy array can therefore read a zone in place
    (buffer protocol) for as long as it lives. In Rust, the setters of a zone
-   (`&mut self`) fill it before a `Handle` shares it.
+   (`&mut self`) fill it while the code that builds the field is still the only
+   one to hold it: before the zone goes behind a `Handle`, or through `write()`
+   just after.
 
 2. **An object that changes detaches from its shortcuts.** They are built again
    on demand. The former shortcut is left intact: other objects may depend on it.

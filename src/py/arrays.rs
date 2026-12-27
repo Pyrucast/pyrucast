@@ -44,7 +44,7 @@ pub enum Borrowed<'a, T: Element> {
         guard: PyBuffer<T>,
         view: &'a [T],
     },
-    /// A copy, because the object exposes no buffer (a `list`, a generator…),
+    /// A copy, because the object exposes no buffer (a `list`, a `tuple`…),
     /// with the sizes of its dimensions.
     Owned { values: Vec<T>, shape: Vec<usize> },
 }
