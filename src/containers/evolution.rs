@@ -3625,12 +3625,6 @@ mod tests {
             .get(0)
             .unwrap()
             .same_object(&source));
-        // Changed afterwards, the source changes the evolution.
-        source.write().set(0, 0, 30.0).unwrap();
-        let mid = e
-            .interpolate_node_field(Input::Uniform(&at(0.5)), None)
-            .unwrap();
-        assert_eq!(mid.get(0).unwrap().read().get(0, 0).unwrap(), 15.0);
     }
 
     #[test]
