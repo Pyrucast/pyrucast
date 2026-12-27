@@ -25,18 +25,15 @@ def _rod(n_cells=2, length=2.0):
     return mesh, pc.FiniteElementSpace(mesh), nodes
 
 
-def _held(target, nodes, variable):
-    held = pc.model.dirichlet(pc.mesh.poi1_from_nodes(nodes), target, variable)
-    return held, held.multiplier_mesh()
-
-
 def _single_dof(scheme, **settings):
     """A rod held at T = 0 at both ends, its middle at T = 1: one free
     temperature. Returns the run and the scalars ``c`` (capacity) and ``k``
     (conductance) of that temperature."""
     mesh, fes, nodes = _rod()
     conduction = pc.model.heat_conduction(fes)
-    ends, _ = _held(conduction, [nodes[0], nodes[-1]], "T")
+    ends = pc.model.dirichlet(
+        pc.mesh.poi1_from_nodes([nodes[0], nodes[-1]]), conduction, "T"
+    )
     model = conduction | ends
     materials = pc.element_field.material_field(
         conduction, [("k", 3.0), ("rho", 2.0), ("cp", 5.0)]
@@ -107,6 +104,7 @@ def test_a_capacity_law_is_read_within_the_step(theta):
     reached = data["results"][-1]["temperature"]
     assert reached.min("T") == pytest.approx(exact, rel=1e-9)
     assert reached.max("T") == pytest.approx(exact, rel=1e-9)
+    assert data["results"][-1]["reactions"] is None  # nothing holds the model
 
 
 def test_the_flux_kept_is_that_of_the_end_of_the_step():
@@ -170,26 +168,23 @@ def test_dupont_is_its_three_level_recurrence(hooks):
 
 
 def _plate():
-    """A 4×1 QUA4 strip on [0, 2]×[0, 0.5]: (mesh, fes, node(i, j))."""
+    """A 4×1 QUA4 strip on [0, 2]×[0, 0.5]: (coords, mesh, fes, grid), the node
+    of column ``i`` and row ``j`` being ``grid[i][j]``."""
     c = pc.Coords(2)
-    grid = [c.add_node([0.5 * i, 0.5 * j]) for j in range(2) for i in range(5)]
-
-    def node(i, j):
-        return grid[j * 5 + i]
-
+    grid = [[c.add_node([0.5 * i, 0.5 * j]) for j in range(2)] for i in range(5)]
     mesh = pc.Mesh(c, "QUA4")
-    for i in range(4):
-        mesh.unit().add_cell([node(i, 0), node(i + 1, 0), node(i + 1, 1), node(i, 1)])
-    return c, mesh, pc.FiniteElementSpace(mesh), node
+    for left, right in itertools.pairwise(grid):
+        mesh.unit().add_cell([left[0], right[0], right[1], left[1]])
+    return c, mesh, pc.FiniteElementSpace(mesh), grid
 
 
 def test_steady_conduction_between_two_temperatures_is_linear():
-    _, _, fes, node = _plate()
+    _, _, fes, grid = _plate()
     conduction = pc.model.heat_conduction(fes)
-    left, left_support = _held(conduction, [node(0, 0), node(0, 1)], "T")
-    right, right_support = _held(conduction, [node(4, 0), node(4, 1)], "T")
-    loads = pc.NodeField(left_support, [("imposed", 20.0)]) | pc.NodeField(
-        right_support, [("imposed", 120.0)]
+    left = pc.model.dirichlet(pc.mesh.poi1_from_nodes(grid[0]), conduction, "T")
+    right = pc.model.dirichlet(pc.mesh.poi1_from_nodes(grid[4]), conduction, "T")
+    loads = pc.NodeField(left.multiplier_mesh(), [("imposed", 20.0)]) | pc.NodeField(
+        right.multiplier_mesh(), [("imposed", 120.0)]
     )
     data = {
         "model": conduction | left | right,
@@ -201,7 +196,7 @@ def test_steady_conduction_between_two_temperatures_is_linear():
     temperature = data["results"][-1]["temperature"]
     for i in range(5):
         for j in range(2):
-            assert temperature.value(node(i, j), "T") == pytest.approx(20.0 + 25.0 * i)
+            assert temperature.value(grid[i][j], "T") == pytest.approx(20.0 + 25.0 * i)
 
 
 def test_steady_radiation_balances_the_conducted_flux():
@@ -209,12 +204,12 @@ def test_steady_radiation_balances_the_conducted_flux():
     its end temperature solves k (T₀ − T_L)/L = σε (T_L⁴ − T∞⁴) — solved here by
     a scalar Newton, independent of the finite elements."""
     k, emis, t0, t_inf, length = 5.0, 0.8, 900.0, 300.0, 2.0
-    c, mesh, fes, node = _plate()
+    c, mesh, fes, grid = _plate()
     conduction = pc.model.heat_conduction(fes)
     edge = pc.Mesh(c, "SEG2")
-    edge.unit().add_cell([node(4, 0), node(4, 1)])
+    edge.unit().add_cell(grid[4])
     radiation = pc.model.radiation(pc.FiniteElementSpace(edge), conduction)
-    left, left_support = _held(conduction, [node(0, 0), node(0, 1)], "T")
+    left = pc.model.dirichlet(pc.mesh.poi1_from_nodes(grid[0]), conduction, "T")
     model = conduction | radiation | left
     materials = pc.element_field.material_field_per_sub_model(
         model, [[("k", k)], [("emis", emis), ("T_inf", t_inf)], []]
@@ -223,7 +218,7 @@ def test_steady_radiation_balances_the_conducted_flux():
         "model": model,
         "times": [0.0, 1.0],
         "materials": materials,
-        "loads": pc.NodeField(left_support, [("imposed", t0)]),
+        "loads": pc.NodeField(left.multiplier_mesh(), [("imposed", t0)]),
         "initial": {"temperature": pc.NodeField(mesh, [("T", t0)])},
         "precision": 1e-8,
     }
@@ -236,8 +231,8 @@ def test_steady_radiation_balances_the_conducted_flux():
     temperature = data["results"][-1]["temperature"]
     assert data["results"][-1]["converged"]
     for j in range(2):
-        assert temperature.value(node(4, j), "T") == pytest.approx(end, rel=1e-7)
-        assert temperature.value(node(2, j), "T") == pytest.approx(
+        assert temperature.value(grid[4][j], "T") == pytest.approx(end, rel=1e-7)
+        assert temperature.value(grid[2][j], "T") == pytest.approx(
             0.5 * (t0 + end), rel=1e-7
         )
 
@@ -276,36 +271,33 @@ def test_a_heat_capacity_law_makes_the_heat_transient():
     # `cp` given by a law alone, absent from the constants, makes the heat
     # transient as the constant does: a constant law gives the constant's
     # temperatures.
-    def middle(materials_of, laws):
-        mesh, fes, nodes = _rod()
-        conduction = pc.model.heat_conduction(fes)
-        ends, _ = _held(conduction, [nodes[0], nodes[-1]], "T")
-        start = pc.NodeField(mesh, ["T"], values=[0.0, 1.0, 0.0])
-        data = {
-            "model": conduction | ends,
-            "times": [0.1 * k for k in range(4)],
-            "materials": materials_of(conduction),
-            "initial": {"temperature": start},
-        }
-        if laws is not None:
-            data["material_laws"] = laws
-        pc.stepping.step_by_step(data)
-        return [r["temperature"].value(nodes[1], "T") for r in data["results"]]
-
-    constant = middle(
-        lambda m: pc.element_field.material_field(
-            m, [("k", 3.0), ("rho", 2.0), ("cp", 5.0)]
-        ),
-        None,
-    )
-    by_law = middle(
-        lambda m: pc.element_field.material_field(m, [("k", 3.0), ("rho", 2.0)]),
-        pc.Evolution(
+    mesh, fes, nodes = _rod()
+    conduction = pc.model.heat_conduction(fes)
+    ends = pc.mesh.poi1_from_nodes([nodes[0], nodes[-1]])
+    start = pc.NodeField(mesh, ["T"], values=[0.0, 1.0, 0.0])
+    constants = [("k", 3.0), ("rho", 2.0), ("cp", 5.0)]
+    data = {
+        "model": conduction | pc.model.dirichlet(ends, conduction, "T"),
+        "times": [0.1 * k for k in range(4)],
+        "materials": pc.element_field.material_field(conduction, constants),
+        "initial": {"temperature": start},
+    }
+    with_law = {
+        **data,
+        "materials": pc.element_field.material_field(conduction, constants[:2]),
+        "material_laws": pc.Evolution(
             [(0.0, 5.0), (1.0, 5.0)],
             abscissa_type="T",
             ordinate_type="cp",
             out_of_range="clamp",
         ),
+    }
+    constant, by_law = (
+        [
+            record["temperature"].value(nodes[1], "T")
+            for record in pc.stepping.step_by_step(given)["results"]
+        ]
+        for given in (data, with_law)
     )
     assert 0.0 < constant[1] < 1.0  # transient: the middle cools, not at once
     assert by_law == pytest.approx(constant, rel=1e-12)
@@ -322,7 +314,9 @@ def test_the_thermal_reactions_balance_the_injected_power(scheme):
     _, fes, nodes = _rod(4, length)
     conduction = pc.model.heat_conduction(fes)
     source = pc.model.flux(fes, conduction, "q")
-    ends, _ = _held(conduction, [nodes[0], nodes[-1]], "T")
+    ends = pc.model.dirichlet(
+        pc.mesh.poi1_from_nodes([nodes[0], nodes[-1]]), conduction, "T"
+    )
     model = conduction | source | ends
     materials = pc.element_field.material_field_per_sub_model(
         model, [[("k", k)], [("phi_q", phi)], []]
@@ -347,30 +341,26 @@ def test_a_coupled_problem_keeps_the_mechanical_and_thermal_reactions():
     balances the force pulled along x at the right edge, the thermal one the
     injected power."""
     c = pc.Coords(2)
-    grid = [c.add_node([0.5 * i, 0.5 * j]) for j in range(2) for i in range(3)]
-
-    def node(i, j):
-        return grid[j * 3 + i]
-
+    grid = [[c.add_node([0.5 * i, 0.5 * j]) for j in range(2)] for i in range(3)]
     mesh = pc.Mesh(c, "QUA4")
-    for i in range(2):
-        mesh.unit().add_cell([node(i, 0), node(i + 1, 0), node(i + 1, 1), node(i, 1)])
+    for near, far in itertools.pairwise(grid):
+        mesh.unit().add_cell([near[0], far[0], far[1], near[1]])
     fes = pc.FiniteElementSpace(mesh)
     conduction = pc.model.heat_conduction(fes)
     solid = pc.model.elasticity(fes, "plane_stress")
     source = pc.model.flux(fes, conduction, "q")
-    left = [node(0, 0), node(0, 1)]
-    heat_hold, _ = _held(conduction, left, "T")
-    x_hold, _ = _held(solid, left, "u_x")
-    y_hold, _ = _held(solid, [node(0, 0)], "u_y")  # no rigid translation in y
+    left = pc.mesh.poi1_from_nodes(grid[0])
+    corner = pc.mesh.poi1_from_nodes(grid[0][:1])
+    heat_hold = pc.model.dirichlet(left, conduction, "T")
+    x_hold = pc.model.dirichlet(left, solid, "u_x")
+    y_hold = pc.model.dirichlet(corner, solid, "u_y")  # no rigid translation in y
     model = conduction | solid | source | heat_hold | x_hold | y_hold
     materials = pc.element_field.material_field_per_sub_model(
         model,
         [[("k", 1.0)], [("E", 1.0), ("nu", 0.3)], [("phi_q", 2.0)], [], [], []],
     )
     each = 0.5
-    end = pc.mesh.poi1_from_nodes([node(2, 0), node(2, 1)])
-    pull = pc.NodeField(end, [("f_x", each)])
+    pull = pc.NodeField(pc.mesh.poi1_from_nodes(grid[2]), [("f_x", each)])
     injected = pc.node_field.external_forces(source, materials).sum("q")
     data = {
         "model": model,
@@ -398,7 +388,9 @@ def test_the_dupont_scheme_records_the_reactions():
     _, fes, nodes = _rod(4, length)
     conduction = pc.model.heat_conduction(fes)
     source = pc.model.flux(fes, conduction, "q")
-    ends, _ = _held(conduction, [nodes[0], nodes[-1]], "T")
+    ends = pc.model.dirichlet(
+        pc.mesh.poi1_from_nodes([nodes[0], nodes[-1]]), conduction, "T"
+    )
     model = conduction | source | ends
     materials = pc.element_field.material_field_per_sub_model(
         model, [[("k", k), ("rho", 1.0), ("cp", 2.0)], [("phi_q", phi)], []]
@@ -436,8 +428,13 @@ def test_a_heat_step_that_diverges_says_so_or_is_taken_shorter():
     conduction = pc.model.heat_conduction(fes)
     solid = pc.model.elasticity(fes, "plane_stress")
     left = [nodes[0], nodes[3]]
-    model = conduction | solid | _held(conduction, left, "T")[0]
-    model = model | _held(solid, left, "u_x")[0] | _held(solid, nodes[:1], "u_y")[0]
+    model = (
+        conduction
+        | solid
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes(left), conduction, "T")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes(left), solid, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes(nodes[:1]), solid, "u_y")
+    )
     flux = pc.NodeField(pc.mesh.poi1_from_nodes(nodes[1:3]), [("q", 5.0)])
     heats, mechanics = [], []
 
@@ -500,14 +497,16 @@ def test_the_heat_solves_again_what_its_hook_has_changed():
     the heat has solved the change too."""
     _mesh, fes, nodes = _rod()
     conduction = pc.model.heat_conduction(fes)
-    cold, _ = _held(conduction, [nodes[0]], "T")
-    hot, support = _held(conduction, [nodes[-1]], "T")
-    changes = iter([None, {"loads": pc.NodeField(support, [("imposed", 2.0)])}])
+    cold = pc.model.dirichlet(pc.mesh.poi1_from_nodes([nodes[0]]), conduction, "T")
+    hot = pc.model.dirichlet(pc.mesh.poi1_from_nodes([nodes[-1]]), conduction, "T")
+    changes = iter(
+        [None, {"loads": pc.NodeField(hot.multiplier_mesh(), [("imposed", 2.0)])}]
+    )
     data = {
         "model": conduction | cold | hot,
         "times": [0.0, 1.0],
         "materials": pc.element_field.material_field(conduction, [("k", 3.0)]),
-        "loads": pc.NodeField(support, [("imposed", 1.0)]),
+        "loads": pc.NodeField(hot.multiplier_mesh(), [("imposed", 1.0)]),
         "coherence": True,
         "hooks": {"after_heat": lambda *_: next(changes, None)},
     }
@@ -519,23 +518,25 @@ def test_a_hook_adds_an_exchange_then_a_temperature():
     """A steady strip held at T = 0 at x = 0, insulated at x = L: T = 0
     everywhere. An exchange added at x = L brings that end to
     h T_ext / (h + k/L); a temperature imposed there, to its value."""
-    _, mesh, fes, node = _plate()
+    _, mesh, fes, grid = _plate()
     length, k, h, ambient = 2.0, 3.0, 0.5, 40.0
     conduction = pc.model.heat_conduction(fes)
-    right = [node(4, 0), node(4, 1)]
+    right = grid[4]
     edge = pc.mesh.elements_on(pc.mesh.border(mesh), pc.mesh.poi1_from_nodes(right))
     exchange = pc.model.boundary_transfer(
         pc.FiniteElementSpace(edge), conduction, ["T"]
     )
-    held, support = _held(conduction, right, "T")
-    insulated = conduction | _held(conduction, [node(0, 0), node(0, 1)], "T")[0]
+    held = pc.model.dirichlet(pc.mesh.poi1_from_nodes(right), conduction, "T")
+    insulated = conduction | pc.model.dirichlet(
+        pc.mesh.poi1_from_nodes(grid[0]), conduction, "T"
+    )
     materials = pc.element_field.material_field(conduction, [("k", k)])
     film = pc.element_field.material_field(exchange, [("h_T", h), ("a_ext_T", ambient)])
     changes = {
         1.0: {"model": insulated | exchange, "materials": materials | film},
         2.0: {
             "model": insulated | exchange | held,
-            "loads": pc.NodeField(support, [("imposed", 7.0)]),
+            "loads": pc.NodeField(held.multiplier_mesh(), [("imposed", 7.0)]),
         },
     }
     data = {
@@ -557,18 +558,18 @@ def test_cells_taken_out_within_a_step(hook):
     heat, the next step goes on from the temperature that heat gave, as a
     computation of the half resumed there; after the mechanics, a second
     coupling pass computes the step again, as if the half had been alone."""
-    _, mesh, fes, node = _plate()
-    near = [node(i, j) for i in range(3) for j in range(2)]
+    _, mesh, fes, grid = _plate()
+    near = [*grid[0], *grid[1], *grid[2]]
     half = fes.restrict(pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(near)))
     whole_laws, half_laws = (
         pc.model.heat_conduction(space) | pc.model.elasticity(space, "plane_stress")
         for space in (fes, half)
     )
-    hot, support = _held(whole_laws, near[:2], "T")
+    hot = pc.model.dirichlet(pc.mesh.poi1_from_nodes(near[:2]), whole_laws, "T")
     supports = (
         hot
-        | _held(whole_laws, near[:2], "u_x")[0]
-        | _held(whole_laws, near[:1], "u_y")[0]
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes(near[:2]), whole_laws, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes(near[:1]), whole_laws, "u_y")
     )
     constants = {"k": 1.0, "rho": 1.0, "cp": 1.0, "E": 1.0, "nu": 0.3}
     materials = pc.element_field.material_field(whole_laws, list(constants.items()))
@@ -577,7 +578,7 @@ def test_cells_taken_out_within_a_step(hook):
         "model": whole_laws | supports,
         "times": [0.0, 0.5, 1.0, 1.5],
         "materials": materials,
-        "loads": pc.NodeField(support, [("imposed", 5.0)]),
+        "loads": pc.NodeField(hot.multiplier_mesh(), [("imposed", 5.0)]),
         "coherence": hook == "after_mechanics",
     }
     cut = pc.stepping.step_by_step({**data, "hooks": {hook: lambda *_: halved}})
@@ -595,25 +596,29 @@ def test_a_record_resumes_its_computation():
     instant and resumed from its record with the whole list of times: the
     instants already computed are skipped, the others are those of a single
     computation."""
-    _, _mesh, fes, node = _plate()
+    _, _mesh, fes, grid = _plate()
     conduction = pc.model.heat_conduction(fes)
     solid = pc.model.elasticity(fes, "plane_stress")
-    left = [node(0, 0), node(0, 1)]
-    hot, support = _held(conduction, left, "T")
-    model = conduction | solid | hot | _held(solid, left, "u_x")[0]
-    model = model | _held(solid, left[:1], "u_y")[0]
+    hot = pc.model.dirichlet(pc.mesh.poi1_from_nodes(grid[0]), conduction, "T")
+    model = (
+        conduction
+        | solid
+        | hot
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes(grid[0]), solid, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes(grid[0][:1]), solid, "u_y")
+    )
     constants = {"k": 1.0, "rho": 1.0, "cp": 1.0, "E": 1.0, "nu": 0.3, "alpha": 1e-3}
     data = {
         "model": model,
         "times": [0.0, 0.5, 1.0, 1.5, 2.0],
         "materials": pc.element_field.material_field(model, list(constants.items())),
-        "loads": pc.NodeField(support, [("imposed", 50.0)]),
+        "loads": pc.NodeField(hot.multiplier_mesh(), [("imposed", 50.0)]),
     }
     whole = pc.stepping.step_by_step(dict(data))["results"]
     begun = pc.stepping.step_by_step({**data, "times": [0.0, 0.5, 1.0]})["results"]
     resumed = pc.stepping.step_by_step({**data, "initial": begun[-1]})["results"]
     assert [record["time"] for record in resumed] == [1.0, 1.5, 2.0]
-    end = node(4, 1)
+    end = grid[4][1]
     for field, name in (("temperature", "T"), ("displacement", "u_x")):
         assert [record[field].value(end, name) for record in resumed] == pytest.approx(
             [record[field].value(end, name) for record in whole[2:]], rel=1e-12

@@ -2,26 +2,9 @@
 
 import math
 
+from .._pyrucast import NodeField
+
 __all__ = ["store_step"]
-
-
-def _reactions(problem, state):
-    """The reactions ``−Cᵀλ``: the forces the mechanical supports exert on the
-    part, and the heat the thermal ones bring into it, negative where they
-    take it out; ``None`` when no constraint holds the model."""
-    parts = []
-    if state.constraint_forces is not None:
-        parts.append(
-            state.constraint_forces[problem.force_names + problem.moment_names]
-        )
-    if state.heat_constraint_forces is not None:
-        parts.append(state.heat_constraint_forces[problem.heat_dual_names])
-    if len(parts) == 0:
-        return None
-    reactions = parts[0]
-    for part in parts[1:]:
-        reactions = reactions | part
-    return reactions * -1.0
 
 
 def store_step(data, problem, state, options, initial=False):
@@ -31,7 +14,7 @@ def store_step(data, problem, state, options, initial=False):
     Each record holds ``time``, ``displacement`` (multipliers left out),
     ``reactions`` (``−Cᵀλ``, the forces the mechanical supports exert on the
     part and the heat the thermal ones bring into it, negative where they
-    take it out), ``behaviour``
+    take it out; ``None`` when no constraint holds the model), ``behaviour``
     (stresses, internal variables, strains), ``temperature``, ``velocity`` and
     ``acceleration`` in dynamics, the pilot ``load_multiplier`` under
     indirect control, and the counts ``iterations``, ``accelerations``,
@@ -49,12 +32,19 @@ def store_step(data, problem, state, options, initial=False):
     ):
         return
     solution = state.solution
+    held = NodeField.empty()
+    if state.constraint_forces is not None:
+        held = (
+            held | state.constraint_forces[problem.force_names + problem.moment_names]
+        )
+    if state.heat_constraint_forces is not None:
+        held = held | state.heat_constraint_forces[problem.heat_dual_names]
     record = {
         "time": state.time,
         "displacement": (
             None if solution is None else solution[problem.displacement_names]
         ),
-        "reactions": _reactions(problem, state),
+        "reactions": held * -1.0 if len(held) > 0 else None,
         "behaviour": state.behaviour,
         "temperature": None if state.temperature is None else state.temperature["T"],
         "velocity": state.velocity,
