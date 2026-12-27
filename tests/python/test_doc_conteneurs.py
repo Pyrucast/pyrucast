@@ -267,13 +267,13 @@ mesh = tri | qua
 print(len(mesh))  # 2 sous-maillages
 print(mesh)  # Mesh: 2 submesh(es) [#…, #…], 2 cell(s) total
 
-# In-place addition: `add_sub` for one zone, `add_subs` for all those of
-# another aggregate (concatenation, without deduplication).
-tri.add_subs(qua)
-print(len(tri))  # 2 sous-maillages
-# A zone listed twice, kept once, where it came first.
-tri.add_subs(qua)
-print(len(tri), len(tri.deduplicate()))  # 3 2
+# A zone the mesh already holds is not added again; `mesh` itself is unchanged.
+print(len(mesh | qua[0]))  # 2
+
+# A mesh taken from a space has one zone per subspace: two subspaces on the
+# same zone list it twice. `deduplicate` keeps it once, where it came first.
+espace = pyrucast.FiniteElementSpace(mesh) | pyrucast.FiniteElementSpace(qua)
+print(len(espace.mesh()), len(espace.mesh().deduplicate()))  # 3 2
 
 # An aggregate without any zone, filled here by the union.
 tout = pyrucast.Mesh.empty()
@@ -283,8 +283,9 @@ print(len(tout))  # 2 sous-maillages
 # ANCHOR_END: aggregat
 assert len(tout) == 2
 assert len(mesh) == 2
-assert len(tri) == 3
-assert len(tri.deduplicate()) == 2
+assert len(mesh | qua[0]) == 2
+assert len(espace.mesh()) == 3
+assert len(espace.mesh().deduplicate()) == 2
 
 # ── first steps ────────────────────────────────────────────
 
@@ -425,13 +426,10 @@ except RuntimeError as err:
 coin.unit()[d, "T"] = 30.0
 print(len(T | coin))  # 3
 
-# add_sub ajoute une zone telle quelle ; consolidate fond celles qui
-# partagent un support.
-w = pyrucast.NodeField(carre, ["T"])
-w.add_sub(q[0])
-print(len(w), len(w.consolidate()))  # 3 2
+# merge est cette même union.
+print(len(pyrucast.node_field.merge(T, q)))  # 2
 # ANCHOR_END: node_field_combiner
-assert len(pyrucast.node_field.merge(w, q)) == 2
+assert len(tout) == len(pyrucast.node_field.merge(T, q)) == 2
 
 # ── Finite element space ────────────────────────────────────────────────────
 

@@ -94,9 +94,8 @@ de zones.
 
 On compose les modèles avec `|`, qui rend un nouveau modèle : les sous-modèles
 des deux côtés, dans l'ordre, sans répéter un sous-modèle déjà présent.
-`Model.empty()` est un modèle vide ; `add_sub` et `add_subs` ajoutent des
-sous-modèles en place. Tous les sous-modèles d'un modèle vivent dans un même
-`Coords` : en composer deux de `Coords` différents est refusé.
+`Model.empty()` est un modèle vide. Tous les sous-modèles d'un modèle vivent dans
+un même `Coords` : en composer deux de `Coords` différents est refusé.
 
 Certains termes agissent sur les inconnues d'une autre physique : les
 contraintes (`dirichlet`, `mpc`, `embedded`, `mean_value`, `contact`), les échanges
@@ -118,7 +117,7 @@ modèle en le recomposant.
 
 | `Model` | |
 |---|---|
-| `len(modele)`, `modele[i]`, `modele[i:j]`, `for sub in modele`, `unit()`, `\|`, `add_sub`, `add_subs` | l'interface des [agrégats](aggregate.md) |
+| `len(modele)`, `modele[i]`, `modele[i:j]`, `for sub in modele`, `unit()`, `\|` | l'interface des [agrégats](aggregate.md) |
 | `primal_vars()`, `dual_vars()` | les inconnues et les duales de tous les sous-modèles, dans l'ordre de première apparition |
 | `dual_of(variable)` | la duale associée à une inconnue, ou `None` |
 | `fespace()` | l'espace sur lequel le modèle intègre : le sous-espace de chaque physique, dans l'ordre ; deux physiques sur un même sous-espace le citent deux fois, une contrainte n'en a pas |
@@ -317,8 +316,7 @@ chaque fois. Le calculer représente plus de la moitié du premier assemblage :
 sur un million de quadrangles en élasticité plane (4 cœurs), le premier
 assemblage prend 1,9 s, les suivants 0,7 s.
 
-Le motif est oublié quand on ajoute un sous-modèle (`add_sub`, `add_subs`). Un
-nouveau modèle, rendu par `|`, `filter`, `exclude`, une tranche
+Un nouveau modèle, rendu par `|`, `filter`, `exclude`, une tranche
 `modele[i:j]` ou `update_contact`, part sans motif : dans une boucle, on garde
 le modèle dans une variable plutôt que de le recomposer à chaque tour.
 

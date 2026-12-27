@@ -201,9 +201,7 @@ def test_matrix_aggregates_two_blocks():
     block_b.add_entry(b, "q", a, "T", -1.0)
     block_b.add_entry(b, "q", b, "T", 2.0)
 
-    k = pyrucast.Matrix()
-    k.add_sub(block_a)
-    k.add_sub(block_b)
+    k = block_a | block_b
     k.assemble()
 
     assert len(k) == 2
@@ -252,9 +250,7 @@ def test_matrix_get_sums_across_blocks():
     block_a.add_entry(a, "q", a, "T", 2.0)
     block_b = _make_block(c, [a], [a], ["q"], ["T"])
     block_b.add_entry(a, "q", a, "T", 0.5)
-    k = pyrucast.Matrix()
-    k.add_sub(block_a)
-    k.add_sub(block_b)
+    k = block_a | block_b
     assert k.get(a, "q", a, "T") == 2.5
 
 
@@ -263,9 +259,7 @@ def test_matrix_symmetric_is_and_of_blocks():
     a = c.add_node([0.0])
     block_a = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
     block_b = _make_block(c, [a], [a], ["q"], ["T"], symmetry="none")
-    k = pyrucast.Matrix()
-    k.add_sub(block_a)
-    k.add_sub(block_b)
+    k = block_a | block_b
     assert k.symmetric is False
 
 
@@ -277,9 +271,7 @@ def test_matrix_entries_concatenates_blocks():
     block_a.add_entry(a, "q", a, "T", 1.0)
     block_b = _make_block(c, [b], [b], ["q"], ["T"])
     block_b.add_entry(b, "q", b, "T", 2.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block_a)
-    k.add_sub(block_b)
+    k = block_a | block_b
     entries = k.entries()
     assert len(entries) == 2
     assert entries[0] == (a.id, "q", a.id, "T", 1.0)
@@ -322,8 +314,7 @@ def test_norm_reads_the_largest_coefficient():
     block.add_entry(a, "q", b, "T", -1.0)
     block.add_entry(b, "q", a, "T", -1.0)
     block.add_entry(b, "q", b, "T", -5.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
     k.assemble()
     assert k.norm() == max(abs(v) for *_, v in k.entries())
     assert k.norm() == 5.0
@@ -340,8 +331,7 @@ def test_norm_does_not_hide_an_undefined_coefficient():
     block.add_entry(a, "f_x", a, "u_x", 2.0)
     block.add_entry(b, "f_x", b, "u_x", math.nan)
     block.add_entry(b, "f_y", b, "u_y", 3.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
     k.assemble()
     assert math.isnan(k.norm())
     assert math.isnan(k.norm(0, ["f_x"]))
@@ -379,8 +369,7 @@ def test_norm_reads_what_assembly_summed():
     block = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
     block.add_entry(a, "q", a, "T", 2.0)
     block.add_entry(a, "q", a, "T", -3.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
     k.assemble()
     assert k.norm() == 1.0
 
@@ -394,8 +383,7 @@ def test_norm_refuses_any_other_order():
     a = c.add_node([0.0])
     block = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
     block.add_entry(a, "q", a, "T", 2.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
     k.assemble()
     with pytest.raises(RuntimeError, match="only the norm 0 is implemented"):
         k.norm(2)
@@ -425,8 +413,7 @@ def test_matrix_mul_field_returns_matrix_vector_product():
     block.add_entry(a, "q", b, "T", -1.0)
     block.add_entry(b, "q", a, "T", -1.0)
     block.add_entry(b, "q", b, "T", 2.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
     k.assemble()
 
     x_mesh = pyrucast.Mesh(c, "POI1")
@@ -448,8 +435,7 @@ def test_an_empty_matrix_adds_and_multiplies_as_zero():
     a = c.add_node([0.0])
     block = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
     block.add_entry(a, "q", a, "T", 2.0)
-    k = pyrucast.Matrix.empty()
-    k.add_sub(block)
+    k = pyrucast.Matrix.empty() | block
     k.assemble()
     x_mesh = pyrucast.Mesh(c, "POI1")
     x_mesh.unit().add_cell([a])
@@ -466,8 +452,7 @@ def test_matrix_mul_and_truediv_scale_by_factor():
     block = _make_block(c, [a, b], [a, b], ["q"], ["T"], symmetry="full")
     block.add_entry(a, "q", a, "T", 2.0)
     block.add_entry(b, "q", b, "T", 4.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
 
     scaled = k * 2.5
     assert scaled[0].factor == 2.5
@@ -490,8 +475,7 @@ def test_scalar_reads_on_either_side_and_negates():
     a = c.add_node([0.0])
     block = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
     block.add_entry(a, "q", a, "T", 2.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
 
     left = 3.0 * k
     left.assemble()
@@ -511,8 +495,7 @@ def test_division_by_zero_is_refused():
     a = c.add_node([0.0])
     block = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
     block.add_entry(a, "q", a, "T", 2.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
 
     with pytest.raises(ZeroDivisionError):
         k / 0.0
@@ -557,8 +540,7 @@ def test_sum_counts_a_shared_block_twice_where_union_drops_it():
     a = c.add_node([0.0])
     block = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
     block.add_entry(a, "q", a, "T", 2.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
 
     total = k + k
     assert len(total) == 2
@@ -582,8 +564,7 @@ def test_a_block_and_a_matrix_mix_in_a_sum():
     a = c.add_node([0.0])
     block = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
     block.add_entry(a, "q", a, "T", 2.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block)
+    k = pyrucast.Matrix() | block
 
     for total in (k + block, block + k, block + block):
         assert len(total) == 2
@@ -729,8 +710,7 @@ def test_matrix_repr_and_str():
     a = c.add_node([0.0])
     block_a = _make_block(c, [a], [a], ["q"], ["T"], symmetry="full")
     block_a.add_entry(a, "q", a, "T", 2.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block_a)
+    k = pyrucast.Matrix() | block_a
     assert "Matrix" in repr(k)
     s = str(k)
     assert "Matrix" in s
@@ -773,9 +753,7 @@ def test_matrix_dump_prints_global_grid_and_elides(capsys):
     block_a.add_entry(a, "q", a, "T", 2.0)
     block_b = _make_block(c, [b], [a, b], ["q"], ["T"], symmetry="none")
     block_b.add_entry(b, "q", b, "T", 2.0)
-    k = pyrucast.Matrix()
-    k.add_sub(block_a)
-    k.add_sub(block_b)
+    k = block_a | block_b
 
     # Global labelled grid, built without assemble(), printed to stdout.
     k.dump()

@@ -51,7 +51,7 @@ composante.
 
 | `NodeField` | |
 |---|---|
-| `len(champ)`, `champ[i]`, `for zone in champ`, `unit()`, `\|`, `add_sub` | l'interface des [agrégats](aggregate.md) |
+| `len(champ)`, `champ[i]`, `for zone in champ`, `unit()`, `\|` | l'interface des [agrégats](aggregate.md) |
 | `support()` | le support de chaque zone, dans l'ordre, partagé |
 | `components()` | l'union des composantes des zones |
 | `value(nœud, "c")`, `values(nœuds, "c")` | une valeur, ou une liste dans l'ordre des nœuds |
@@ -202,10 +202,9 @@ L'**union** `a | b` réunit les zones sans toucher aux valeurs :
   doivent s'accorder sur les nœuds qu'elles partagent.
 
 Un désaccord lève une erreur. `pyrucast.node_field.merge(a, b)` est cette même
-union. `add_sub` ajoute une zone telle quelle, sans rien fondre, et refuse une
-zone qui porterait une composante déjà portée sur son support ;
-`consolidate()` fond ensuite les zones qui partagent un support, après la même
-vérification.
+union. `consolidate()` fait la même fusion, avec la même vérification, sur un
+champ créé avec plusieurs zones sur un même support
+(`with_components_per_submesh`).
 
 ```python
 {{#include ../../tests/python/test_doc_conteneurs.py:node_field_combiner}}

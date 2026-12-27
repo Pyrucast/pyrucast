@@ -694,10 +694,13 @@ def test_side_by_side_zones_pair_per_component():
 
 def test_a_field_is_not_built_on_a_subspace_listed_twice():
     _, _, fes = _tri3_subspace()
-    fes.add_sub(fes[0])  # concatenation, no deduplication: the subspace twice
+    model = pyrucast.model.heat_conduction(fes) | pyrucast.model.elasticity(
+        fes, "plane_strain"
+    )
+    twice = model.fespace()  # one subspace per physics: the subspace twice
     with pytest.raises(RuntimeError, match="subspaces 0 and 1"):
-        pyrucast.ElementField(fes, ["E"])
-    assert len(pyrucast.ElementField(fes | fes, ["E"])) == 1
+        pyrucast.ElementField(twice, ["E"])
+    assert len(pyrucast.ElementField(twice | twice, ["E"])) == 1
 
 
 def _grid_and_rank():

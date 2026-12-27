@@ -101,8 +101,7 @@ voir [Symétrie](#symétrie).
 Une matrice a des valeurs une fois **assemblée**. Les assembleurs rendent une
 matrice assemblée, sur la configuration active au moment de l'appel. Ce qui
 réunit des blocs rend une matrice **sans valeurs** : `|`, `filter`, `exclude`,
-une tranche `K[i:j]`. `add_sub` et `add_subs`, qui changent la matrice en place,
-effacent ses valeurs.
+une tranche `K[i:j]`.
 
 `assemble()` calcule les valeurs à partir des blocs seuls, sans modèle, sur la
 configuration active : un bloc calculé refait son calcul, un bloc écrit apporte
@@ -122,8 +121,8 @@ Une matrice est assemblée **une fois** : ses valeurs ne bougent plus, et un
 second `assemble()` ne fait rien. Les valeurs d'une autre configuration
 s'obtiennent en refaisant la matrice.
 
-Ajouter un bloc à une matrice assemblée efface ses valeurs ; `assemble()` les
-recalcule, bloc ajouté compris :
+Ajouter un bloc à une matrice assemblée rend donc une matrice sans valeurs ;
+`assemble()` les calcule, bloc ajouté compris :
 
 ```python
 {{#include ../../tests/python/test_doc_ops_assemblage.py:assemble}}
@@ -243,10 +242,10 @@ solveur (voir [Résolution](algorithmes/solveur.md#les-voies-de-la-résolution))
 Le contenu n'est repris que s'il répond à la demande : la même voie et la même
 `method`. Sinon il est recalculé et prend la place.
 
-Ce qui est gardé est oublié quand la matrice change (`add_sub`, `add_subs`).
-Une matrice neuve part sans : `2.0 * K`, `M / dt + K` ou un nouvel assemblage
-factorisent de nouveau. Dans une boucle, on construit la matrice une fois et
-on la garde dans une variable. `solve(…, cache=False)` ne garde rien.
+Une matrice neuve part sans rien de gardé : `2.0 * K`, `M / dt + K`, `K | bloc`
+ou un nouvel assemblage factorisent de nouveau. Dans une boucle, on construit la
+matrice une fois et on la garde dans une variable. `solve(…, cache=False)` ne
+garde rien.
 
 Une matrice rendue par un assembleur **partage** sa structure, c'est-à-dire
 quelles cases sont non nulles et l'ordre des lignes et des colonnes, avec le

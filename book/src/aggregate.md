@@ -16,14 +16,12 @@ porter la même zone, et la modifier par l'un se voit par l'autre.
 
 | Opération | Sens |
 |---|---|
-| `Type.empty()` | un agrégat sans zone (`Mesh.empty()`, `NodeField.empty()`…), que `\|` ou `add_sub` complètent |
+| `Type.empty()` | un agrégat sans zone (`Mesh.empty()`, `NodeField.empty()`…), point de départ d'une union faite dans une boucle |
 | `len(agg)` | nombre de zones |
 | `agg[i]` | **vue** sur la zone `i` (un `Sub…`) — jamais une copie |
 | `agg[i:j:k]` | **nouvel agrégat** du même type portant ces zones (slicing Python : pas, bornes négatives) |
 | `for zone in agg:` | parcourt les zones |
 | `agg.unit()` | la **seule** zone d'un agrégat qui n'en a qu'une, sinon une erreur |
-| `agg.add_sub(zone)` | ajoute une zone, en place |
-| `agg.add_subs(other)` | ajoute en place **toutes** les zones d'un autre agrégat, sans dédoublonner |
 | `agg.deduplicate()` | **nouvel agrégat** où chaque zone ne figure qu'une fois, à sa première place ; les zones sont partagées, pas copiées |
 | `agg \| other` | **union** (voir plus bas) |
 | `print` / `repr` / `dump()` | les [trois niveaux de listing](aspect-informatique.md#trois-niveaux-de-listing) |
@@ -79,11 +77,9 @@ L'union accepte agrégats et zones, dans les deux sens :
 | `zone \| agg` | la même union, la zone **en tête** (déplacée si elle y était) |
 | `zone \| zone` | un agrégat neuf portant les deux zones |
 
-> **En place : `add_sub` / `add_subs`.** Pour modifier un agrégat plutôt que
-> d'en créer un, `agg.add_sub(zone)` ajoute une zone et `agg.add_subs(other)`
-> toutes celles d'un autre agrégat, dans l'ordre. C'est de la concaténation :
-> la cohérence est vérifiée, mais rien n'est dédoublonné ni fusionné. Pour
-> composer, `|` reste la forme à préférer.
+> **La liste des zones d'un agrégat ne change pas.** Pour ajouter une zone, on
+> garde le résultat de l'union sous le même nom : `agg = agg | zone`. Dans une
+> boucle, on part de `Type.empty()`.
 
 Les nœuds s'unissent aussi (cf. [Nœud](node.md)) :
 
@@ -131,7 +127,9 @@ le dérive de deux accesseurs, `items()` et `items_mut()` : `len`, `is_empty`,
 deux `Handle` sur le même objet (`Handle::same_object`). Deux points de
 personnalisation seulement : `check_push`, qui vérifie la cohérence à chaque
 ajout, et `finalize`, qui tourne en fin d'union et que les champs utilisent pour
-fusionner leurs zones.
+fusionner leurs zones. `add_sub` et `add_subs` ajoutent en place, sans
+dédoublonner ni appeler `finalize` ; ils servent à construire un agrégat et ne
+sont pas exposés en Python.
 
 C'est ce qui garantit qu'un sous-maillage, un sous-espace EF ou un sous-modèle
 s'indexent, se parcourent et se composent **strictement de la même façon** :

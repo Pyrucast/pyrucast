@@ -231,8 +231,8 @@ pub struct PyMatrix {
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pymethods)]
 #[pymethods]
 impl PyMatrix {
-    /// `Matrix()` — empty matrix. Add blocks with `add_sub`, or build them with
-    /// `Matrix.block(...)` and compose them with `|`.
+    /// `Matrix()` — empty matrix. Build blocks with `Matrix.block(...)` and
+    /// compose them with `|`.
     #[new]
     fn py_new() -> Self {
         Self {
@@ -271,7 +271,7 @@ impl PyMatrix {
     /// that already is, this does nothing.
     ///
     /// Needed for blocks put together without their values (`Matrix.block`,
-    /// `|`, `add_sub`, `filter`, `exclude`). Not needed after `matrix * scalar`
+    /// `|`, `filter`, `exclude`). Not needed after `matrix * scalar`
     /// nor after a sum: both carry the assembled values along —
     /// `pyrucast.solver.solve(m / dt + k, rhs)`.
     fn assemble(&mut self) -> PyResult<()> {
