@@ -506,7 +506,7 @@ pub(super) fn lu_of(
 /// # let k = matrix::stiffness(&modele, &materiaux).unwrap();
 /// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0).unwrap(),
 /// #                                      vec!["imposed".into()]).unwrap();
-/// # charge.get(0).unwrap().write().add_to_component("imposed", 100.0).unwrap();
+/// # charge.get(0).unwrap().write().set_uniform("imposed", 100.0).unwrap();
 /// # use pyrucast::ops::solver::{SolveMethod, SolveOptions};
 /// # use pyrucast::ops::model;
 /// // The LU takes any square matrix, and is what a solve runs unless told

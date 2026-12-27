@@ -55,7 +55,7 @@
 //! let k = matrix::stiffness(&modele, &materiaux)?;
 //! # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 //! #                                      vec!["imposed".into()])?;
-//! # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
+//! # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 //! // A bar held at 100 °C on its left end, with no other load: 100 °C
 //! // everywhere — by multipliers or by elimination alike.
 //! let u = solver::solve(&k, &charge)?;
@@ -120,7 +120,7 @@ pub use unilateral::ActiveSetMethod;
 /// # let k = matrix::stiffness(&modele, &materiaux)?;
 /// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
+/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// assert_eq!(RelationMethod::default(), RelationMethod::Lagrange);
 /// assert_eq!(RelationMethod::parse("eliminate")?, RelationMethod::Eliminate);
 /// // Either way, the same solution: the unknowns, and each relation's
@@ -273,7 +273,7 @@ impl Default for SolveOptions {
 /// let k = matrix::stiffness(&modele, &materiaux)?;
 /// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
+/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// // The matrix knows the relation is an inequality: the active set finds it
 /// // saturated, and the bar sits on its floor.
 /// let u = solver::solve(&k, &charge)?;
@@ -313,7 +313,7 @@ pub fn solve(matrix: &Matrix, rhs: &NodeField) -> Result<NodeField> {
 /// # let k = matrix::stiffness(&modele, &materiaux)?;
 /// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
+/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// // A Lagrange saddle-point is symmetric but indefinite: Cholesky refuses it,
 /// // and says so.
 /// let cholesky = SolveOptions { method: SolveMethod::Cholesky, cache: false, ..Default::default() };
@@ -410,7 +410,7 @@ pub fn solve_cancellable(
 /// # let k = matrix::stiffness(&modele, &materiaux)?;
 /// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
+/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// let stop = AtomicBool::new(false);
 /// let refacto = SolveOptions { active_set: ActiveSetMethod::Refactorize, ..Default::default() };
 /// let u = solver::solve_cancellable_with_options(&k, &charge, &refacto, &stop)?;

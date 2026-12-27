@@ -93,7 +93,7 @@ pub(crate) fn check_components(kind: &str, components: &[String]) -> Result<()> 
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
-/// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
+/// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// // The Rust twin of the Python argument `str | list[str]`: the component
 /// // operators read the same way on both sides.
 /// assert_eq!(temp.filter_components("T").components(), vec!["T".to_string()]);
@@ -174,7 +174,7 @@ impl<const N: usize> IntoComponentNames for [&str; N] {
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
-/// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
+/// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// // A read view on **every** zone at once: the guards are taken once, and
 /// // concurrent reads do not wait for each other.
 /// let vue = temp.view();
@@ -207,7 +207,7 @@ impl<S: Any + Send + Sync> FieldView<S> {
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
     /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
     /// #                                    vec!["T".into()]).unwrap();
-    /// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
+    /// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
     /// // The union of the zones' components, in first-appearance order — the
     /// // same rule as everywhere else in the aggregates.
     /// assert_eq!(temp.view().components(), &["T".to_string()]);
@@ -440,7 +440,7 @@ pub const ABSENT_COMPONENT: usize = usize::MAX;
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
-/// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
+/// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// // A purely **structural** contract: named components and a flat buffer
 /// // where the component index varies fastest. Nodal fields and fields by
 /// // elements both satisfy it, hence an arithmetic written once only.
@@ -633,25 +633,37 @@ pub trait SubField {
         None
     }
 
-    /// Add `scalar` to every entry of the named component.
-    fn add_to_component(&mut self, component: &str, scalar: f64) -> Result<()> {
+    /// A new zone with `scalar` added to every entry of the named component.
+    fn add_to_component(&self, component: &str, scalar: f64) -> Result<Self>
+    where
+        Self: Sized + Clone,
+    {
         self.map_component(component, |v| v + scalar)
     }
 
-    /// Subtract `scalar` from every entry of the named component.
-    fn sub_to_component(&mut self, component: &str, scalar: f64) -> Result<()> {
+    /// A new zone with `scalar` subtracted from every entry of the named component.
+    fn sub_to_component(&self, component: &str, scalar: f64) -> Result<Self>
+    where
+        Self: Sized + Clone,
+    {
         self.map_component(component, |v| v - scalar)
     }
 
-    /// Multiply every entry of the named component by `scalar`.
-    fn mul_to_component(&mut self, component: &str, scalar: f64) -> Result<()> {
+    /// A new zone with every entry of the named component multiplied by `scalar`.
+    fn mul_to_component(&self, component: &str, scalar: f64) -> Result<Self>
+    where
+        Self: Sized + Clone,
+    {
         self.map_component(component, |v| v * scalar)
     }
 
-    /// Divide every entry of the named component by `scalar`.
+    /// A new zone with every entry of the named component divided by `scalar`.
     ///
     /// Returns an error if `scalar` is zero.
-    fn div_to_component(&mut self, component: &str, scalar: f64) -> Result<()> {
+    fn div_to_component(&self, component: &str, scalar: f64) -> Result<Self>
+    where
+        Self: Sized + Clone,
+    {
         if scalar == 0.0 {
             return Err(PyrucastError::Message(
                 "div_to_component: division by zero".into(),
@@ -660,23 +672,25 @@ pub trait SubField {
         self.map_component(component, |v| v / scalar)
     }
 
-    /// Set every entry of the named component to `value`.
+    /// Set every entry of the named component to `value`, in place.
     fn set_uniform(&mut self, component: &str, value: f64) -> Result<()> {
-        self.map_component(component, |_| value)
-    }
-
-    /// Apply `f` to every entry of the named component (stride =
-    /// component count, offset = component index). Parallel; each touched slot
-    /// is written once ⇒ thread-count-independent.
-    fn map_component(
-        &mut self,
-        component: &str,
-        f: impl Fn(f64) -> f64 + Sync + Send,
-    ) -> Result<()> {
         let ci = self.component_index_or_err(component)?;
         let ncomp = self.component_count();
-        crate::parallel::map_component_inplace(self.values_mut(), ncomp, ci, f);
+        crate::parallel::map_component_inplace(self.values_mut(), ncomp, ci, |_| value);
         Ok(())
+    }
+
+    /// A clone of `self` with `f` applied to every entry of the named component
+    /// (stride = component count, offset = component index). Parallel; each
+    /// touched slot is written once ⇒ thread-count-independent.
+    fn map_component(&self, component: &str, f: impl Fn(f64) -> f64 + Sync + Send) -> Result<Self>
+    where
+        Self: Sized + Clone,
+    {
+        let ci = self.component_index_or_err(component)?;
+        let mut out = self.clone();
+        crate::parallel::map_component_inplace(out.values_mut(), self.component_count(), ci, f);
+        Ok(out)
     }
 
     /// A clone of `self` with `f` applied to **every** value (all
@@ -1458,7 +1472,7 @@ macro_rules! __field_op {
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
-/// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
+/// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// // What the aggregate adds to the zone contract: the overall views and the
 /// // operations that cross every zone.
 /// assert_eq!(temp.components(), vec!["T".to_string()]);
@@ -1739,24 +1753,6 @@ where
         Ok(out)
     }
 
-    /// A new field with `f` applied to the named component, on every zone
-    /// carrying it. Errors if none does.
-    fn map_component(
-        &self,
-        component: &str,
-        f: impl Fn(f64) -> f64 + Copy + Sync + Send,
-    ) -> Result<Self>
-    where
-        Self: Sized,
-        Self::Sub: Clone,
-    {
-        self.map_subs_carrying(component, |s| {
-            let mut out = s.clone();
-            out.map_component(component, f)?;
-            Ok(out)
-        })
-    }
-
     /// A new field with `scalar` added to the named component, on every zone
     /// defining it.
     fn add_to_component(&self, component: &str, scalar: f64) -> Result<Self>
@@ -1764,7 +1760,7 @@ where
         Self: Sized,
         Self::Sub: Clone,
     {
-        self.map_component(component, move |v| v + scalar)
+        self.map_subs_carrying(component, |s| s.add_to_component(component, scalar))
     }
 
     /// A new field with `scalar` subtracted from the named component.
@@ -1773,7 +1769,7 @@ where
         Self: Sized,
         Self::Sub: Clone,
     {
-        self.map_component(component, move |v| v - scalar)
+        self.map_subs_carrying(component, |s| s.sub_to_component(component, scalar))
     }
 
     /// A new field with the named component multiplied by `scalar`.
@@ -1782,7 +1778,7 @@ where
         Self: Sized,
         Self::Sub: Clone,
     {
-        self.map_component(component, move |v| v * scalar)
+        self.map_subs_carrying(component, |s| s.mul_to_component(component, scalar))
     }
 
     /// A new field with the named component divided by `scalar`. Errors if
@@ -1792,12 +1788,7 @@ where
         Self: Sized,
         Self::Sub: Clone,
     {
-        if scalar == 0.0 {
-            return Err(PyrucastError::Message(
-                "div_to_component: division by zero".into(),
-            ));
-        }
-        self.map_component(component, move |v| v / scalar)
+        self.map_subs_carrying(component, |s| s.div_to_component(component, scalar))
     }
 
     /// Binary combination of two fields, **per (support, component)** with
@@ -2124,7 +2115,7 @@ impl<A: Aggregate> Field for A where A::Sub: SubField {}
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
-/// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
+/// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// # use pyrucast::containers::field::MapValues;
 /// # use pyrucast::ops::field;
 /// // What unifies the zone and the aggregate for element-wise mathematics:
@@ -2189,7 +2180,7 @@ impl MapValues for ElementField {
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
-/// # temp.get(0).unwrap().write().add_to_component("T", 4.0).unwrap();
+/// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// # use pyrucast::ops::field;
 /// // The scalar product returns a field with **one** component, named
 /// // `psca`, whatever the input field's flavour.

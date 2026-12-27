@@ -96,7 +96,7 @@ type NamedDof = (NodeId, String);
 /// # let k = matrix::stiffness(&modele, &materiaux)?;
 /// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().add_to_component("imposed", 100.0)?;
+/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// assert_eq!(ActiveSetMethod::parse("refactorize")?, ActiveSetMethod::Refactorize);
 /// // Both variants walk the **same** status trajectory and converge to the
 /// // same result; only the way of factorizing differs.

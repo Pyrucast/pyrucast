@@ -1643,11 +1643,7 @@ mod tests {
             vec!["q".into()],
         )
         .unwrap();
-        rhs.get(0)
-            .unwrap()
-            .write()
-            .add_to_component("q", 1.0)
-            .unwrap();
+        rhs.get(0).unwrap().write().set_uniform("q", 1.0).unwrap();
         let t = crate::ops::solver::solve(&lumped, &rhs).unwrap();
         for (node, _) in lumped.row_dofs().unwrap() {
             let d = lumped.get(node, "q", node, "T").unwrap();

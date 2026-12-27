@@ -1523,10 +1523,10 @@ mod tests {
         let mut f = SubElementField::new(sub, vec!["a".into(), "b".into()]).unwrap();
         f.set_uniform("a", 10.0).unwrap();
         f.set_uniform("b", 1.0).unwrap();
-        f.add_to_component("a", 5.0).unwrap();
-        f.sub_to_component("a", 2.0).unwrap();
-        f.mul_to_component("a", 3.0).unwrap();
-        f.div_to_component("a", 13.0).unwrap();
+        let f = f.add_to_component("a", 5.0).unwrap();
+        let f = f.sub_to_component("a", 2.0).unwrap();
+        let f = f.mul_to_component("a", 3.0).unwrap();
+        let f = f.div_to_component("a", 13.0).unwrap();
         // a went 10 → 15 → 13 → 39 → 3.0
         for g in 0..3 {
             assert!((f.get(0, g, 0).unwrap() - 3.0).abs() < 1e-12);
@@ -1537,14 +1537,14 @@ mod tests {
     #[test]
     fn sub_component_scalar_div_by_zero_errors() {
         let sub = make_tri3_subfespace();
-        let mut f = SubElementField::new(sub, vec!["x".into()]).unwrap();
+        let f = SubElementField::new(sub, vec!["x".into()]).unwrap();
         assert!(f.div_to_component("x", 0.0).is_err());
     }
 
     #[test]
     fn sub_component_scalar_unknown_name_errors() {
         let sub = make_tri3_subfespace();
-        let mut f = SubElementField::new(sub, vec!["x".into()]).unwrap();
+        let f = SubElementField::new(sub, vec!["x".into()]).unwrap();
         assert!(f.add_to_component("missing", 1.0).is_err());
         assert!(f.sub_to_component("missing", 1.0).is_err());
         assert!(f.mul_to_component("missing", 1.0).is_err());

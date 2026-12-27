@@ -1174,7 +1174,7 @@ impl SubEvolution {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
     /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # temp.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// # temp.get(0).unwrap().write().set_uniform("T", 120.0).unwrap();
     /// // A conductivity that depends on temperature: the names hook it onto
     /// // the field — the abscissa names the component read, the ordinate the
     /// // one produced.
@@ -1762,9 +1762,9 @@ impl Evolution {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
     /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # cold.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
+    /// # cold.get(0).unwrap().write().set_uniform("T", 20.0).unwrap();
     /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # hot.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// # hot.get(0).unwrap().write().set_uniform("T", 120.0).unwrap();
     /// let mut e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// e.set_abscissa_types(vec!["t".into()])?;
     /// // A load at mid-course: the whole field, zone by zone.
@@ -2264,9 +2264,9 @@ impl Evolution {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
     /// # let cold = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # cold.get(0).unwrap().write().add_to_component("T", 20.0).unwrap();
+    /// # cold.get(0).unwrap().write().set_uniform("T", 20.0).unwrap();
     /// # let hot = NodeField::from_submesh(&support.get(0).unwrap(), vec!["T".into()]).unwrap();
-    /// # hot.get(0).unwrap().write().add_to_component("T", 120.0).unwrap();
+    /// # hot.get(0).unwrap().write().set_uniform("T", 120.0).unwrap();
     /// let e = Evolution::from_node_fields(&[(0.0, &cold), (1.0, &hot)], OutOfRange::Clamp)?;
     /// // The tabulated frame k, regrouped into a multi-zone field.
     /// let f = e.node_frame(1)?;
