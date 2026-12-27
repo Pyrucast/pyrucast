@@ -484,14 +484,15 @@ class ElementField:
     A field of values per cell and Gauss point (material properties, internal
     variables, strains, stresses…), one zone per finite-element subspace.
     
-    `fes` being a `FiniteElementSpace` (one zone per subspace) or a single
-    `SubFiniteElementSpace`, build with:
+    Build with one of these forms, where `fespace` is a `FiniteElementSpace`
+    (one zone per subspace) or a single `SubFiniteElementSpace`:
     
-    - `ElementField(fes, [("E", 210e9), "nu"])`: one value per component, the
-      same at every Gauss point, zero for a bare name;
-    - `ElementField(fes, ["E"], values=a)`: one value per cell and Gauss point,
-      from an array or nested lists, for one zone;
-    - `material_field(model, ...)`: the components a model reads.
+    - `ElementField(fespace, [("E", 210e9), "nu"])`: one value per component,
+      the same at every Gauss point, zero for a bare name;
+    - `ElementField(fespace, ["E"], values=a)`: one value per cell and Gauss
+      point, from an array or nested lists, for one zone;
+    - `pyrucast.element_field.material_field(model, ...)`: the components a
+      model reads.
     
     Compose zones with `|`. A field does not change once it is created: every
     operation returns a new one. Index it (`field[i]`) to reach a
@@ -3926,8 +3927,8 @@ class NodeField:
     A field of values carried by mesh nodes — one `SubNodeField` block per
     zone, with possibly different components from one zone to the next.
     
-    `support` being a `Mesh` (one zone per submesh) or a single `SubMesh`,
-    build with:
+    Build with one of these forms, where `support` is a `Mesh` (one zone per
+    submesh) or a single `SubMesh`:
     
     - `NodeField(support, [("T", 20.0), "u_x"])`: one value per component,
       the same at every node, zero for a bare name;
@@ -4696,9 +4697,9 @@ class SubElementField:
     One zone of an `ElementField`: the values at the Gauss points of one
     finite-element subspace. Indexing a field (`element_field[i]`) gives a
     **view** on its zone; operators on a zone (`zone["E"]`, `zone * 2.0`,
-    `sub_material_field`) give a fresh one. There is no constructor: build at
-    the parent level, `ElementField(fes, components)` or
-    `material_field(model, ...)`, composed with `|`.
+    `pyrucast.element_field.sub_material_field`) give a fresh one. There is no
+    constructor: build at the parent level, `ElementField(fespace, components)`
+    or `pyrucast.element_field.material_field(model, ...)`, composed with `|`.
     
     `numpy.asarray(zone)` reads the values **without a copy**, read-only, as
     an array of shape `(cell_count, gauss_count, component_count)`: the cells
