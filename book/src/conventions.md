@@ -131,8 +131,10 @@ est du type du sujet il n'y a rien à qualifier, et le nom ne bouge pas
 ## Le miroir Python
 
 Le binding Python est un **miroir 1:1** : une fonction Rust devient une
-fonction Python, une méthode reste une méthode. On vise le style
-numpy/scipy — des opérateurs **nommés** plutôt que des chaînes de méthodes. Le module de production est **reflété par un
+fonction Python, une méthode reste une méthode. Comme dans numpy/scipy, les deux
+formes cohabitent : l'opérateur **nommé** (`pyrucast.mesh.to_poi1(mesh)`) et,
+quand les trois conditions ci-dessus sont réunies, la méthode de son sujet
+(`mesh.to_poi1()`). Le module de production est **reflété par un
 sous-module** : une fonction libre `ops::<module>::f` est exposée comme
 `pyrucast.<module>.f`. Les conteneurs et les atomes restent des classes au
 top-level (`pyrucast.Coords`, `pyrucast.Mesh`, `pyrucast.Node`, …) :
