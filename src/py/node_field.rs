@@ -286,8 +286,8 @@ crate::impl_dump_pymethod!(handle PySubNodeField, handle);
 /// A field of values carried by mesh nodes — one `SubNodeField` block per
 /// zone, with possibly different components from one zone to the next.
 ///
-/// `support` being a `Mesh` (one zone per submesh) or a single `SubMesh`,
-/// build with:
+/// Build with one of these forms, where `support` is a `Mesh` (one zone per
+/// submesh) or a single `SubMesh`:
 ///
 /// - `NodeField(support, [("T", 20.0), "u_x"])`: one value per component,
 ///   the same at every node, zero for a bare name;
