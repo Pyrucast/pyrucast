@@ -48,7 +48,7 @@ qu'aucun autre ne dépend d'eux. Ensuite, deux règles suffisent :
   Sinon, d'anciennes et de nouvelles valeurs se mélangent.
 - **Après un déplacement de nœuds ou un changement de configuration, on
   recalcule** ce qui dépend de la géométrie : les matrices, les déformations…
-  Ajouter des nœuds, en revanche, ne dérange rien.
+  Ajouter des nœuds au `Coords`, en revanche, ne dérange rien.
 
 La couleur d'une zone (`face_color`) se change à tout moment : elle ne sert qu'au
 tracé.
