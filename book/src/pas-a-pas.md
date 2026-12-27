@@ -13,18 +13,18 @@ l'accélération d'Anderson sont calculés en Python.
 On décrit le calcul par un dictionnaire, puis on le lance :
 
 ```python
-{{#include ../../tests/python/test_doc_pas_a_pas.py:donnees}}
+{{#include ../../tests/python/test_doc_pas_a_pas.py:data}}
 ```
 
 ```python
-{{#include ../../tests/python/test_doc_pas_a_pas.py:lancement}}
+{{#include ../../tests/python/test_doc_pas_a_pas.py:run}}
 ```
 
 Les résultats sont rangés dans `data["results"]`, un enregistrement par
 instant de `save_times` (par défaut `times`), l'état initial compris :
 
 ```python
-{{#include ../../tests/python/test_doc_pas_a_pas.py:resultats}}
+{{#include ../../tests/python/test_doc_pas_a_pas.py:results}}
 ```
 
 Chaque enregistrement porte aussi `velocity` et `acceleration` (dynamique),
@@ -46,7 +46,7 @@ déplacements, `behaviour` contient la contrainte qu'écrit la loi (`S_*` ou
 | `material_laws` | lois scalaires de l'état, `E(T)`, `σ_y(T, φ)`, `E(t)`…, chacune sur son support ([Évolution](evolution.md#où-sapplique-une-loi)) |
 | `loads` | charges nodales et valeurs imposées, champ ou `Evolution` |
 | `variables` | variables imposées aux points de Gauss, champ par éléments ou `Evolution` de tels champs : sa composante `T` est la température imposée, sans modèle thermique ; les autres (`phi`…) sont lues par les lois |
-| `initial` | `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration` ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`) et, avec un modèle thermique, une température uniforme `t_ref` |
+| `initial` | l'état de départ : `time`, son instant (défaut : le premier de `times`), `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration`, `load_multiplier` (pilotage indirect) ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`) et, avec un modèle thermique, une température uniforme `t_ref` |
 | `t_ref` | température sans dilatation |
 | `hooks` | crochets utilisateur, par nom : `after_mechanics`, `after_heat`, `after_step`, `extra_mechanical_load`, `extra_heat_load`, `heat_material_update`, `automatic_measure` (`stepping.HOOKS`) |
 
@@ -58,6 +58,80 @@ aux nœuds ; sans modèle thermique, il vaut `None`, une température imposée
 passant par `variables`. Donner un `T` dans `variables` à côté d'un modèle
 thermique est refusé : le modèle le calcule.
 
+### Reprendre un calcul
+
+Un enregistrement des résultats contient tout ce que lit `initial`, son
+instant `time` compris. On le donne tel quel, avec la liste complète des
+instants ; ceux qui ne dépassent pas `time` sont sautés :
+
+```python
+{{#include ../../tests/python/test_doc_pas_a_pas.py:resume}}
+```
+
+La nouvelle liste de résultats commence par l'état de départ. Un état donné
+sans `time` est placé au premier instant de `times` : pour partir d'un état
+atteint à t = 1, la liste doit alors commencer à 1.
+
+Repris à l'un des instants de `times`, un calcul donne les valeurs du calcul fait
+en une fois, sauf avec deux réglages qui se servent du pas précédent. Pour eux,
+le premier pas repris est fait comme le premier pas de tout calcul, et la suite
+s'en trouve changée :
+
+- le schéma thermique `dupont` lit les deux températures précédentes, et
+  l'enregistrement n'en contient qu'une : ce pas est fait par `nonlinear` ;
+- `adaptive_step` règle la longueur d'un pas sur celle du précédent, que
+  l'enregistrement ne contient pas : ce pas va droit au prochain instant de
+  `times`.
+
+### Changer le problème pendant le calcul
+
+Un jeu se ferme et laisse passer la chaleur, un appui est retiré, une maille
+cassée disparaît : le problème à résoudre dépend de ce que le calcul vient de
+trouver. Les crochets `after_heat`, `after_mechanics` et `after_step` peuvent
+alors rendre les entrées de `data` à remplacer, parmi `model`, `materials`,
+`material_laws`, `loads` et `variables` ; ils rendent `None` quand rien ne
+change.
+
+```python
+{{#include ../../tests/python/test_doc_pas_a_pas.py:change}}
+```
+
+`data` contient ensuite les nouvelles entrées, et la résolution suivante les
+utilise :
+
+| crochet | appelé | première résolution qui voit le changement |
+|---|---|---|
+| `after_heat` | après la thermique, à chaque passe | la mécanique de la même passe ; la thermique suit à la passe suivante avec `coherence`, au pas suivant sinon |
+| `after_mechanics` | après la mécanique, à chaque passe | la passe suivante avec `coherence`, le pas suivant sinon |
+| `after_step` | après chaque pas réussi | le pas suivant |
+
+- **Le calcul continue de là où il en est.** Le déplacement et la température
+  sont gardés. L'état des lois (contraintes, variables internes) est repris
+  maille par maille ; une loi, un échange ou une maille qu'on vient d'ajouter
+  part du repos.
+- **Une entrée est relue quand `data` contient un autre objet.** Il faut donc
+  rendre un nouveau modèle ou un nouveau champ, et non modifier l'ancien sur
+  place. Rendre à chaque appel le même objet ne coûte rien.
+- **Avec `coherence`**, un problème qui vient de changer demande toujours une
+  passe de plus, même sans modèle thermique. S'il change encore à la dernière
+  passe permise, le calcul s'arrête en le disant : c'est ce qui arrive à un
+  crochet qui rend un nouvel objet à chaque passe.
+- **Avec `adaptive_step`**, un pas rejoué repart des entrées qu'il avait : ce
+  que ses crochets ont changé est oublié. Un crochet appelé pendant le pas doit
+  donc décider d'après l'état qu'il reçoit, et non d'après un souvenir de ses
+  appels précédents.
+- **Relancer le calcul depuis le début** demande de redonner les entrées du
+  départ, puisque `data` contient celles de la fin. Pour reprendre au dernier
+  enregistrement, celles de `data` conviennent telles quelles : si `after_step`
+  a changé le modèle à cet instant, l'état est repris sur le nouveau.
+
+Le nouveau modèle peut perdre des mailles, changer de lois, gagner ou perdre des
+contraintes et des échanges. Le calcul garde les physiques avec lesquelles il
+commence : ajouter ou retirer la thermique ou la mécanique est refusé. Ajouter
+des nœuds que le calcul n'avait pas est refusé aussi, faute d'état d'où repartir.
+Changer l'interpolation ou la quadrature d'une maille qui reste est refusé
+aussi : l'état de sa loi est connu à ses points de Gauss, et pas à d'autres.
+
 ### Lois par matériau
 
 Une loi de `material_laws` lit ses variables par leur nom dans un champ aux
@@ -68,12 +142,13 @@ et les autres composantes de `variables`. Posée sur le sous-espace d'un modèle
 cuivre ont chacun leurs lois. Une loi sans support s'applique partout.
 
 **Sur son support, la loi remplace la constante.** La partie constante des
-matériaux se construit une fois, au début du calcul : chaque zone y perd les
-composantes qu'une loi donne sur son sous-espace, et le reste est fusionné en
-une zone par sous-espace. Une `Evolution` de matériaux perd ces composantes
-courbe par courbe, chacune gardant sa politique hors plage, et le champ qu'elle
-donne à un instant est fusionné à cet instant. À chaque itération, les zones des
-lois rejoignent la partie constante.
+matériaux se construit au début du calcul, puis chaque fois qu'un crochet
+remplace une entrée de `data` : chaque zone y perd les composantes qu'une loi
+donne sur son sous-espace, et le reste est fusionné en une zone par
+sous-espace. Une `Evolution` de matériaux perd ces composantes courbe par
+courbe, chacune gardant sa politique hors plage, et le champ qu'elle donne à un
+instant est fusionné à cet instant. À chaque itération, les zones des lois
+rejoignent la partie constante.
 On peut donc laisser dans les constantes la valeur d'une composante que donne
 une loi, ou l'omettre. Un `cp` donné par une loi rend la thermique transitoire
 comme un `cp` constant.
@@ -90,10 +165,10 @@ convergence forcée ou piloté), `delta_iterations` (10), `max_substeps` (100),
 `heat_scheme` (`nonlinear`, `linear`, `dupont`), `theta` (1),
 `dupont_relaxation` (¼), `coherence` et `coherence_passes` (10), `automatic`,
 `automatic_target` (1e-3), `indirect_control` (`{"load": F_p, "increment":
-Δτ}`), `augmented_stiffness` (matrice ajoutée à l'opérateur),
-`geometric_stiffness` (vrai en grands déplacements), `trace`. Une
+Δτ}`, et `"region"` si l'on veut), `augmented_stiffness` (matrice ajoutée à
+l'opérateur), `geometric_stiffness` (vrai en grands déplacements), `trace`. Une
 fonctionnalité absente du package (non local, MAN, FEFP, frottement,
-rayonnement de cavité, changement de phase, modèle évolutif, THM, advection,
+rayonnement de cavité, changement de phase, THM, advection,
 augmentation automatique de la rigidité) est **refusée** avec sa raison, jamais
 ignorée.
 
@@ -107,12 +182,16 @@ pour chaque instant cible TI de times
   pas adaptatif : instant ← adjust_time_step (Δt/√2 au-delà de 20 itérations,
                   Δt·√2 en deçà de 7, Δt/2 après un échec, sans dépasser TI)
   pour chaque passe (une ; jusqu'à coherence_passes avec coherence)
-    thermique jusqu'à l'instant                                  // heat_step
-    mécanique jusqu'à l'instant, à la température atteinte       // mechanical_step
+    thermique jusqu'à l'instant ; crochet after_heat             // heat_step
+    mécanique jusqu'à l'instant, à la température atteinte ;
+      crochet after_mechanics                                    // mechanical_step
     coherence : sortir si T n'a plus bougé d'une passe à l'autre
+                et si aucun crochet n'a changé le problème
   échec : pas adaptatif → rejouer, Δt divisé par 2 ; sinon erreur
   t ← instant (pilotage automatique : t ← t + α (instant − t), et rejouer TI)
   store_step ; crochet after_step
+avant chaque résolution : si un crochet a remplacé une entrée de data,
+  problème ← describe_problem, et l'état est repris sur ce problème
 ```
 
 ### La thermique (`heat_step`, `heat.heat_step_linear`, `heat.heat_step_dupont`)
@@ -184,9 +263,9 @@ pour chaque sous-pas (max_substeps au plus)
 appliquée (`F_s` : la plus grande force interne au début du pas). Un résidu
 de force est accepté s'il est inférieur à `max(precision · F_ref, plancher)`,
 et un résidu de moment s'il l'est de même avec `M_ref`, la précision des
-moments et le plancher des moments. Le plancher (`roundoff_forces`), calculé
-séparément pour les forces et pour les moments, vaut cent fois l'epsilon
-machine fois le plus grand coefficient de `K` fois le déplacement atteint :
+moments et le plancher des moments. Le plancher, calculé séparément pour les
+forces et pour les moments, vaut cent fois l'epsilon machine fois le plus grand
+coefficient de `K` fois le déplacement atteint :
 les termes `K_ij·u_j` d'une ligne se compensent jusqu'à un résidu dont
 l'erreur reste de cet ordre, en dessous duquel le résidu ne dit plus rien.
 `F_NL = K Δx − ΔR⁰ + r` mesure ce que l'opérateur n'a pas prévu ; le pas
@@ -255,7 +334,9 @@ d'arrondi, et le pas ne convergerait jamais.
   pas.
 - **Indirect** (`control.indirect_control`) : `F = F_ext + η F_p`, `η` choisi
   pour que la déformation avance de `Δτ` dans sa propre direction au point le
-  plus sollicité.
+  plus sollicité. `region`, un modèle, limite la mesure à ses mailles ; sans
+  elle, toutes les mailles comptent. Celles qu'un crochet a retirées ne
+  comptent plus, et une région qui n'en a plus aucune arrête le calcul.
 
 Ces deux pilotages mesurent la déformation d'un incrément de déplacement. Une
 [loi MFront](mecanique/mfront.md) qui lit le gradient `F` n'en a pas : ils sont

@@ -3,8 +3,9 @@ one function each:
 
 - ``step_by_step``: the loop over time;
 - ``resolve_options``: the settings, decided once;
-- ``describe_problem``: what is being solved, read once from the input;
-- ``initial_state``: the state at the first instant;
+- ``describe_problem``: what is being solved, read from the input at the start
+  and each time a hook replaces an entry;
+- ``initial_state``: the state the computation starts from;
 - ``materials_at``: the materials at a given instant and state;
 - ``store_step``: the record of a step;
 - ``adjust_time_step``: the time step chosen from the last one's difficulty;
@@ -17,10 +18,10 @@ one function each:
   ``control.indirect_control``: load control by a strain measure.
 
 The parts of ``mechanical_step`` live in ``pyrucast.stepping.mechanics``:
-``iteration_operator``, ``reference_forces``, ``roundoff_forces``,
-``nonlinear_predictor``, ``equilibrium_iterations``, ``integrate_increment``,
-``convergence_status``. Everything is composed of pyrucast operators; only
-Anderson's three scalars are computed in Python.
+``iteration_operator``, ``reference_forces``, ``nonlinear_predictor``,
+``equilibrium_iterations``, ``integrate_increment``, ``convergence_status``.
+Everything is composed of pyrucast operators; only Anderson's three scalars are
+computed in Python.
 
 Large displacements follow from the laws: when they read a large-transformation
 strain measure (``strain_measure``), the body stays on the reference

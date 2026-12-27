@@ -41,7 +41,8 @@ def indirect_control(problem, solution, increment, pilot, target, materials):
     """The load multiplier change ``Δη`` that makes the step advance the strain
     by ``target`` along its own direction.
 
-    At each Gauss point of the piloting region, ``n`` is the direction of the
+    At each Gauss point of the piloting region (the cells of ``region`` the
+    model has, every cell by default), ``n`` is the direction of the
     strain reached ``ε(uₙ)`` — unit, or every component 1 when nothing is
     strained yet — ``a₀ = n : ε(Δu)`` what the step has done so far and
     ``a₁ = n : ε(δu_II)`` what the unit pilot load adds. The change that
@@ -49,10 +50,13 @@ def indirect_control(problem, solution, increment, pilot, target, materials):
     ``Δη = min (target − a₀) / a₁`` over them. The products are the plain
     scalar products of the strain components.
     """
-    domain = problem.indirect_domain
-    reached = element_field.strain(domain, solution, materials)
-    done = element_field.strain(domain, increment, materials)
-    unit = element_field.strain(domain, pilot, materials)
+    reached, done, unit = (
+        element_field.restrict(
+            element_field.strain(problem.mechanics_domain, displacement, materials),
+            problem.indirect_space,
+        )
+        for displacement in (solution, increment, pilot)
+    )
     norm = field.psca(reached, reached) ** 0.5
     if norm.max() < 1e-20:
         direction = reached * 0.0 + 1.0
@@ -126,10 +130,6 @@ class AutomaticControl:
         rescaled = start_u + moved * scale
         return rescaled | solution[self.problem.multiplier_names]
 
-    def pending(self):
-        """No level change before the balance: ``α`` moves after it."""
-        return
-
     def after_balance(self, start, solution, balance):
         """The new fraction, or ``None`` when it stays."""
         before = self.fraction
@@ -172,10 +172,3 @@ class IndirectControl:
         self.multiplier += change
         moved = u + response * change
         return moved | solution[self.problem.multiplier_names]
-
-    def pending(self):
-        """The multiplier just moved: the loads follow before the balance."""
-        return self.multiplier
-
-    def after_balance(self, start, solution, balance):
-        return None

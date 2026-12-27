@@ -28,13 +28,15 @@ import math
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass, field
+from functools import partial
 
-from .. import element_field, matrix, measure, node_field, solver
+from .. import element_field, matrix, measure, node_field
 from .._pyrucast import NodeField
 from .anderson import Accelerator
 from .control import AutomaticControl, IndirectControl
 from .fields import STRAIN_PREFIXES
 from .materials import gauss_variables, materials_at
+from .state import solve_system
 
 __all__ = [
     "Balance",
@@ -51,7 +53,6 @@ __all__ = [
     "mechanics_at",
     "nonlinear_predictor",
     "reference_forces",
-    "roundoff_forces",
     "step_data",
 ]
 
@@ -117,11 +118,11 @@ def step_data(data, problem, state, start, t_end, temperature, options):
     )
 
 
-# ─── Algo 5: the laws ───────────────────────────────────────────────────────
+# ─── The laws ───────────────────────────────────────────────────────────────
 
 
 def integrate_increment(problem, solution, step, behaviour_start):
-    """The laws integrated from the substep start to ``solution`` (Algo 5).
+    """The laws integrated from the substep start to ``solution``.
 
     The strain each law reads comes from the model's own strain operator,
     minus the imposed strain; the laws step from ``behaviour_start``, the
@@ -304,42 +305,16 @@ def _mass(problem, state, materials):
 # ─── F_ref, and the predictor of the next step ──────────────────────────────
 
 
-def roundoff_forces(problem, operator, solution, first_correction):
-    """The force and the moment below which a residual is only round-off.
-
-    The terms ``K_ij·u_j`` of one row cancel down to a residual whose error
-    stays of the order of ``eps · max|K| · max|u|`` — below that, a residual
-    says nothing. ``max|K|`` is read on the operator for each pair of a row
-    variable (``duals``) and a column variable: the translations with what
-    moved (``‖uₙ‖∞ + ‖δu⁰‖∞``, the strain being computed on the total
-    displacement), the rotations with what turned. The filters drop the
-    constraint's coefficients, unrelated to the stiffness, and tell the
-    forces from the moments; without rotation the lists are empty and the
-    norm is 0.
-    """
-    moved, turned = (
-        solution.norm(0, names) + first_correction.norm(0, names)
-        for names in (problem.translation_names, problem.rotation_names)
-    )
-    return tuple(
-        _ROUNDOFF
-        * (
-            operator.norm(0, duals, problem.translation_names) * moved
-            + operator.norm(0, duals, problem.rotation_names) * turned
-        )
-        for duals in (problem.force_names, problem.moment_names)
-    )
-
-
 def reference_forces(
     problem,
     step,
+    operator,
+    solution,
     first_correction,
     balance_start,
     internal_scale,
     options,
-    roundoff,
-    floor=0.0,
+    floor,
 ):
     """The force and moment scales the residual is compared to (``F_ref``,
     ``M_ref``), from the first solve of the step.
@@ -351,13 +326,30 @@ def reference_forces(
     ``M_ref`` divides the same work by the largest rotation. Each falls back to
     1 when vanishing (a step with nothing applied).
 
-    ``roundoff`` (from :func:`roundoff_forces`) bounds the references from
-    below too, each over its precision: the force floor over
-    ``options.precision``, the moment floor over
-    ``options.moment_precision``. A residual below its floor passes whatever
-    the reference says. A step that moves the body without straining it thus
-    converges at once, instead of comparing round-off to round-off.
+    Round-off bounds them from below too, each over its precision. The terms
+    ``K_ij·u_j`` of one row cancel down to a residual whose error stays of the
+    order of ``eps · max|K| · max|u|``: below that, a residual says nothing and
+    passes whatever the reference says. A step that moves the body without
+    straining it thus converges at once, instead of comparing round-off to
+    round-off. ``max|K|`` is read on ``operator`` for each pair of a row
+    variable and a column variable: the translations with what moved
+    (``‖uₙ‖∞ + ‖δu⁰‖∞``, ``uₙ`` in ``solution``, the strain being computed on
+    the total displacement), the rotations with what turned. The names drop the
+    constraint's coefficients, unrelated to the stiffness, and tell the forces
+    from the moments; without rotation the lists are empty and the norm is 0.
     """
+    moved, turned = (
+        solution.norm(0, names) + first_correction.norm(0, names)
+        for names in (problem.translation_names, problem.rotation_names)
+    )
+    roundoff_force, roundoff_moment = (
+        _ROUNDOFF
+        * (
+            operator.norm(0, duals, problem.translation_names) * moved
+            + operator.norm(0, duals, problem.rotation_names) * turned
+        )
+        for duals in (problem.force_names, problem.moment_names)
+    )
     applied = sum(
         (node_field.restrict_like(load, balance_start.system) for load in step.loads),
         NodeField.empty(),
@@ -376,7 +368,7 @@ def reference_forces(
         force,
         applied.norm(0, problem.force_names),
         floor,
-        roundoff[0] / options.precision,
+        roundoff_force / options.precision,
     )
     if force < _TINY:
         force = 1.0
@@ -385,7 +377,7 @@ def reference_forces(
         moment = (
             work / (first_correction.norm(0, problem.rotation_names) + _TINY) + _TINY
         )
-    moment = max(moment, roundoff[1] / options.moment_precision)
+    moment = max(moment, roundoff_moment / options.moment_precision)
     return force, moment
 
 
@@ -444,7 +436,7 @@ def nonlinear_predictor(
     return previous * amplitude
 
 
-# ─── Algo 6: is it over? ────────────────────────────────────────────────────
+# ─── Is it over? ────────────────────────────────────────────────────────────
 
 
 @dataclass
@@ -465,7 +457,7 @@ class Tracker:
 
 def convergence_status(tracker, i, measures, options, skip, controlled):
     """``"converged"``, ``"relaxed"``, ``"failed"`` or ``"continue"`` after
-    iteration ``i`` (Algo 6).
+    iteration ``i``.
 
     ``measures`` holds ``force`` and ``moment`` (residual over its
     reference), ``strain_change`` (strain change over the iteration) and
@@ -518,7 +510,7 @@ def convergence_status(tracker, i, measures, options, skip, controlled):
     return "continue"
 
 
-# ─── Algo 4: the equilibrium iterations ─────────────────────────────────────
+# ─── The equilibrium iterations ─────────────────────────────────────────────
 
 
 @dataclass
@@ -533,7 +525,6 @@ class Equilibrium:
     iterations: int
     accelerations: int
     step: StepData
-    controller: object | None = None
 
 
 def equilibrium_iterations(
@@ -553,7 +544,7 @@ def equilibrium_iterations(
     controller=None,
     control_step=None,
 ):
-    """Iterate a substep to equilibrium (Algo 4).
+    """Iterate a substep to equilibrium.
 
     ``mechanics`` is the model ``operator`` was assembled on (see
     ``balance``), ``start`` the substep's starting point (solution,
@@ -635,7 +626,6 @@ def equilibrium_iterations(
                     i - 1,
                     accelerations,
                     step,
-                    controller,
                 )
             mechanics = mechanics_at(problem, solution)
             operator = iteration_operator(
@@ -659,14 +649,7 @@ def equilibrium_iterations(
                 pause = 2
                 accelerations += 1
                 rhs = rhs - node_field.restrict_like(correction, rhs)
-        method = "ldlt" if operator.symmetric else "ldmt"
-        try:
-            increment = solver.solve(
-                operator, rhs, method="lu" if state.mechanics_lu else method
-            )
-        except RuntimeError:
-            increment = solver.solve(operator, rhs)
-            state.mechanics_lu = True
+        increment = solve_system(state, operator, rhs, "mechanics")
         previous_increment = increment[problem.displacement_names]
         reached = solution
         # Displacement + δu; the multipliers come back as totals.
@@ -680,9 +663,9 @@ def equilibrium_iterations(
             solution = controller.after_solve(
                 i, start.solution, solution, step.materials
             )
-            level = controller.pending()
-            if level is not None:
-                step = control_step(level)
+        if options.indirect_control is not None:
+            # The multiplier has just moved: the loads follow before the balance.
+            step = control_step(controller.multiplier)
         # A continuum cell turned inside out, J = det F ≤ 0 at one of its Gauss
         # points: only in large displacements — a linear kinematics never turns
         # a cell over — and only on the zones that fill the space, a bar or a
@@ -703,7 +686,6 @@ def equilibrium_iterations(
                     i,
                     accelerations,
                     step,
-                    controller,
                 )
         previous_strain = strain
         strain, behaviour = integrate_increment(
@@ -718,7 +700,7 @@ def equilibrium_iterations(
             step,
             inertia(solution) if inertia else None,
         )
-        if controller is not None:
+        if options.automatic:
             level = controller.after_balance(start.solution, solution, current)
             if level is not None:
                 step = control_step(level)
@@ -745,7 +727,6 @@ def equilibrium_iterations(
                 i,
                 accelerations,
                 step,
-                controller,
             )
 
         # How much the constraint forces moved: from none, all of them. Each evaluation
@@ -822,7 +803,6 @@ def equilibrium_iterations(
                 i,
                 accelerations,
                 step,
-                controller,
             )
         if tracker.relaxation < relaxation and retarget is not None:
             step = retarget(tracker.relaxation)
@@ -839,7 +819,7 @@ def equilibrium_iterations(
             )
 
 
-# ─── Algo 3: the step ───────────────────────────────────────────────────────
+# ─── The step ───────────────────────────────────────────────────────────────
 
 
 @dataclass
@@ -906,7 +886,7 @@ def _newmark(problem, state, step, dt):
 
 
 def mechanical_step(data, problem, state, t_end, temperature, options):
-    """Solve the mechanics from ``state.time`` to ``t_end`` (Algo 3).
+    """Solve the mechanics from ``state.time`` to ``t_end``.
 
     Substeps of forced convergence: when the iterations stall, the iterate
     reached becomes the start of a new substep — toward a closer target when
@@ -963,14 +943,7 @@ def mechanical_step(data, problem, state, t_end, temperature, options):
             step,
             inertia(start.solution) if inertia else None,
         )
-        method = "ldlt" if operator.symmetric else "ldmt"
-        try:
-            first_correction = solver.solve(
-                operator, first.system, method="lu" if state.mechanics_lu else method
-            )
-        except RuntimeError:
-            first_correction = solver.solve(operator, first.system)
-            state.mechanics_lu = True
+        first_correction = solve_system(state, operator, first.system, "mechanics")
         # This step's load increment: the first residual, less what the
         # previous step left unbalanced.
         increment = first.out_of_balance[forces]
@@ -989,19 +962,17 @@ def mechanical_step(data, problem, state, t_end, temperature, options):
                 floor = (operator * start.solution[problem.displacement_names]).norm(
                     0, problem.force_names
                 )
-            # Once per step: one walk over the operator's values, negligible
-            # beside the solve.
-            roundoff = roundoff_forces(
-                problem, operator, start.solution, first_correction
-            )
+            # Once per step: it walks over the operator's values, which is
+            # negligible beside the solve.
             reference = reference_forces(
                 problem,
                 step,
+                operator,
+                start.solution,
                 first_correction,
                 first,
                 internal_scale,
                 options,
-                roundoff,
                 floor,
             )
         controller, control_step = _controller(
@@ -1152,11 +1123,7 @@ def _controller(
 
         measure = None
         if "automatic_measure" in options.hooks:
-            hook = options.hook("automatic_measure")
-
-            def measure(increment, elastic):
-                return hook(data, state, increment, elastic)
-
+            measure = partial(options.hook("automatic_measure"), data, state)
         controller = AutomaticControl(
             problem,
             fraction,
@@ -1172,14 +1139,7 @@ def _controller(
         settings = options.indirect_control
         pilot = settings["load"]
         load = node_field.restrict_like(pilot, first.system)
-        method = "ldlt" if operator.symmetric else "ldmt"
-        try:
-            response = solver.solve(
-                operator, load, method="lu" if state.mechanics_lu else method
-            )
-        except RuntimeError:
-            response = solver.solve(operator, load)
-            state.mechanics_lu = True
+        response = solve_system(state, operator, load, "mechanics")
 
         def control_step(level):
             loads = step.loads + (pilot * level,)

@@ -20,7 +20,8 @@ _UNSUPPORTED = {
     "friction": "friction is not available; contact is frictionless",
     "cavity_radiation": "cavity radiation (view factors) is not available; radiation is to infinity",
     "phase_change": "phase change is not available",
-    "evolving_model": "a model changing during the computation is not available",
+    "evolving_model": "a model that changes during the computation comes from the hooks: "
+    "return the new one from `after_step`, `after_heat` or `after_mechanics`",
     "consolidation": "consolidation and THM couplings are not available",
     "advection": "advection is not available",
     "automatic_augmentation": "automatic stiffness augmentation is not available; "
@@ -69,7 +70,9 @@ _HEAT_SCHEMES = ("nonlinear", "linear", "dupont")
 # The user procedures the loop calls, by the name ``data["hooks"]`` gives them.
 # Every hook receives ``(data, state)``, ``state`` being the start of the step;
 # ``after_heat`` and ``after_mechanics`` also receive the step's outcome (what
-# it reached, not yet committed); the two load hooks receive the time and
+# it reached, not yet committed). These two and ``after_step`` return the
+# entries of ``data`` to replace (``problem.ENTRIES``), by name, for what is
+# solved next, or ``None``. The two load hooks receive the time and
 # return a ``NodeField`` added to the loads, or ``None``; the material hook
 # returns the materials to use, or ``None`` to keep them. ``automatic_measure``
 # replaces the size of a step under automatic control: it
@@ -92,6 +95,8 @@ class Options:
     """Every setting of the computation, resolved (see ``resolve_options``)."""
 
     times: tuple
+    # The instant of the state the computation starts from.
+    start: float
     save_times: tuple
     precision: float
     strain_precision: float
@@ -196,6 +201,7 @@ def resolve_options(data):
         )
     return Options(
         times=times,
+        start=float(data.get("initial", {}).get("time", times[0])),
         save_times=save_times,
         precision=float(given["precision"]),
         strain_precision=float(given["strain_precision"]),

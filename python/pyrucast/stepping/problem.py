@@ -1,9 +1,10 @@
-"""What is being solved, read once from the input.
+"""What is being solved, read from the input.
 
 The model is split by physics, each part with its own supports; the loads, the
 materials and the prescribed variables become functions of time; the names
-the convergence tests read are listed. A ``Problem`` never changes during the
-computation: everything that does lives in the ``State``.
+the convergence tests read are listed. A ``Problem`` never changes: what moves
+from one step to the next lives in the ``State``, and when a hook replaces an
+entry of the input, another ``Problem`` is described.
 """
 
 from collections.abc import Callable
@@ -20,7 +21,11 @@ from .._pyrucast import (
 )
 from .configuration import configurations
 
-__all__ = ["Problem", "describe_problem"]
+__all__ = ["ENTRIES", "Problem", "describe_problem"]
+
+# The entries of ``data`` that say what is solved: a ``Problem`` is read from
+# them, and a hook may replace them during the computation.
+ENTRIES = ("model", "materials", "material_laws", "loads", "variables")
 
 
 def _of_time(spec, interpolate):
@@ -124,7 +129,8 @@ class Problem:
     where the thermal reactions land.
     """
 
-    model: object
+    # The entries of ``data`` it was read from.
+    entries: dict
     mechanics: object | None
     mechanics_domain: object | None
     heat: object | None
@@ -153,14 +159,12 @@ class Problem:
     variables_at: Callable
     laws: object | None
     transient_heat: bool
-    radiating: bool
     weights: object | None
-    indirect_domain: object | None = None
-    # Large displacements: the strain measure the laws read (``"linear"``
-    # otherwise), the reference and current configurations, the loads that
-    # follow the wall — recomputed at every iterate on the current one — and
-    # the model whose loads are computed once per step.
-    strain_measure: str = "linear"
+    # Indirect control: the FE space of the cells whose strain it measures.
+    indirect_space: object | None = None
+    # Large displacements: the reference and current configurations, the loads
+    # that follow the wall — recomputed at every iterate on the current one —
+    # and the model whose loads are computed once per step.
     configurations: object | None = None
     follower_loads: object | None = None
     step_loads: object | None = None
@@ -189,13 +193,15 @@ def describe_problem(data, options):
 
     Large displacements are read off the laws: when the mechanical laws read a
     large-transformation measure (``strain_measure`` of their constructor), the
-    problem carries that measure, the reference and current configurations
-    (one more set in the ``Coords``, added by the first computation), its
-    follower loads, and the FE space where the material axes a heat step
-    reads are turned with the part. Its contacts are updated to the
-    configuration of the iterate each time the operator is rebuilt
-    (``updates_contact``), and every iterate is checked for a cell turned
-    inside out (``volume_zones``).
+    problem carries the reference and current configurations (one more set in
+    the ``Coords``, added by the first computation), its follower loads, and
+    the FE space where the material axes a heat step reads are turned with the
+    part. Its contacts are updated to the configuration of the iterate each
+    time the operator is rebuilt (``updates_contact``), and every iterate is
+    checked for a cell turned inside out (``volume_zones``).
+
+    The materials and the variables are looked at once, at ``options.start``:
+    they may be given from there on only.
     """
     model = data["model"]
     # Each physics with its constraints, its domain without them, and the
@@ -225,7 +231,7 @@ def describe_problem(data, options):
     else:
         behaviour_fespace = mechanics_domain.fespace() | heat_domain.fespace()
     variables_at = _of_time(data.get("variables"), Evolution.interpolate_element_field)
-    first_variables = variables_at(options.times[0])
+    first_variables = variables_at(options.start)
     if (
         heat is not None
         and first_variables is not None
@@ -238,7 +244,7 @@ def describe_problem(data, options):
 
     laws = data.get("material_laws")
     first_materials = _of_time(data["materials"], Evolution.interpolate_element_field)(
-        options.times[0]
+        options.start
     )
     materials_at = _constant_materials_at(data["materials"], laws)
     if mechanics is not None:
@@ -277,6 +283,16 @@ def describe_problem(data, options):
         strain_measure = _strain_measure(
             mechanics_domain, fespace, displacement_names, first_materials
         )
+        # The cells of the region the model still has: a hook may take some out.
+        region = (options.indirect_control or {}).get("region")
+        indirect_space = (
+            fespace if region is None else fespace.restrict(region.fespace().mesh())
+        )
+        if indirect_space.mesh().cell_count == 0:
+            raise ValueError(
+                "step_by_step: the `region` of `indirect_control` has no cell of the "
+                "mechanical model — there is no strain to measure"
+            )
     else:
         fespace = heat_domain.fespace()
         displacement_names = multiplier_names = translation_names = rotation_names = ()
@@ -284,6 +300,7 @@ def describe_problem(data, options):
         duality = {}
         weights = None
         strain_measure = "linear"
+        indirect_space = None
 
     large = strain_measure != "linear"
     if strain_measure == "gradient" and (
@@ -338,7 +355,7 @@ def describe_problem(data, options):
                 frame_fespace = oriented.fespace()
 
     return Problem(
-        model=model,
+        entries={key: data.get(key) for key in ENTRIES},
         mechanics=mechanics,
         mechanics_domain=mechanics_domain,
         heat=heat,
@@ -367,14 +384,8 @@ def describe_problem(data, options):
             "cp" in first_materials.components()
             or any(law.ordinate_type() == "cp" for law in laws or ())
         ),
-        radiating=heat is not None and len(model.filter("radiation")) > 0,
         weights=weights,
-        indirect_domain=(
-            (options.indirect_control or {}).get("region") or mechanics_domain
-            if options.indirect_control is not None
-            else None
-        ),
-        strain_measure=strain_measure,
+        indirect_space=indirect_space,
         configurations=(configurations(fespace, displacement_names) if large else None),
         follower_loads=follower_loads,
         step_loads=step_loads,
