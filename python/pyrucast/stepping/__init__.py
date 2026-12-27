@@ -3,8 +3,9 @@ one function each:
 
 - ``step_by_step``: the loop over time;
 - ``resolve_options``: the settings, decided once;
-- ``describe_problem``: what is being solved, read once from the input;
-- ``initial_state``: the state at the first instant;
+- ``describe_problem``: what is being solved, read from the input at the start
+  and each time a hook replaces an entry;
+- ``initial_state``: the state the computation starts from;
 - ``materials_at``: the materials at a given instant and state;
 - ``store_step``: the record of a step;
 - ``adjust_time_step``: the time step chosen from the last one's difficulty;

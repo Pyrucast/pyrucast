@@ -58,9 +58,10 @@ def _one_step(data, problem, state, instant, options):
     passes until the temperature no longer changes when ``coherence`` is on.
 
     Each solve is that of the problem ``data`` holds then: a hook may have
-    replaced it. Returns the problem of the last one, the state it started from
-    and the outcomes, ``(problem, state, heat, mechanics, temperature)``; the
-    state is not advanced."""
+    replaced it. The passes go on until one of them solves the same problem
+    from its start to its end. Returns the problem of the last solve, the state
+    it started from and the outcomes, ``(problem, state, heat, mechanics,
+    temperature)``; the state is not advanced."""
     start = state
     heat = mechanics = None
     temperature = state.temperature
@@ -68,6 +69,7 @@ def _one_step(data, problem, state, instant, options):
     previous = None
     for k in range(options.coupling_passes):
         problem, state = _current(data, problem, state, start, options)
+        begun = problem
         if problem.heat is not None:
             # In large displacements, on the configuration X + u the mechanics
             # last reached — at the start of the step, then in the pass before —
@@ -82,9 +84,8 @@ def _one_step(data, problem, state, instant, options):
             # No mechanics at a temperature that is not the solution.
             if not heat.converged:
                 return problem, state, heat, None, temperature
-            heated = problem
             problem, state = _current(data, problem, state, start, options)
-            if problem is not heated and problem.heat is not None:
+            if problem is not begun and problem.heat is not None:
                 behaviour = carried_behaviour(
                     heat.behaviour, problem.heat_domain, state.materials
                 )
@@ -98,19 +99,20 @@ def _one_step(data, problem, state, instant, options):
             if not mechanics.converged:
                 break
             solution = mechanics.solution
-        # Without a thermal model there is no temperature to agree on.
-        if options.coupling_passes == 1 or problem.heat is None:
+        if options.coupling_passes == 1:
             break
-        # A problem the last hook has just replaced is still to be solved.
-        if previous is not None and _is_current(problem, data):
-            # Two passes agreeing on the temperature, relative to its size.
-            reached = temperature["T"]
-            change = (reached - node_field.restrict_like(previous["T"], reached)).norm(
-                0
-            )
-            size = max(temperature.norm(0, ["T"]), 1e-300)
-            if change <= options.coherence_tolerance * size:
+        # What a hook has replaced during the pass, the whole pass has not solved.
+        if problem is begun and _is_current(problem, data):
+            # Without a thermal model there is no temperature to agree on.
+            if problem.heat is None:
                 break
+            # Two passes agreeing on the temperature, relative to its size.
+            if previous is not None:
+                reached = temperature["T"]
+                before = node_field.restrict_like(previous["T"], reached)
+                size = max(temperature.norm(0, ["T"]), 1e-300)
+                if (reached - before).norm(0) <= options.coherence_tolerance * size:
+                    break
         if k == options.coupling_passes - 1:
             raise RuntimeError(
                 "step_by_step: the temperature, or the problem a hook gives, still "
@@ -186,7 +188,9 @@ def step_by_step(data):
 
     To resume a computation, give a record of its results as ``initial``: its
     ``time`` is the instant to start from, and the ``times`` up to it are
-    skipped.
+    skipped. With the heat scheme ``dupont``, which reads the two temperatures
+    before the step, the first resumed step is made by ``nonlinear``, like the
+    first step of any computation: the values differ from those of a single run.
     """
     options = resolve_options(data)
     problem = describe_problem(data, options)

@@ -46,7 +46,7 @@ déplacements, `behaviour` contient la contrainte qu'écrit la loi (`S_*` ou
 | `material_laws` | lois scalaires de l'état, `E(T)`, `σ_y(T, φ)`, `E(t)`…, chacune sur son support ([Évolution](evolution.md#où-sapplique-une-loi)) |
 | `loads` | charges nodales et valeurs imposées, champ ou `Evolution` |
 | `variables` | variables imposées aux points de Gauss, champ par éléments ou `Evolution` de tels champs : sa composante `T` est la température imposée, sans modèle thermique ; les autres (`phi`…) sont lues par les lois |
-| `initial` | l'état de départ : `time`, son instant (défaut : le premier de `times`), `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration` ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`) et, avec un modèle thermique, une température uniforme `t_ref` |
+| `initial` | l'état de départ : `time`, son instant (défaut : le premier de `times`), `displacement`, `behaviour`, `temperature`, `velocity`, `acceleration`, `load_multiplier` (pilotage indirect) ; ce qui manque part du repos : déplacement et mouvement nuls, l'état de repos des lois (`element_field.initial_state`) et, avec un modèle thermique, une température uniforme `t_ref` |
 | `t_ref` | température sans dilatation |
 | `hooks` | crochets utilisateur, par nom : `after_mechanics`, `after_heat`, `after_step`, `extra_mechanical_load`, `extra_heat_load`, `heat_material_update`, `automatic_measure` (`stepping.HOOKS`) |
 
@@ -72,6 +72,12 @@ La nouvelle liste de résultats commence par l'état de départ. Un état donné
 sans `time` est placé au premier instant de `times` : pour partir d'un état
 atteint à t = 1, la liste doit alors commencer à 1.
 
+Le calcul repris donne les valeurs du calcul fait en une fois, sauf avec le
+schéma thermique `dupont`. Ce schéma lit les deux températures précédentes, et
+l'enregistrement n'en contient qu'une : le premier pas repris est fait par
+`nonlinear`, comme le premier pas de tout calcul, et la suite s'en trouve un peu
+changée.
+
 ### Changer le problème pendant le calcul
 
 Un jeu se ferme et laisse passer la chaleur, un appui est retiré, une maille
@@ -90,20 +96,21 @@ utilise :
 
 | crochet | appelé | première résolution qui voit le changement |
 |---|---|---|
-| `after_heat` | après la thermique, à chaque passe | la mécanique de la même passe |
+| `after_heat` | après la thermique, à chaque passe | la mécanique de la même passe ; la thermique suit à la passe suivante avec `coherence`, au pas suivant sinon |
 | `after_mechanics` | après la mécanique, à chaque passe | la passe suivante avec `coherence`, le pas suivant sinon |
 | `after_step` | après chaque pas réussi | le pas suivant |
 
 - **Le calcul continue de là où il en est.** Le déplacement et la température
   sont gardés. L'état des lois (contraintes, variables internes) est repris
-  maille par maille ; une loi ou un échange qui vient d'être ajouté part du
-  repos.
+  maille par maille ; une loi, un échange ou une maille qui vient d'être ajouté
+  part du repos.
 - **Une entrée est relue quand `data` contient un autre objet.** Il faut donc
   rendre un nouveau modèle ou un nouveau champ, et non modifier l'ancien sur
   place. Rendre à chaque appel le même objet ne coûte rien.
 - **Avec `coherence`**, un problème qui vient de changer demande toujours une
-  passe de plus. S'il change encore à la dernière passe permise, le calcul
-  s'arrête en le disant.
+  passe de plus, même sans modèle thermique. S'il change encore à la dernière
+  passe permise, le calcul s'arrête en le disant : c'est ce qui arrive à un
+  crochet qui rend un nouvel objet à chaque passe.
 - **Avec `adaptive_step`**, un pas rejoué repart des entrées qu'il avait : ce
   que ses crochets ont changé est oublié. Un crochet appelé pendant le pas doit
   donc décider d'après l'état qu'il reçoit, et non d'après un souvenir de ses
@@ -113,7 +120,9 @@ utilise :
 
 Le nouveau modèle peut perdre des mailles, changer de lois, gagner ou perdre des
 contraintes et des échanges. Une physique ou des nœuds que le calcul n'avait
-pas sont refusés : ils n'ont pas d'état d'où repartir.
+pas sont refusés : ils n'ont pas d'état d'où repartir. Changer l'interpolation
+ou la quadrature d'une maille qui reste est refusé aussi : l'état de sa loi est
+connu à ses points de Gauss, et pas à d'autres.
 
 ### Lois par matériau
 
@@ -125,9 +134,9 @@ et les autres composantes de `variables`. Posée sur le sous-espace d'un modèle
 cuivre ont chacun leurs lois. Une loi sans support s'applique partout.
 
 **Sur son support, la loi remplace la constante.** La partie constante des
-matériaux se construit une fois, au début du calcul : chaque zone y perd les
-composantes qu'une loi donne sur son sous-espace, et le reste est fusionné en
-une zone par sous-espace. Une `Evolution` de matériaux perd ces composantes
+matériaux se construit au début du calcul, puis chaque fois qu'un crochet
+remplace une entrée de `data` : chaque zone y perd les composantes qu'une loi
+donne sur son sous-espace, et le reste est fusionné en une zone par sous-espace. Une `Evolution` de matériaux perd ces composantes
 courbe par courbe, chacune gardant sa politique hors plage, et le champ qu'elle
 donne à un instant est fusionné à cet instant. À chaque itération, les zones des
 lois rejoignent la partie constante.

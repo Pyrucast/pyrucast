@@ -159,6 +159,11 @@ def test_indirect_control_advances_the_strain_by_the_target():
         assert record["load_multiplier"] == pytest.approx(sigma, rel=1e-6)
         if record["behaviour"] is not None:
             assert record["behaviour"].max("sigma_xx") == pytest.approx(sigma, rel=1e-6)
+    # Resumed from its second record, the multiplier goes on from the one reached.
+    resumed = pc.stepping.step_by_step({**data, "initial": data["results"][1]})
+    assert [record["load_multiplier"] for record in resumed["results"]] == (
+        pytest.approx(expected[1:], rel=1e-6)
+    )
 
 
 def test_adaptive_steps_reach_the_targets_of_a_plastic_pull():
@@ -227,7 +232,7 @@ def test_hooks_see_every_step_and_may_add_a_load():
         ("after_step", False, [1.0, 2.0]),
     ],
 )
-def test_a_change_serves_the_next_solve(name, coherence, displaced):
+def test_a_change_serves_the_next_mechanics(name, coherence, displaced):
     """A hook doubles the load of a strip in tension during the first step: the
     mechanics that follows is the first to see it — in the same step after the
     heat, or after the mechanics with coupling passes. There the hook acts after
@@ -259,6 +264,33 @@ def test_a_change_serves_the_next_solve(name, coherence, displaced):
     assert [
         record["displacement"].value(end, "u_x") * E / L for record in data["results"]
     ] == pytest.approx([0.0, *displaced], rel=1e-9)
+
+
+def test_a_changed_load_is_solved_again_without_a_thermal_model():
+    """The same doubled load on the strip alone, with ``coherence``: there is no
+    temperature to agree on, and still one more pass for the new load."""
+    _mesh, node, solid, materials, unit = _pulled_strip()
+    twice = unit * 2.0
+    passes = []
+
+    def double(data, state, mechanics):
+        passes.append(state.time)
+        return {"loads": twice}
+
+    data = {
+        "model": solid,
+        "times": [0.0, 1.0, 2.0],
+        "materials": materials,
+        "loads": unit,
+        "coherence": True,
+        "hooks": {"after_mechanics": double},
+    }
+    pc.stepping.step_by_step(data)
+    end = node(NX, 0)
+    assert [
+        record["displacement"].value(end, "u_x") * E / L for record in data["results"]
+    ] == pytest.approx([0.0, 2.0, 2.0], rel=1e-9)
+    assert passes == [0.0, 0.0, 1.0]
 
 
 SIGMA_Y, PULLED, BACK = 2.0, 8e-3, 1e-3
@@ -387,13 +419,49 @@ def test_a_law_put_in_place_of_another_starts_at_rest():
     assert behaviour.max("porosity") == pytest.approx(f_0, rel=1e-12)
 
 
+def test_a_law_on_other_gauss_points_comes_beside_and_goes():
+    """An elastic strip in tension, doubled during one step by the same law
+    under reduced integration: it is then twice as stiff. No state is lost, so
+    neither change is refused."""
+    mesh, node, solid, _materials, unit = _pulled_strip()
+    reduced = pc.model.elasticity(
+        pc.FiniteElementSpace(mesh, quadrature="REDUCED"), "plane_stress"
+    )
+    models = {1.0: solid | reduced, 2.0: solid}
+    data = {
+        "model": solid,
+        "times": [0.0, 1.0, 2.0, 3.0],
+        "materials": pc.element_field.material_field(
+            solid | reduced, [("E", E), ("nu", NU)]
+        ),
+        "loads": unit,
+        "hooks": {
+            "after_step": lambda data, state: (
+                {"model": models[state.time]} if state.time in models else None
+            )
+        },
+    }
+    pc.stepping.step_by_step(data)
+    end = node(NX, 0)
+    assert [
+        record["displacement"].value(end, "u_x") * E / L for record in data["results"]
+    ] == pytest.approx([0.0, 1.0, 0.5, 1.0], rel=1e-9)
+
+
 @pytest.mark.parametrize(
     "returned, message",
     [
-        (lambda solid, wider: {"times": [0.0, 1.0]}, "returned times"),
-        (lambda solid, wider: 1.0, "returned float"),
-        (lambda solid, wider: {"model": solid}, "adds a mechanical model"),
-        (lambda solid, wider: {"model": wider}, "adds 5 nodes to the thermal model"),
+        (lambda solid, wider, reduced: {"times": [0.0, 1.0]}, "returned times"),
+        (lambda solid, wider, reduced: 1.0, "returned float"),
+        (lambda solid, wider, reduced: {"model": solid}, "adds a mechanical model"),
+        (
+            lambda solid, wider, reduced: {"model": wider},
+            r"adds 5 node\(s\) to the ther",
+        ),
+        (
+            lambda solid, wider, reduced: {"model": reduced},
+            "another interpolation or q",
+        ),
     ],
 )
 def test_what_a_hook_returns_is_checked(returned, message):
@@ -402,14 +470,17 @@ def test_what_a_hook_returns_is_checked(returned, message):
     part = pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(lower))
     conduction = pc.model.heat_conduction(solid.fespace().restrict(part))
     wider = pc.model.heat_conduction(solid.fespace())
+    reduced = pc.model.heat_conduction(
+        pc.FiniteElementSpace(part, quadrature="REDUCED")
+    )
     materials = pc.element_field.material_field(
-        solid | conduction | wider, [("E", E), ("nu", NU), ("k", 1.0)]
+        solid | conduction | wider | reduced, [("E", E), ("nu", NU), ("k", 1.0)]
     )
     data = {
         "model": conduction | _fix(conduction, [node(0, 0)], "T")[0],
         "times": [0.0, 1.0, 2.0],
         "materials": materials,
-        "hooks": {"after_step": lambda data, state: returned(solid, wider)},
+        "hooks": {"after_step": lambda data, state: returned(solid, wider, reduced)},
     }
     with pytest.raises(ValueError, match=message):
         pc.stepping.step_by_step(data)
