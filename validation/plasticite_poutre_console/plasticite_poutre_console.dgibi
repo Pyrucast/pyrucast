@@ -1,0 +1,143 @@
+**----------------------------------------------------------------------
+** Elasto-plastic cantilever beam -- Cast3M (GIBIANE) counterpart of the
+** example plasticite_poutre_console.
+**
+** Physics
+** -------
+** 2-D continuum in plane stress, small strains. PERFECT von Mises
+** plasticity (J2 radial return, no hardening): the equivalent stress is
+** capped at SIGY. Beam clamped on the left (UX = UY = 0), sheared downwards
+** on the right face. The load rises by increments; past the first yield, a
+** plastic zone grows near the clamped end and the deflection departs from
+** the linear response.
+**
+** Cast3M vs. pyrucast
+** -------------------
+** The pyrucast version writes its Newton loop on top of pointwise
+** operators. Here the model, the material, the boundary conditions and the
+** load history are described, and PASAPAS drives the steps.
+**
+** Parameters (same as the example):
+**   E = 210000, nu = 0.3, SIGY = 250
+**   L = 10, H = 1, NX x NY mesh of QUA4
+**   load: surface shear -1 on the right face, scaled from 0 to PMAX
+**         in NSTEPS steps.
+**----------------------------------------------------------------------
+
+OPTI ECHO -1 ;
+OPTI DIME 2 ELEM QUA4 MODE PLAN CONT ;
+
+**--- Parameters (same values as the example) ---------------------------
+YOUNG = 210000. ;
+NU    = 0.3 ;
+SIGY  = 250. ;
+
+LONG = 10. ;
+HAUT = 1. ;
+
+NX     = 200 ;
+NY     = 40 ;
+NSTEPS = 10 ;
+PMAX   = 5. ;
+
+**--- Mesh: NX x NY grid of QUA4 ---------------------------------
+** Corners of the beam.
+P1 = 0.   0.   ;
+P2 = LONG 0.   ;
+P3 = LONG HAUT ;
+P4 = 0.   HAUT ;
+
+** Edges (DROI N A B cuts the segment into N elements).
+BAS   = DROI NX P1 P2 ;
+DROIT = DROI NY P2 P3 ;
+HAULT = DROI NX P3 P4 ;
+GAUCH = DROI NY P4 P1 ;
+
+** Ruled surface from the 4 edges -> structured QUA4 mesh.
+POUTRE = DALL BAS DROIT HAULT GAUCH PLAN ;
+
+**--- Model: perfect von Mises elasto-plasticity, plane stress ----------
+MOD1 = MODE POUTRE MECANIQUE ELASTIQUE ISOTROPE
+       PLASTIQUE PARFAIT ;
+
+** Material: elasticity + yield stress (no hardening => perfect).
+MAT1 = MATE MOD1 'YOUN' YOUNG 'NU' NU 'SIGY' SIGY ;
+
+**--- Elastic stiffness (for information / reactions) ------------------------
+RIG1 = RIGI MOD1 MAT1 ;
+
+**--- Boundary conditions: left edge clamped --------------
+CL1 = BLOQ UX GAUCH ;
+CL2 = BLOQ UY GAUCH ;
+CLTOT = CL1 ET CL2 ;
+
+**--- Reference load: surface shear -1 (downwards) on the right face,
+**    spread into consistent nodal forces. PMAX scales it to the final load.
+FORC1 = FSUR MASS MOD1 (0. -1.) DROIT ;
+CHA1  = CHAR MECA FORC1 ;
+
+**--- Load history: linear ramp from 0 to PMAX in pseudo-time t in [0, 1],
+**    NSTEPS equal steps. The load amplitude follows
+**    F(t) = PMAX * t. --------------------------------------------------
+LTPS0 = PROG 0. PAS (1. / NSTEPS) 1. ;
+LTPS = PROG 0.  1. ;
+LAMP = PROG 0. PMAX ;
+EVOL1 = EVOL MANU 't' LTPS 'F' LAMP ;
+CHA1 = CHAR 'MECA' FORC1 EVOL1 ;
+
+**--- Table driving the increments (PASAPAS) ---------------------------
+TAB1 = TABLE ;
+TAB1 . 'MODELE'      = MOD1 ;
+TAB1 . 'CARACTERISTIQUES' = MAT1 ;
+TAB1 . 'BLOCAGES_MECANIQUES' = CLTOT ;
+TAB1 . 'CHARGEMENT'  = CHA1 ;
+TAB1 . 'TEMPS_CALCULES' = LTPS0 ;
+
+** Step-by-step integration of the behaviour law.
+PASAPAS TAB1 ;
+
+**--- Post-processing: tip deflection (mid-height) and plasticity --------
+** Tip node, at mid-height.
+PTIP = LONG (HAUT / 2.) ;
+PTIP = poutre poin proc ptip ; 
+MESS ' ' ;
+MESS ' step      P      deflection u_y   eps_p_max ' ;
+
+NPAS = (DIME (TAB1 . 'TEMPS')) - 1 ;
+
+REPE BOUCPAS NPAS ;
+  IP = &BOUCPAS ;
+  TCUR =  TAB1 . 'TEMPS' . IP ;
+  PCUR = PMAX * TCUR ;
+
+*  * Total displacement field at this step.
+  UP = TAB1 . 'DEPLACEMENTS' . IP ;
+  DEFL = EXTR UP UY PTIP ;
+
+*  * Cumulated plastic strain (EPSE): max over the structure.
+*  * VARIABLES_INTERNES . IP holds the plastic state (EPSE included).
+  VARP = TAB1 . 'VARIABLES_INTERNES' . IP ;
+  EPMAX = MAXI (EXCO VARP EPSE) ;
+
+  MESS IP '  ' PCUR '  ' DEFL '  ' EPMAX ;
+FIN BOUCPAS;
+
+**--- Elastic limit: first yield near P ~ SIGY*I/(c*L) ------------------
+PFIRST = SIGY * ((HAUT * HAUT) / 6.) / LONG ;
+MESS ' ' ;
+MESS ' First yield estimated near P = ' PFIRST ;
+
+** Plot of the tip deflection against the load (optional).
+LDEF = PROG ;
+LP   = PROG ;
+REPE BOUCPO NPAS ;
+  IP2 = &BOUCPO ;
+  UP2 = TAB1 . 'DEPLACEMENTS' . IP2 ;
+  LDEF = LDEF ET  (ABS (EXTR UP2 UY PTIP)) ;
+  LP   = LP   ET  (PMAX * TAB1 . 'TEMPS' . IP2) ;
+REPE FIN ;
+EVDEF = EVOL MANU 'P' LP 'deflection |u_y|' LDEF ;
+** DESS EVDEF ;
+
+FIN ;
+FIN ;
