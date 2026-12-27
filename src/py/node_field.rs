@@ -315,7 +315,7 @@ impl PyNodeField {
     /// `names` are bare names, the columns of `a` in order, and `a` has the
     /// shape `numpy.asarray` gives — `(node_count, len(names))`, one row per
     /// node of the zone's support in the order of its cells, or `(node_count,)`
-    /// for one component. A list nested the same way does too:
+    /// for one component. A list nested the same way is accepted too,
     /// `[[1.0, 0.0], [2.0, 0.0]]` for two nodes and two components. The values
     /// are copied once into the field, and a field does not change afterwards.
     ///

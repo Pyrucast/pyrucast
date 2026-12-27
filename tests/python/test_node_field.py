@@ -188,6 +188,10 @@ def test_nested_lists_that_do_not_make_an_array_are_refused():
         pyrucast.NodeField(sm, ["UX", "UY"], values=[1.0, 2.0])
     with pytest.raises(TypeError):
         pyrucast.NodeField(sm, ["UX"], values=["hot", "cold"])
+    # No order, hence no way to tell which node gets which value.
+    for unordered in ({30.0, 10.0}, {30.0: "a", 10.0: "b"}, [{1.0}, {2.0}]):
+        with pytest.raises(TypeError):
+            pyrucast.NodeField(sm, ["UX"], values=unordered)
 
 
 def test_unknown_node_or_component():
