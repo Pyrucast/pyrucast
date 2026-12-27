@@ -5,13 +5,13 @@ the behaviour state, the iteration operator while it stays valid, what the
 next step's predictor needs — gathered in one mutable ``State``.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
-from .. import element_field, mesh
-from .._pyrucast import ElementField, NodeField
+from .. import element_field
+from .._pyrucast import NodeField
 from .materials import materials_at
 
-__all__ = ["State", "carried_behaviour", "carried_state", "initial_state"]
+__all__ = ["State", "carried_behaviour", "initial_state"]
 
 
 @dataclass
@@ -129,70 +129,22 @@ def initial_state(data, problem, options):
     return state
 
 
-def _misses(space, other):
-    """Whether ``other`` has a cell of ``space`` without the interpolation and
-    the quadrature it has there."""
-    shared = ElementField(space.restrict(other.mesh()), [("held", 1.0)])
-    found = element_field.restrict_like(ElementField(other, [("held", 1.0)]), shared)
-    return (shared - found).norm(0) > 0.0
-
-
 def carried_behaviour(behaviour, domain, materials):
     """The laws' state ``behaviour`` on the laws of ``domain``: cell by cell,
     each component it holds; at rest where it holds none (a law or an exchange
     just added). Refuses to leave the state of a cell behind and to start a law
     at rest there, on other Gauss points."""
-    before, after = behaviour.support(), domain.fespace()
-    if _misses(before, after) and _misses(after, before):
+    rest = element_field.initial_state(domain, materials)
+    # Of the cells both have, those where each is alone on its Gauss points.
+    lost, new = (
+        own.support().restrict(other.support().mesh()).mesh().cell_count
+        - own.restrict(other.support()).support().mesh().cell_count
+        for own, other in ((behaviour, rest), (rest, behaviour))
+    )
+    if lost > 0 and new > 0:
         raise ValueError(
             "step_by_step: cells have another interpolation or quadrature than the "
             "state they start from, which cannot follow — keep those they had"
         )
-    rest = element_field.initial_state(domain, materials)
     held = element_field.restrict_like(behaviour * 0.0 + 1.0, rest)
     return rest * (1.0 - held) + element_field.restrict_like(behaviour, rest)
-
-
-def carried_state(state, problem):
-    """``state`` on ``problem``, the one described after a hook has replaced an
-    entry of ``data``.
-
-    The displacement, the temperature and the multipliers are kept as they are:
-    the operators read what they need by node, a constraint just added starting
-    from a zero multiplier. The laws' state is carried by
-    ``carried_behaviour``. The operator and the predictor belong to the problem
-    before: they start over. Refuses a physics added or taken away, and nodes
-    the computation did not have: they have no state to go on from.
-    """
-    for physics, domain, reached in (
-        ("mechanical", problem.mechanics_domain, state.solution),
-        ("thermal", problem.heat_domain, state.temperature),
-    ):
-        if (domain is None) != (reached is None):
-            change = "takes away the" if domain is None else "adds a"
-            raise ValueError(
-                f"step_by_step: a hook {change} {physics} model — a computation keeps "
-                "the physics it starts with"
-            )
-        if domain is None:
-            continue
-        nodes = mesh.consolidate(mesh.to_poi1(domain.fespace().mesh()))
-        added = mesh.difference(nodes, mesh.to_poi1(reached.support())).cell_count
-        if added > 0:
-            raise ValueError(
-                f"step_by_step: a hook adds {added} node(s) to the {physics} model, which "
-                "have no state to go on from — a model may only lose nodes"
-            )
-    materials = materials_at(problem, state.temperature, state.time)
-    state = replace(
-        state, materials=materials, operator=None, mass=None, nonlinear_forces=None
-    )
-    if problem.mechanics_domain is not None:
-        state.behaviour = carried_behaviour(
-            state.behaviour, problem.mechanics_domain, materials
-        )
-    if problem.heat_domain is not None:
-        state.heat_behaviour = carried_behaviour(
-            state.heat_behaviour, problem.heat_domain, materials
-        )
-    return state

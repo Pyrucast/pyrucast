@@ -13,18 +13,18 @@ l'accélération d'Anderson sont calculés en Python.
 On décrit le calcul par un dictionnaire, puis on le lance :
 
 ```python
-{{#include ../../tests/python/test_doc_pas_a_pas.py:donnees}}
+{{#include ../../tests/python/test_doc_pas_a_pas.py:data}}
 ```
 
 ```python
-{{#include ../../tests/python/test_doc_pas_a_pas.py:lancement}}
+{{#include ../../tests/python/test_doc_pas_a_pas.py:run}}
 ```
 
 Les résultats sont rangés dans `data["results"]`, un enregistrement par
 instant de `save_times` (par défaut `times`), l'état initial compris :
 
 ```python
-{{#include ../../tests/python/test_doc_pas_a_pas.py:resultats}}
+{{#include ../../tests/python/test_doc_pas_a_pas.py:results}}
 ```
 
 Chaque enregistrement porte aussi `velocity` et `acceleration` (dynamique),
@@ -65,7 +65,7 @@ instant `time` compris. On le donne tel quel, avec la liste complète des
 instants ; ceux qui ne dépassent pas `time` sont sautés :
 
 ```python
-{{#include ../../tests/python/test_doc_pas_a_pas.py:reprise}}
+{{#include ../../tests/python/test_doc_pas_a_pas.py:resume}}
 ```
 
 La nouvelle liste de résultats commence par l'état de départ. Un état donné
@@ -93,7 +93,7 @@ alors rendre les entrées de `data` à remplacer, parmi `model`, `materials`,
 change.
 
 ```python
-{{#include ../../tests/python/test_doc_pas_a_pas.py:changement}}
+{{#include ../../tests/python/test_doc_pas_a_pas.py:change}}
 ```
 
 `data` contient ensuite les nouvelles entrées, et la résolution suivante les
@@ -144,10 +144,11 @@ cuivre ont chacun leurs lois. Une loi sans support s'applique partout.
 **Sur son support, la loi remplace la constante.** La partie constante des
 matériaux se construit au début du calcul, puis chaque fois qu'un crochet
 remplace une entrée de `data` : chaque zone y perd les composantes qu'une loi
-donne sur son sous-espace, et le reste est fusionné en une zone par sous-espace. Une `Evolution` de matériaux perd ces composantes
-courbe par courbe, chacune gardant sa politique hors plage, et le champ qu'elle
-donne à un instant est fusionné à cet instant. À chaque itération, les zones des
-lois rejoignent la partie constante.
+donne sur son sous-espace, et le reste est fusionné en une zone par
+sous-espace. Une `Evolution` de matériaux perd ces composantes courbe par
+courbe, chacune gardant sa politique hors plage, et le champ qu'elle donne à un
+instant est fusionné à cet instant. À chaque itération, les zones des lois
+rejoignent la partie constante.
 On peut donc laisser dans les constantes la valeur d'une composante que donne
 une loi, ou l'omettre. Un `cp` donné par une loi rend la thermique transitoire
 comme un `cp` constant.
