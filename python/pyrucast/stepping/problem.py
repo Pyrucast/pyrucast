@@ -316,9 +316,9 @@ def describe_problem(data, options):
             if sub.label() == "Contact":
                 continue
             if sub.material_components() == ["phi_n"]:
-                follower_loads.add_sub(sub)
+                follower_loads = follower_loads | sub
             else:
-                step_loads.add_sub(sub)
+                step_loads = step_loads | sub
         follower_loads = follower_loads if len(follower_loads) > 0 else None
         step_loads = step_loads if len(step_loads) > 0 else None
         updates_contact = len(mechanics.filter("contact")) > 0
@@ -333,7 +333,7 @@ def describe_problem(data, options):
             oriented = Model.empty()
             for sub in model:
                 if "V1X" in sub.material_components():
-                    oriented.add_sub(sub)
+                    oriented = oriented | sub
             if len(oriented) > 0:
                 frame_fespace = oriented.fespace()
 

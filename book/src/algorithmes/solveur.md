@@ -238,8 +238,9 @@ en plus du dernier statut convergé.
 - Demander `check_singular=True` après une résolution sans contrôle refait la
   factorisation. Avec des inégalités, ce qui est rangé est gardé : seul l'état
   final des contacts est contrôlé.
-- Il est oublié dès que la matrice change (`add_sub`), et n'est pas
-  sauvegardé. `cache=False` ne le lit ni ne le remplit.
+- Il appartient à la matrice : une matrice neuve (`K | bloc`, `M / dt + K`, un
+  nouvel assemblage) part sans. Il n'est pas sauvegardé, et `cache=False` ne le
+  lit ni ne le remplit.
 - On ne stocke **jamais l'inverse explicite** (dense, coûteux, instable) —
   seulement la factorisation.
 

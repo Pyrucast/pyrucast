@@ -661,20 +661,6 @@ class ElementField:
         More honest than `parent[0]` (which silently takes the
         first of several) — see `CONVENTIONS.md`.
         """
-    def add_sub(self, sub: SubElementField) -> None:
-        r"""
-        Append a sub-object **in place** (the handle is shared, not
-        deep-copied). The functional counterpart is `|`, which leaves
-        the operands untouched and returns a fresh aggregate.
-        """
-    def add_subs(self, other: ElementField) -> None:
-        r"""
-        `add_sub` for a whole aggregate: append **every** zone of
-        `other` **in place**, in order (handles shared, not
-        deep-copied). Plain concatenation: no deduplication, unlike
-        the functional `|`, which leaves both operands untouched
-        and returns a fresh, deduplicated aggregate.
-        """
     def deduplicate(self) -> ElementField:
         r"""
         A fresh aggregate holding each zone once, at its first place:
@@ -687,7 +673,8 @@ class ElementField:
     @staticmethod
     def empty() -> ElementField:
         r"""
-        An aggregate without any zone, which `|` or `add_sub` fill.
+        An aggregate without any zone, the starting point of a union built
+        in a loop: `agg = agg | zone`.
         """
     def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
@@ -1347,20 +1334,6 @@ class Evolution:
         More honest than `parent[0]` (which silently takes the
         first of several) — see `CONVENTIONS.md`.
         """
-    def add_sub(self, sub: SubEvolution) -> None:
-        r"""
-        Append a sub-object **in place** (the handle is shared, not
-        deep-copied). The functional counterpart is `|`, which leaves
-        the operands untouched and returns a fresh aggregate.
-        """
-    def add_subs(self, other: Evolution) -> None:
-        r"""
-        `add_sub` for a whole aggregate: append **every** zone of
-        `other` **in place**, in order (handles shared, not
-        deep-copied). Plain concatenation: no deduplication, unlike
-        the functional `|`, which leaves both operands untouched
-        and returns a fresh, deduplicated aggregate.
-        """
     def deduplicate(self) -> Evolution:
         r"""
         A fresh aggregate holding each zone once, at its first place:
@@ -1373,7 +1346,8 @@ class Evolution:
     @staticmethod
     def empty() -> Evolution:
         r"""
-        An aggregate without any zone, which `|` or `add_sub` fill.
+        An aggregate without any zone, the starting point of a union built
+        in a loop: `agg = agg | zone`.
         """
     def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
@@ -1463,20 +1437,6 @@ class FiniteElementSpace:
         More honest than `parent[0]` (which silently takes the
         first of several) — see `CONVENTIONS.md`.
         """
-    def add_sub(self, sub: SubFiniteElementSpace) -> None:
-        r"""
-        Append a sub-object **in place** (the handle is shared, not
-        deep-copied). The functional counterpart is `|`, which leaves
-        the operands untouched and returns a fresh aggregate.
-        """
-    def add_subs(self, other: FiniteElementSpace) -> None:
-        r"""
-        `add_sub` for a whole aggregate: append **every** zone of
-        `other` **in place**, in order (handles shared, not
-        deep-copied). Plain concatenation: no deduplication, unlike
-        the functional `|`, which leaves both operands untouched
-        and returns a fresh, deduplicated aggregate.
-        """
     def deduplicate(self) -> FiniteElementSpace:
         r"""
         A fresh aggregate holding each zone once, at its first place:
@@ -1489,7 +1449,8 @@ class FiniteElementSpace:
     @staticmethod
     def empty() -> FiniteElementSpace:
         r"""
-        An aggregate without any zone, which `|` or `add_sub` fill.
+        An aggregate without any zone, the starting point of a union built
+        in a loop: `agg = agg | zone`.
         """
     def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
@@ -1583,8 +1544,8 @@ class Matrix:
         """
     def __new__(cls) -> Matrix:
         r"""
-        `Matrix()` — empty matrix. Add blocks with `add_sub`, or build them with
-        `Matrix.block(...)` and compose them with `|`.
+        `Matrix()` — empty matrix. Build blocks with `Matrix.block(...)` and
+        compose them with `|`.
         """
     @classmethod
     def block(cls, row_support: typing.Any, col_support: typing.Any, dual_vars: typing.Sequence[builtins.str], primal_vars: typing.Sequence[builtins.str], ordering: builtins.str = 'nodes_then_vars', symmetry: builtins.str = 'none') -> Matrix:
@@ -1604,7 +1565,7 @@ class Matrix:
         that already is, this does nothing.
         
         Needed for blocks put together without their values (`Matrix.block`,
-        `|`, `add_sub`, `filter`, `exclude`). Not needed after `matrix * scalar`
+        `|`, `filter`, `exclude`). Not needed after `matrix * scalar`
         nor after a sum: both carry the assembled values along —
         `pyrucast.solver.solve(m / dt + k, rhs)`.
         """
@@ -1752,20 +1713,6 @@ class Matrix:
         More honest than `parent[0]` (which silently takes the
         first of several) — see `CONVENTIONS.md`.
         """
-    def add_sub(self, sub: SubMatrix) -> None:
-        r"""
-        Append a sub-object **in place** (the handle is shared, not
-        deep-copied). The functional counterpart is `|`, which leaves
-        the operands untouched and returns a fresh aggregate.
-        """
-    def add_subs(self, other: Matrix) -> None:
-        r"""
-        `add_sub` for a whole aggregate: append **every** zone of
-        `other` **in place**, in order (handles shared, not
-        deep-copied). Plain concatenation: no deduplication, unlike
-        the functional `|`, which leaves both operands untouched
-        and returns a fresh, deduplicated aggregate.
-        """
     def deduplicate(self) -> Matrix:
         r"""
         A fresh aggregate holding each zone once, at its first place:
@@ -1778,7 +1725,8 @@ class Matrix:
     @staticmethod
     def empty() -> Matrix:
         r"""
-        An aggregate without any zone, which `|` or `add_sub` fill.
+        An aggregate without any zone, the starting point of a union built
+        in a loop: `agg = agg | zone`.
         """
     def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
@@ -2028,20 +1976,6 @@ class Mesh:
         More honest than `parent[0]` (which silently takes the
         first of several) — see `CONVENTIONS.md`.
         """
-    def add_sub(self, sub: SubMesh) -> None:
-        r"""
-        Append a sub-object **in place** (the handle is shared, not
-        deep-copied). The functional counterpart is `|`, which leaves
-        the operands untouched and returns a fresh aggregate.
-        """
-    def add_subs(self, other: Mesh) -> None:
-        r"""
-        `add_sub` for a whole aggregate: append **every** zone of
-        `other` **in place**, in order (handles shared, not
-        deep-copied). Plain concatenation: no deduplication, unlike
-        the functional `|`, which leaves both operands untouched
-        and returns a fresh, deduplicated aggregate.
-        """
     def deduplicate(self) -> Mesh:
         r"""
         A fresh aggregate holding each zone once, at its first place:
@@ -2054,7 +1988,8 @@ class Mesh:
     @staticmethod
     def empty() -> Mesh:
         r"""
-        An aggregate without any zone, which `|` or `add_sub` fill.
+        An aggregate without any zone, the starting point of a union built
+        in a loop: `agg = agg | zone`.
         """
     def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
@@ -3484,20 +3419,6 @@ class Model:
         More honest than `parent[0]` (which silently takes the
         first of several) — see `CONVENTIONS.md`.
         """
-    def add_sub(self, sub: SubModel) -> None:
-        r"""
-        Append a sub-object **in place** (the handle is shared, not
-        deep-copied). The functional counterpart is `|`, which leaves
-        the operands untouched and returns a fresh aggregate.
-        """
-    def add_subs(self, other: Model) -> None:
-        r"""
-        `add_sub` for a whole aggregate: append **every** zone of
-        `other` **in place**, in order (handles shared, not
-        deep-copied). Plain concatenation: no deduplication, unlike
-        the functional `|`, which leaves both operands untouched
-        and returns a fresh, deduplicated aggregate.
-        """
     def deduplicate(self) -> Model:
         r"""
         A fresh aggregate holding each zone once, at its first place:
@@ -3510,7 +3431,8 @@ class Model:
     @staticmethod
     def empty() -> Model:
         r"""
-        An aggregate without any zone, which `|` or `add_sub` fill.
+        An aggregate without any zone, the starting point of a union built
+        in a loop: `agg = agg | zone`.
         """
     def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...
@@ -4209,20 +4131,6 @@ class NodeField:
         More honest than `parent[0]` (which silently takes the
         first of several) — see `CONVENTIONS.md`.
         """
-    def add_sub(self, sub: SubNodeField) -> None:
-        r"""
-        Append a sub-object **in place** (the handle is shared, not
-        deep-copied). The functional counterpart is `|`, which leaves
-        the operands untouched and returns a fresh aggregate.
-        """
-    def add_subs(self, other: NodeField) -> None:
-        r"""
-        `add_sub` for a whole aggregate: append **every** zone of
-        `other` **in place**, in order (handles shared, not
-        deep-copied). Plain concatenation: no deduplication, unlike
-        the functional `|`, which leaves both operands untouched
-        and returns a fresh, deduplicated aggregate.
-        """
     def deduplicate(self) -> NodeField:
         r"""
         A fresh aggregate holding each zone once, at its first place:
@@ -4235,7 +4143,8 @@ class NodeField:
     @staticmethod
     def empty() -> NodeField:
         r"""
-        An aggregate without any zone, which `|` or `add_sub` fill.
+        An aggregate without any zone, the starting point of a union built
+        in a loop: `agg = agg | zone`.
         """
     def __repr__(self) -> builtins.str: ...
     def __str__(self) -> builtins.str: ...

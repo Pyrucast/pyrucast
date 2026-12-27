@@ -35,7 +35,7 @@ def main() -> None:
     print(surface_mesh)
 
     # `mesh[i]` returns the i-th submesh handle and shares storage with
-    # the parent mesh, so colour changes survive every later `add_sub` / `|`.
+    # the parent mesh, so colour changes survive every later `|`.
     inner_mesh[0].face_color = (220, 60, 60)  # red
     outer_mesh[0].face_color = (60, 60, 220)  # blue
     surface_mesh[0].face_color = (60, 180, 60)  # green

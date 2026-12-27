@@ -42,8 +42,7 @@ Tout champ respecte deux règles, que chaque opération garde :
 La première se vérifie à l'entrée. `NodeField(maillage, …)` refuse un maillage
 qui liste deux fois la même zone, et `ElementField(espace, …)` un espace qui
 liste deux fois le même sous-espace : l'union `maillage | maillage` garde
-chaque zone une fois. `add_sub` refuse une zone qui porterait une composante
-déjà portée sur son support.
+chaque zone une fois.
 
 La seconde se vérifie à l'union, et en sortie d'une opération entre deux champs
 quand c'est nécessaire ([plus bas](#entre-deux-champs)). Seule l'écriture dans

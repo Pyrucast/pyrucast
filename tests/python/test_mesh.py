@@ -94,35 +94,6 @@ def test_aggregate_union_sub_and_sub_union_sub():
     assert len(m2) == 3
 
 
-def test_add_subs_concatenates_every_zone_in_place():
-    """`agg.add_subs(other)` is `add_sub` for a whole aggregate: no dedup."""
-    c = pyrucast.Coords(2)
-    a = c.add_node([0.0, 0.0])
-    b = c.add_node([1.0, 0.0])
-    d = c.add_node([2.0, 0.0])
-    two = pyrucast.mesh.line(a, b, 2)  # one submesh, 2 cells
-    five = pyrucast.mesh.line(b, d, 5)  # one submesh, 5 cells
-    other = five | two  # 5 then 2
-
-    two.add_subs(other)
-    # Every zone of `other` is appended, in order — including the one `two`
-    # already held (concatenation, not union).
-    assert two.cell_counts() == [2, 5, 2]
-    # The source aggregate is untouched.
-    assert other.cell_counts() == [5, 2]
-
-    # `check_push` still applies: a mesh on another Coords is rejected.
-    other_coords = pyrucast.Coords(2)
-    e = other_coords.add_node([0.0, 0.0])
-    f = other_coords.add_node([1.0, 0.0])
-    try:
-        two.add_subs(pyrucast.mesh.line(e, f, 1))
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("expected RuntimeError adding zones on another Coords")
-
-
 def test_deduplicate_keeps_each_zone_once_at_its_first_place():
     """A zone listed twice is kept once, where it came first; the others stay,
     in order, and the source is untouched. A field cannot be built on a zone
@@ -131,8 +102,10 @@ def test_deduplicate_keeps_each_zone_once_at_its_first_place():
     a = c.add_node([0.0, 0.0])
     b = c.add_node([1.0, 0.0])
     d = c.add_node([2.0, 0.0])
-    twice = pyrucast.mesh.line(a, b, 2)
-    twice.add_subs(pyrucast.mesh.line(b, d, 5) | twice)
+    left, right = pyrucast.mesh.line(a, b, 2), pyrucast.mesh.line(b, d, 5)
+    space = pyrucast.FiniteElementSpace
+    # One zone per subspace: the left line, meshed by two of them, comes twice.
+    twice = (space(left) | space(right) | space(left)).mesh()
     assert twice.cell_counts() == [2, 5, 2]
 
     once = twice.deduplicate()
@@ -730,8 +703,8 @@ def test_skin_refuses_a_zone_listed_twice():
     # The same zone twice puts every facet under two cells: the skin would be
     # empty. The entry check refuses it instead.
     cube = _hex_cube()
-    twice = cube[0:1]
-    twice.add_sub(cube[0])
+    space = pyrucast.FiniteElementSpace
+    twice = (space(cube) | space(cube)).mesh()  # one zone per subspace
     with pytest.raises(RuntimeError, match="same zone"):
         pyrucast.mesh.skin(twice)
     assert pyrucast.mesh.skin(twice | twice).cell_count == 6

@@ -99,11 +99,12 @@ materials = pyrucast.element_field.material_field(model, [("k", 1.0)])
 k_ref = pyrucast.matrix.stiffness(model, materials)
 bloc_supplementaire = pyrucast.matrix.stiffness(model, materials)[0]
 # ANCHOR: assemble
-k = pyrucast.matrix.stiffness(model, materials)
-k.add_sub(bloc_supplementaire)
-k.assemble()
+K = pyrucast.matrix.stiffness(model, materials)
+K = K | bloc_supplementaire
+K.assemble()
 # ANCHOR_END: assemble
-assert k.n_rows == k_ref.n_rows
+assert K.n_rows == k_ref.n_rows
+assert K.norm() == 2.0 * k_ref.norm()  # the added block repeats the first
 
 # ── somme sur deux configurations ──────────────────────────
 

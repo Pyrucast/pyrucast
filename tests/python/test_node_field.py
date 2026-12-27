@@ -1016,9 +1016,9 @@ def test_support_is_the_zone_the_field_was_built_on():
 
 def test_support_lists_one_support_per_zone():
     # Two zones on one support: the mesh lists it twice, zone i ↔ support i.
-    _c, _nodes, mesh = _poi1_with(3)
-    two = pyrucast.NodeField(mesh, ["T"])
-    two.add_sub(pyrucast.NodeField(mesh, ["q"])[0])
+    left, _, _, _ = _square_in_two()
+    fes = pyrucast.FiniteElementSpace(left) | pyrucast.FiniteElementSpace(left)
+    two = pyrucast.NodeField.with_components_per_submesh(fes.mesh(), [["T"], ["q"]])
     support = two.support()
     assert len(support) == 2
     for i in range(2):
@@ -1190,15 +1190,6 @@ def test_a_component_moved_on_every_zone_needs_no_check():
     assert (s.value(n[1], "u_x"), s.value(n[1], "u_y")) == (1.0, 5.0)
 
 
-def test_a_component_joins_a_support_once():
-    left, _, _, _ = _square_in_two()
-    f = pyrucast.NodeField(left, ["T"])
-    with pytest.raises(RuntimeError, match="already carries T"):
-        f.add_sub(pyrucast.NodeField(left, ["T", "q"])[0])
-    f.add_sub(pyrucast.NodeField(left, ["q"])[0])  # another component: welcome
-    assert len(f) == 2
-
-
 def test_a_field_is_not_built_on_a_zone_listed_twice():
     left, _, _, _ = _square_in_two()
     fes = pyrucast.FiniteElementSpace(left) | pyrucast.FiniteElementSpace(left)
@@ -1290,9 +1281,8 @@ def test_restrict_onto_a_submesh_listed_twice_gives_one_zone():
     a = c.add_node([0.0, 0.0])
     b = c.add_node([1.0, 0.0])
     line = pyrucast.mesh.line(a, b, 2)
-    twice = pyrucast.Mesh.empty()
-    twice.add_subs(line)
-    twice.add_subs(line)
+    fes = pyrucast.FiniteElementSpace(line) | pyrucast.FiniteElementSpace(line)
+    twice = fes.mesh()
     t = pyrucast.NodeField(line, [("T", 3.0)])
     r = pyrucast.node_field.restrict(t, twice)
     assert len(r) == 1

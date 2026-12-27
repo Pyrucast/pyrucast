@@ -264,9 +264,9 @@ change semantics between the two languages. The `py/` wrapper does not
 
 ### Accepted exception: low-level Rust, curated Python
 
-A single asymmetry is tolerated between the two surfaces: **Python may hide the
-direct constructors of `Sub*` sub-objects** that Rust, for its part, exposes as
-`pub`.
+A single asymmetry is tolerated between the two surfaces: **Python may hide what
+builds an aggregate by hand** (the direct constructors of the `Sub*`
+sub-objects, `add_sub`, `add_subs`), which Rust, for its part, exposes as `pub`.
 
 - **Rust side (low-level layer).** `SubMesh::new`, `SubElementField::new`,
   `SubMatrix::new`, `SubModel::heat_conduction` / `dirichlet`, … stay `pub`.
@@ -283,8 +283,9 @@ direct constructors of `Sub*` sub-objects** that Rust, for its part, exposes as
 This is a **surface restriction**, not a redesign: Python invents no op, renames
 none, changes no semantics; it simply **does not expose** certain constructors.
 Everything exposed on both sides remains a 1:1 mirror. If a new op appears, it
-follows the 1:1 rule by default; hiding a `Sub*` constructor is the **only**
-deviation allowed, and it must stay limited to that case.
+follows the 1:1 rule by default; hiding what builds an aggregate by hand (a
+`Sub*` constructor, `add_sub`, `add_subs`) is the **only** deviation allowed,
+and it must stay limited to that case.
 
 ### The other direction: an op that Rust *cannot* carry
 
@@ -395,10 +396,11 @@ Three mechanical consequences:
    Python `model.heat_conduction(fes) | model.dirichlet(...)`, Rust
    `model.union(&dirichlet)?`. The union clones the `Handle`s (refcount bump, no
    deep copy) and **deduplicates by handle**, so sub-objects are **shared**
-   between parents. `add_sub` (one zone) and `add_subs` (all the zones of
-   another aggregate, concatenated without deduplication) remain low-level
-   primitives (and the internal path of the constructors), not the API for
-   everyday use.
+   between parents. `|` is the only way to compose in Python: the list of zones
+   of an aggregate never changes, and a loop writes `agg = agg | zone`. In Rust,
+   `add_sub` (one zone) and `add_subs` (all the zones of another aggregate,
+   concatenated without deduplication) remain low-level primitives, to fill an
+   aggregate under construction.
 
 3. **The `Sub*` is a view, not a construction point (Python surface).** It is
    reached by indexing (`parent[i]`), exactly as `submesh[j] → Cell` and
@@ -432,10 +434,10 @@ error if the aggregate is not unitary). The user is never asked to supply the
 What is **projected mechanically** onto Python (1:1 mirror): the parent's named
 constructor (Rust `FiniteElementSpace::lagrange1` → Python `classmethod`), the
 union (`union` → `__or__`), indexing → `__getitem__`. The only asymmetry is the
-**non-exposure** of the `Sub*` constructors on the Python side (and the unitary
-parent→sub coercion that accompanies it) — the exception described above. The
-rule applies uniformly to the four aggregates and is meant to be carried by the
-`impl_aggregate!` / `impl_aggregate_pymethods!` macros.
+**non-exposure** of the `Sub*` constructors, `add_sub` and `add_subs` on the
+Python side (and the unitary parent→sub coercion that accompanies it) — the
+exception described above. The rule applies uniformly to the four aggregates and
+is meant to be carried by the `impl_aggregate!` / `impl_aggregate_pymethods!` macros.
 
 ### One zone at a time: `*_zone` and `subfespace`
 

@@ -613,8 +613,8 @@ pub fn normalize_index(idx: isize, len: usize) -> Option<usize> {
 /// # Ok::<(), PyErr>(())
 /// ```
 ///
-/// `$sub` is given once; `paste!` derives `{$sub}_count`, `$sub(i)`, and
-/// `add_{$sub}` automatically.
+/// The `$sub` snake-name only names the zone at the call site: no method is
+/// derived from it.
 #[cfg(feature = "python-api")]
 #[macro_export]
 macro_rules! impl_aggregate_pymethods {
@@ -727,24 +727,6 @@ macro_rules! impl_aggregate_pymethods {
                     Ok($Sub { handle: h })
                 }
 
-                /// Append a sub-object **in place** (the handle is shared, not
-                /// deep-copied). The functional counterpart is `|`, which leaves
-                /// the operands untouched and returns a fresh aggregate.
-                fn add_sub(&mut self, sub: pyo3::PyRef<'_, $Sub>) -> pyo3::PyResult<()> {
-                    $crate::aggregate::Aggregate::add_sub(&mut self.inner, sub.handle.clone())?;
-                    Ok(())
-                }
-
-                /// `add_sub` for a whole aggregate: append **every** zone of
-                /// `other` **in place**, in order (handles shared, not
-                /// deep-copied). Plain concatenation: no deduplication, unlike
-                /// the functional `|`, which leaves both operands untouched
-                /// and returns a fresh, deduplicated aggregate.
-                fn add_subs(&mut self, other: pyo3::PyRef<'_, $T>) -> pyo3::PyResult<()> {
-                    $crate::aggregate::Aggregate::add_subs(&mut self.inner, &other.inner)?;
-                    Ok(())
-                }
-
                 /// A fresh aggregate holding each zone once, at its first place:
                 /// a zone listed again — the same object — is dropped. The zones
                 /// are shared, not copied, and this aggregate is left untouched.
@@ -757,7 +739,8 @@ macro_rules! impl_aggregate_pymethods {
                     }
                 }
 
-                /// An aggregate without any zone, which `|` or `add_sub` fill.
+                /// An aggregate without any zone, the starting point of a union built
+                /// in a loop: `agg = agg | zone`.
                 #[staticmethod]
                 fn empty() -> Self {
                     Self {
