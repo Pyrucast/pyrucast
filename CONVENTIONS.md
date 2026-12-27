@@ -247,8 +247,7 @@ name does not move: `mesh::consolidate(m)` and `m.consolidate()`.
 
 ## Rust → Python rule: 1:1 mirror
 
-- free function `ops::<theme>::f` → **top-level** Python function
-  `pyrucast.f(...)`;
+- free function `ops::<module>::f` → Python function `pyrucast.<module>.f(...)`;
 - Rust method `Type::m` → Python method `obj.m(...)`, except an accessor
   without argument that returns a **scalar** (a size, a dimension, a name, a
   flag): it becomes a Python **property**, read without parentheses
@@ -309,10 +308,11 @@ interpreter, and it must delegate its algorithm to a Rust operator. It then goes
 into the `PYTHON_ONLY` of `tests/python/test_mirror_completeness.py`, with its
 reason.
 
-The style aimed for on the Python side is that of **numpy / scipy**: **named**
-operators (`pyrucast.mesh.to_poi1(mesh)`, `pyrucast.matrix.stiffness(model, mat)`)
-rather than method chains, and methods reserved for accessors, mutations and
-derived views.
+As in **numpy / scipy**, two forms live side by side on the Python side: the
+**named** operator (`pyrucast.mesh.to_poi1(mesh)`,
+`pyrucast.matrix.stiffness(model, mat)`) and, when the three conditions of "The
+verb also exposed as a method" hold, the method of its subject
+(`mesh.to_poi1()`, `model.stiffness_matrix(mat)`).
 
 ### The production module is reflected by a Python sub-module
 
