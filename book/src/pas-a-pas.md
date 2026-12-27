@@ -127,10 +127,10 @@ utilise :
 
 Le nouveau modèle peut perdre des mailles, changer de lois, gagner ou perdre des
 contraintes et des échanges. Le calcul garde les physiques avec lesquelles il
-commence : ajouter ou retirer la thermique ou la mécanique est refusé. Des nœuds
-que le calcul n'avait pas le sont aussi, faute d'état d'où repartir. De même
-pour l'interpolation ou la quadrature d'une maille qui reste : l'état de sa loi
-est connu à ses points de Gauss, et pas à d'autres.
+commence : ajouter ou retirer la thermique ou la mécanique est refusé. Ajouter
+des nœuds que le calcul n'avait pas est refusé aussi, faute d'état d'où repartir.
+Changer l'interpolation ou la quadrature d'une maille qui reste est refusé
+aussi : l'état de sa loi est connu à ses points de Gauss, et pas à d'autres.
 
 ### Lois par matériau
 

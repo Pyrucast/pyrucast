@@ -129,7 +129,6 @@ class Problem:
     where the thermal reactions land.
     """
 
-    model: object
     # The entries of ``data`` it was read from.
     entries: dict
     mechanics: object | None
@@ -160,15 +159,12 @@ class Problem:
     variables_at: Callable
     laws: object | None
     transient_heat: bool
-    radiating: bool
     weights: object | None
     # Indirect control: the FE space of the cells whose strain it measures.
     indirect_space: object | None = None
-    # Large displacements: the strain measure the laws read (``"linear"``
-    # otherwise), the reference and current configurations, the loads that
-    # follow the wall — recomputed at every iterate on the current one — and
-    # the model whose loads are computed once per step.
-    strain_measure: str = "linear"
+    # Large displacements: the reference and current configurations, the loads
+    # that follow the wall — recomputed at every iterate on the current one —
+    # and the model whose loads are computed once per step.
     configurations: object | None = None
     follower_loads: object | None = None
     step_loads: object | None = None
@@ -197,13 +193,12 @@ def describe_problem(data, options):
 
     Large displacements are read off the laws: when the mechanical laws read a
     large-transformation measure (``strain_measure`` of their constructor), the
-    problem carries that measure, the reference and current configurations
-    (one more set in the ``Coords``, added by the first computation), its
-    follower loads, and the FE space where the material axes a heat step
-    reads are turned with the part. Its contacts are updated to the
-    configuration of the iterate each time the operator is rebuilt
-    (``updates_contact``), and every iterate is checked for a cell turned
-    inside out (``volume_zones``).
+    problem carries the reference and current configurations (one more set in
+    the ``Coords``, added by the first computation), its follower loads, and
+    the FE space where the material axes a heat step reads are turned with the
+    part. Its contacts are updated to the configuration of the iterate each
+    time the operator is rebuilt (``updates_contact``), and every iterate is
+    checked for a cell turned inside out (``volume_zones``).
 
     The materials and the variables are looked at once, at ``options.start``:
     they may be given from there on only.
@@ -360,7 +355,6 @@ def describe_problem(data, options):
                 frame_fespace = oriented.fespace()
 
     return Problem(
-        model=model,
         entries={key: data.get(key) for key in ENTRIES},
         mechanics=mechanics,
         mechanics_domain=mechanics_domain,
@@ -390,10 +384,8 @@ def describe_problem(data, options):
             "cp" in first_materials.components()
             or any(law.ordinate_type() == "cp" for law in laws or ())
         ),
-        radiating=heat is not None and len(model.filter("radiation")) > 0,
         weights=weights,
         indirect_space=indirect_space,
-        strain_measure=strain_measure,
         configurations=(configurations(fespace, displacement_names) if large else None),
         follower_loads=follower_loads,
         step_loads=step_loads,

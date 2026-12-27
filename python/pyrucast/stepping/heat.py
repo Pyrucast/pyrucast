@@ -22,10 +22,11 @@ import math
 from contextlib import nullcontext
 from dataclasses import dataclass
 
-from .. import element_field, matrix, node_field, solver
+from .. import element_field, matrix, node_field
 from .._pyrucast import Matrix
 from .anderson import Accelerator
 from .materials import materials_at
+from .state import solve_system
 
 __all__ = ["HeatOutcome", "heat_step", "heat_step_dupont", "heat_step_linear"]
 
@@ -243,14 +244,7 @@ def heat_step(data, problem, state, t_end, solution, options):
             if correction is not None:
                 pause = 2
                 rhs = rhs - node_field.restrict_like(correction, rhs)
-        method = "ldlt" if operator.symmetric else "ldmt"
-        try:
-            increment = solver.solve(
-                operator, rhs, method="lu" if state.heat_lu else method
-            )
-        except RuntimeError:
-            increment = solver.solve(operator, rhs)
-            state.heat_lu = True
+        increment = solve_system(state, operator, rhs, "heat")
         temperature = _advanced(problem, temperature, increment)
         change = increment.norm(0, ["T"])
         size = 0.5 * (size_start + temperature.norm(0, ["T"]))
@@ -309,6 +303,16 @@ def heat_step(data, problem, state, t_end, solution, options):
     )
 
 
+def _solved_once(problem, state, operator, system, materials, dt):
+    """The step of a scheme without iterations: one solve from the temperature of
+    ``state``, then the flux and the reactions at the temperature reached."""
+    increment = solve_system(state, operator, system, "heat")
+    temperature = _advanced(problem, state.temperature, increment)
+    behaviour = _laws(problem, temperature["T"], materials, dt, state.heat_behaviour)
+    forces = _constraint_forces(problem, temperature, system, behaviour, materials)
+    return HeatOutcome(True, temperature, behaviour, materials, forces, 1)
+
+
 def heat_step_linear(data, problem, state, t_end, solution, options):
     """The heat problem in a single solve, materials frozen at the start:
     ``(θK + C/Δt) ΔT = F − K Tₙ`` linearised at ``Tₙ`` — radiation included
@@ -337,30 +341,7 @@ def heat_step_linear(data, problem, state, t_end, solution, options):
     loads = _loads(data, problem, state, t_end, materials, options)
     behaviour = _laws(problem, start["T"], materials, dt, state.heat_behaviour)
     system, _ = _system(problem, loads, start, behaviour, start, materials)
-    method = "ldlt" if operator.symmetric else "ldmt"
-    try:
-        increment = solver.solve(
-            operator, system, method="lu" if state.heat_lu else method
-        )
-    except RuntimeError:
-        increment = solver.solve(operator, system)
-        state.heat_lu = True
-    temperature = _advanced(problem, start, increment)
-    behaviour = _laws(
-        problem,
-        temperature["T"],
-        materials,
-        dt,
-        state.heat_behaviour,
-    )
-    return HeatOutcome(
-        True,
-        temperature,
-        behaviour,
-        materials,
-        _constraint_forces(problem, temperature, system, behaviour, materials),
-        1,
-    )
+    return _solved_once(problem, state, operator, system, materials, dt)
 
 
 def heat_step_dupont(data, problem, state, t_end, solution, options):
@@ -370,8 +351,8 @@ def heat_step_dupont(data, problem, state, t_end, solution, options):
     ``T* = T₁ + ½ Δt/Δt₀ (T₁ − T₀)`` — the temperature extrapolated to the
     middle of the step, where the materials are read and the sources taken;
     imposed temperatures are read at the end. ``T₀`` is the true previous
-    temperature, so the scheme stays three-level from one step to the next. The first step, or a step whose length changed, goes through
-    ``heat_step``.
+    temperature, so the scheme stays three-level from one step to the next. The
+    first step, or a step whose length changed, goes through ``heat_step``.
     """
     dt = t_end - state.time
     before = state.temperature_before
@@ -424,27 +405,4 @@ def heat_step_dupont(data, problem, state, t_end, solution, options):
         materials,
         tangent * (weighted - extrapolated),
     )
-    method = "ldlt" if operator.symmetric else "ldmt"
-    try:
-        increment = solver.solve(
-            operator, system, method="lu" if state.heat_lu else method
-        )
-    except RuntimeError:
-        increment = solver.solve(operator, system)
-        state.heat_lu = True
-    temperature = _advanced(problem, state.temperature, increment)
-    behaviour = _laws(
-        problem,
-        temperature["T"],
-        materials,
-        dt,
-        state.heat_behaviour,
-    )
-    return HeatOutcome(
-        True,
-        temperature,
-        behaviour,
-        materials,
-        _constraint_forces(problem, temperature, system, behaviour, materials),
-        1,
-    )
+    return _solved_once(problem, state, operator, system, materials, dt)
