@@ -54,6 +54,10 @@ plus : ce qui a été vérifié une fois le reste. Sur un champ aux nœuds,
 Aucune méthode ne modifie un champ. Pour d'autres valeurs, on en crée un autre :
 
 - **la même valeur partout** : `NodeField(maillage, [("T", 20.0)])` ;
+- **une valeur par zone** : un champ par zone, réunis par `|`,
+  `ElementField(fes[0], [("k", 1.0)]) | ElementField(fes[1], [("k", 5.0)])`.
+  Deux zones d'un champ aux nœuds doivent s'accorder sur les nœuds qu'elles
+  partagent ;
 - **une valeur par nœud ou par point de Gauss** : `values=` reçoit une liste ou un
   tableau numpy, pour une zone à la fois ;
 - **une valeur qui dépend de la position** : on part des coordonnées, par exemple

@@ -37,9 +37,11 @@ un seul sous-espace (`fes[i]`), le champ a une zone.
 `ElementField(fes[i], noms, values=a)` donne une valeur par point de Gauss, à
 partir d'une liste ou d'un tableau (voir [Échanger avec
 numpy](#échanger-avec-numpy)).
-`ElementField.with_components_per_subspace(fes, [["E", "nu"], ["k"]])` donne
-une liste de composantes **par** sous-espace. Une liste vide, un nom en double
-ou un nombre de listes qui ne correspond pas aux sous-espaces sont refusés.
+`ElementField.with_components_per_subspace(fes, [["E", "nu"], ["k"]])` donne une
+liste de composantes **par** sous-espace, toutes les valeurs à zéro ; pour leur
+donner aussi des valeurs, on réunit par `|` un champ par sous-espace. Une liste
+vide, un nom en double ou un nombre de listes qui ne correspond pas aux
+sous-espaces sont refusés.
 
 On lit **dans une zone** : `champ[i]` ou `champ.unit()` la rendent. Un point s'y
 désigne par trois indices : la **maille**, dans l'ordre des mailles de la zone de

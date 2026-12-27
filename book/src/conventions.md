@@ -26,7 +26,7 @@ une **fonction libre** d'un module `ops/` est figée dans le fichier
 `CONVENTIONS.md` à la racine du dépôt. En résumé :
 
 - **méthode** — accesseur, mutation qui respecte les règles de cohérence du
-  conteneur, ou vue dérivée d'**un seul** conteneur (`mesh.cell_count`, `field.set(...)`,
+  conteneur, ou vue dérivée d'**un seul** conteneur (`mesh.cell_count`, `zone.add_cell(...)`,
   `field.components()`) ;
 - **fonction libre `ops::<module>`** — tout opérateur qui croise des
   conteneurs ou appartient à une famille d'opérateurs

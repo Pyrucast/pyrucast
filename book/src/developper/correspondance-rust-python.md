@@ -90,14 +90,18 @@ Une zone de champ se lit de même par `numpy.asarray(zone)`, sans copie : c'est
 le protocole tampon de `SubNodeField` et `SubElementField`. En Rust, les setters
 d'une zone (`set`, `set_value`, `set_uniform`, `set_cell_uniform`,
 `set_by_node`) la remplissent avant qu'elle soit partagée ; Python ne les a pas,
-car il ne reçoit que des zones partagées. Dans l'autre sens, les constructeurs à
-tableau correspondent à une zone construite puis élevée en agrégat :
+car il ne reçoit que des zones partagées. Dans l'autre sens, voici comment un
+champ se crée des deux côtés :
 
 | Rust | Python |
 |---|---|
+| `NodeField::new(&maillage, noms)?`, puis `set_uniform` sur chaque zone | `NodeField(maillage, [("T", 20.0), "ux"])` |
+| `ElementField::new(&fes, noms)?`, puis `set_uniform` sur chaque zone | `ElementField(fes, [("E", 210e9), "nu"])` |
 | `NodeField::from_sub(SubNodeField::from_values(&zone, noms, valeurs)?)` | `NodeField(zone, noms, values=a)` |
 | `ElementField::from_sub(SubElementField::from_values(sous_espace, noms, valeurs)?)` | `ElementField(sous_espace, noms, values=a)` |
 | `ElementField::from_sub(SubElementField::new(sous_espace, noms)?)` | `ElementField(sous_espace, noms)` (`fes[i]` : un champ d'une zone) |
+| `NodeField::with_components_per_submesh(&maillage, &listes)?` | `NodeField.with_components_per_submesh(maillage, listes)` |
+| `ElementField::with(&fes, &listes)?` | `ElementField.with_components_per_subspace(fes, listes)` |
 
 En Rust, les valeurs sont **déplacées** dans la zone (`Vec<f64>`) ; en Python,
 le tableau est lu par le protocole tampon puis copié une fois.

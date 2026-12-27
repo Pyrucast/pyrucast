@@ -286,11 +286,18 @@ crate::impl_dump_pymethod!(handle PySubNodeField, handle);
 /// A field of values carried by mesh nodes — one `SubNodeField` block per
 /// zone, with possibly different components from one zone to the next.
 ///
-/// Build with `NodeField(support, components)` where `support` is a `Mesh`
-/// (one sub-field per submesh) or a single `SubMesh`; index it
-/// (`field[i]`) to reach a `SubNodeField`, compose zones with `|`. Reads
-/// (`field.value(node, "T")`) take the first zone defining the pair;
-/// `field.check()` verifies that zones agree on shared interface nodes.
+/// `support` being a `Mesh` (one zone per submesh) or a single `SubMesh`,
+/// build with:
+///
+/// - `NodeField(support, [("T", 20.0), "u_x"])`: one value per component,
+///   the same at every node, zero for a bare name;
+/// - `NodeField(support, ["T"], values=a)`: one value per node, from an array
+///   or a list, for one zone.
+///
+/// Compose zones with `|`, which refuses two zones that disagree at a shared
+/// node. A field does not change once it is created: every operation returns
+/// a new one. Index it (`field[i]`) to reach a `SubNodeField`. Reads
+/// (`field.value(node, "T")`) take the first zone defining the pair.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyclass)]
 #[pyclass(name = "NodeField")]
 pub struct PyNodeField {
@@ -372,7 +379,11 @@ impl PyNodeField {
         Ok(Self { inner })
     }
 
-    /// Explicit `components` list per submesh of `mesh`.
+    /// A field of zeros with its own `components` list on each submesh of `mesh`.
+    ///
+    /// The lists hold bare names. To give each zone its values as well, build
+    /// one field per submesh and compose them:
+    /// `NodeField(mesh[0], [("T", 20.0)]) | NodeField(mesh[1], [("p", 1e5)])`.
     #[classmethod]
     fn with_components_per_submesh(
         _cls: &pyo3::Bound<'_, pyo3::types::PyType>,

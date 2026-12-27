@@ -484,9 +484,18 @@ class ElementField:
     A field of values per cell and Gauss point (material properties, internal
     variables, strains, stresses…), one zone per finite-element subspace.
     
-    Build with `ElementField(fes, components)` or `material_field(model, ...)`;
-    index it (`field[i]`) to reach a `SubElementField`, compose zones
-    with `|`.
+    `fes` being a `FiniteElementSpace` (one zone per subspace) or a single
+    `SubFiniteElementSpace`, build with:
+    
+    - `ElementField(fes, [("E", 210e9), "nu"])`: one value per component, the
+      same at every Gauss point, zero for a bare name;
+    - `ElementField(fes, ["E"], values=a)`: one value per cell and Gauss point,
+      from an array or nested lists, for one zone;
+    - `material_field(model, ...)`: the components a model reads.
+    
+    Compose zones with `|`. A field does not change once it is created: every
+    operation returns a new one. Index it (`field[i]`) to reach a
+    `SubElementField`.
     """
     def __new__(cls, fespace: typing.Any, components: typing.Sequence[builtins.str | tuple[builtins.str, builtins.float]], values: typing.Optional[typing.Any] = None) -> ElementField:
         r"""
@@ -520,7 +529,11 @@ class ElementField:
     @classmethod
     def with_components_per_subspace(cls, fespace: FiniteElementSpace, components_per_subspace: typing.Sequence[typing.Sequence[builtins.str]]) -> ElementField:
         r"""
-        Explicit `components` list per subspace.
+        A field of zeros with its own `components` list on each subspace of `fespace`.
+        
+        The lists hold bare names. To give each zone its values as well, build
+        one field per subspace and compose them:
+        `ElementField(fes[0], [("k", 1.0)]) | ElementField(fes[1], [("k", 5.0)])`.
         """
     def plot(self, view: typing.Optional[tuple[builtins.float, builtins.float, builtins.float]] = None, save: typing.Optional[builtins.str | os.PathLike | pathlib.Path] = None, show_axes: builtins.bool = True, component: typing.Optional[builtins.str] = None, vmin: typing.Optional[builtins.float] = None, vmax: typing.Optional[builtins.float] = None, cmap: typing.Optional[builtins.str] = None, smooth: builtins.int = 4, revolve: builtins.bool = False, revolve_angle: builtins.float = 360.0, title: typing.Optional[builtins.str] = None) -> None:
         r"""
@@ -3913,11 +3926,18 @@ class NodeField:
     A field of values carried by mesh nodes — one `SubNodeField` block per
     zone, with possibly different components from one zone to the next.
     
-    Build with `NodeField(support, components)` where `support` is a `Mesh`
-    (one sub-field per submesh) or a single `SubMesh`; index it
-    (`field[i]`) to reach a `SubNodeField`, compose zones with `|`. Reads
-    (`field.value(node, "T")`) take the first zone defining the pair;
-    `field.check()` verifies that zones agree on shared interface nodes.
+    `support` being a `Mesh` (one zone per submesh) or a single `SubMesh`,
+    build with:
+    
+    - `NodeField(support, [("T", 20.0), "u_x"])`: one value per component,
+      the same at every node, zero for a bare name;
+    - `NodeField(support, ["T"], values=a)`: one value per node, from an array
+      or a list, for one zone.
+    
+    Compose zones with `|`, which refuses two zones that disagree at a shared
+    node. A field does not change once it is created: every operation returns
+    a new one. Index it (`field[i]`) to reach a `SubNodeField`. Reads
+    (`field.value(node, "T")`) take the first zone defining the pair.
     """
     @property
     def node_count(self) -> builtins.int:
@@ -3978,7 +3998,11 @@ class NodeField:
     @classmethod
     def with_components_per_submesh(cls, mesh: Mesh, components_per_submesh: typing.Sequence[typing.Sequence[builtins.str]]) -> NodeField:
         r"""
-        Explicit `components` list per submesh of `mesh`.
+        A field of zeros with its own `components` list on each submesh of `mesh`.
+        
+        The lists hold bare names. To give each zone its values as well, build
+        one field per submesh and compose them:
+        `NodeField(mesh[0], [("T", 20.0)]) | NodeField(mesh[1], [("p", 1e5)])`.
         """
     def value(self, node: Node, component: builtins.str) -> builtins.float:
         r"""

@@ -27,9 +27,10 @@ complète. `NodeField(zone, noms, values=a)` donne une valeur par nœud, dans
 l'ordre où la zone cite ses nœuds, à partir d'une liste ou d'un tableau (voir
 [Donner les valeurs](#donner-les-valeurs)).
 `NodeField.with_components_per_submesh(maillage, [["T", "ux"], ["T"]])` donne
-une liste de composantes **par** zone. Une liste vide, un nom en double, un
-nombre de listes qui ne correspond pas aux zones sont refusés, comme une même
-composante donnée deux fois sur un même support.
+une liste de composantes **par** zone, toutes les valeurs à zéro ; pour leur
+donner aussi des valeurs, on réunit par `|` un champ par zone. Une liste vide,
+un nom en double, un nombre de listes qui ne correspond pas aux zones sont
+refusés, comme une même composante donnée deux fois sur un même support.
 
 Le champ se lit nœud par nœud : `champ.value(nœud, "T")` lit la première zone
 qui porte ce nœud et cette composante, et lève une erreur si aucune ne les
