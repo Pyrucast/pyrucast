@@ -309,10 +309,10 @@ interpreter, and it must delegate its algorithm to a Rust operator. It then goes
 into the `PYTHON_ONLY` of `tests/python/test_mirror_completeness.py`, with its
 reason.
 
-The style aimed for on the Python side is that of **numpy / scipy** (and the
-**cast3m** heritage): **named** operators (`pyrucast.mesh.to_poi1(mesh)`,
-`pyrucast.matrix.stiffness(model, mat)`) rather than method chains, and methods
-reserved for accessors, mutations and derived views.
+The style aimed for on the Python side is that of **numpy / scipy**: **named**
+operators (`pyrucast.mesh.to_poi1(mesh)`, `pyrucast.matrix.stiffness(model, mat)`)
+rather than method chains, and methods reserved for accessors, mutations and
+derived views.
 
 ### The production module is reflected by a Python sub-module
 
@@ -854,7 +854,7 @@ itself (`_gmsh.py`, `_med.py`), in English, in Markdown:
   option string `ValueError`, a wrong argument type `TypeError`.
 - Formulas in Unicode between backticks — no TeX, no figure: a docstring is
   read in a terminal.
-- No comparison with another code, and no French book page cited by its title.
+- No French book page cited by its title.
   A public function is cited by its full name, `pyrucast.mesh.skin`, which the
   reference turns into a link.
 
@@ -871,6 +871,20 @@ Two names tie a function to the book:
 every function is rendered once, listed once in the summary by theme, and that
 every `module-function` anchor and every `pyalgo` name designate a function
 that exists.
+
+## No comparison with another code
+
+Code, comments, docstrings, tests, examples, `book/` and `.md` files describe
+pyrucast by itself: they neither compare it with another finite-element code nor
+name the equivalent operator of one. The exceptions:
+
+- the `validation/` folder, whose purpose is to compare, and the lines that say
+  what this folder holds;
+- the two correspondence tables, `opérateur_castem.csv` and
+  `modèle_castem.csv`.
+
+Saying where pyrucast comes from ("inspired by cast3m") is not a comparison.
+Neither is documenting a tool pyrucast exchanges data with (gmsh, medcoupling).
 
 ## A waiver carries a reason
 
