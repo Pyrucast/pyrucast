@@ -360,6 +360,69 @@ def _lower_half(mesh, fes, node):
     return fes.restrict(pc.mesh.elements_on(mesh, pc.mesh.poi1_from_nodes(lower)))
 
 
+def _piloted_strip(region):
+    """The strip under indirect control, pulled by a unit traction on the right
+    edge of its lower half, which loses its upper half after the first step.
+    ``region`` picks the piloting region among the whole strip, its lower half
+    and its upper half. Returns the law of the whole strip and the data."""
+    mesh, fes, node = _strip()
+    half = _lower_half(mesh, fes, node)
+
+    def problem(space, rows):
+        solid = pc.model.elasticity(space, "plane_stress")
+        left = [node(0, j) for j in range(rows)]
+        bottom = [node(i, 0) for i in range(NX + 1)]
+        model = solid | _fix(solid, left, "u_x")[0] | _fix(solid, bottom, "u_y")[0]
+        materials = pc.element_field.material_field(solid, [("E", E), ("nu", NU)])
+        return solid, {"model": model, "materials": materials}
+
+    solid, whole = problem(fes, NY + 1)
+    lower, halved = problem(half, 2)
+    rest = pc.mesh.difference(mesh, half.mesh())
+    upper = pc.model.elasticity(fes.restrict(rest), "plane_stress")
+    data = {
+        **whole,
+        "times": [0.0, 1.0, 2.0, 3.0],
+        "indirect_control": {
+            "load": _edge_traction([node(NX, 0), node(NX, 1)], "f_x", H / 2),
+            "increment": 1e-3,
+            "region": {"whole": solid, "lower": lower, "upper": upper}[region],
+        },
+        "hooks": {"after_step": lambda data, state: halved},
+    }
+    return solid, data
+
+
+@pytest.mark.parametrize("region", ["whole", "lower"])
+def test_indirect_control_measures_the_cells_the_model_still_has(region):
+    """The lower half left alone is in uniform tension, σ = η: ‖ε‖ =
+    √(1 + ν²) σ / E grows by Δτ in the third step. The cells taken out are not
+    measured, even when the region names them."""
+    _solid, data = _piloted_strip(region)
+    pc.stepping.step_by_step(data)
+    second, third = (record["load_multiplier"] for record in data["results"][2:])
+    expected = E * 1e-3 / (1.0 + NU**2) ** 0.5
+    assert third - second == pytest.approx(expected, rel=1e-6)
+
+
+def test_indirect_control_follows_its_region_and_refuses_to_lose_it():
+    """In the first step the sum of the strain components grows by Δτ at the
+    most strained point of the region, the upper half, and by more in the lower
+    half, which is the one pulled. Without the upper half there is nothing left
+    to measure."""
+    solid, data = _piloted_strip("upper")
+    materials = data["materials"]
+    with pytest.raises(ValueError, match="region.*no cell of the mechanical model"):
+        pc.stepping.step_by_step(data)
+    strain = pc.element_field.strain(
+        solid, data["results"][1]["displacement"], materials
+    )
+    total = pc.field.psca(strain, strain * 0.0 + 1.0)
+    upper = data["indirect_control"]["region"].fespace()
+    assert total.restrict(upper).max() == pytest.approx(1e-3, rel=1e-6)
+    assert total.max() > 1.1e-3
+
+
 def test_cells_taken_out_leave_the_others_their_plastic_strain():
     """A strip pulled past its yield stress loses its upper half, then is let
     back by Δε: the lower half unloads elastically, σ = σ_y − E Δε, with the

@@ -225,7 +225,7 @@ def step_by_step(data):
             data.update(given)
             state.failed_before = True
             state.converged = False
-            if dt < 1e-10 * (target - options.times[0]):
+            if dt < 1e-10 * (target - options.start):
                 raise RuntimeError(
                     f"step_by_step: no convergence at t = {instant}, step exhausted"
                 )
