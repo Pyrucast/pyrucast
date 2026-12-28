@@ -43,7 +43,8 @@
 //! nodal field** — derivation, assembly, resolution — and only resolution
 //! is looked up by its own name. It is the single module named after an
 //! activity while producing a container, and it is meant to stay the only
-//! one.
+//! one. It also holds `eigen` and `quadratic_eigen`, which solve too, but
+//! return a list of `Mode`s.
 //!
 //! # Two corollaries worth remembering
 //!
