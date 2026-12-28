@@ -32,15 +32,15 @@ use std::collections::HashSet;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let p = |x: f64| Node::create_in(coords.clone(), &[x, 0.0]).unwrap();
 /// // Three segments, and the two first taken back by the nodes they rest on.
-/// let ligne = mesh::line(&p(0.0), &p(3.0), 3, ElementType::SEG2)?;
-/// let debuts = (0..3)
-///     .map(|c| ligne.node(0, c, 0))
+/// let line = mesh::line(&p(0.0), &p(3.0), 3, ElementType::SEG2)?;
+/// let starts = (0..3)
+///     .map(|c| line.node(0, c, 0))
 ///     .collect::<Result<Vec<Node>, pyrucast::PyrucastError>>()?;
-/// let gauche = mesh::elements_on(&ligne, &mesh::poi1_from_nodes(&debuts)?, true)?;
-/// assert_eq!(mesh::intersection(&ligne, &gauche).cell_count(), 2);
+/// let left = mesh::elements_on(&line, &mesh::poi1_from_nodes(&starts)?, true)?;
+/// assert_eq!(mesh::intersection(&line, &left).cell_count(), 2);
 /// // A zone kept whole is the zone itself.
-/// let tout = mesh::intersection(&ligne, &ligne);
-/// assert!(tout.get(0)?.same_object(&ligne.get(0)?));
+/// let whole = mesh::intersection(&line, &line);
+/// assert!(whole.get(0)?.same_object(&line.get(0)?));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn intersection(a: &Mesh, b: &Mesh) -> Mesh {
@@ -75,14 +75,14 @@ pub fn intersection(a: &Mesh, b: &Mesh) -> Mesh {
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let p = |x: f64| Node::create_in(coords.clone(), &[x, 0.0]).unwrap();
 /// // Three segments, less the two first: the last one is left.
-/// let ligne = mesh::line(&p(0.0), &p(3.0), 3, ElementType::SEG2)?;
-/// let debuts = (0..3)
-///     .map(|c| ligne.node(0, c, 0))
+/// let line = mesh::line(&p(0.0), &p(3.0), 3, ElementType::SEG2)?;
+/// let starts = (0..3)
+///     .map(|c| line.node(0, c, 0))
 ///     .collect::<Result<Vec<Node>, pyrucast::PyrucastError>>()?;
-/// let gauche = mesh::elements_on(&ligne, &mesh::poi1_from_nodes(&debuts)?, true)?;
-/// let reste = mesh::difference(&ligne, &gauche);
-/// assert_eq!(reste.cell_count(), 1);
-/// assert_eq!(reste.node(0, 0, 0)?.id(), debuts[2].id());
+/// let left = mesh::elements_on(&line, &mesh::poi1_from_nodes(&starts)?, true)?;
+/// let rest = mesh::difference(&line, &left);
+/// assert_eq!(rest.cell_count(), 1);
+/// assert_eq!(rest.node(0, 0, 0)?.id(), starts[2].id());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn difference(a: &Mesh, b: &Mesh) -> Mesh {

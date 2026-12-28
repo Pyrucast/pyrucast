@@ -125,10 +125,10 @@ use std::fmt;
 /// // A material zone: the values live at the **Gauss points**, not at the
 /// // nodes — that is what lets a field be discontinuous from one cell to the
 /// // next without averaging anything.
-/// let acier = SubElementField::from_uniform_per_component(
+/// let steel = SubElementField::from_uniform_per_component(
 ///     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?;
-/// assert_eq!(acier.cell_count(), 1);
-/// assert_eq!(acier.value(0, 0, "E")?, 210_000.0);
+/// assert_eq!(steel.cell_count(), 1);
+/// assert_eq!(steel.value(0, 0, "E")?, 210_000.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize)]
@@ -273,10 +273,10 @@ impl SubElementField {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// // The common form of a homogeneous material: one value per component.
-    /// let acier = SubElementField::from_uniform_per_component(
+    /// let steel = SubElementField::from_uniform_per_component(
     ///     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?;
-    /// assert_eq!(acier.value(0, 0, "E")?, 210_000.0);
-    /// assert_eq!(acier.value(0, 2, "nu")?, 0.3); // every Gauss point
+    /// assert_eq!(steel.value(0, 0, "E")?, 210_000.0);
+    /// assert_eq!(steel.value(0, 2, "nu")?, 0.3); // every Gauss point
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn from_uniform_per_component(
@@ -415,7 +415,7 @@ impl SubElementField {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// let mut f = SubElementField::new(zone.clone(), vec!["k".into()])?;
-    /// f.set(0, 1, 0, 2.0)?; // le second point de Gauss seulement
+    /// f.set(0, 1, 0, 2.0)?; // the second Gauss point only
     /// assert_eq!(f.get(0, 0, 0)?, 0.0);
     /// assert_eq!(f.get(0, 1, 0)?, 2.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
