@@ -50,11 +50,11 @@ def indirect_control(problem, solution, increment, pilot, target, materials):
     ``Δη = min (target − a₀) / a₁`` over them. The products are the plain
     scalar products of the strain components.
     """
+    domain = problem.indirect_domain
+    # The strain of a beam reads the material on its own cells.
+    materials = element_field.restrict(materials, domain.fespace())
     reached, done, unit = (
-        element_field.restrict(
-            element_field.strain(problem.mechanics_domain, displacement, materials),
-            problem.indirect_space,
-        )
+        element_field.strain(domain, displacement, materials)
         for displacement in (solution, increment, pilot)
     )
     norm = field.psca(reached, reached) ** 0.5

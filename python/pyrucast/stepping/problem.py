@@ -160,8 +160,8 @@ class Problem:
     laws: object | None
     transient_heat: bool
     weights: object | None
-    # Indirect control: the FE space of the cells whose strain it measures.
-    indirect_space: object | None = None
+    # Indirect control: the mechanical laws on the cells whose strain it measures.
+    indirect_domain: object | None = None
     # Large displacements: the reference and current configurations, the loads
     # that follow the wall — recomputed at every iterate on the current one —
     # and the model whose loads are computed once per step.
@@ -283,12 +283,13 @@ def describe_problem(data, options):
         strain_measure = _strain_measure(
             mechanics_domain, fespace, displacement_names, first_materials
         )
-        # The cells of the region the model still has: a hook may take some out.
+        # The laws on the cells of the region the model still has: a hook may
+        # take some out.
         region = (options.indirect_control or {}).get("region")
-        indirect_space = (
-            fespace if region is None else fespace.restrict(region.fespace().mesh())
-        )
-        if indirect_space.mesh().cell_count == 0:
+        indirect_domain = mechanics_domain
+        if region is not None:
+            indirect_domain = mechanics_domain.restrict(region.fespace().mesh())
+        if len(indirect_domain) == 0:
             raise ValueError(
                 "step_by_step: the `region` of `indirect_control` has no cell of the "
                 "mechanical model — there is no strain to measure"
@@ -300,7 +301,7 @@ def describe_problem(data, options):
         duality = {}
         weights = None
         strain_measure = "linear"
-        indirect_space = None
+        indirect_domain = None
 
     large = strain_measure != "linear"
     if strain_measure == "gradient" and (
@@ -385,7 +386,7 @@ def describe_problem(data, options):
             or any(law.ordinate_type() == "cp" for law in laws or ())
         ),
         weights=weights,
-        indirect_space=indirect_space,
+        indirect_domain=indirect_domain,
         configurations=(configurations(fespace, displacement_names) if large else None),
         follower_loads=follower_loads,
         step_loads=step_loads,

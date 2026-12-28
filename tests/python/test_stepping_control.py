@@ -330,6 +330,42 @@ def test_indirect_control_measures_the_cells_of_its_region(region):
     assert total.restrict(measured).max() == pytest.approx(target, rel=1e-6)
 
 
+def test_indirect_control_measures_part_of_a_beam():
+    """A beam pulled along its axis at its tip and at its middle: the strain of a
+    beam reads its material, brought to the cells of the region. In the step the
+    free half, the region, strains by Δτ, and the clamped half by twice as much."""
+    c, target = pc.Coords(2), 1e-3
+    line = pc.mesh.line(c.add_node([0.0, 0.0]), c.add_node([L, 0.0]), 4)
+    fes = pc.FiniteElementSpace(line, "MODEL_EMBEDDED")
+    beam = pc.model.timoshenko(fes)
+    clamp = pc.mesh.poi1_from_nodes([line.node(0, 0, 0)])
+    model = beam
+    for name in ("u_x", "u_y", "r_z"):
+        model = model | pc.model.dirichlet(clamp, beam, name)
+    materials = beam.material_field(
+        [("E", E), ("G", E / 2.5), ("A", 0.1), ("A_s", 0.08), ("I", 1e-3)]
+    )
+    pulled = pc.mesh.poi1_from_nodes([line.node(0, 2, 0), line.node(0, 3, 1)])
+    right = pulled | pc.mesh.poi1_from_nodes([line.node(0, 3, 0)])
+    free = pc.mesh.elements_on(line, right)
+    data = {
+        "model": model,
+        "times": [0.0, 1.0],
+        "materials": materials,
+        "indirect_control": {
+            "load": pc.NodeField(pulled, [("f_x", 1.0)]),
+            "increment": target,
+            "region": beam.restrict(free),
+        },
+    }
+    pc.stepping.step_by_step(data)
+    moved = data["results"][1]["displacement"]
+    strain = pc.element_field.strain(beam, moved, materials)
+    total = pc.field.psca(strain, strain * 0.0 + 1.0)
+    assert total.restrict(fes.restrict(free)).max() == pytest.approx(target, rel=1e-6)
+    assert total.max() == pytest.approx(2.0 * target, rel=1e-6)
+
+
 def test_cells_taken_out_leave_the_others_their_plastic_strain():
     """A perfectly plastic strip pulled past its yield stress, then let back by
     Δε: it unloads elastically, σ = σ_y − E Δε, with the plastic strain it had.
