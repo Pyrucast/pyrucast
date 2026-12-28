@@ -149,7 +149,7 @@ src/
 │   ├── evolution/      # → Evolution : along
 │   ├── coords.rs       # écrit dans le magasin : set, displace, displace_from ;
 │   │                   #   calcule dans une configuration : in_config
-│   ├── measure/        # → un nombre : integral
+│   ├── measure/        # → un nombre : integral, xty, xtx
 │   ├── geom/           # → une position : locate_points, project_points (internes)
 │   ├── field/          # opérateurs génériques champ → même type : psca, abs, sqrt, …
 │   ├── solver/         # → NodeField (l'exception nommée) : solve et ses variantes
@@ -210,6 +210,8 @@ script/check_all.sh # enchaîne les vérifications (check_*.sh isolément)
 tests/              # tests d'intégration Rust (*.rs) + tests Python (python/)
 examples/           # scripts complets (thermique, treillis, poutres…)
 tutoriel/           # scripts du tutoriel débutant
+validation/         # cas publiés, comparés à leur référence et à Cast3M
+process/            # déroulement d'une pull request et d'une publication
 benches/            # bancs criterion (parallel.rs, geom.rs, mesh.rs)
 book/               # cette documentation (mdbook)
 ```
@@ -229,13 +231,14 @@ flowchart LR
     subgraph core["Toujours actives — build Rust pur par défaut"]
         direction TB
         nalgebra["nalgebra<br/><small>primitives — atoms, containers, models, ops, viz</small>"]
-        nsparse["nalgebra-sparse<br/><small>creux CSR/CSC — containers::matrix, models::kernel, ops</small>"]
+        nsparse["nalgebra-sparse<br/><small>creux CSR/CSC — containers::matrix, models, ops</small>"]
         faer["faer<br/><small>factorisations creuses — ops::solver</small>"]
         rayon["rayon<br/><small>parallel, models::kernel, containers::matrix</small>"]
         parking["parking_lot<br/><small>verrous — handle, containers::matrix, ops::solver</small>"]
         serde["serde<br/><small>Portable — archive (+ derive)</small>"]
         bincode["bincode<br/><small>format binaire — archive</small>"]
         paste["paste<br/><small>macros — aggregate, models</small>"]
+        rustfront["rustfront<br/><small>lois compilées par MFront — models::mfront</small>"]
     end
 
     subgraph pyfeat["feature python-api / extension-module"]
@@ -258,7 +261,7 @@ flowchart LR
         criterion["criterion<br/><small>bench — benches</small>"]
     end
 
-    pc --> nalgebra & nsparse & faer & rayon & parking & serde & bincode & paste
+    pc --> nalgebra & nsparse & faer & rayon & parking & serde & bincode & paste & rustfront
     nsparse --> nalgebra
     bincode --> serde
 
