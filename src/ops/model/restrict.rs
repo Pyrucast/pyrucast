@@ -40,7 +40,7 @@ use crate::ops::finite_element_space;
 /// # let starts = (0..3)
 /// #     .map(|c| line.node(0, c, 0))
 /// #     .collect::<Result<Vec<Node>, pyrucast::PyrucastError>>()?;
-/// // Three segments that conduct heat, and the two first.
+/// // Three segments that conduct heat, and the first two.
 /// let left = mesh::elements_on(&line, &mesh::poi1_from_nodes(&starts)?, true)?;
 /// let fes = FiniteElementSpace::lagrange1(&line)?;
 /// let heat = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
@@ -142,7 +142,7 @@ mod tests {
     fn a_law_kept_whole_is_shared() {
         let (line, model) = line_model();
         let whole = restrict(&model, &cells(&line, &[4, 3, 2, 1, 0])).unwrap();
-        // The union tells doubles by identity: nothing is counted twice.
+        // The union recognises duplicates by identity: nothing is counted twice.
         assert_eq!(model.union(&whole).unwrap().len(), 2);
     }
 

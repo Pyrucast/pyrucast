@@ -31,7 +31,7 @@ use std::collections::HashSet;
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let p = |x: f64| Node::create_in(coords.clone(), &[x, 0.0]).unwrap();
-/// // Three segments, and the two first taken back by the nodes they rest on.
+/// // Three segments, and the first two taken back by the nodes they rest on.
 /// let line = mesh::line(&p(0.0), &p(3.0), 3, ElementType::SEG2)?;
 /// let starts = (0..3)
 ///     .map(|c| line.node(0, c, 0))
@@ -74,7 +74,7 @@ pub fn intersection(a: &Mesh, b: &Mesh) -> Mesh {
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let p = |x: f64| Node::create_in(coords.clone(), &[x, 0.0]).unwrap();
-/// // Three segments, less the two first: the last one is left.
+/// // Three segments, less the first two: the last one is left.
 /// let line = mesh::line(&p(0.0), &p(3.0), 3, ElementType::SEG2)?;
 /// let starts = (0..3)
 ///     .map(|c| line.node(0, c, 0))

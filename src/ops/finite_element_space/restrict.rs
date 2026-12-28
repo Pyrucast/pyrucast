@@ -28,7 +28,7 @@ use crate::ops::mesh::intersection;
 /// # use pyrucast::ops::{finite_element_space, mesh};
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let p = |x: f64| Node::create_in(coords.clone(), &[x, 0.0]).unwrap();
-/// // Three segments, and the space on the two first.
+/// // Three segments, and the space on the first two.
 /// let line = mesh::line(&p(0.0), &p(3.0), 3, ElementType::SEG2)?;
 /// let fes = FiniteElementSpace::lagrange1(&line)?;
 /// let starts = (0..3)

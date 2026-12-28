@@ -3800,7 +3800,7 @@ class Model:
         # Notes
         
         The materials and the state go with the result once restricted to its space:
-        `materials.restrict(part.fespace())`. That space is the one of the laws: for
+        `materials.restrict(part.fespace())`. That space is that of the laws: for
         the material of a load or an exchange, add its subspace,
         `part.fespace() | part[1].fespace()`.
         
@@ -10086,7 +10086,7 @@ def restrict_model(model: Model, mesh: Mesh) -> Model:
     # Notes
     
     The materials and the state go with the result once restricted to its space:
-    `materials.restrict(part.fespace())`. That space is the one of the laws: for
+    `materials.restrict(part.fespace())`. That space is that of the laws: for
     the material of a load or an exchange, add its subspace,
     `part.fespace() | part[1].fespace()`.
     

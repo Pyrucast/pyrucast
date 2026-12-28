@@ -70,7 +70,7 @@
 use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::element_field::SubElementField;
-use crate::containers::field::SubField;
+use crate::containers::field::{SubField, ABSENT_ROW};
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::DofOrdering;
 use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, Symmetry, FNV_SEED};
@@ -392,11 +392,11 @@ impl SubModelKind for InterfaceTransfer {
         Some(&self.side_a)
     }
 
-    /// `fespace` is the first side; the second takes the facing cells, cell `i`
-    /// of one facing cell `i` of the other.
+    /// `fespace` is the first side; the second keeps the cells facing those kept,
+    /// cell `i` of one facing cell `i` of the other.
     fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
-        let own = self.side_a.read().submesh();
-        let cells = fespace.read().submesh().read().cells_in(&own.read());
+        let (own, part) = (self.side_a.read().submesh(), fespace.read().submesh());
+        let places = own.read().cells_in(&part.read());
         let (facing, interpolation, quadrature) = {
             let side = self.side_b.read();
             (side.submesh(), side.interpolation(), side.quadrature())
@@ -404,10 +404,12 @@ impl SubModelKind for InterfaceTransfer {
         let (coords, element_type, color, kept) = {
             let zone = facing.read();
             let npc = zone.element_type().nodes_per_cell();
-            let kept: Vec<NodeId> = cells
-                .iter()
-                .flat_map(|&c| &zone.connectivity()[c * npc..(c + 1) * npc])
-                .copied()
+            let kept: Vec<NodeId> = zone
+                .connectivity()
+                .chunks_exact(npc)
+                .zip(places)
+                .filter(|&(_, place)| place != ABSENT_ROW)
+                .flat_map(|(cell, _)| cell.iter().copied())
                 .collect();
             (zone.coords(), zone.element_type(), zone.face_color(), kept)
         };

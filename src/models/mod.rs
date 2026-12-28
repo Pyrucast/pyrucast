@@ -653,8 +653,9 @@ impl std::fmt::Display for Physics {
 /// the [`SubModel`] enum itself carries
 /// no logic. Most methods have sensible defaults so a physics overrides
 /// only what is specific to it (a plain physics on cells typically implements
-/// `primal_vars`, `dual_vars`, `fespace`, `material_components`,
-/// `matrices`, the cell kernel of each of its matrices, `label` and `render`).
+/// `primal_vars`, `dual_vars`, `physics`, `fespace`, `laid_on`,
+/// `material_components`, `matrices`, the cell kernel of each of its matrices,
+/// `label` and `render`).
 ///
 /// The cell kernels ([`element_stiffness`](Self::element_stiffness) and the
 /// others) are provided and error by default, naming the physics: a physics
@@ -718,11 +719,13 @@ pub trait SubModelKind: Sync {
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>>;
 
     /// The same physics, with the same settings, on `fespace`: part of the cells of
-    /// its own subspace, under the same finite-element definition. It is what
-    /// [`restrict`](fn@crate::ops::model::restrict) cuts a model down with. What a
-    /// physics holds per cell follows the cells kept, found with
-    /// `SubMesh::cells_in`. `None` where [`fespace`](Self::fespace) is `None`.
-    /// Required, so that no physics can be forgotten.
+    /// its own subspace, in the same order, under the same finite-element
+    /// definition. It is what [`restrict`](fn@crate::ops::model::restrict) cuts a
+    /// model down with. What a physics holds per cell stays for each of its own
+    /// cells that `SubMesh::cells_in` finds in `fespace`: searched that way round,
+    /// a cell listed twice keeps what each of its two places holds. `None` where
+    /// [`fespace`](Self::fespace) is `None`. Required, so that no physics can be
+    /// forgotten.
     fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel>;
 
     /// The linear relations this sub-model imposes through Lagrange

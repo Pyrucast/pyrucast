@@ -194,9 +194,11 @@ pub trait SubModelKind: Sync {
     // matériau ; None pour un terme sans maille (Relations, Contact) :
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>>;
     // La même physique, avec les mêmes réglages, sur `fespace`, qui a une
-    // partie de ses mailles : `model.restrict` s'en sert. Ce que la physique
-    // garde par maille suit les mailles gardées, retrouvées avec
-    // `SubMesh::cells_in` ; None pour un terme sans maille :
+    // partie de ses mailles, dans le même ordre : `model.restrict` s'en sert.
+    // Ce que la physique range par maille, elle le garde pour chacune de ses
+    // mailles que `SubMesh::cells_in` trouve dans `fespace`. Cherchée dans ce
+    // sens, une maille présente deux fois garde les deux valeurs. None pour un
+    // terme sans maille :
     fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel>;
 
     // Les relations qu'il impose par multiplicateurs de Lagrange, s'il en

@@ -38,6 +38,7 @@
 
 use crate::atoms::NodeId;
 use crate::containers::element_field::SubElementField;
+use crate::containers::field::ABSENT_ROW;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
@@ -286,11 +287,18 @@ impl SubModelKind for FluidStructure {
 
     /// The side of each cell's normal follows the cell.
     fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
-        let own = self.fespace.read().submesh();
-        let cells = fespace.read().submesh().read().cells_in(&own.read());
+        let (own, part) = (self.fespace.read().submesh(), fespace.read().submesh());
+        let places = own.read().cells_in(&part.read());
+        let reversed = self
+            .reversed
+            .iter()
+            .zip(places)
+            .filter(|&(_, place)| place != ABSENT_ROW)
+            .map(|(&reversed, _)| reversed)
+            .collect();
         Some(SubModel::FluidStructure(Self {
             fespace,
-            reversed: cells.into_iter().map(|c| self.reversed[c]).collect(),
+            reversed,
             ..self.clone()
         }))
     }
