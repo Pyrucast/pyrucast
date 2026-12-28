@@ -216,6 +216,10 @@ between the two forms (next section). It also inherits the function's
 `#[allow(…)]`: a lint waiver that holds for it holds for its method, which
 carries the same arguments.
 
+The element-by-element maths (`sqrt`, `abs`, …) are derived too, by another macro:
+`define_polymorphic_pyfunction!` (`src/py/ops/field.rs`) generates the free function
+and the method of the four field flavours from one text.
+
 Only two cases are hand-written, and each for a reason that fits in one line:
 a **receiver that is not a borrow** (`merge_nodes` returns the object itself,
 hence `Py<Self>`), and a **method without a free function**, a canonical form in
@@ -262,11 +266,18 @@ name does not move: `mesh::consolidate(m)` and `m.consolidate()`.
 - Rust named constructor → Python `classmethod`.
 
 No op is allowed to be a function on one side and a method on the other, nor to
-change semantics between the two languages. The one exception is `in_config`: a
-free function that takes a closure in Rust, a method of `Coords` used with `with`
-in Python, each the idiom of its language (its reason is in
-`tests/python/test_mirror_completeness.py`). The `py/` wrapper does not
-**redesign** the API; it can only **restrict** it — see the exception below.
+change semantics between the two languages. Three exceptions, whose reasons are in
+`tests/python/test_mirror_completeness.py`:
+
+- `in_config`: a free function that takes a closure in Rust, a method of `Coords`
+  used with `with` in Python, each the idiom of its language;
+- `xtx` and `xty`: methods of the field traits in Rust (`Field::xtx`,
+  `Field::dot_field`, and `SubField::xtx`, `SubField::dot` for one zone), because
+  they are primitives shared by every field; free functions of
+  `pyrucast.measure` in Python, filed with the other reductions to a number.
+
+The `py/` wrapper does not **redesign** the API; it can only **restrict** it — see
+the exception below.
 
 ### Accepted exception: low-level Rust, curated Python
 
@@ -364,7 +375,9 @@ follow the same split as Rust — `containers/` (data) vs `ops/` (algorithms):
   only `#[pyclass]` + `#[pymethods]` live there (methods, views, dunders,
   `classmethod` constructors of the type);
 - **operation wrappers** → `src/py/ops/<family>.rs`, mirroring
-  `src/ops/<family>/`; only free `#[pyfunction]`s live there.
+  `src/ops/<family>/`; the free `#[pyfunction]`s live there, with the methods
+  that expose them on their subject, whether derived (`#[py_op]`, the maths macro)
+  or hand-written (`merge_nodes`).
 
   **Exception, for `model` alone**: the wrapper of a physics of common shape is
   not written, it is **generated** by `physics_operator!` in the physics' file,
@@ -402,7 +415,7 @@ Three mechanical consequences:
    consumes the corresponding **parent** and sweeps its sub-objects: a unitary
    support → unitary aggregate, an N-zone support → N-zone aggregate. *That* is
    where the "1 or several" transparency lies. `FiniteElementSpace(mesh)` builds
-   one sub-space per sub-mesh; `Mesh(config, element_type)` creates a mesh with
+   one sub-space per sub-mesh; `Mesh(coords, element_type)` creates a mesh with
    one sub-mesh; `model::heat_conduction(&fes, MaterialSymmetry::Isotropic)`
    creates one zone per sub-space.
 
@@ -618,7 +631,8 @@ container** (`pyrucast.<module>.f(...)`) — see the note on sub-modules above.
 | production of an element field | `ops::element_field::*` | `pyrucast.element_field.gradient`, `pyrucast.element_field.material_field` |
 | production of a finite-element space | `ops::finite_element_space::*` | `pyrucast.finite_element_space.restrict` |
 | production of an evolution | `ops::evolution::*` | `pyrucast.evolution.along` |
-| reduction to a number | `ops::measure::*` | `pyrucast.measure.integral`, `pyrucast.measure.xty` |
+| reduction to a number | `ops::measure::*` | `pyrucast.measure.integral` |
+| scalar product of two fields, squared norm of one | `Field::dot_field`, `Field::xtx` | `pyrucast.measure.xty`, `pyrucast.measure.xtx` |
 | writing into the store | `ops::coords::*` | `pyrucast.coords.set`, `pyrucast.coords.displace` |
 | field → **same** field (polymorphic) | `ops::field::*` | `pyrucast.field.sqrt`, `pyrucast.field.psca` |
 | writing an external format | `ops::export::*` | `pyrucast.export.export_vtk` |
@@ -683,10 +697,11 @@ waiver, recorded in `tests/python/test_mirror_completeness.py`.
   both levels: the `Mesh` (`SubMesh`) of POI1 zones a node field (zone) lives
   on, the `FiniteElementSpace` (`SubFiniteElementSpace`) of a field at the
   Gauss points — shared, not copied. It mirrors Rust's `SubField::support()`.
-- `coords()` is reserved for the **return to the container**: on `Mesh`,
-  `SubMesh`, `NodeField`, `Matrix` and `Node`, it returns the `Coords` carried.
-  The *values* are therefore called **position** everywhere: `position()` /
-  `set_position(…)` on `Node` as on `Coords`, and `node_field::positions(mesh)`
+- `coords()` is reserved for the **return to the container**: it returns the
+  `Coords` carried. In Rust it is on `Node`, `Mesh`, `SubMesh`,
+  `SubFiniteElementSpace`, `NodeField`, `SubNodeField` and `SubMatrix`; in Python,
+  on `Node` and `Mesh`. The *values* are therefore called **position** everywhere:
+  `position()` / `set_position(…)` on `Node` as on `Coords`, and `node_field::positions(mesh)`
   for the field that reads them all. Never `coordinates`: `mesh.coords()` facing
   `mesh.coordinates()` would be two argument-less methods that nothing tells
   apart, one returning the container, the other the values.
@@ -760,8 +775,9 @@ Below, the rules alone.
    The guarantee is narrower than that of the Rust ratchet, and that must be
    said: the granularity is the *name*, not the call, so that a `.get(` cited
    once holds for the `get`s of every container. It suffices for what is asked
-   of it — **no public entry is absent from the examples**, and a new entry
-   cannot arrive without being shown. A class counts as cited as soon as one of
+   of it: **a new public entry cannot arrive without being shown**. The entries
+   that no example cites yet are listed in `script/python_coverage.txt`, which can
+   only shrink. A class counts as cited as soon as one of
    its methods is: idiomatic Python writes `mesh.unit()`, never `SubMesh(...)`.
 
    The `test_` prefix is not decorative: `pytest` only collects `test_*.py`. A
@@ -902,11 +918,16 @@ Neither is documenting a tool pyrucast exchanges data with (gmsh, medcoupling).
 
 ## A waiver carries a reason
 
-Every item without an example, every exclusion from a guard
-lives in a **name → reason dictionary**, accompanied by a hygiene test that
-fails if the entry becomes stale. That is the pattern already in place in
-`tests/python/test_method_exposure.py` and `test_mirror_completeness.py`; no
-other is created.
+Every exclusion from a guard lives in a **name → reason dictionary**, accompanied
+by a hygiene test that fails if the entry becomes stale. That is the pattern
+already in place in `tests/python/test_method_exposure.py` and
+`test_mirror_completeness.py`; no other is created.
+
+What remains to be done is not a waiver, and carries no reason: the items without
+an example and the docstrings that break the writing rule are listed in the
+ratchet files `script/doc_coverage.txt`, `script/python_coverage.txt` and
+`script/docstring_debt.txt`. `doc_lint.py` fails on an item missing from them, and
+on an entry that is no longer needed.
 
 ---
 
