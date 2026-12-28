@@ -145,7 +145,8 @@ src/
 │   │                   #   seulement ré-exportées ici ; les contraintes, le
 │   │                   #   transfert d'interface et les deux lois génériques
 │   │                   #   gardent leur fichier
-│   ├── matrix.rs       # → Matrix : stiffness, mass, geometric, tangent, lump
+│   ├── matrix.rs       # → Matrix : stiffness, mass, geometric, tangent, lump,
+│   │                   #   project_on_basis
 │   ├── evolution/      # → Evolution : along
 │   ├── coords.rs       # écrit dans le magasin : set, displace, displace_from ;
 │   │                   #   calcule dans une configuration : in_config
@@ -230,10 +231,10 @@ flowchart LR
 
     subgraph core["Toujours actives — build Rust pur par défaut"]
         direction TB
-        nalgebra["nalgebra<br/><small>primitives — atoms, containers, models, ops, viz</small>"]
+        nalgebra["nalgebra<br/><small>primitives — atoms, containers, models, ops</small>"]
         nsparse["nalgebra-sparse<br/><small>creux CSR/CSC — containers::matrix, models, ops</small>"]
         faer["faer<br/><small>factorisations creuses — ops::solver</small>"]
-        rayon["rayon<br/><small>parallel, models::kernel, containers::matrix</small>"]
+        rayon["rayon<br/><small>parallel (dont le reste du code se sert), containers::matrix</small>"]
         parking["parking_lot<br/><small>verrous — handle, containers::matrix, ops::solver</small>"]
         serde["serde<br/><small>Portable — archive (+ derive)</small>"]
         bincode["bincode<br/><small>format binaire — archive</small>"]
@@ -242,7 +243,7 @@ flowchart LR
     end
 
     subgraph pyfeat["feature python-api / extension-module"]
-        pyo3["pyo3<br/><small>binding — py</small>"]
+        pyo3["pyo3<br/><small>binding — py, et les macros et conversions de aggregate, dump, error, models, named</small>"]
         macros["pyrucast-macros<br/><small>#[py_op] — py::ops</small>"]
     end
     subgraph spillfeat["feature spill (Unix)"]
