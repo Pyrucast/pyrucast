@@ -22,11 +22,11 @@
 //!    [`physics_operator!`](crate::physics_operator) **in the same file**: it
 //!    emits the Rust operator *and* its `#[pyfunction]`, so nothing is written
 //!    by hand under `py/`;
-//! 5. raccord: `pub use` in [`crate::ops::model`], and the registration in the
+//! 5. wiring: `pub use` in [`crate::ops::model`], and the registration in the
 //!    (flat) `#[pymodule]` of `lib.rs`.
 //!
-//! Everything else is generic. See the book chapter *"Ajouter une physique"*
-//! for the full walkthrough.
+//! Everything else is generic. See `book/src/ajouter-une-physique.md` for the
+//! full walkthrough.
 
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::SubElementField;

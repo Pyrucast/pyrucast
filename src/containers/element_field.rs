@@ -353,7 +353,7 @@ impl SubElementField {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// let f = SubElementField::new(zone.clone(), vec!["k".into()])?;
-    /// // Le champ tient autant de valeurs que l'espace EF a de points de Gauss.
+    /// // The field holds as many values per cell as the FE space has Gauss points.
     /// assert_eq!(f.gauss_count(), zone.read().gauss_count());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
