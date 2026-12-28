@@ -75,7 +75,9 @@ libres à part entière.
 **Une seule exception, nommée et assumée** : `solver` produit un `NodeField`
 et devrait rejoindre `node_field`. Il garde son nom parce que plusieurs
 familles distinctes produisent un champ nodal — dérivation, assemblage,
-résolution — et que seule la résolution se cherche par son propre nom.
+résolution — et que seule la résolution se cherche par son propre nom. Il
+contient aussi `eigen` et `quadratic_eigen`, qui résolvent également mais
+rendent une liste de `Mode`.
 
 Corollaire pratique : un module ne contient jamais deux opérateurs qui ne
 diffèrent que par leur conteneur. Le qualificatif appartient au nom du

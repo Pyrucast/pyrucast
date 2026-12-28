@@ -120,7 +120,8 @@ it is symmetric.
 its name because **several distinct families produce a nodal field** —
 differentiation, assembly, solving — and only solving is looked up by its own
 name. It is the only module named after an activity while producing a
-container, and it must stay that way.
+container, and it must stay that way. It also holds `eigen` and
+`quadratic_eigen`, which solve too, but return a list of `Mode`s.
 
 ### Corollary: no qualifier in a function's name
 
