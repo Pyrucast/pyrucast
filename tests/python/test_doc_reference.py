@@ -667,8 +667,8 @@ assert len(rupture) == 1
 
 _, mesh, _, n = _plate()
 temperature = _nodal(n, ["T"], lambda node: 10.0 * node.position()[0])
-folder = tempfile.mkdtemp()
-path = os.path.join(folder, "plate.prc")
+_TMP = tempfile.TemporaryDirectory()
+path = os.path.join(_TMP.name, "plate.prc")
 # ANCHOR: pyrucast-save
 # The mesh and its field, written once each: the field's support is the mesh's.
 pyrucast.save(path, {"plate": mesh, "temperature (°C)": temperature})

@@ -139,17 +139,12 @@ def subjects(first):
     return FIELDS if first == "Any" else [first]
 
 
-def excluded_by_module():
-    """The names covered by a whole-module waiver."""
-    return {
+def test_every_eligible_operator_is_also_a_method():
+    by_module = {
         name
         for module in NO_METHOD_MODULES
         for name in getattr(pyrucast, module).__all__
     }
-
-
-def test_every_eligible_operator_is_also_a_method():
-    by_module = excluded_by_module()
     missing = []
     for name, first, _ret in free_functions():
         if name in NO_METHOD or name in by_module:
