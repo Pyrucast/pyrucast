@@ -1501,7 +1501,8 @@ class FiniteElementSpace:
         A `FiniteElementSpace` following `fespace` zone by zone. A subspace whose zone
         is kept whole comes back as it is, shared, so a field laid on it still
         combines with one laid on the result. One with no cell left is absent, so the
-        result may be empty. Two subspaces on one zone lie on one zone again.
+        result may be empty. Two subspaces on one zone lie on one zone again; one
+        listed twice gives one subspace.
         """
 
 @typing.final
@@ -3795,7 +3796,9 @@ class Model:
         
         `RuntimeError` if `model` holds a constraint (`pyrucast.model.dirichlet`,
         `pyrucast.model.mpc`, `pyrucast.model.embedded`, `pyrucast.model.mean_value`,
-        `pyrucast.model.contact`), which has no cells of its own.
+        `pyrucast.model.contact`), which has no cells of its own, or a
+        `pyrucast.model.interface_transfer` whose first side `mesh` holds in part: its
+        two sides are not cut together.
         
         # Notes
         
@@ -3803,10 +3806,6 @@ class Model:
         `materials.restrict(part.fespace())`. That space is that of the laws: for
         the material of a load or an exchange, add its subspace,
         `part.fespace() | part[1].fespace()`.
-        
-        A `pyrucast.model.interface_transfer` is cut by its first side; the second
-        one follows, cell by cell. It goes on sharing its zone with the laws that keep
-        the same cells of it.
         """
     def update_contact(self, displacement: NodeField) -> Model:
         r"""
@@ -9992,7 +9991,8 @@ def restrict_fespace(fespace: FiniteElementSpace, mesh: Mesh) -> FiniteElementSp
     A `FiniteElementSpace` following `fespace` zone by zone. A subspace whose zone
     is kept whole comes back as it is, shared, so a field laid on it still
     combines with one laid on the result. One with no cell left is absent, so the
-    result may be empty. Two subspaces on one zone lie on one zone again.
+    result may be empty. Two subspaces on one zone lie on one zone again; one
+    listed twice gives one subspace.
     """
 
 def restrict_like_element(field: ElementField, target: ElementField) -> ElementField:
@@ -10082,7 +10082,9 @@ def restrict_model(model: Model, mesh: Mesh) -> Model:
     
     `RuntimeError` if `model` holds a constraint (`pyrucast.model.dirichlet`,
     `pyrucast.model.mpc`, `pyrucast.model.embedded`, `pyrucast.model.mean_value`,
-    `pyrucast.model.contact`), which has no cells of its own.
+    `pyrucast.model.contact`), which has no cells of its own, or a
+    `pyrucast.model.interface_transfer` whose first side `mesh` holds in part: its
+    two sides are not cut together.
     
     # Notes
     
@@ -10090,10 +10092,6 @@ def restrict_model(model: Model, mesh: Mesh) -> Model:
     `materials.restrict(part.fespace())`. That space is that of the laws: for
     the material of a load or an exchange, add its subspace,
     `part.fespace() | part[1].fespace()`.
-    
-    A `pyrucast.model.interface_transfer` is cut by its first side; the second
-    one follows, cell by cell. It goes on sharing its zone with the laws that keep
-    the same cells of it.
     """
 
 def restrict_node(field: NodeField, mesh: Mesh) -> NodeField:

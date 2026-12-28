@@ -292,11 +292,7 @@ impl SubModelKind for Truss {
         Some(&self.fespace)
     }
 
-    fn laid_on(
-        &self,
-        fespace: Handle<SubFiniteElementSpace>,
-        _facing: Option<Handle<SubFiniteElementSpace>>,
-    ) -> Option<SubModel> {
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
         Some(SubModel::Truss(Self {
             fespace,
             ..self.clone()

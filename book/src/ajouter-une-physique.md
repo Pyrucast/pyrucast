@@ -196,15 +196,10 @@ pub trait SubModelKind: Sync {
     // La même physique, avec les mêmes réglages, sur `fespace`, qui a une
     // partie de ses mailles, dans le même ordre : `model.restrict` s'en sert.
     // Ce que la physique range par maille, elle le garde pour chacune de ses
-    // mailles que `SubMesh::cells_in` trouve dans `fespace`. Cherchée dans ce
-    // sens, une maille présente deux fois garde les deux valeurs. `facing` a
-    // les mailles en face, pour une physique entre deux côtés. None pour un
-    // terme sans maille :
-    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>,
-        facing: Option<Handle<SubFiniteElementSpace>>) -> Option<SubModel>;
-    // Le second côté d'une physique entre deux côtés, dont la maille `i` est en
-    // face de la maille `i` de `fespace` :
-    fn facing(&self) -> Option<&Handle<SubFiniteElementSpace>> { None }
+    // mailles que `SubMesh::cells_in` trouve dans `fespace`. None pour une
+    // physique qu'on ne sait pas couper, que `model.restrict` refuse : une
+    // contrainte, ou un échange entre deux côtés :
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel>;
 
     // Les relations qu'il impose par multiplicateurs de Lagrange, s'il en
     // tient ; ses blocs, sa tangente et ses forces internes en découlent :

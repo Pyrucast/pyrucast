@@ -13,7 +13,7 @@ use crate::ops::mesh::intersection;
 /// no cell in common is absent from the result, which may be empty. One whose
 /// zone is kept whole comes back **as it is**, shared: a field laid on it still
 /// combines with one laid on the result. Two subspaces on one zone lie on one
-/// zone again.
+/// zone again; one listed twice gives one subspace.
 ///
 /// It is the way to a field at the Gauss points on a part of a mesh:
 /// [`element_field::restrict`](fn@crate::ops::element_field::restrict)`(&f,
@@ -49,7 +49,7 @@ pub fn restrict(fespace: &FiniteElementSpace, mesh: &Mesh) -> FiniteElementSpace
         .deduplicate();
     let kept = intersection(&zones, mesh);
     let mut out = FiniteElementSpace::empty();
-    for sub in fespace {
+    for sub in &fespace.deduplicate() {
         let (zone, interpolation, quadrature) = {
             let s = sub.read();
             (s.submesh(), s.interpolation(), s.quadrature())
@@ -140,5 +140,10 @@ mod tests {
         assert_eq!(part.len(), 2);
         assert!(part.get(0).unwrap().same_object(&part.get(1).unwrap()));
         assert!(restrict(&fes, &crate::ops::mesh::difference(&grid, &grid)).is_empty());
+        // Listed twice, a subspace is given once.
+        let mut twice = FiniteElementSpace::empty();
+        twice.add_subs(&fes).unwrap();
+        twice.add_subs(&fes).unwrap();
+        assert_eq!(restrict(&twice, &sel).len(), 2);
     }
 }

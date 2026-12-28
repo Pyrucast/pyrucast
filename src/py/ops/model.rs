@@ -308,7 +308,9 @@ pub fn contact(
 ///
 /// `RuntimeError` if `model` holds a constraint (`pyrucast.model.dirichlet`,
 /// `pyrucast.model.mpc`, `pyrucast.model.embedded`, `pyrucast.model.mean_value`,
-/// `pyrucast.model.contact`), which has no cells of its own.
+/// `pyrucast.model.contact`), which has no cells of its own, or a
+/// `pyrucast.model.interface_transfer` whose first side `mesh` holds in part: its
+/// two sides are not cut together.
 ///
 /// # Notes
 ///
@@ -316,10 +318,6 @@ pub fn contact(
 /// `materials.restrict(part.fespace())`. That space is that of the laws: for
 /// the material of a load or an exchange, add its subspace,
 /// `part.fespace() | part[1].fespace()`.
-///
-/// A `pyrucast.model.interface_transfer` is cut by its first side; the second
-/// one follows, cell by cell. It goes on sharing its zone with the laws that keep
-/// the same cells of it.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
