@@ -452,8 +452,8 @@ pub fn phi(ei: f64, gas: Option<f64>, l: f64) -> f64 {
 
 /// The shear stiffness `G·A_s` of one bending plane, read from the material.
 /// Non-positive is refused and named: `Φ = 12EI/(G·A_s·L²)` then blows up, and
-/// a zero area read as « no shear » would give the *opposite* physics — an
-/// absent `A_s` (`None`) is the only way to say « no shear ».
+/// a zero area read as "no shear" would give the *opposite* physics — an
+/// absent `A_s` (`None`) is the only way to say "no shear".
 pub(crate) fn shear_gas(g: f64, a_s: f64, a_s_name: &str, label: &str) -> Result<f64> {
     let gas = g * a_s;
     if gas <= 0.0 {

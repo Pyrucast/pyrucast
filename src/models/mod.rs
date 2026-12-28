@@ -535,7 +535,7 @@ pub struct CouplingLayout {
 /// "other" rather than merely untagged.
 ///
 /// A single nature is fully determined by the
-/// [`SubModel`](crate::containers::model::SubModel) variant, so
+/// [`SubModel`] variant, so
 /// [`SubModelKind::physics`] returns a per-physics **constant** slice (like
 /// [`label`](SubModelKind::label)) rather than a stored field. The set travels
 /// with each assembled block onto the [`SubMatrix`], and feeds the
@@ -650,7 +650,7 @@ impl std::fmt::Display for Physics {
 ///
 /// Generic code calls these through
 /// [`SubModel::as_kind`](crate::containers::model::SubModel::as_kind);
-/// the [`SubModel`](crate::containers::model::SubModel) enum itself carries
+/// the [`SubModel`] enum itself carries
 /// no logic. Most methods have sensible defaults so a physics overrides
 /// only what is specific to it (a plain physics on cells typically implements
 /// `primal_vars`, `dual_vars`, `fespace`, `material_components`,
@@ -1199,7 +1199,7 @@ pub trait SubModelKind: Sync {
     /// [`label`](Self::label): the choices that tell two sub-models of one
     /// physics apart — a kinematics, a symmetry, a beam model. Default:
     /// nothing. The `Display` and the [`Dump`](crate::dump::Dump) of
-    /// [`SubModel`](crate::containers::model::SubModel) write the rest, the
+    /// [`SubModel`] write the rest, the
     /// same for every physics.
     fn detail(&self) -> String {
         String::new()

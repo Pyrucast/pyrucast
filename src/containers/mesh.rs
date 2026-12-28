@@ -459,9 +459,9 @@ impl SubMesh {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// # use pyrucast::atoms::RgbColor;
-    /// let rouge = RgbColor::new(220, 60, 60);
-    /// sm.set_face_color(rouge);
-    /// assert_eq!(sm.face_color(), rouge);
+    /// let red = RgbColor::new(220, 60, 60);
+    /// sm.set_face_color(red);
+    /// assert_eq!(sm.face_color(), red);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn set_face_color(&mut self, color: RgbColor) {
@@ -1181,10 +1181,10 @@ impl Node {
     /// # let maillage = Mesh::from_submesh(sm);
     /// // The same `|` as the aggregates', applied to two nodes: a one-zone
     /// // POI1 mesh, which one then grows node by node.
-    /// let deux = n[0].union(&n[1])?;
-    /// assert_eq!(deux.cell_count(), 2);
-    /// assert_eq!(deux.element_types()?, vec![ElementType::POI1]);
-    /// assert_eq!(deux.union_node(&n[2])?.cell_count(), 3);
+    /// let two = n[0].union(&n[1])?;
+    /// assert_eq!(two.cell_count(), 2);
+    /// assert_eq!(two.element_types()?, vec![ElementType::POI1]);
+    /// assert_eq!(two.union_node(&n[2])?.cell_count(), 3);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn union(&self, other: &Node) -> Result<Mesh> {
@@ -1369,7 +1369,7 @@ impl Mesh {
     }
 
     /// Paint **every** submesh with the same face colour, and hand the mesh
-    /// back so the call chains — `mesh::circle(…)?.set_face_color(rouge)`.
+    /// back so the call chains — `mesh::circle(…)?.set_face_color(red)`.
     ///
     /// What comes back holds the very **same** zones (the same handles), not
     /// copies of them: it *is* this mesh, and the two are interchangeable.
@@ -1393,9 +1393,9 @@ impl Mesh {
     /// # mesh.add_sub(seg).unwrap();
     /// // One colour for every zone, without a loop — and the mesh comes back,
     /// // to chain on.
-    /// let rouge = RgbColor::new(220, 60, 60);
-    /// assert_eq!(mesh.set_face_color(rouge).cell_count(), 2);
-    /// assert!(mesh.iter().all(|z| z.read().face_color() == rouge));
+    /// let red = RgbColor::new(220, 60, 60);
+    /// assert_eq!(mesh.set_face_color(red).cell_count(), 2);
+    /// assert!(mesh.iter().all(|z| z.read().face_color() == red));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn set_face_color(&self, color: RgbColor) -> Mesh {
@@ -2308,14 +2308,14 @@ mod nearest_node_tests {
         crate::containers::finite_element_space::FiniteElementSpace::lagrange1(&mesh).unwrap();
         assert!(mesh.get(0).unwrap().read().is_sealed());
 
-        let rouge = RgbColor::new(220, 60, 60);
-        let retour = mesh.set_face_color(rouge);
+        let red = RgbColor::new(220, 60, 60);
+        let back = mesh.set_face_color(red);
 
-        assert_eq!(retour.len(), 2);
+        assert_eq!(back.len(), 2);
         for i in 0..2 {
             // The same zones, not copies: the mesh returned is this one.
-            assert!(retour.get(i).unwrap().same_object(&mesh.get(i).unwrap()));
-            assert_eq!(mesh.get(i).unwrap().read().face_color(), rouge);
+            assert!(back.get(i).unwrap().same_object(&mesh.get(i).unwrap()));
+            assert_eq!(mesh.get(i).unwrap().read().face_color(), red);
         }
     }
 

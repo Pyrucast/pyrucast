@@ -38,7 +38,7 @@ FIELDS = ["NodeField", "SubNodeField", "ElementField", "SubElementField"]
 
 # Methods that do not carry **their free function's** documentation — each
 # with the reason that forces it.
-DOC_PROPRE = {
+OWN_DOC = {
     "select": (
         "polymorphic operator: the method is born of one function per flavour, "
         "documented for that receiver alone, not of the free function returning `Any`"
@@ -51,7 +51,7 @@ DOC_PROPRE = {
 # dead text in the `.pyi` the IDEs read, so a method written by hand — even
 # `merge_nodes`, whose `Py<Self>` receiver keeps it out of `#[py_op]` — copies
 # its free function's documentation instead of pointing at it.
-DOC_PROPRE_DANS_LE_STUB = []
+POINTERS_IN_THE_STUB = []
 
 # The binding's sources, for checking the pointers' targets.
 OPS_RS = pathlib.Path(__file__).resolve().parents[2] / "src" / "py" / "ops"
@@ -67,7 +67,7 @@ RENAMED = {
     "consolidate_mesh": "consolidate",
     "consolidate_node": "consolidate",
     "consolidate_element": "consolidate",
-    # Noms plats de l'extension : `_pyrucast` étant plat, `node_field.mask` et
+    # Flat names of the extension: `_pyrucast` being flat, `node_field.mask` and
     # `element_field.mask` register there under distinct names.
     "mask_node": "mask",
     "mask_element": "mask",
@@ -94,7 +94,7 @@ NO_METHOD_MODULES = {
 # Without a method, with the reason. Condition (3) unless stated otherwise.
 NO_METHOD = {
     "deformation": "requires displacement components u_x/u_y/u_z",
-    "beam_deformation": "exige déplacements + rotations",
+    "beam_deformation": "requires displacements and rotations",
     "shell_deformation": "requires the six shell DOFs, and the formulation",
     "thermal_strain": "requires a temperature, and alpha in the material",
     "von_mises": "requires the stress components sigma_* of its model's dimension",
@@ -158,7 +158,9 @@ def test_every_eligible_operator_is_also_a_method():
         for cls in subjects(first):
             if not hasattr(getattr(pyrucast, cls), method):
                 missing.append(f"{cls}.{method}  (← {name})")
-    assert not missing, "opérateurs éligibles sans méthode :\n  " + "\n  ".join(missing)
+    assert not missing, "eligible operators without a method:\n  " + "\n  ".join(
+        missing
+    )
 
 
 def test_exclusions_are_documented_and_real():
@@ -166,7 +168,7 @@ def test_exclusions_are_documented_and_real():
     names = {name for name, _, _ in free_functions()}
     for fn, reason in NO_METHOD.items():
         assert reason.strip(), f"{fn}: exclusion without a written reason"
-        assert fn in names, f"{fn} : exclusion périmée, la fonction n'existe plus"
+        assert fn in names, f"{fn}: stale exclusion, the function no longer exists"
 
 
 def test_module_exclusions_are_documented_and_real():
@@ -190,7 +192,7 @@ def test_module_exclusions_are_documented_and_real():
 def test_renames_point_to_existing_functions():
     names = {name for name, _, _ in free_functions()}
     stale = [fn for fn in RENAMED if fn not in names]
-    assert not stale, f"renommages périmés : {stale}"
+    assert not stale, f"stale renames: {stale}"
 
 
 def test_methods_carry_the_doc_of_their_function():
@@ -200,27 +202,26 @@ def test_methods_carry_the_doc_of_their_function():
     is written once, on the function, and **copied** onto the method — so
     `help()` and the IDEs' stub show it in full. A "See …" pointer coming back
     here would be a regression of the displayed help, invisible otherwise since
-    autrement puisque le code compilerait très bien.
+    the code would compile all the same.
 
     The test starts from the stub, hence from no hand-kept list: it confronts
     every free function with the method of the same, or renamed, name.
     """
-    manquantes = []
-    for nom, first, _ret in free_functions():
-        methode = RENAMED.get(nom, nom)
-        if methode in DOC_PROPRE:
+    missing = []
+    for name, first, _ret in free_functions():
+        method = RENAMED.get(name, name)
+        if method in OWN_DOC:
             continue
-        attendu = getattr(pyrucast._pyrucast, nom).__doc__
-        if not attendu:
+        expected = getattr(pyrucast._pyrucast, name).__doc__
+        if not expected:
             continue
         for cls in subjects(first):
-            porte = getattr(getattr(pyrucast, cls), methode, None)
-            if porte is None or porte.__doc__ == attendu:
+            carried = getattr(getattr(pyrucast, cls), method, None)
+            if carried is None or carried.__doc__ == expected:
                 continue
-            manquantes.append(f"{cls}.{methode}  (← {nom}) : {porte.__doc__!r:.60}")
-    assert not manquantes, (
-        "methods that do not display their function's doc:\n  "
-        + "\n  ".join(manquantes)
+            missing.append(f"{cls}.{method}  (← {name}): {carried.__doc__!r:.60}")
+    assert not missing, (
+        "methods that do not display their function's doc:\n  " + "\n  ".join(missing)
     )
 
 
@@ -231,10 +232,10 @@ def test_no_pointer_survives_in_the_stub():
     want of a link mechanism. The count is bounded by the hand-written methods
     alone, and it can only shrink.
     """
-    restants = re.findall(r"See `pyrucast\.[\w.]+`", PYI.read_text())
-    assert len(restants) <= len(DOC_PROPRE_DANS_LE_STUB), (
-        f"{len(restants)} pointers in the stub, {len(DOC_PROPRE_DANS_LE_STUB)} "
-        f"expected at most: {sorted(set(restants))}"
+    left = re.findall(r"See `pyrucast\.[\w.]+`", PYI.read_text())
+    assert len(left) <= len(POINTERS_IN_THE_STUB), (
+        f"{len(left)} pointers in the stub, {len(POINTERS_IN_THE_STUB)} "
+        f"expected at most: {sorted(set(left))}"
     )
 
 
@@ -247,20 +248,20 @@ def test_every_pointer_aims_at_a_living_target():
     free function at all. The code compiled, the tests passed, and the user read
     the name of a non-existent function on hover.
     """
-    morts = []
+    dead = []
     for source in sorted(OPS_RS.glob("*.rs")):
-        for ligne, texte in enumerate(source.read_text().split("\n"), 1):
-            m = re.search(r"/// See `pyrucast\.(\w+)\.(\w+)`\.", texte)
+        for line, text in enumerate(source.read_text().split("\n"), 1):
+            m = re.search(r"/// See `pyrucast\.(\w+)\.(\w+)`\.", text)
             if not m:
                 continue
-            module, verbe = m.groups()
-            if getattr(getattr(pyrucast, module, None), verbe, None) is None:
-                morts.append(f"{source.name}:{ligne} → pyrucast.{module}.{verbe}")
-    assert not morts, "pointeurs vers une cible inexistante :\n  " + "\n  ".join(morts)
+            module, verb = m.groups()
+            if getattr(getattr(pyrucast, module, None), verb, None) is None:
+                dead.append(f"{source.name}:{line} → pyrucast.{module}.{verb}")
+    assert not dead, "pointers to a target that does not exist:\n  " + "\n  ".join(dead)
 
 
 def test_chaining_actually_works():
-    """Un cas concret de bout en bout — la raison d'être de la règle."""
+    """A concrete case from end to end: what the rule is for."""
     c = pyrucast.Coords(dim=2)
     a = c.add_node([0.0, 0.0])
     b = c.add_node([1.0, 0.0])
@@ -269,14 +270,14 @@ def test_chaining_actually_works():
     quad = pyrucast.mesh.sweep(
         pyrucast.mesh.line(a, b, 1), pyrucast.mesh.line(d, e, 1), 1
     )
-    # méthode, puis méthode, puis méthode — la forme libre ferait trois appels
+    # Method after method: the free form would nest three
     # calls to read from the inside out.
     contour = quad.border().consolidate()
     assert contour.cell_count == 4
 
     xs = quad.positions(["X"])
-    droite = xs.select(ge=1.0)  # champ nodal → Mesh : le module suit la sortie
-    assert droite.cell_count == 2  # two POI1, the nodes at x = 1
+    right = xs.select(ge=1.0)  # nodal field → Mesh: the module follows the output
+    assert right.cell_count == 2  # two POI1, the nodes at x = 1
 
-    # renommage et filtrage de composantes, eux aussi chaînables
-    assert xs.rename_component("X", "abscisse").components() == ["abscisse"]
+    # Renaming and filtering components chain too.
+    assert xs.rename_component("X", "abscissa").components() == ["abscissa"]
