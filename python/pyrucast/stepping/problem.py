@@ -283,12 +283,15 @@ def describe_problem(data, options):
         strain_measure = _strain_measure(
             mechanics_domain, fespace, displacement_names, first_materials
         )
-        # The laws on the cells of the region the model still has: a hook may
-        # take some out.
+        # The laws, which alone have a strain, on the cells of the region the
+        # model still has: a hook may take some out.
+        indirect_domain = Model.empty()
+        for sub in mechanics_domain:
+            if sub.has_behavior:
+                indirect_domain = indirect_domain | sub
         region = (options.indirect_control or {}).get("region")
-        indirect_domain = mechanics_domain
         if region is not None:
-            indirect_domain = mechanics_domain.restrict(region.fespace().mesh())
+            indirect_domain = indirect_domain.restrict(region.fespace().mesh())
         if len(indirect_domain) == 0:
             raise ValueError(
                 "step_by_step: the `region` of `indirect_control` has no cell of the "
