@@ -41,6 +41,7 @@ use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, FNV_SEED};
 use crate::containers::matrix::{DofOrdering, SubMatrix, Symmetry};
 use crate::containers::mesh::{Mesh, SubMesh};
+use crate::containers::model::SubModel;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::handle::{Handle, ReadGuard};
 use crate::models::transfer::constraint_physics;
@@ -514,6 +515,10 @@ impl SubModelKind for Relations {
 
     /// No cells: the relations are rows of `C`, not integrals.
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        None
+    }
+
+    fn laid_on(&self, _fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
         None
     }
 

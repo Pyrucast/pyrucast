@@ -117,6 +117,10 @@ model.mfront}}
 model.dirichlet model.mpc model.embedded model.mean_value model.contact
 model.update_contact}}
 
+### Partie d'un modèle
+
+{{#pysummary model.restrict}}
+
 ## Champs
 
 ### Matériau

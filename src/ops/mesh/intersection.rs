@@ -100,7 +100,7 @@ pub fn difference(a: &Mesh, b: &Mesh) -> Mesh {
 /// `Coords`, lists the same nodes in the same order. When `b` lists `zone`
 /// itself, nothing is looked up. A zone kept whole comes back as it is; any
 /// other is a new zone, with `zone`'s face colour.
-pub(crate) fn keep_cells(zone: &Handle<SubMesh>, b: &Mesh, in_b: bool) -> Handle<SubMesh> {
+fn keep_cells(zone: &Handle<SubMesh>, b: &Mesh, in_b: bool) -> Handle<SubMesh> {
     let (coords, element_type, color, total) = {
         let z = zone.read();
         (

@@ -1005,6 +1005,13 @@ impl SubModelKind for Beam {
         Some(&self.fespace)
     }
 
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        Some(SubModel::Beam(Self {
+            fespace,
+            ..self.clone()
+        }))
+    }
+
     fn primal_vars(&self) -> Vec<String> {
         owned_components(self.model.primal())
     }

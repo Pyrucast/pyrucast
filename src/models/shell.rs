@@ -502,6 +502,13 @@ impl SubModelKind for Shell {
         Some(&self.fespace)
     }
 
+    /// The subspace of the transverse shear is built again on the new zone.
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        let shell = Self::new(fespace, self.formulation, self.symmetry)
+            .expect("a section that holds on a zone holds on part of its cells");
+        Some(SubModel::Shell(shell))
+    }
+
     /// `E, nu, h` for an isotropic section; for an orthotropic one, the
     /// in-plane constants, the transverse shear moduli where the formulation
     /// has a shear, the thickness, then the fibre `V1X, V1Y, V1Z` — the order

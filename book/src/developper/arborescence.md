@@ -148,7 +148,8 @@ src/
 │   ├── element_field/  # → ElementField : gradient, deformation, strain,
 │   │   │               #   material_field, tensor_dot, tensor_ddot, …
 │   │   └── behavior.rs     # intégration de la loi de comportement
-│   ├── model/          # → Model : les déclarations de physique. Les formes
+│   ├── model/          # → Model : les déclarations de physique, et restrict
+│   │                   #   qui garde une partie d'un modèle. Les formes
 │   │                   #   courantes sont déclarées dans models/<nom>.rs et
 │   │                   #   seulement ré-exportées ici ; les contraintes, le
 │   │                   #   transfert d'interface et les deux lois génériques

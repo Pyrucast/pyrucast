@@ -14,9 +14,10 @@ support gives N zones. Heterogeneous physics are composed with ``|``:
     m = model.heat_conduction(fes) | model.dirichlet(...)
 
 None of the declarations is exposed as a method: their first argument is the
-support the model covers, not a subject being transformed. ``update_contact``
-is the exception: it transforms a model — its contacts paired again on a
-displaced configuration — and is also ``Model.update_contact``.
+support the model covers, not a subject being transformed. The two operators
+that transform a model are also methods: ``restrict`` (cut down to the cells of
+a mesh, ``Model.restrict``) and ``update_contact`` (its contacts paired again
+on a displaced configuration, ``Model.update_contact``).
 """
 
 from ._pyrucast import (
@@ -54,6 +55,9 @@ from ._pyrucast import (
     viscoplasticity_chaboche,
     viscoplasticity_lemaitre_chaboche,
 )
+from ._pyrucast import (
+    restrict_model as restrict,
+)
 
 __all__ = [
     "acoustic_fluid",
@@ -83,6 +87,7 @@ __all__ = [
     "plasticity_isotropic",
     "plasticity_perfect",
     "radiation",
+    "restrict",
     "shell",
     "timoshenko",
     "truss",

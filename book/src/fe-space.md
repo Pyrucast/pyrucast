@@ -149,11 +149,15 @@ elle a le même type et les mêmes nœuds dans le même ordre, comme pour
 [`intersection`](algorithmes/maillage-topologie.md#intersection-et-différence--intersection-difference).
 Un sous-espace dont la zone est gardée en entier revient **tel quel** : c'est le
 même objet, et les champs posés dessus se combinent avec ceux posés sur le
-résultat. Une zone sans maille commune donne un sous-espace vide, à sa place.
+résultat. Un sous-espace sans maille commune est absent du résultat, qui peut
+être vide. Deux sous-espaces posés sur une même zone, par exemple avec deux
+quadratures, sont encore sur une même zone après.
 
 C'est le chemin vers un champ aux points de Gauss sur une partie du maillage :
 `element_field.restrict(f, f.support().restrict(partie))` (voir [Champ aux
-points de Gauss](element-field.md#le-support--un-espace-éléments-finis)).
+points de Gauss](element-field.md#le-support--un-espace-éléments-finis)). Pour
+une partie d'un modèle, voir [Garder une partie d'un
+modèle](model.md#garder-une-partie-dun-modèle).
 
 ```python
 {{#include ../../tests/python/test_doc_reference.py:finite_element_space-restrict}}

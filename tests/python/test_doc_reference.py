@@ -76,6 +76,24 @@ assert partie[0].cell_count == 1
 assert partie[0].interpolation == fes[0].interpolation
 assert partie[0].quadrature == fes[0].quadrature
 
+# ── model ───────────────────────────────────────────────────────────────────
+
+_, mesh, fes, n = _plaque()
+left = pyrucast.mesh.elements_on(
+    mesh, pyrucast.mesh.poi1_from_nodes([n[0], n[1], n[3], n[4]])
+)
+solid = pyrucast.model.elasticity(fes, "plane_stress")
+materials = pyrucast.element_field.material_field(solid, [("E", 2.0), ("nu", 0.0)])
+# ANCHOR: model-restrict
+# The left cell alone: the same law with the same settings.
+part = pyrucast.model.restrict(solid, left)  # or solid.restrict(left)
+print(part[0].fespace().cell_count)  # 1
+# The material brought to its space goes with it.
+K = pyrucast.matrix.stiffness(part, materials.restrict(part.fespace()))
+# ANCHOR_END: model-restrict
+assert part[0].fespace().cell_count == 1
+assert K.n_rows == 8
+
 # ── element_field ───────────────────────────────────────────────────────────
 
 _, mesh, fes, n = _plaque()

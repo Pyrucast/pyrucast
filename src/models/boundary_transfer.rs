@@ -264,6 +264,13 @@ impl SubModelKind for BoundaryTransfer {
         Some(&self.fespace)
     }
 
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        Some(SubModel::BoundaryTransfer(Self {
+            fespace,
+            ..self.clone()
+        }))
+    }
+
     /// One coefficient per transferred quantity, named after it — `h_T`,
     /// `h_c_H2`, `h_u_x`. Derived, which is why the contract had to become
     /// owned.

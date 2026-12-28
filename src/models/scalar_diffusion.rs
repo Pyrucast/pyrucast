@@ -236,6 +236,13 @@ impl SubModelKind for ScalarDiffusion {
         Some(&self.fespace)
     }
 
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        Some(SubModel::ScalarDiffusion(Self {
+            fespace,
+            ..self.clone()
+        }))
+    }
+
     fn primal_vars(&self) -> Vec<String> {
         vec![self.quantity.primal()]
     }

@@ -68,13 +68,14 @@
 //! silent source of wrong fluxes.
 
 use crate::aggregate::Aggregate;
+use crate::atoms::NodeId;
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::DofOrdering;
 use crate::containers::matrix::{hash_name, hash_nodes, mint_pair, Symmetry, FNV_SEED};
 use crate::containers::mesh::SubMesh;
-use crate::containers::model::Model;
+use crate::containers::model::{Model, SubModel};
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
@@ -389,6 +390,37 @@ impl SubModelKind for InterfaceTransfer {
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
         Some(&self.side_a)
+    }
+
+    /// `fespace` is the first side; the second takes the facing cells, cell `i`
+    /// of one facing cell `i` of the other.
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        let own = self.side_a.read().submesh();
+        let cells = fespace.read().submesh().read().cells_in(&own.read());
+        let (facing, interpolation, quadrature) = {
+            let side = self.side_b.read();
+            (side.submesh(), side.interpolation(), side.quadrature())
+        };
+        let (coords, element_type, color, kept) = {
+            let zone = facing.read();
+            let npc = zone.element_type().nodes_per_cell();
+            let kept: Vec<NodeId> = cells
+                .iter()
+                .flat_map(|&c| &zone.connectivity()[c * npc..(c + 1) * npc])
+                .copied()
+                .collect();
+            (zone.coords(), zone.element_type(), zone.face_color(), kept)
+        };
+        let mut zone = SubMesh::from_connectivity(coords, element_type, kept)
+            .expect("the facing cells are cells of the second side, on its Coords");
+        zone.set_face_color(color);
+        let side_b = SubFiniteElementSpace::new(Handle::new(zone), interpolation, quadrature)
+            .expect("a definition that holds on a zone holds on part of its cells");
+        Some(SubModel::InterfaceTransfer(Self {
+            side_a: fespace,
+            side_b: Handle::new(side_b),
+            ..self.clone()
+        }))
     }
 
     /// One coefficient per transferred quantity, named after it — `h_T`,

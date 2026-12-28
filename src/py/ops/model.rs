@@ -284,6 +284,51 @@ pub fn contact(
     Ok(PyModel { inner })
 }
 
+/// Restrict `model` to the cells of `mesh`, keeping the settings of each law.
+///
+/// The way to go on with part of a structure, when cells are taken out of a
+/// computation or when only a region matters, without declaring each law again.
+/// Sub-model by sub-model: the same physics with the same settings, on its own
+/// subspace cut down as `pyrucast.finite_element_space.restrict` does. A cell is
+/// kept when `mesh` holds it too — same type, same nodes in the same order.
+///
+/// # Parameters
+///
+/// - `model`: the model to cut down. It holds no constraint: take them out with
+///   `model.exclude("constraint")`, and declare them again on what is left.
+/// - `mesh`: the cells to keep.
+///
+/// # Returns
+///
+/// A new `Model`. A sub-model kept whole comes back as it is, shared; one with no
+/// cell left is absent, so the result may be empty. Laws that lay on one subspace
+/// lie on one subspace again.
+///
+/// # Raises
+///
+/// `RuntimeError` if `model` holds a constraint (`pyrucast.model.dirichlet`,
+/// `pyrucast.model.mpc`, `pyrucast.model.embedded`, `pyrucast.model.mean_value`,
+/// `pyrucast.model.contact`), which has no cells of its own.
+///
+/// # Notes
+///
+/// The materials and the state go with the result once restricted to its space:
+/// `materials.restrict(part.fespace())`. That space is the one of the laws: for
+/// the material of a load or an exchange, add its subspace,
+/// `part.fespace() | part[1].fespace()`.
+///
+/// A `pyrucast.model.interface_transfer` is cut by its first side; the second
+/// one follows, cell by cell.
+#[py_op(method_on = PyModel)]
+#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
+#[pyfunction]
+#[pyo3(name = "restrict_model")]
+pub fn restrict(model: PyRef<'_, PyModel>, mesh: PyRef<'_, PyMesh>) -> PyResult<PyModel> {
+    Ok(PyModel {
+        inner: model::restrict(&model.inner, &mesh.inner)?,
+    })
+}
+
 /// The model with its contacts paired again on the positions `X + u`.
 ///
 /// Each slave node is paired again with its closest master facet on `X + u`, and

@@ -66,6 +66,7 @@ use crate::atoms::NodeId;
 use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::mesh::{Mesh, SubMesh};
+use crate::containers::model::SubModel;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
@@ -408,6 +409,10 @@ impl SubModelKind for Contact {
 
     /// No cells: the contact imposes relations, it integrates nothing.
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
+        None
+    }
+
+    fn laid_on(&self, _fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
         None
     }
 

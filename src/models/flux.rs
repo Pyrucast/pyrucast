@@ -276,6 +276,13 @@ impl SubModelKind for Flux {
         Some(&self.fespace)
     }
 
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        Some(SubModel::Flux(Self {
+            fespace,
+            ..self.clone()
+        }))
+    }
+
     /// The density, named after the row it feeds — `phi_q`, `phi_f_x`. Required:
     /// a load whose density nobody supplied is not a load of zero, it is a
     /// mistake, and it says so at assembly.
@@ -468,6 +475,16 @@ impl SubModelKind for BeamFlux {
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
         Some(&self.beam.fespace)
+    }
+
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        Some(SubModel::BeamFlux(Self {
+            beam: Beam {
+                fespace,
+                ..self.beam.clone()
+            },
+            ..self.clone()
+        }))
     }
 
     /// The density, named as for [`Flux`], after what the shape functions of the

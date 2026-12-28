@@ -17,11 +17,14 @@
 //!   [`shell()`];
 //! - *constraints* — [`dirichlet()`], [`mpc()`], [`embedded()`],
 //!   [`mean_value()`], [`contact()`], and [`update_contact()`] to pair a
-//!   contact again on a displaced configuration.
+//!   contact again on a displaced configuration;
+//! - *a model from a model* — [`restrict()`], cut down to the cells of a
+//!   mesh.
 //!
-//! None of these is exposed as a method: their first argument is the
+//! None of the declarations is exposed as a method: their first argument is the
 //! **support** the model spans, not a subject being transformed (see
-//! `CONVENTIONS.md` § « Le verbe exposé aussi en méthode », condition 1).
+//! `CONVENTIONS.md` § "The verb also exposed as a method", condition 1).
+//! [`restrict()`], which transforms a model, is also [`Model::restrict`].
 
 use crate::aggregate::Aggregate;
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
@@ -66,8 +69,10 @@ pub mod dirichlet;
 pub mod embedded;
 pub mod interface_transfer;
 pub mod mean_value;
+pub mod methods;
 pub mod mpc;
 pub mod plasticity;
+pub mod restrict;
 
 pub use crate::models::acoustic_fluid::acoustic_fluid;
 pub use crate::models::beam::bernoulli;
@@ -103,3 +108,4 @@ pub use interface_transfer::interface_transfer;
 pub use mean_value::mean_value;
 pub use mpc::mpc;
 pub use plasticity::plasticity;
+pub use restrict::restrict;
