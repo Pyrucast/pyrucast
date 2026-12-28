@@ -52,8 +52,9 @@ runs.
 
 Quantified check:
 
-- **pyrucast reference vs Anderson: identical** — `|deflection_ref − deflection_Anderson| = 0`
-  at every step (Anderson only changes the iteration count, never the result).
+- **pyrucast reference vs Anderson: same deflection** — `|deflection_ref −
+  deflection_Anderson| = 0` at every step (Anderson changes the iteration
+  count).
 - **pyrucast vs Cast3M**: max relative discrepancy on the deflection **3.7e-6** —
   agreement to the ~6 digits Cast3M displays, consistent with the convergence
   tolerances.
@@ -75,8 +76,8 @@ Quantified check:
 
 Same method (modified Newton, recycled elastic matrix) for all three: one
 iteration = one forward/back substitution on the cached factorisation,
-comparable unit cost. Cast3M converges in far fewer iterations than the original
-pyrucast because of **looser convergence criteria** (`PRECISION` of `PASAPAS`
+comparable unit cost. Cast3M converges in far fewer iterations than the pyrucast
+reference because of **looser convergence criteria** (`PRECISION` of `PASAPAS`
 by default ≈ 1e-4/1e-5 relative, against `tol = 1e-6` relative here), not
 because of the operator. Anderson accelerates the same method and gets close to
 Cast3M's iteration count.
@@ -113,8 +114,8 @@ gradient is better resolved near the clamped end).
 
 Quantified check:
 
-- **pyrucast reference vs Anderson: identical** — `|deflection_ref − deflection_Anderson| = 0`
-  at every step.
+- **pyrucast reference vs Anderson: same deflection** — `|deflection_ref −
+  deflection_Anderson| = 0` at every step.
 - **pyrucast vs Cast3M**: max relative discrepancy on the deflection **1.7e-6**.
 
 ### Non-linear iterations (all the steps)
@@ -149,8 +150,10 @@ in the counts comes from the convergence criteria, not from the operator.
 ## Reading
 
 - **Accuracy**: the three methods give the same result at both sizes — reference
-  and Anderson coincide bit for bit, and the gap to Cast3M stays ≤ 3.7e-6
-  (relative): the pyrucast port and the Anderson acceleration are validated.
+  and Anderson display the same deflections, their plastic strains differ at
+  most in the last digit shown, and the gap to Cast3M on the deflection stays ≤
+  3.7e-6 (relative): the pyrucast port and the Anderson acceleration are
+  validated.
 - **Iterations**: Anderson divides the modified Newton's iteration count by
   ~3–3.8 on the plastic branch (down to 141 → 37 at the final step in 400×80),
   bringing the count close to Cast3M's **while keeping `tol = 1e-6`**.

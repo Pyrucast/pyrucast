@@ -8,11 +8,11 @@ single rule to project that decision onto the Python API. The goal: never again
 decide "method or function?" by hand. The answer must fall out of the decision
 tree below, and the Python form must be derived mechanically from the Rust form.
 
-**Second part, documentation and tests** ("Documentation and tests", after
-the first). Which kind of example lives where, what each kind of test
-proves, and **who checks it**. The narrative and the decision tables are in the
-book, page [Documentation and tests](book/src/developper/documentation-et-tests.md);
-only the rules appear here.
+**Second part, documentation and tests** ("Documentation and tests", after the
+first). Which kind of example lives where, what each kind of test proves, and
+**who checks it**. The narrative and the decision tables are in the book, page
+[Documentation and tests](book/src/developper/documentation-et-tests.md); only
+the rules appear here.
 
 **Third part, shared objects and locks** ("Shared objects and locks", after the
 second). When an object may be modified, and how to lock it.
@@ -25,9 +25,10 @@ second). When an object may be modified, and how to lock it.
   etc.
 - **Operator**: a function that consumes one or more containers and produces a
   new container (or a derived piece of data). Operators live in `ops/`, filed
-  **by produced container** — `coords`, `element_field`, `export`, `field`,
-  `geom`, `matrix`, `measure`, `mesh`, `node_field`, `solver`; see "Where a free
-  function lives" below and `ops/mod.rs`.
+  **by produced container** — `coords`, `element_field`, `evolution`, `export`,
+  `field`, `finite_element_space`, `geom`, `matrix`, `measure`, `mesh`, `model`,
+  `node_field`, `solver`; see "Where a free function lives" below and
+  `ops/mod.rs`.
 
 ## Rust rule: method vs free function
 
@@ -43,7 +44,7 @@ hold:
    - a **mutation that preserves the container's invariant** (`set`,
      `add_cell`, …);
    - a **cheap derived view** of that single container
-     (`to_poi1_submesh` = the field's support seen as POI1).
+     (`SubMesh::to_poi1` = the nodes of the zone seen as POI1).
 
 Otherwise, it is a **free function in `ops/<theme>`**.
 
@@ -66,17 +67,16 @@ never split between `ops/` and the container `impl`s.
   (`a + b`), not through an `ops::field::add`.
 - **Named constructors** (`from_poi1`, `lagrange1`, `with_choices`, `block`):
   associated functions / `classmethod`s. They build *their own* type → they
-  stay on the type. When that type is an **aggregate** (`Mesh`,
-  `FiniteElementSpace`, `Model`, `ElementField`), the constructor lives at the
-  **parent** level and returns a parent — see "Aggregates: one or several,
+  stay on the type. When that type is an **aggregate**, the constructor lives at
+  the **parent** level and returns a parent — see "Aggregates: one or several,
   transparently" below.
   **The limit of the exception: a catalogue is not a constructor.** A type that
   piles up dozens of them makes them visible on every one of its instances — in
   Python a `classmethod` can also be reached from an object, and
   `m.heat_conduction(fes)` runs while silently throwing `m` away. Past the
   plural, the family is filed like any other family of operators, in the module
-  of the produced container: the physics — 22 Rust functions, 28 Python entries
-  (the laws unfold) — are `ops::model::*` / `pyrucast.model.*`, not `Model::*`.
+  of the produced container: the physics are `ops::model::*` /
+  `pyrucast.model.*`, not `Model::*`.
   A type keeps one or two named constructors, not a catalogue.
 
 ## Where a free function lives: the produced container
@@ -92,9 +92,11 @@ bears its name.** An operation is filed by its **output**, never by its input:
 | `ops::mesh` | a `Mesh` |
 | `ops::node_field` | a `NodeField` |
 | `ops::element_field` | an `ElementField` |
+| `ops::finite_element_space` | a `FiniteElementSpace` |
 | `ops::matrix` | a `Matrix` |
-| `ops::evolution` | an `Evolution` computed from other containers |
-| `ops::coords` | writes into the store |
+| `ops::model` | a `Model` |
+| `ops::evolution` | an `Evolution` |
+| `ops::coords` | writes into the store, or computes in a configuration (`in_config`) |
 
 Operators that produce **no** container escape the rule by construction; they
 are filed by activity: `ops::measure` (reductions to a number), `ops::geom`
@@ -104,9 +106,9 @@ A third case exists: the **generic** operator, whose product is a container —
 always — but **not a determined container**. `abs` returns a `NodeField` or an
 `ElementField` depending on what it is given: the rule therefore designates no
 *single* module. Careful not to confuse this with two monomorphic functions of
-the same family (`mask_nodes` / `mask_cells`), which each have a determined
-product and are filed normally. These polymorphic operators are filed by
-**domain**: `ops::field` (band masking, component filtering and renaming,
+the same family (`node_field::mask` / `element_field::mask`), which each have a
+determined product and are filed normally. These polymorphic operators are filed
+by **domain**: `ops::field` (band masking, component filtering and renaming,
 element-by-element maths). They remain full-fledged free functions, with their
 method on each of the four field flavours.
 
@@ -128,11 +130,11 @@ gives three homonymous, unambiguous merges — `mesh::consolidate`,
 suffixed functions in the same place. Likewise `coords::set` facing
 `node_field::positions`, which reads.
 
-### A limit of R3, worth knowing
+### A limit of this corollary, worth knowing
 
-R3 says that a function's qualifier must move into the module's name. The
-remedy only applies if the qualifier distinguishes the **output**: that is the
-case for the three `consolidate`s, which produce three different containers.
+The corollary moves a function's qualifier into the module's name. The remedy
+only applies if the qualifier distinguishes the **output**: that is the case for
+the three `consolidate`s, which produce three different containers.
 
 `select_nodes` and `select_cells` are out of reach: both produce a `Mesh` and
 therefore both live in `ops::mesh`, their qualifier distinguishing the
@@ -141,18 +143,17 @@ by the output. The suffix therefore remains legitimate, and it is on the Python
 side that the ambiguity disappears — a single `select` function that dispatches
 on the type it receives. Same situation for `integral` / `integral_element`.
 
-### What is not built
+### Declared, or computed
 
-Nothing in `ops/` produces a `FiniteElementSpace` or an `Evolution`, and that is
-not an oversight: these containers are **declared** by a named constructor on
-the type itself, they are not manufactured by transformation.
+A `FiniteElementSpace` or an `Evolution` is **declared** by a named constructor
+on the type itself; `ops::finite_element_space` and `ops::evolution` only hold
+what computes one from other containers (`restrict`, `along`).
 
-`Model` left that company on 2026-08-25. Its physics declarations form a
-**catalogue** — 28 entries, and it grows with every physics added — which is a
-module's job, not a type's surface: they live in `ops::model`
-(`pyrucast.model.heat_conduction(fes)`), filed by product like everything else.
-Declaring rather than computing is therefore not enough to stay on the type; the
-family also has to fit in one or two names.
+The physics declarations of `Model` form a **catalogue**, which grows with every
+physics added. That is a module's job, not a type's surface: they live in
+`ops::model` (`pyrucast.model.heat_conduction(fes)`), filed by product like
+everything else. Declaring rather than computing is therefore not enough to stay
+on the type; the family also has to fit in one or two names.
 
 ## The verb also exposed as a method
 
@@ -173,37 +174,39 @@ its first argument if, and only if, all **three** conditions hold:
    only.
 
 The dividing line of condition 3: a **structural precondition** is admitted
-(`triangulate_surface` wants a closed contour, `divergence` wants as many
-components as axes — checked by counting, never by name), a requirement of
-**meaning carried by component names** is not (`sigma_xx`, `u_x`, "a
-temperature").
+(`triangulate_surface` wants a closed contour), a requirement of **meaning
+carried by component names** is not (`sigma_xx`, `u_x`, "a temperature") —
+unless the name looked for is an **argument**, which makes the requirement
+structural again: `divergence(field, "sigma")` promises nothing about `field`,
+it says what to look for in it.
 
 **How to test condition 3 without getting it wrong**: read the method with an
 *arbitrary* receiver, not with the well-named example.
-`stresses.internal_forces(model)` sounds right — but it is the variable's name
-that does the work. `field.internal_forces()` reveals that the *type* promises
-nothing: any element field would carry the method, although it requires the
-Voigt stress. Compare with `field.sqrt()` or `field.mask(ge=0.0)`, which keep
-their meaning on any field.
+`stresses.internal_forces()` would sound right — but it is the variable's name
+that would do the work. `field.internal_forces()` reveals that the *type*
+promises nothing: any element field would carry the method, although it requires
+the stresses. The subject is the **model**, which promises its physics, and that
+is where the method lives. Compare with `field.sqrt()` or `field.mask(ge=0.0)`,
+which keep their meaning on any field.
 
 Two practical consequences:
 
 - **An argument order that does not put the subject first is a defect to fix,
-  not a reason to give up the method.** That is what moved
-  `internal_forces(model, stresses)` to `(stresses, model)`.
+  not a reason to give up the method.**
 - **A symmetric operation has no method**: `a.merge(b)` would suggest that
   order matters. `merge` is the named alias of `a | b` — the operator already
   gives the symmetric form, and that is enough.
 
 **The method does not re-document — but it must still *show* the
-documentation.** On the Rust side, its `/// See [`mesh::skin`](fn@crate::ops::mesh::skin)`
-is a link: rustdoc puts the reader one click from the full documentation. On the
-Python side, the `.pyi` stub has no link mechanism at all, and a "See …" pointer
-stays dead text there — that is all the IDE shows on hover.
+documentation.** On the Rust side, its `/// See
+[`mesh::skin`](fn@crate::ops::mesh::skin)` is a link: rustdoc puts the reader
+one click from the full documentation. On the Python side, the `.pyi` stub has
+no link mechanism at all, and a "See …" pointer stays dead text there — that is
+all the IDE shows on hover.
 
-**On the Python side, the method is therefore no longer written: it is
-derived.** `#[py_op(method_on = PyMesh)]`, placed on the free function, extracts
-the receiver from it, copies the following arguments, amputates the
+**On the Python side, the method is therefore derived, not written by hand.**
+`#[py_op(method_on = PyMesh)]`, placed on the free function, extracts the
+receiver from it, copies the following arguments, amputates the
 `#[pyo3(signature = …)]` of its leading entry, and **copies the documentation as
 literals** — it is that copy that makes it appear in full in `help()` as in the
 stub. The attribute goes **above** the others, otherwise it would no longer see
@@ -212,12 +215,12 @@ between the two forms (next section). It also inherits the function's
 `#[allow(…)]`: a lint waiver that holds for it holds for its method, which
 carries the same arguments.
 
-Only two cases remain hand-written, and each for a reason that fits in one line:
+Only two cases are hand-written, and each for a reason that fits in one line:
 a **receiver that is not a borrow** (`merge_nodes` returns the object itself,
 hence `Py<Self>`), and a **method without a free function**, a canonical form in
 its own right.
 
-The **polymorphic operator** (`select`, `mask`) is no longer one of them. Its
+The **polymorphic operator** (`select`, `mask`) is not one of them. Its
 method must not point back to the free function, which returns `Any`: the
 receiver fixes the flavour, hence the produced type. The free function then
 dispatches to **one function per flavour**, with a `PyRef<…>` subject and a
@@ -298,15 +301,15 @@ libpython.
 
 The waiver stays narrow because the function **invents no operation**: it
 fetches the current model's arrays and passes them to `ops::mesh::from_arrays`,
-the Rust operator, which is a strict mirror and carries all the work.
-`to_gmsh`, `from_medcoupling` and `to_medcoupling` follow the same waiver for
-the other ends of the exchange: each translates between a module only the
-interpreter has and `ops::mesh::from_arrays` / `ops::export::to_arrays`, and
-imports that module inside the function — never at `import pyrucast`. The criterion to remember for a future case: a
-Python-only function is justified only if its *input* does not exist outside the
-interpreter, and it must delegate its algorithm to a Rust operator. It then goes
-into the `PYTHON_ONLY` of `tests/python/test_mirror_completeness.py`, with its
-reason.
+the Rust operator, which is a strict mirror and carries all the work. `to_gmsh`,
+`from_medcoupling` and `to_medcoupling` follow the same waiver for the other
+ends of the exchange: each translates between a module only the interpreter has
+and `ops::mesh::from_arrays` / `ops::export::to_arrays`, and imports that module
+inside the function — never at `import pyrucast`. The criterion to remember for
+a future case: a Python-only function is justified only if its *input* does not
+exist outside the interpreter, and it must delegate its algorithm to a Rust
+operator. It then goes into the `PYTHON_ONLY` of
+`tests/python/test_mirror_completeness.py`, with its reason.
 
 As in **numpy / scipy**, two forms live side by side on the Python side: the
 **named** operator (`pyrucast.mesh.to_poi1(mesh)`,
@@ -322,8 +325,9 @@ Filing by produced container organises the Rust code (`src/ops/<module>/`)
 `pyrucast.node_field.positions`, `pyrucast.matrix.stiffness`,
 `pyrucast.solver.solve`, …). Containers (`containers::…`) and atoms
 (`atoms::…`) remain top-level classes (`pyrucast.Coords`, `pyrucast.Mesh`,
-`pyrucast.Node`, …). The mirror is **without exception**: no free function lives
-at the Python top level.
+`pyrucast.Node`, …). No operator of `ops` lives at the Python top level. Three
+functions do, for want of a produced container: `save` and `load` (Rust module
+`archive`), and `spill_stats` (Rust module `spill`).
 
 The compiled `_pyrucast` extension, on the other hand, is **flat**: two
 homonymous operators in two modules (the three `consolidate`s, `coords::set`)
@@ -331,8 +335,8 @@ carry a distinct `#[pyo3(name = "…")]` there, and the pure Python layer
 re-exports them under their real name in the right sub-module. That is an
 implementation detail of the private namespace, not a breach of the mirror.
 
-It is the move to the maturin *mixed layout* (`python/pyrucast/` folder, private
-`_pyrucast` extension + pure Python layer) that unlocks this filing: each module
+The maturin *mixed layout* (`python/pyrucast/` folder, private `_pyrucast`
+extension + pure Python layer) is what makes this filing possible: each module
 is a real `.py` file re-exporting the symbols of the flat extension. Its
 `__all__` is the **single** declaration of what it re-exports — read by the
 mirror test, by `import *`, and by strict type checkers, which take any other
@@ -344,7 +348,7 @@ types follow them without a dedicated stub.
 
 ### The wrapper files mirror the Rust tree
 
-The Python namespace stays flat (above), but the **files** of the FFI layer
+The `_pyrucast` extension is flat (above), but the **files** of the FFI layer
 follow the same split as Rust — `containers/` (data) vs `ops/` (algorithms):
 
 - **type wrappers** → `src/py/<type>.rs`, mirroring `src/containers/<type>`;
@@ -368,12 +372,13 @@ never by its input or output type.
 
 ## Aggregates: one or several, transparently
 
-The containers `Mesh`, `FiniteElementSpace`, `Model` and `ElementField` are
-**aggregates**: each is a `Vec<Handle<Sub>>` (see `aggregate.rs`). The purpose
-of the aggregate is to handle **1 or several** sub-objects in one gesture,
-transparently. For that to be *really* transparent in use, the user must never
-have to build a sub-object and then attach it by hand, nor to "dive" into the
-aggregate with `parent[0]` for the common case (a single sub-object).
+The containers `Mesh`, `FiniteElementSpace`, `Model`, `NodeField`,
+`ElementField`, `Matrix` and `Evolution` are **aggregates**: each is a
+`Vec<Handle<Sub>>` (see `aggregate.rs`). The purpose of the aggregate is to
+handle **1 or several** sub-objects in one gesture, transparently. For that to
+be *really* transparent in use, the user must never have to build a sub-object
+and then attach it by hand, nor to "dive" into the aggregate with `parent[0]`
+for the common case (a single sub-object).
 
 Hence **a single rule**:
 
@@ -387,11 +392,10 @@ Three mechanical consequences:
    aggregate returns the parent, not the sub-object. When it needs a support, it
    consumes the corresponding **parent** and sweeps its sub-objects: a unitary
    support → unitary aggregate, an N-zone support → N-zone aggregate. *That* is
-   where the "1 or several" transparency lies. Precedents already in place:
-   `FiniteElementSpace(mesh)` builds one sub-space per sub-mesh;
-   `Mesh(config, element_type)` creates a mesh with one sub-mesh. Target:
-   `model::heat_conduction(&fes, MaterialSymmetry::Isotropic)` creates one zone
-   per sub-space.
+   where the "1 or several" transparency lies. `FiniteElementSpace(mesh)` builds
+   one sub-space per sub-mesh; `Mesh(config, element_type)` creates a mesh with
+   one sub-mesh; `model::heat_conduction(&fes, MaterialSymmetry::Isotropic)`
+   creates one zone per sub-space.
 
 2. **Composing = union (`|` in Python, `union` in Rust), never `add_sub` by
    hand.** To assemble heterogeneous physics / zones, one unions parents:
@@ -418,13 +422,14 @@ Three mechanical consequences:
    method on the parent (zero re-coding): we expose `.unit()` — the **view of
    the single sub-object**, a clear error if the aggregate is not exactly
    unitary — and we write `parent.unit().method(...)`
-   (`mesh.unit().add_cell(...)`, `K.unit().add_entry(...)`). It is more honest than `parent[0]` (which
-   silently takes the first of several) and keeps the user aware that they are
-   handling a unitary aggregate. Careful **not** to confuse it with the parent
-   methods that *really aggregate* — sum/union/list/global (`Mesh::cell_count`,
-   `Model::dual_vars`, `Matrix::n_rows`, …): those are not delegations and stay
-   at the parent. On the Rust side, the low-level layer keeps its few
-   delegations for convenience (`Mesh::add_cell`).
+   (`mesh.unit().add_cell(...)`, `K.unit().add_entry(...)`). It is more honest
+   than `parent[0]` (which silently takes the first of several) and keeps the
+   user aware that they are handling a unitary aggregate. Careful **not** to
+   confuse it with the parent methods that *really aggregate* —
+   sum/union/list/global (`Mesh::cell_count`, `Model::dual_vars`,
+   `Matrix::n_rows`, …): those are not delegations and stay at the parent. On
+   the Rust side, the low-level layer keeps its few delegations for convenience
+   (`Mesh::add_cell`).
 
 **Coercion at the boundaries.** Where an operation *really* requires a single
 sub-object (e.g. the support of a `NodeField`, or `Matrix.block`), it accepts
@@ -437,8 +442,8 @@ constructor (Rust `FiniteElementSpace::lagrange1` → Python `classmethod`), the
 union (`union` → `__or__`), indexing → `__getitem__`. The only asymmetry is the
 **non-exposure** on the Python side of what builds an object by hand (and the
 unitary parent→sub coercion that accompanies it) — the exception described
-above. The rule applies uniformly to the four aggregates and is meant to be
-carried by the `impl_aggregate!` / `impl_aggregate_pymethods!` macros.
+above. The rule applies uniformly to the aggregates and is carried by the
+`impl_aggregate!` / `impl_aggregate_pymethods!` macros.
 
 ### One zone at a time: `*_zone` and `subfespace`
 
@@ -516,11 +521,11 @@ matter of taste: it follows the direction of the dependency.
 
 **Downstream** — the macro lives in a module that already imports the types
 served. It names them, and takes the **list** of those it serves:
-`impl_field_component_pymethod! { /// … [PyNodeField, PyElementField], add_to_component }`,
-the `///` doc at the head of the call. One call per family instead of four
-calls, and above all the documentation written **only once** — one type per call
-would have it copied as many times as there are flavours. That is the shape of
-the macros in `src/py/field_macros.rs`.
+`impl_field_component_pymethod! { /// … [PyNodeField, PyElementField],
+add_to_component }`, the `///` doc at the head of the call. One call per family
+instead of four calls, and above all the documentation written **only once** —
+one type per call would have it copied as many times as there are flavours. That
+is the shape of the macros in `src/py/field_macros.rs`.
 
 **Upstream** — the macro lives in the module that defines the trait or the
 machinery (`containers/field.rs`, `aggregate.rs`, `models/mod.rs`). It
@@ -563,13 +568,16 @@ Rules:
   the summary (elided beyond three, to stay bounded), `{<SubMesh #7f3a2c>: …}`
   in the structure, `── [0] <SubMesh #7f3a2c> ──` in the content. A sub-object
   displayed alone has no identifier, in Rust as in Python.
-- **Summary and structure do not lock.** The `Display` of a `Handle`
-  deliberately forbids itself from doing so — it may be formatted while a write
-  guard is held, and reading would cause a deadlock — and the same caution holds
-  for the views (`Cell`, `Element`): their `Display` and `Debug` show only the
-  carrying handle and the index. The element type, the connectivity and the
-  positions require a guard, so they live in `dump`, called knowingly. `{:?}` is
-  written in error messages, sometimes while holding the very lock at fault.
+- **The summary and structure of a handle or of a view do not lock.** The
+  `Display` of a `Handle` deliberately forbids itself from doing so — it may be
+  formatted while a write guard is held, and reading would cause a deadlock —
+  and the same caution holds for the views (`Cell`, `Element`): their `Display`
+  and `Debug` show only the carrying handle and the index. The element type, the
+  connectivity and the positions require a guard, so they live in `dump`, called
+  knowingly. `{:?}` is written in error messages, sometimes while holding the
+  very lock at fault. An **aggregate** does read its zones: for its structure,
+  and for the summary of a `Mesh` (number of cells) or of a `Matrix`
+  (dimensions). It is not formatted while a write guard is held on one of them.
 - `Display`/`Debug` **never** dump bulk content (values, connectivity, grid). A
   `repr` stays bounded whatever the size of the object.
 - `dump()` **prints directly to the terminal** and returns nothing (`()` in
@@ -579,20 +587,18 @@ Rules:
   aggregates); it is not exposed to Python.
 - Matrices are dumped as a **labelled dense grid**: the `(node, var)` DOFs label
   rows and columns directly.
-- Generic aggregates (`Mesh`, `FiniteElementSpace`, `Model`, `ElementField`)
-  dump the summary then the indented `dump` of each sub-object; `Matrix` dumps a
-  single global grid.
+- The aggregates dump the summary then the indented `dump` of each sub-object,
+  except `Matrix`, which dumps a single global grid.
 
 On the implementation side: trait + shared helpers in `src/dump.rs` (each type
 implements `render`, `dump` is provided by default); macro
 `impl_aggregate_dump!` for the generic aggregates; `impl_dump_pymethod!` for the
 Python wiring of the non-aggregate wrappers.
 
-## Projection table (target state)
+## Projection table
 
 On the Python side, functions live in the **sub-module of the produced
-container** (`pyrucast.<module>.f(...)`) — see the note on sub-modules above,
-without exception.
+container** (`pyrucast.<module>.f(...)`) — see the note on sub-modules above.
 
 | Operation | Rust | Python |
 |---|---|---|
@@ -601,6 +607,8 @@ without exception.
 | mesh→mesh transformation | `ops::mesh::*` | `pyrucast.mesh.to_poi1`, `pyrucast.mesh.consolidate`, … |
 | production of a nodal field | `ops::node_field::*` | `pyrucast.node_field.positions`, `pyrucast.node_field.restrict`, `pyrucast.node_field.merge` |
 | production of an element field | `ops::element_field::*` | `pyrucast.element_field.gradient`, `pyrucast.element_field.material_field` |
+| production of a finite-element space | `ops::finite_element_space::*` | `pyrucast.finite_element_space.restrict` |
+| production of an evolution | `ops::evolution::*` | `pyrucast.evolution.along` |
 | reduction to a number | `ops::measure::*` | `pyrucast.measure.integral`, `pyrucast.measure.xty` |
 | writing into the store | `ops::coords::*` | `pyrucast.coords.set`, `pyrucast.coords.displace` |
 | field → **same** field (polymorphic) | `ops::field::*` | `pyrucast.field.mask`, `pyrucast.field.sqrt`, `pyrucast.field.filter_components` |
@@ -629,26 +637,27 @@ waiver, recorded in `tests/python/test_mirror_completeness.py`.
   in union/passthrough (a component or support on one side only = raw value
   unchanged — what lets `u + du` move `u_x` alone); the operands need neither
   the same set of components nor the same decomposition. A component is paired
-  wherever each side keeps it on the support, even with several zones there.
-  The result keeps both rules of a field — on one support, a component lives
-  in one zone; a node several zones carry holds one value — and is checked for
-  the second when a component was obtained differently from one zone to the
-  next (computed here, passed through there). Primitives:
+  wherever each side keeps it on the support, even with several zones there. The
+  result keeps both rules of a field — on one support, a component lives in one
+  zone; a node several zones carry holds one value — and is checked for the
+  second when a component was obtained differently from one zone to the next
+  (computed here, passed through there). Primitives:
   `SubField::merge_components` (zone) / `Field::merge_field` (aggregate),
-  `Field::merge_subfield` (targeted update of one zone). Where a component mismatch must be an error (`Evolution`
-  interpolation), `SubField::check_same_components` guards `merge_components`
-  upstream.
+  `Field::merge_subfield` (targeted update of one zone). Where a component
+  mismatch must be an error (`Evolution` interpolation),
+  `SubField::check_same_components` guards `merge_components` upstream.
 - matrix+matrix addition → **operator `+`** (algebraic sum of two operators),
-  deliberately distinct from the composition `a | b`. `+` concatenates the
-  blocks **without deduplicating**, so a block handed over twice counts twice
-  (`k + k` = `2k`), where `|` deduplicates by handle (`k | k` = `k`). Reach for
-  `|` to compose one operator out of distinct parts, for `+` to add two
-  operators. The sum copies nothing and leaves a computed block computed — the
-  assembler sums whatever lands on the same global `(row, col)`. Primitive:
-  `Matrix::concat`; `-` negates the right-hand side's blocks, which copies them
-  (the scalar factor lives in the block).
-- `stiffness(model, mat)`, `mass(model)` → **`ops::matrix`** (assembler family;
-  `mass` follows `stiffness`, they do not get separated).
+  deliberately distinct from the composition `a | b`. `+` adds the values each
+  operand was assembled with, so a matrix handed over twice counts twice
+  (`k + k` = `2k`), where `|` deduplicates the blocks by handle (`k | k` = `k`).
+  Reach for `|` to compose one operator out of distinct parts, for `+` to add two
+  operators. The sum is assembled, and shares the blocks of both operands;
+  nothing is computed again. An operand that carries a computed block and was
+  never assembled is an error: its values do not exist yet. `-` negates the
+  right-hand side's blocks, which copies them (the scalar factor lives in the
+  block).
+- `stiffness(model, mat)`, `mass(model, mat)` → **`ops::matrix`** (assembler
+  family; `mass` follows `stiffness`, they do not get separated).
 - `consolidate(mesh)`, `to_poi1(mesh)` → **`ops::mesh`** (single-container, but
   they produce a `Mesh` and belong to the mesher family).
 - `select(field, ge=…)` → **`ops::mesh`**: it starts from a field but returns a
@@ -656,8 +665,7 @@ waiver, recorded in `tests/python/test_mirror_completeness.py`.
   values without changing the structure, returns a field of the kind received
   and therefore stays in `ops::field`.
 - `material_field(model, …)` → **`ops::element_field`** (produces an
-  `ElementField`). The old `build` module, which designated no family,
-  disappears.
+  `ElementField`).
 - `flux`, `internal_forces` → **`ops::node_field`**: these are assemblies, but
   their result is a vector, not an operator. The machinery they share with
   `ops::matrix` (`ops::coloring`, `ops::scatter`) lives at the root of `ops` —
@@ -670,10 +678,9 @@ waiver, recorded in `tests/python/test_mirror_completeness.py`.
   `SubMesh`, `NodeField`, `Matrix` and `Node`, it returns the `Coords` carried.
   The *values* are therefore called **position** everywhere: `position()` /
   `set_position(…)` on `Node` as on `Coords`, and `node_field::positions(mesh)`
-  for the field that reads them all. The old names — `coord()` on a node,
-  `coordinates` for the operator — put on the same object two argument-less
-  methods that nothing told apart (`mesh.coords()` facing
-  `mesh.coordinates()`), one returning the container, the other the values.
+  for the field that reads them all. Never `coordinates`: `mesh.coords()` facing
+  `mesh.coordinates()` would be two argument-less methods that nothing tells
+  apart, one returning the container, the other the values.
 
 ---
 
@@ -690,12 +697,11 @@ Below, the rules alone.
    source that CI runs. An example copied by hand into a page is code that
    nothing checks; it rots silently.
 
-   **What is not code is tagged ` ```text `**: a signature annotated with
-   `/* … */`, an enumeration abridged by `// … one line per physics`, a
-   pseudo-code `f(...)`. This is not a waiver, it is an observation — syntax
-   highlighting would lie, and the reader must see straight away that they
-   cannot copy that block. There is therefore no longer a "sketch page": the
-   nature is judged **block by block**, never page by page.
+   **What is not code is tagged ` ```text `**: a signature annotated with `/* …
+   */`, an enumeration abridged by `// … one line per physics`, a pseudo-code
+   `f(...)`. This is not a waiver, it is an observation — syntax highlighting
+   would lie, and the reader must see straight away that they cannot copy that
+   block. The nature is judged **block by block**, never page by page.
 
    An often forgotten corollary: a Rust declaration copied into a page
    (`pub struct Handle<T>`, `pub trait Cancel`) **is code**. It exists in
@@ -703,13 +709,12 @@ Below, the rules alone.
 
 2. **Every public API item carries an executable example** in its documentation
    (`///`). That is point 3 of the *Definition of Done*. `ignore` is
-   **forbidden** in a doctest: it is the marker that checks nothing, and that is
-   exactly what disarmed the book 73 times. When the example cannot run,
-   `no_run` (it compiles, it does not execute) or `compile_fail` (we document
-   what the type system forbids). The setup lines are hidden with `# `, they
-   stay compiled. `doc_lint.py doctests` refuses an `ignore` fence in `src/` and
-   `macros/src/` — an ignored doctest would otherwise count as an example in
-   its coverage ratchet.
+   **forbidden** in a doctest: it is the marker that checks nothing. When the
+   example cannot run, `no_run` (it compiles, it does not execute) or
+   `compile_fail` (we document what the type system forbids). The setup lines
+   are hidden with `# `, they stay compiled. `doc_lint.py doctests` refuses an
+   `ignore` fence in `src/` and `macros/src/` — an ignored doctest would
+   otherwise count as an example in its coverage ratchet.
 
 3. **An example lives where it is executed**, never copied. Where, depending on
    what it illustrates:
@@ -776,11 +781,10 @@ Below, the rules alone.
 4. **A guard is only installed once it has been deliberately broken**, at least
    once, **return code checked** — not just the display. A verification step
    that goes green without looking at anything costs more than its absence: it
-   reads as coverage. Three cases measured in this repository as of 2026-08-18:
-   `mdbook test` tests zero blocks; a non-existent `{{#include}}` anchor returns
-   an **empty** block with a return code of **0** and no message; a missing
-   included file only produces an `[ERROR]` in the log, return code **0** as
-   well.
+   reads as coverage. `mdbook build` is one: a non-existent `{{#include}}` anchor
+   returns an **empty** block with a return code of **0** and no message; a
+   missing included file only produces an `ERROR` in the log, return code **0**
+   as well.
 
 ## What each test proves
 
@@ -889,7 +893,7 @@ Neither is documenting a tool pyrucast exchanges data with (gmsh, medcoupling).
 
 ## A waiver carries a reason
 
-Every sketch page, every item without an example, every exclusion from a guard
+Every item without an example, every exclusion from a guard
 lives in a **name → reason dictionary**, accompanied by a hygiene test that
 fails if the entry becomes stale. That is the pattern already in place in
 `tests/python/test_method_exposure.py` and `test_mirror_completeness.py`; no
