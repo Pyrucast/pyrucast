@@ -93,8 +93,9 @@ impl PySubModel {
 
     /// Whether this sub-model carries a constitutive behaviour that can be
     /// integrated with `strain` / `integrate_behavior`: `True` for the
-    /// physics with a law, `False` for constraints like Dirichlet and for the
-    /// exchanges and the flux, which integrate on a subspace without a law.
+    /// physics with a law, radiation included; `False` for constraints like
+    /// Dirichlet and for the other exchanges, the loads, an acoustic fluid and its
+    /// wall, which integrate on a subspace without a law.
     #[getter]
     fn has_behavior(&self) -> bool {
         self.handle.read().has_behavior()
@@ -134,11 +135,12 @@ impl PyModel {
     }
 
     /// `Model.fespace()` — the `FiniteElementSpace` this model integrates on:
-    /// the behaviour subspace of each domain sub-model (constraints skipped), in
-    /// order, one per sub-model — two physics on one subspace list it twice.
-    /// The subspaces are shared, not copied. Raises if the model has no domain
-    /// sub-model. Combined with `FiniteElementSpace.mesh()`, lets a caller
-    /// recover the FE space and mesh from the model alone.
+    /// the subspace of each sub-model with a law (`has_behavior`), in order, one
+    /// per sub-model — two physics on one subspace list it twice. Constraints,
+    /// loads, exchanges other than radiation, an acoustic fluid and its wall have
+    /// no law and are skipped. The subspaces are shared, not copied. Raises if no
+    /// sub-model has a law. Combined with `FiniteElementSpace.mesh()`, lets a
+    /// caller recover the FE space and mesh from the model alone.
     fn fespace(&self) -> PyResult<PyFiniteElementSpace> {
         Ok(PyFiniteElementSpace {
             inner: self.inner.fespace()?,
@@ -147,8 +149,8 @@ impl PyModel {
 
     /// `Model.filter(physics)` — a new `Model` holding only the sub-models **whose
     /// nature set contains** the given physics. `physics` is a tag: `"mechanical"`,
-    /// `"thermal"`, `"constraint"`, `"other"`, `"diffusion"`, `"radiation"` or
-    /// `"contact"`. Sub-model order is preserved; the result may be empty.
+    /// `"thermal"`, `"constraint"`, `"other"`, `"diffusion"`, `"radiation"`,
+    /// `"acoustic"` or `"contact"`. Sub-model order is preserved; the result may be empty.
     ///
     /// A coupled physics declares several natures and is therefore returned by
     /// each of its filters — a radiation boundary is both `"thermal"` and
@@ -211,8 +213,8 @@ impl PyModel {
     }
 
     /// `Model.constraint_rhs_by_index(imposed)` — like `constraint_rhs` but each
-    /// relation is keyed by its **index** (0-based, in `relations()` order)
-    /// instead of a node.
+    /// relation is keyed by its **index** (0-based, in the order of the nodes of
+    /// `multiplier_mesh()`) instead of a node.
     ///
     /// `imposed` is a list of `(relation_index, g)`. Use this when a node
     /// participates in several relations, where node keying would be ambiguous.

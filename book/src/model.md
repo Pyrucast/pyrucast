@@ -120,7 +120,7 @@ modèle en le recomposant.
 | `len(modele)`, `modele[i]`, `modele[i:j]`, `for sub in modele`, `unit()`, `\|` | l'interface des [agrégats](aggregate.md) |
 | `primal_vars()`, `dual_vars()` | les inconnues et les duales de tous les sous-modèles, dans l'ordre de première apparition |
 | `dual_of(variable)` | la duale associée à une inconnue, ou `None` |
-| `fespace()` | l'espace sur lequel les lois du modèle intègrent : le sous-espace de chacune, dans l'ordre ; deux lois sur un même sous-espace le citent deux fois ; les contraintes, les chargements et les échanges n'y sont pas |
+| `fespace()` | l'espace sur lequel les lois du modèle intègrent : le sous-espace de chacune, dans l'ordre ; deux lois sur un même sous-espace le citent deux fois. Un sous-modèle sans loi (`has_behavior` faux) n'y est pas : contrainte, chargement, échange autre que le rayonnement, fluide acoustique et sa paroi. Erreur si le modèle n'a aucune loi |
 | `filter(nature)`, `exclude(nature)` | les sous-modèles qui portent, ou ne portent pas, cette nature |
 | `multiplier_mesh()` | les nœuds-multiplicateurs de toutes les contraintes |
 | `constraint_rhs([(nœud, g), …])`, `constraint_rhs_by_index([(i, g), …])` | les valeurs imposées, sur un modèle qui porte une seule contrainte (voir [Assembler et résoudre](#assembler-et-résoudre)) |
@@ -310,8 +310,10 @@ Quelques cas à connaître :
 
 - le **matériau** et l'état se restreignent ensuite à l'espace du résultat,
   comme dans l'exemple. `fespace()` ne contient que l'espace des lois : pour le
-  matériau d'un échange ou d'un chargement, on ajoute son sous-espace avec `|`,
-  par exemple `reste.fespace() | reste[1].fespace()` ;
+  matériau d'un échange, d'un chargement ou d'un fluide acoustique, on ajoute
+  son sous-espace avec `|`, par exemple `reste.fespace() | reste[1].fespace()`.
+  Si le modèle n'a aucune loi, comme un fluide seul, `fespace()` est une
+  erreur : on part de `pyrucast.FiniteElementSpace.empty()` ;
 - une physique dont toutes les mailles sont gardées revient **telle quelle** ;
 - une physique qui n'a plus aucune maille est **absente** du résultat, qui peut
   être vide ;

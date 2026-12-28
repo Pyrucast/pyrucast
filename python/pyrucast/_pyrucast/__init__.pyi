@@ -1596,8 +1596,8 @@ class Matrix:
         r"""
         `Matrix.filter(physics)` — a new `Matrix` holding only the blocks **whose
         nature set contains** the given physics (`"mechanical"`, `"thermal"`,
-        `"constraint"`, `"other"`, `"diffusion"`, `"radiation"`, `"contact"`). The result is
-        without values: call `assemble()` before solving.
+        `"constraint"`, `"other"`, `"diffusion"`, `"radiation"`, `"acoustic"`,
+        `"contact"`). The result is without values: call `assemble()` before solving.
         """
     def exclude(self, physics: builtins.str) -> Matrix:
         r"""
@@ -3351,18 +3351,19 @@ class Model:
     def fespace(self) -> FiniteElementSpace:
         r"""
         `Model.fespace()` — the `FiniteElementSpace` this model integrates on:
-        the behaviour subspace of each domain sub-model (constraints skipped), in
-        order, one per sub-model — two physics on one subspace list it twice.
-        The subspaces are shared, not copied. Raises if the model has no domain
-        sub-model. Combined with `FiniteElementSpace.mesh()`, lets a caller
-        recover the FE space and mesh from the model alone.
+        the subspace of each sub-model with a law (`has_behavior`), in order, one
+        per sub-model — two physics on one subspace list it twice. Constraints,
+        loads, exchanges other than radiation, an acoustic fluid and its wall have
+        no law and are skipped. The subspaces are shared, not copied. Raises if no
+        sub-model has a law. Combined with `FiniteElementSpace.mesh()`, lets a
+        caller recover the FE space and mesh from the model alone.
         """
     def filter(self, physics: builtins.str) -> Model:
         r"""
         `Model.filter(physics)` — a new `Model` holding only the sub-models **whose
         nature set contains** the given physics. `physics` is a tag: `"mechanical"`,
-        `"thermal"`, `"constraint"`, `"other"`, `"diffusion"`, `"radiation"` or
-        `"contact"`. Sub-model order is preserved; the result may be empty.
+        `"thermal"`, `"constraint"`, `"other"`, `"diffusion"`, `"radiation"`,
+        `"acoustic"` or `"contact"`. Sub-model order is preserved; the result may be empty.
         
         A coupled physics declares several natures and is therefore returned by
         each of its filters — a radiation boundary is both `"thermal"` and
@@ -3403,8 +3404,8 @@ class Model:
     def constraint_rhs_by_index(self, imposed: typing.Sequence[tuple[builtins.int, builtins.float]]) -> NodeField:
         r"""
         `Model.constraint_rhs_by_index(imposed)` — like `constraint_rhs` but each
-        relation is keyed by its **index** (0-based, in `relations()` order)
-        instead of a node.
+        relation is keyed by its **index** (0-based, in the order of the nodes of
+        `multiplier_mesh()`) instead of a node.
         
         `imposed` is a list of `(relation_index, g)`. Use this when a node
         participates in several relations, where node keying would be ambiguous.
@@ -3804,8 +3805,9 @@ class Model:
         
         The materials and the state go with the result once restricted to its space:
         `materials.restrict(part.fespace())`. That space is that of the laws: for
-        the material of a load or an exchange, add its subspace,
-        `part.fespace() | part[1].fespace()`.
+        the material of a load, an exchange or an acoustic fluid, add its subspace,
+        `part.fespace() | part[1].fespace()`. `part.fespace()` raises when `part` has
+        no law, like a fluid alone: start from `pyrucast.FiniteElementSpace.empty()`.
         """
     def update_contact(self, displacement: NodeField) -> Model:
         r"""
@@ -5789,8 +5791,9 @@ class SubModel:
         r"""
         Whether this sub-model carries a constitutive behaviour that can be
         integrated with `strain` / `integrate_behavior`: `True` for the
-        physics with a law, `False` for constraints like Dirichlet and for the
-        exchanges and the flux, which integrate on a subspace without a law.
+        physics with a law, radiation included; `False` for constraints like
+        Dirichlet and for the other exchanges, the loads, an acoustic fluid and its
+        wall, which integrate on a subspace without a law.
         """
     def primal_vars(self) -> builtins.list[builtins.str]:
         r"""
@@ -10090,8 +10093,9 @@ def restrict_model(model: Model, mesh: Mesh) -> Model:
     
     The materials and the state go with the result once restricted to its space:
     `materials.restrict(part.fespace())`. That space is that of the laws: for
-    the material of a load or an exchange, add its subspace,
-    `part.fespace() | part[1].fespace()`.
+    the material of a load, an exchange or an acoustic fluid, add its subspace,
+    `part.fespace() | part[1].fespace()`. `part.fespace()` raises when `part` has
+    no law, like a fluid alone: start from `pyrucast.FiniteElementSpace.empty()`.
     """
 
 def restrict_node(field: NodeField, mesh: Mesh) -> NodeField:

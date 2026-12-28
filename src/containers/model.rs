@@ -1865,9 +1865,10 @@ impl SubModel {
 
     /// Whether this sub-model carries a constitutive behaviour that can be
     /// integrated via `integrate_behavior` from a
-    /// deformation field. `true` for the physics with a law, `false` for
-    /// constraints (`Dirichlet`) and for the domains without one (exchanges,
-    /// flux), which integrate on a subspace but evaluate no law.
+    /// deformation field. `true` for the physics with a law, radiation included;
+    /// `false` for constraints (`Dirichlet`) and for the domains without one (the
+    /// other exchanges, the loads, an acoustic fluid and its wall), which
+    /// integrate on a subspace but evaluate no law.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -2467,10 +2468,12 @@ impl Model {
     }
 
     /// Rebuild the [`FiniteElementSpace`] this model integrates on: the
-    /// subspace of each sub-model with a law (the others — constraints, loads,
-    /// exchanges — are skipped), in order — **one subspace per such sub-model**, a
-    /// 1-to-1 correspondence (no deduplication). Subspace handles are **shared**,
-    /// not copied. This is the exact inverse of the per-subspace operators of
+    /// subspace of each sub-model with a law ([`SubModel::has_behavior`]; the
+    /// others — constraints, loads, exchanges other than radiation, an acoustic
+    /// fluid and its wall — are skipped), in order — **one subspace per such
+    /// sub-model**, a 1-to-1 correspondence (no deduplication). Subspace handles
+    /// are **shared**, not copied. This is the exact inverse of the per-subspace
+    /// operators of
     /// [`crate::ops::model`] (`model::elasticity(fes, MaterialSymmetry::Isotropic, StrainMeasure::Linear)` and friends build one
     /// sub-model per subspace).
     /// Errors if the model has no sub-model with a law (nothing to integrate on).
@@ -2906,7 +2909,7 @@ mod tests {
         assert_eq!(n_nodes, 3);
 
         let k = crate::ops::matrix::stiffness(&model, &materials).unwrap();
-        // 2 real "q" rows + 1 multiplier "T" row = 3 rows.
+        // 2 real "q" rows + 1 multiplier "imposed" row = 3 rows.
         // 2 real "T" cols + 1 multiplier "lambda" col = 3 cols.
         assert_eq!(k.n_rows().unwrap(), 3);
         assert_eq!(k.n_cols().unwrap(), 3);

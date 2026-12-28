@@ -316,8 +316,9 @@ pub fn contact(
 ///
 /// The materials and the state go with the result once restricted to its space:
 /// `materials.restrict(part.fespace())`. That space is that of the laws: for
-/// the material of a load or an exchange, add its subspace,
-/// `part.fespace() | part[1].fespace()`.
+/// the material of a load, an exchange or an acoustic fluid, add its subspace,
+/// `part.fespace() | part[1].fespace()`. `part.fespace()` raises when `part` has
+/// no law, like a fluid alone: start from `pyrucast.FiniteElementSpace.empty()`.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
