@@ -119,8 +119,8 @@ pyo3_stub_gen::define_stub_info_gatherer!(stub_info);
 #[pymodule]
 fn _pyrucast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", VERSION)?;
-    // A tuple, not a list: what the binary carries is not modified
-    // depuis Python.
+    // A tuple, not a list: what the binary carries is not modified from
+    // Python.
     m.add("__features__", pyo3::types::PyTuple::new(m.py(), FEATURES)?)?;
     m.add_function(wrap_pyfunction!(py::spill::spill_stats, m)?)?;
     m.add_function(wrap_pyfunction!(py::archive::save, m)?)?;

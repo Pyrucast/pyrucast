@@ -1059,8 +1059,8 @@ pub trait SubModelKind: Sync {
     /// #     zone.clone(), &conduction, vec!["T".into()])?;
     /// // A boundary transfer reads the primal at the points, not a state: its
     /// // value there is the field's, interpolated.
-    /// let lu = boundary.as_kind().residual_input(&zone, &u)?;
-    /// assert_eq!(lu.read().components(), &["T".to_string()]);
+    /// let value = boundary.as_kind().residual_input(&zone, &u)?;
+    /// assert_eq!(value.read().components(), &["T".to_string()]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     fn residual_input(
@@ -1838,7 +1838,7 @@ pub trait BehaviorRules: BehaviorSubModel + SubModelKind {
     /// point kernel [`integrate_point`](BehaviorSubModel::integrate_point) in parallel over
     /// the behaviour FE subspace via [`kernel::element_pointwise`].
     ///
-    /// This is the **incremental montage** A → B: `end` carries the
+    /// This is the **incremental integration** A → B: `end` carries the
     /// end-of-step kinematics ε(B) alone, and `start` — the *converged output of
     /// the previous step*, or [`initial_state`](BehaviorSubModel::initial_state) on the
     /// first one — carries the whole state at A (σ(A), `VAR(A)`, ε(A)).

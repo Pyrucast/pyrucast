@@ -867,8 +867,8 @@ impl SubMesh {
     /// assert_eq!(poi1.cell_count(), 3);
     /// assert!(SubMesh::poi1_from_nodes(&[]).is_err()); // no frame to attach to
     /// // Every node must come from the same `Coords`.
-    /// let ailleurs = Node::create_in(Handle::new(Coords::new(2)?), &[5.0, 5.0])?;
-    /// assert!(SubMesh::poi1_from_nodes(&[n[0].clone(), ailleurs]).is_err());
+    /// let elsewhere = Node::create_in(Handle::new(Coords::new(2)?), &[5.0, 5.0])?;
+    /// assert!(SubMesh::poi1_from_nodes(&[n[0].clone(), elsewhere]).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn poi1_from_nodes(nodes: &[Node]) -> Result<SubMesh> {
@@ -905,8 +905,8 @@ impl SubMesh {
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// // The low form when one already holds the identifiers and the frame.
     /// let ids: Vec<_> = n.iter().map(|x| x.id()).collect();
-    /// let nuage = SubMesh::poi1_from_node_ids(coords.clone(), &ids)?;
-    /// assert_eq!(nuage.element_type(), ElementType::POI1);
+    /// let cloud = SubMesh::poi1_from_node_ids(coords.clone(), &ids)?;
+    /// assert_eq!(cloud.element_type(), ElementType::POI1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn poi1_from_node_ids(coords: Handle<Coords>, nodes: &[NodeId]) -> Result<SubMesh> {
@@ -1095,7 +1095,7 @@ impl crate::dump::Dump for SubMesh {
         };
         // The metadata `Display` does not say, before the content: without it
         // the "content" level would tell **less** than the "structure" level
-        // (`CONVENTIONS.md` § "Trois niveaux d'affichage"). `sealed` in
+        // (`CONVENTIONS.md` § "Three display levels"). `sealed` in
         // particular explains why an `add_cell` will fail.
         format!(
             "{self}\n  coords: {}, face_color: {:?}, sealed: {}\n{}",
@@ -1128,13 +1128,13 @@ impl crate::dump::Dump for SubMesh {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let whole = Mesh::from_submesh(sm);
 /// // The aggregate of zones: each homogeneous, the whole not being so. That
 /// // is what lets a mesh mix triangles and quadrangles without anything
 /// // downstream having to care.
-/// assert_eq!(maillage.len(), 1);
-/// assert_eq!(maillage.cell_count(), 1);
-/// assert_eq!(maillage.element_types()?, vec![ElementType::TRI3]);
+/// assert_eq!(whole.len(), 1);
+/// assert_eq!(whole.cell_count(), 1);
+/// assert_eq!(whole.element_types()?, vec![ElementType::TRI3]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize, Default)]
@@ -1178,7 +1178,7 @@ impl Node {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let whole = Mesh::from_submesh(sm);
     /// // The same `|` as the aggregates', applied to two nodes: a one-zone
     /// // POI1 mesh, which one then grows node by node.
     /// let two = n[0].union(&n[1])?;
@@ -1244,7 +1244,7 @@ impl Mesh {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::TRI3));
     /// # mesh.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// assert_eq!(mesh.cell_count(), 1); // toutes zones confondues
+    /// assert_eq!(mesh.cell_count(), 1); // all zones together
     /// ```
     pub fn cell_count(&self) -> usize {
         let mut total = 0usize;
@@ -1423,11 +1423,11 @@ impl Mesh {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let whole = Mesh::from_submesh(sm);
     /// // The shortcut of the **single-zone** case: it adds into the one zone,
     /// // and refuses as soon as there are several — the ambiguity would be
     /// // silent.
-    /// let mut m = maillage;
+    /// let mut m = whole;
     /// m.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
     /// assert_eq!(m.cell_count(), 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1500,8 +1500,8 @@ impl Mesh {
     /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::TRI3));
     /// # mesh.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
     /// // The node nearest to an arbitrary point, Euclidean distance.
-    /// let proche = mesh.nearest_node(&[0.9, 0.1]).unwrap();
-    /// assert_eq!(proche.position().unwrap(), vec![1.0, 0.0]);
+    /// let nearest = mesh.nearest_node(&[0.9, 0.1]).unwrap();
+    /// assert_eq!(nearest.position().unwrap(), vec![1.0, 0.0]);
     /// ```
     pub fn nearest_node(&self, point: &[f64]) -> Result<Node> {
         let coords_handle = self.coords()?;
@@ -1556,7 +1556,7 @@ impl Mesh {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::TRI3));
     /// # mesh.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// let a = mesh.node(0, 0, 0).unwrap(); // zone 0, cellule 0, sommet 0
+    /// let a = mesh.node(0, 0, 0).unwrap(); // zone 0, cell 0, node 0
     /// assert_eq!(a.position().unwrap(), vec![0.0, 0.0]);
     /// ```
     pub fn node(&self, submesh_idx: usize, cell_idx: usize, node_idx: usize) -> Result<Node> {
