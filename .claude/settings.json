@@ -1,5 +1,17 @@
 {
   "enabledPlugins": {
     "recall@recall": true
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -c --arg h \"[$(hostname -s)] \" '(.session_title // .prompt[0:60]) as $t | if ($t | startswith($h)) then empty else {hookSpecificOutput: {hookEventName: \"UserPromptSubmit\", sessionTitle: ($h + ($t | gsub(\"\\\\s+\"; \" \")))}} end'"
+          }
+        ]
+      }
+    ]
   }
 }
