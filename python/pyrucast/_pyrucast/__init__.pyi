@@ -143,6 +143,7 @@ __all__ = [
     "restrict_fespace",
     "restrict_like_element",
     "restrict_like_node",
+    "restrict_model",
     "restrict_node",
     "revolve",
     "rotate",
@@ -1485,10 +1486,10 @@ class FiniteElementSpace:
         r"""
         Restrict `fespace` to the cells of `mesh`, keeping each subspace's definition.
         
-        Each subspace keeps its interpolation and its quadrature. A cell is kept when `mesh` holds it too — same type, same nodes in the same
-        order, as `pyrucast.mesh.intersection`. It is the way to a field at the
-        Gauss points on part of a mesh:
-        `pyrucast.element_field.restrict(f, f.support().restrict(part))`.
+        Each subspace keeps its interpolation and its quadrature. A cell is kept when
+        `mesh` holds it too — same type, same nodes in the same order, as
+        `pyrucast.mesh.intersection`. It is the way to a field at the Gauss points on
+        part of a mesh: `pyrucast.element_field.restrict(f, f.support().restrict(part))`.
         
         # Parameters
         
@@ -1497,9 +1498,10 @@ class FiniteElementSpace:
         
         # Returns
         
-        A `FiniteElementSpace` mirroring `fespace` zone by zone, possibly with
-        empty subspaces. A subspace whose zone is kept whole comes back as it is,
-        shared, so a field laid on it still combines with one laid on the result.
+        A `FiniteElementSpace` following `fespace` zone by zone. A subspace whose zone
+        is kept whole comes back as it is, shared, so a field laid on it still
+        combines with one laid on the result. One with no cell left is absent, so the
+        result may be empty. Two subspaces on one zone lie on one zone again.
         """
 
 @typing.final
@@ -3766,6 +3768,44 @@ class Model:
         
         `D_alg` is evaluated at each Gauss point during the assembly: no field of
         moduli is stored between the law and this function.
+        """
+    def restrict(self, mesh: Mesh) -> Model:
+        r"""
+        Restrict `model` to the cells of `mesh`, keeping the settings of each law.
+        
+        The way to go on with part of a structure, when cells are taken out of a
+        computation or when only a region matters, without declaring each law again.
+        Sub-model by sub-model: the same physics with the same settings, on its own
+        subspace cut down as `pyrucast.finite_element_space.restrict` does. A cell is
+        kept when `mesh` holds it too — same type, same nodes in the same order.
+        
+        # Parameters
+        
+        - `model`: the model to cut down. It holds no constraint: take them out with
+          `model.exclude("constraint")`, and declare them again on what is left.
+        - `mesh`: the cells to keep.
+        
+        # Returns
+        
+        A new `Model`. A sub-model kept whole comes back as it is, shared; one with no
+        cell left is absent, so the result may be empty. Laws that lay on one subspace
+        lie on one subspace again.
+        
+        # Raises
+        
+        `RuntimeError` if `model` holds a constraint (`pyrucast.model.dirichlet`,
+        `pyrucast.model.mpc`, `pyrucast.model.embedded`, `pyrucast.model.mean_value`,
+        `pyrucast.model.contact`), which has no cells of its own.
+        
+        # Notes
+        
+        The materials and the state go with the result once restricted to its space:
+        `materials.restrict(part.fespace())`. That space is the one of the laws: for
+        the material of a load or an exchange, add its subspace,
+        `part.fespace() | part[1].fespace()`.
+        
+        A `pyrucast.model.interface_transfer` is cut by its first side; the second
+        one follows, cell by cell.
         """
     def update_contact(self, displacement: NodeField) -> Model:
         r"""
@@ -9936,10 +9976,10 @@ def restrict_fespace(fespace: FiniteElementSpace, mesh: Mesh) -> FiniteElementSp
     r"""
     Restrict `fespace` to the cells of `mesh`, keeping each subspace's definition.
     
-    Each subspace keeps its interpolation and its quadrature. A cell is kept when `mesh` holds it too — same type, same nodes in the same
-    order, as `pyrucast.mesh.intersection`. It is the way to a field at the
-    Gauss points on part of a mesh:
-    `pyrucast.element_field.restrict(f, f.support().restrict(part))`.
+    Each subspace keeps its interpolation and its quadrature. A cell is kept when
+    `mesh` holds it too — same type, same nodes in the same order, as
+    `pyrucast.mesh.intersection`. It is the way to a field at the Gauss points on
+    part of a mesh: `pyrucast.element_field.restrict(f, f.support().restrict(part))`.
     
     # Parameters
     
@@ -9948,9 +9988,10 @@ def restrict_fespace(fespace: FiniteElementSpace, mesh: Mesh) -> FiniteElementSp
     
     # Returns
     
-    A `FiniteElementSpace` mirroring `fespace` zone by zone, possibly with
-    empty subspaces. A subspace whose zone is kept whole comes back as it is,
-    shared, so a field laid on it still combines with one laid on the result.
+    A `FiniteElementSpace` following `fespace` zone by zone. A subspace whose zone
+    is kept whole comes back as it is, shared, so a field laid on it still
+    combines with one laid on the result. One with no cell left is absent, so the
+    result may be empty. Two subspaces on one zone lie on one zone again.
     """
 
 def restrict_like_element(field: ElementField, target: ElementField) -> ElementField:
@@ -10012,6 +10053,45 @@ def restrict_like_node(field: NodeField, target: NodeField) -> NodeField:
     and components of `field` absent from `target` are dropped. An empty field
     gives an empty field, as with `restrict`. A `target` on another `Coords`
     shares no node with `field`: its zones are all `0.0`.
+    """
+
+def restrict_model(model: Model, mesh: Mesh) -> Model:
+    r"""
+    Restrict `model` to the cells of `mesh`, keeping the settings of each law.
+    
+    The way to go on with part of a structure, when cells are taken out of a
+    computation or when only a region matters, without declaring each law again.
+    Sub-model by sub-model: the same physics with the same settings, on its own
+    subspace cut down as `pyrucast.finite_element_space.restrict` does. A cell is
+    kept when `mesh` holds it too — same type, same nodes in the same order.
+    
+    # Parameters
+    
+    - `model`: the model to cut down. It holds no constraint: take them out with
+      `model.exclude("constraint")`, and declare them again on what is left.
+    - `mesh`: the cells to keep.
+    
+    # Returns
+    
+    A new `Model`. A sub-model kept whole comes back as it is, shared; one with no
+    cell left is absent, so the result may be empty. Laws that lay on one subspace
+    lie on one subspace again.
+    
+    # Raises
+    
+    `RuntimeError` if `model` holds a constraint (`pyrucast.model.dirichlet`,
+    `pyrucast.model.mpc`, `pyrucast.model.embedded`, `pyrucast.model.mean_value`,
+    `pyrucast.model.contact`), which has no cells of its own.
+    
+    # Notes
+    
+    The materials and the state go with the result once restricted to its space:
+    `materials.restrict(part.fespace())`. That space is the one of the laws: for
+    the material of a load or an exchange, add its subspace,
+    `part.fespace() | part[1].fespace()`.
+    
+    A `pyrucast.model.interface_transfer` is cut by its first side; the second
+    one follows, cell by cell.
     """
 
 def restrict_node(field: NodeField, mesh: Mesh) -> NodeField:

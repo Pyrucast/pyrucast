@@ -2,17 +2,18 @@ use crate::aggregate::Aggregate;
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::mesh::Mesh;
 use crate::handle::Handle;
-use crate::ops::mesh::intersection::keep_cells;
+use crate::ops::mesh::intersection;
 
 /// Restrict `fespace` to the cells of `mesh`, keeping each subspace's definition.
 ///
-/// Each subspace keeps its interpolation and its quadrature. Zone by zone of `fespace`, in order: each subspace of the result lies on
-/// the cells of its zone that `mesh` holds too — same type, same nodes in the
-/// same order, as [`intersection`](fn@crate::ops::mesh::intersection) — with the
-/// same interpolation and the same quadrature. A zone with no cell in common
-/// gives an empty subspace, in place. A subspace whose zone is kept whole comes
-/// back **as it is**, shared: a field laid on it still combines with one laid
-/// on the result.
+/// Zone by zone of `fespace`, in order: each subspace of the result lies on the
+/// [`intersection`](fn@crate::ops::mesh::intersection) of its zone with `mesh` —
+/// the cells of the zone that `mesh` holds too, same type, same nodes in the same
+/// order — with the same interpolation and the same quadrature. A subspace with
+/// no cell in common is absent from the result, which may be empty. One whose
+/// zone is kept whole comes back **as it is**, shared: a field laid on it still
+/// combines with one laid on the result. Two subspaces on one zone lie on one
+/// zone again.
 ///
 /// It is the way to a field at the Gauss points on a part of a mesh:
 /// [`element_field::restrict`](fn@crate::ops::element_field::restrict)`(&f,
@@ -28,32 +29,44 @@ use crate::ops::mesh::intersection::keep_cells;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let p = |x: f64| Node::create_in(coords.clone(), &[x, 0.0]).unwrap();
 /// // Three segments, and the space on the two first.
-/// let ligne = mesh::line(&p(0.0), &p(3.0), 3, ElementType::SEG2)?;
-/// let fes = FiniteElementSpace::lagrange1(&ligne)?;
-/// let debuts = (0..3)
-///     .map(|c| ligne.node(0, c, 0))
+/// let line = mesh::line(&p(0.0), &p(3.0), 3, ElementType::SEG2)?;
+/// let fes = FiniteElementSpace::lagrange1(&line)?;
+/// let starts = (0..3)
+///     .map(|c| line.node(0, c, 0))
 ///     .collect::<Result<Vec<Node>, pyrucast::PyrucastError>>()?;
-/// let gauche = mesh::elements_on(&ligne, &mesh::poi1_from_nodes(&debuts)?, true)?;
-/// let part = finite_element_space::restrict(&fes, &gauche);
+/// let left = mesh::elements_on(&line, &mesh::poi1_from_nodes(&starts)?, true)?;
+/// let part = finite_element_space::restrict(&fes, &left);
 /// assert_eq!(part.get(0)?.read().cell_count(), 2);
 /// assert_eq!(part.get(0)?.read().quadrature(), fes.get(0)?.read().quadrature());
 /// // Kept whole, the subspace is the subspace itself.
-/// assert!(finite_element_space::restrict(&fes, &ligne).get(0)?.same_object(&fes.get(0)?));
+/// assert!(finite_element_space::restrict(&fes, &line).get(0)?.same_object(&fes.get(0)?));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn restrict(fespace: &FiniteElementSpace, mesh: &Mesh) -> FiniteElementSpace {
+    let zones = fespace
+        .mesh()
+        .expect("the subspaces of `fespace` share its Coords")
+        .deduplicate();
+    let kept = intersection(&zones, mesh);
     let mut out = FiniteElementSpace::empty();
     for sub in fespace {
         let (zone, interpolation, quadrature) = {
             let s = sub.read();
             (s.submesh(), s.interpolation(), s.quadrature())
         };
-        let kept = keep_cells(&zone, mesh, true);
-        let part = if kept.same_object(&zone) {
+        let (_, part) = zones
+            .iter()
+            .zip(&kept)
+            .find(|(own, _)| own.same_object(&zone))
+            .expect("`zones` holds the zone of every subspace");
+        if part.read().cell_count() == 0 {
+            continue;
+        }
+        let part = if part.same_object(&zone) {
             sub.clone()
         } else {
             Handle::new(
-                SubFiniteElementSpace::new(kept, interpolation, quadrature)
+                SubFiniteElementSpace::new(part.clone(), interpolation, quadrature)
                     .expect("a definition that holds on a zone holds on part of its cells"),
             )
         };
@@ -110,9 +123,22 @@ mod tests {
         let fes = FiniteElementSpace::new(&grid, Interpolation::Lagrange1).unwrap();
         let whole = restrict(&fes, &grid);
         assert!(whole.get(0).unwrap().same_object(&fes.get(0).unwrap()));
-        // No cell in common: an empty subspace, in place.
-        let none = restrict(&fes, &crate::ops::mesh::difference(&grid, &grid));
-        assert_eq!(none.len(), 1);
-        assert_eq!(none.get(0).unwrap().read().cell_count(), 0);
+    }
+
+    #[test]
+    fn a_zone_is_cut_once_and_absent_when_nothing_is_left() {
+        let (grid, sel) = grid();
+        let choices = [
+            (Interpolation::Lagrange1, QuadratureRule::Gauss),
+            (Interpolation::Lagrange1, QuadratureRule::Reduced),
+        ];
+        let fes = FiniteElementSpace::with_choices(&grid, &choices[..1])
+            .unwrap()
+            .union(&FiniteElementSpace::with_choices(&grid, &choices[1..]).unwrap())
+            .unwrap();
+        let part = restrict(&fes, &sel).mesh().unwrap();
+        assert_eq!(part.len(), 2);
+        assert!(part.get(0).unwrap().same_object(&part.get(1).unwrap()));
+        assert!(restrict(&fes, &crate::ops::mesh::difference(&grid, &grid)).is_empty());
     }
 }

@@ -39,9 +39,11 @@
 
 use crate::aggregate::Aggregate;
 use crate::atoms::{Cell, CellIter, ElementType, Node, NodeId, RgbColor};
+use crate::containers::field::ABSENT_ROW;
 use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
+use crate::parallel::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -814,6 +816,27 @@ impl SubMesh {
     /// ```
     pub fn coords(&self) -> Handle<Coords> {
         self.coords.clone()
+    }
+
+    /// Where each of these cells lies in `other`, a zone of the same element type
+    /// on the same `Coords`: the rank of the same cell — the same nodes in the
+    /// same order —, or [`ABSENT_ROW`]. A cell `other` lists twice is found at its
+    /// first place. Searched in parallel, through a table of the cells of `other`.
+    pub(crate) fn cells_in(&self, other: &SubMesh) -> Vec<usize> {
+        let npc = self.element_type.nodes_per_cell();
+        // From the last cell to the first: the first one stays in the table.
+        let table: HashMap<&[NodeId], usize> = other
+            .connectivity
+            .chunks_exact(npc)
+            .enumerate()
+            .rev()
+            .map(|(i, cell)| (cell, i))
+            .collect();
+        self.connectivity
+            .par_chunks_exact(npc)
+            .with_min_len((MIN_PARALLEL_LEN / npc).max(1))
+            .map(|cell| table.get(cell).copied().unwrap_or(ABSENT_ROW))
+            .collect()
     }
 
     /// Build a POI1 submesh with **one cell per [`Node`]**, in the given

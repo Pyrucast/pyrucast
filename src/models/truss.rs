@@ -292,6 +292,13 @@ impl SubModelKind for Truss {
         Some(&self.fespace)
     }
 
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        Some(SubModel::Truss(Self {
+            fespace,
+            ..self.clone()
+        }))
+    }
+
     fn material_components(&self) -> Vec<String> {
         owned_components(MATERIAL_COMPONENTS)
     }

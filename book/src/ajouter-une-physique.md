@@ -134,8 +134,8 @@ nommée d'une loi (voir plus bas). Restent écrits à la main, dans
 `src/ops/model/`, chacun avec sa raison :
 
 - les **contraintes** (`dirichlet`, `mpc`, `embedded`, `mean_value`, `contact`), portées par
-  des maillages fournis par l'utilisateur et non par un espace EF, et
-  `update_contact`, qui transforme un modèle existant ;
+  des maillages fournis par l'utilisateur et non par un espace EF ;
+- `restrict` et `update_contact`, qui transforment un modèle existant ;
 - `interface_transfer`, qui apparie deux espaces avec un contrôle de longueur ;
 - les deux opérateurs génériques `plasticity` et `damage`, qui reçoivent la loi
   en argument et vers lesquels délèguent les façades.
@@ -178,9 +178,9 @@ Tout le reste est générique et **ne change pas**.
 ## Le trait `SubModelKind`
 
 Défini dans `src/models/mod.rs`, il pose à chaque physique les questions dont la
-réponse change de l'une à l'autre. Cinq méthodes sont **sans défaut** : `label`,
-`primal_vars`, `dual_vars`, `physics` et `fespace`. Les autres ont un défaut, que
-la physique redéfinit à la carte.
+réponse change de l'une à l'autre. Six méthodes sont **sans défaut** : `label`,
+`primal_vars`, `dual_vars`, `physics`, `fespace` et `laid_on`. Les autres ont un
+défaut, que la physique redéfinit à la carte.
 
 ```text
 pub trait SubModelKind: Sync {
@@ -193,6 +193,11 @@ pub trait SubModelKind: Sync {
     // L'espace EF où le terme intègre, maille par maille, et lit son
     // matériau ; None pour un terme sans maille (Relations, Contact) :
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>>;
+    // La même physique, avec les mêmes réglages, sur `fespace`, qui a une
+    // partie de ses mailles : `model.restrict` s'en sert. Ce que la physique
+    // garde par maille suit les mailles gardées, retrouvées avec
+    // `SubMesh::cells_in` ; None pour un terme sans maille :
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel>;
 
     // Les relations qu'il impose par multiplicateurs de Lagrange, s'il en
     // tient ; ses blocs, sa tangente et ses forces internes en découlent :
@@ -895,9 +900,9 @@ l'opérateur (`flux`), `<Nom>` celui de la struct et de la variante (`Flux`).
 - [ ] Créer le fichier de la physique et y définir la struct `<Nom>` et son
   constructeur `new(...)` (`src/models/<nom>.rs`).
 - [ ] Implémenter `SubModelKind` pour `<Nom>` : ses variables, sa nature, son
-  espace (`fespace`), ses matrices et le noyau de chacune (`matrices`,
-  `element_stiffness`, `element_mass`…)
-  (`src/models/<nom>.rs`).
+  espace (`fespace`), la même physique sur un autre espace (`laid_on`), ses
+  matrices et le noyau de chacune (`matrices`, `element_stiffness`,
+  `element_mass`…) (`src/models/<nom>.rs`).
 - [ ] Si elle a une loi au point, implémenter `BehaviorSubModel` et la rendre
   par `as_behavior()` (`src/models/<nom>.rs`).
 - [ ] Écrire ses tests (`src/models/<nom>.rs`).

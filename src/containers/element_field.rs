@@ -90,15 +90,12 @@
 //! ```
 
 use crate::aggregate::Aggregate;
-use crate::atoms::NodeId;
-use crate::containers::field::{Overlaps, SubField, ABSENT_COMPONENT, ABSENT_ROW};
+use crate::containers::field::{Overlaps, SubField, ABSENT_COMPONENT};
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::mesh::SubMesh;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
-use crate::parallel::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::fmt;
 
 // ─── SubElementField ───────────────────────────────────────────────────────
@@ -1250,25 +1247,9 @@ impl ElementFieldView {
                 same.then(|| (z, s.submesh()))
             })
             .collect();
-        let npc = definition.0.nodes_per_cell();
         let guard = target_mesh.read();
-        let cells = guard.connectivity();
         Overlaps::new(&target_mesh, sources, |_, source| {
-            let source = source.read();
-            // From the last cell to the first: a cell listed twice finds its
-            // first.
-            let table: HashMap<&[NodeId], usize> = source
-                .connectivity()
-                .chunks_exact(npc)
-                .enumerate()
-                .rev()
-                .map(|(i, cell)| (cell, i))
-                .collect();
-            cells
-                .par_chunks_exact(npc)
-                .with_min_len((MIN_PARALLEL_LEN / npc).max(1))
-                .map(|cell| table.get(cell).copied().unwrap_or(ABSENT_ROW))
-                .collect()
+            guard.cells_in(&source.read())
         })
     }
 }

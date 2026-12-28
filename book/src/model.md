@@ -120,11 +120,11 @@ modèle en le recomposant.
 | `len(modele)`, `modele[i]`, `modele[i:j]`, `for sub in modele`, `unit()`, `\|` | l'interface des [agrégats](aggregate.md) |
 | `primal_vars()`, `dual_vars()` | les inconnues et les duales de tous les sous-modèles, dans l'ordre de première apparition |
 | `dual_of(variable)` | la duale associée à une inconnue, ou `None` |
-| `fespace()` | l'espace sur lequel le modèle intègre : le sous-espace de chaque physique, dans l'ordre ; deux physiques sur un même sous-espace le citent deux fois, une contrainte n'en a pas |
+| `fespace()` | l'espace sur lequel les lois du modèle intègrent : le sous-espace de chacune, dans l'ordre ; deux lois sur un même sous-espace le citent deux fois ; les contraintes, les chargements et les échanges n'y sont pas |
 | `filter(nature)`, `exclude(nature)` | les sous-modèles qui portent, ou ne portent pas, cette nature |
 | `multiplier_mesh()` | les nœuds-multiplicateurs de toutes les contraintes |
 | `constraint_rhs([(nœud, g), …])`, `constraint_rhs_by_index([(i, g), …])` | les valeurs imposées, sur un modèle qui porte une seule contrainte (voir [Assembler et résoudre](#assembler-et-résoudre)) |
-| `stiffness_matrix`, `mass_matrix`, `geometric_matrix`, `tangent_matrix`, `material_field`, `material_field_per_sub_model`, `strain`, `integrate_behavior`, `elastic_stress`, `elastic_strain`, `internal_forces`, `external_forces`, `update_contact` | les opérateurs qui prennent un modèle en premier argument, en méthode : `modele.stiffness_matrix(materiaux)` est `matrix.stiffness(modele, materiaux)` |
+| `stiffness_matrix`, `mass_matrix`, `geometric_matrix`, `tangent_matrix`, `material_field`, `material_field_per_sub_model`, `strain`, `integrate_behavior`, `elastic_stress`, `elastic_strain`, `internal_forces`, `external_forces`, `restrict`, `update_contact` | les opérateurs qui prennent un modèle en premier argument, en méthode : `modele.stiffness_matrix(materiaux)` est `matrix.stiffness(modele, materiaux)` |
 | `dump()` | le détail de chaque sous-modèle |
 
 | `SubModel` (vue) | |
@@ -288,6 +288,38 @@ Chaque bloc d'une matrice assemblée garde les natures du sous-modèle qui l'a
 produit : une matrice se sélectionne de la même façon (voir
 [Matrice](matrix.md)).
 
+## Garder une partie d'un modèle
+
+`restrict(modele, maillage)`, ou `modele.restrict(maillage)`, garde les mailles
+du modèle qui sont aussi dans `maillage` : on s'en sert quand des mailles
+disparaissent en cours de calcul, ou pour ne regarder qu'une région. Chaque
+physique garde ses réglages : il n'y a rien à déclarer de nouveau.
+
+```python
+{{#include ../../tests/python/test_doc_reference.py:model-restrict}}
+```
+
+Le support de chaque physique est réduit comme par
+[`fespace.restrict`](fe-space.md#restreindre-un-espace) : une maille est la même
+quand elle a le même type et les mêmes nœuds dans le même ordre. Les zones du
+résultat sont celles du modèle, quelles que soient celles du maillage. Les lois
+qui partageaient un sous-espace en partagent encore un.
+
+Quelques cas à connaître :
+
+- le **matériau** et l'état se restreignent ensuite à l'espace du résultat,
+  comme dans l'exemple. `fespace()` ne contient que l'espace des lois : pour le
+  matériau d'un échange ou d'un chargement, on ajoute son sous-espace avec `|`,
+  par exemple `reste.fespace() | reste[1].fespace()` ;
+- une physique dont toutes les mailles sont gardées revient **telle quelle** ;
+- une physique qui n'a plus aucune maille est **absente** du résultat, qui peut
+  être vide ;
+- une **contrainte** relie des nœuds et n'a pas de mailles à trier : la
+  fonction la refuse. On la retire avec `exclude("constraint")`, puis on la
+  déclare de nouveau sur ce qui reste ;
+- un `interface_transfer` est réduit par son premier côté ; les mailles en face
+  suivent.
+
 ## Ce qui est vérifié, et quand
 
 À la **déclaration** :
@@ -317,7 +349,7 @@ sur un million de quadrangles en élasticité plane (4 cœurs), le premier
 assemblage prend 1,9 s, les suivants 0,7 s.
 
 Un nouveau modèle, rendu par `|`, `filter`, `exclude`, une tranche
-`modele[i:j]` ou `update_contact`, part sans motif : dans une boucle, on garde
+`modele[i:j]`, `restrict` ou `update_contact`, part sans motif : dans une boucle, on garde
 le modèle dans une variable plutôt que de le recomposer à chaque tour.
 
 ## Sauvegarde

@@ -284,6 +284,17 @@ impl SubModelKind for FluidStructure {
         Some(&self.fespace)
     }
 
+    /// The side of each cell's normal follows the cell.
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        let own = self.fespace.read().submesh();
+        let cells = fespace.read().submesh().read().cells_in(&own.read());
+        Some(SubModel::FluidStructure(Self {
+            fespace,
+            reversed: cells.into_iter().map(|c| self.reversed[c]).collect(),
+            ..self.clone()
+        }))
+    }
+
     fn material_components(&self) -> Vec<String> {
         vec![FLUID_DENSITY.to_string()]
     }

@@ -72,6 +72,7 @@ RENAMED = {
     "mask_node": "mask",
     "mask_element": "mask",
     "restrict_fespace": "restrict",
+    "restrict_model": "restrict",
     "restrict_node": "restrict",
     "restrict_like_node": "restrict_like",
     "restrict_element": "restrict",

@@ -34,6 +34,7 @@ use crate::containers::field::SubField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::Symmetry;
 use crate::containers::matrix::{DofOrdering, SubMatrix};
+use crate::containers::model::SubModel;
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuards};
@@ -715,6 +716,14 @@ pub trait SubModelKind: Sync {
     /// [`crate::ops::element_field::behavior`] use — they never assume every
     /// sub-model reads material or integrates a behaviour.
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>>;
+
+    /// The same physics, with the same settings, on `fespace`: part of the cells of
+    /// its own subspace, under the same finite-element definition. It is what
+    /// [`restrict`](fn@crate::ops::model::restrict) cuts a model down with. What a
+    /// physics holds per cell follows the cells kept, found with
+    /// `SubMesh::cells_in`. `None` where [`fespace`](Self::fespace) is `None`.
+    /// Required, so that no physics can be forgotten.
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel>;
 
     /// The linear relations this sub-model imposes through Lagrange
     /// multipliers, or `None` (default) for a sub-model that imposes none

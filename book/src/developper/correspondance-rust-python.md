@@ -315,8 +315,8 @@ produit » ne désigne donc pas *un* module, et ils se rangent par domaine.
 Chaque opérateur rend un `Model` couvrant **tout** le support reçu (une zone
 par sous-espace) ; on compose les physiques hétérogènes avec `|`. Aucun n'a de
 forme méthode : le premier argument est le support que le modèle recouvre, pas
-un sujet qu'on transforme. Seul `update_contact`, qui transforme un modèle, en
-a une.
+un sujet qu'on transforme. Seuls `restrict` et `update_contact`, qui
+transforment un modèle, en ont une.
 
 | Rust (`ops::model::…`) | Python (`pyrucast.model.…`) |
 |---|---|
@@ -343,6 +343,7 @@ a une.
 | `embedded(immersed: &Mesh, host: &Mesh, target: &Model, variables: Vec<String>, tol: f64) -> Model` | `embedded(immersed, host, target, variables, tol=1e-6) -> Model` — `tol` est un jeu dans l'élément de **référence**, sans dimension ; défaut `embedded::DEFAULT_TOL` |
 | `mean_value(nodes: &Mesh, target: &Model, variable: &str, sense: RelationSense) -> Model` | `mean_value(nodes, target, variable, sense="=") -> Model` |
 | `contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool) -> Model` | `contact(slave, master, target, smooth_normals=False) -> Model` |
+| `restrict(model: &Model, mesh: &Mesh) -> Result<Model>` | `restrict(model, mesh) -> Model`, et la méthode `Model.restrict(mesh)` (nom plat `restrict_model`) |
 | `update_contact(model: &Model, displacement: &NodeField) -> Model` | `update_contact(model, displacement) -> Model`, et la méthode `Model.update_contact(displacement)` |
 
 **Même ordre partout.** Le support d'abord — l'espace EF balayé, ou les

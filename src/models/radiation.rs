@@ -263,6 +263,10 @@ impl SubModelKind for Radiation {
         Some(&self.fespace)
     }
 
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        Some(SubModel::Radiation(Self { fespace }))
+    }
+
     fn material_components(&self) -> Vec<String> {
         owned_components(MATERIAL_COMPONENTS)
     }

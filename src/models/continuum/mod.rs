@@ -30,6 +30,7 @@ pub mod voigt;
 use crate::containers::element_field::SubElementField;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::matrix::Symmetry;
+use crate::containers::model::SubModel;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::damage::law::DamageLaw;
@@ -745,6 +746,13 @@ impl SubModelKind for Continuum {
 
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>> {
         Some(&self.fespace)
+    }
+
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        Some(SubModel::Continuum(Self {
+            fespace,
+            ..self.clone()
+        }))
     }
 
     fn primal_vars(&self) -> Vec<String> {

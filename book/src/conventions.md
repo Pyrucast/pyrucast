@@ -58,7 +58,7 @@ dans `element_field`, à côté de `deformation` — pas dans `node_field`.
 | `node_field` | un `NodeField` (dérivations, assemblage nodal) |
 | `element_field` | un `ElementField` (cinématique, matériaux, comportement) |
 | `matrix` | une `Matrix` (les assembleurs) |
-| `model` | un `Model` (les déclarations de physique) |
+| `model` | un `Model` (les déclarations de physique, `restrict`) |
 | `evolution` | une `Evolution` (`along`) |
 | `coords` | écrit dans le magasin (`set`, `displace`, `displace_from`) ou calcule dans une configuration (`in_config`) |
 

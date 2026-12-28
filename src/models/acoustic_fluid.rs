@@ -195,6 +195,10 @@ impl SubModelKind for AcousticFluid {
         Some(&self.fespace)
     }
 
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        Some(SubModel::AcousticFluid(Self { fespace }))
+    }
+
     fn material_components(&self) -> Vec<String> {
         owned_components(&MATERIAL_COMPONENTS)
     }

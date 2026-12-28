@@ -8,10 +8,10 @@ use pyrucast_macros::py_op;
 
 /// Restrict `fespace` to the cells of `mesh`, keeping each subspace's definition.
 ///
-/// Each subspace keeps its interpolation and its quadrature. A cell is kept when `mesh` holds it too — same type, same nodes in the same
-/// order, as `pyrucast.mesh.intersection`. It is the way to a field at the
-/// Gauss points on part of a mesh:
-/// `pyrucast.element_field.restrict(f, f.support().restrict(part))`.
+/// Each subspace keeps its interpolation and its quadrature. A cell is kept when
+/// `mesh` holds it too — same type, same nodes in the same order, as
+/// `pyrucast.mesh.intersection`. It is the way to a field at the Gauss points on
+/// part of a mesh: `pyrucast.element_field.restrict(f, f.support().restrict(part))`.
 ///
 /// # Parameters
 ///
@@ -20,9 +20,10 @@ use pyrucast_macros::py_op;
 ///
 /// # Returns
 ///
-/// A `FiniteElementSpace` mirroring `fespace` zone by zone, possibly with
-/// empty subspaces. A subspace whose zone is kept whole comes back as it is,
-/// shared, so a field laid on it still combines with one laid on the result.
+/// A `FiniteElementSpace` following `fespace` zone by zone. A subspace whose zone
+/// is kept whole comes back as it is, shared, so a field laid on it still
+/// combines with one laid on the result. One with no cell left is absent, so the
+/// result may be empty. Two subspaces on one zone lie on one zone again.
 #[py_op(method_on = PyFiniteElementSpace)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
