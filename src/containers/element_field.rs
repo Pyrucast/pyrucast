@@ -503,7 +503,7 @@ impl SubElementField {
     /// let f = SubElementField::from_uniform_per_component(
     ///     zone.clone(), vec!["E".into(), "nu".into()], &[210_000.0, 0.3])?;
     /// assert_eq!(f.value(0, 0, "nu")?, 0.3);
-    /// assert!(f.value(0, 0, "rho").is_err()); // composante inconnue
+    /// assert!(f.value(0, 0, "rho").is_err()); // unknown component
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn value(&self, cell: usize, gauss: usize, component: &str) -> Result<f64> {
@@ -1220,7 +1220,7 @@ impl ElementFieldView {
     /// on the `Coords` of the view: on another one, a node id names another
     /// node.
     ///
-    /// The pendant of `NodeFieldView::overlaps`; the copy that follows is
+    /// The counterpart of `NodeFieldView::overlaps`; the copy that follows is
     /// [`gather_rows`](crate::containers::field::FieldView::gather_rows).
     pub(crate) fn overlaps(
         &self,
@@ -1679,11 +1679,11 @@ mod tests {
     fn ef_refuses_a_zone_on_another_coords() {
         // Each helper call builds its own Coords: the same cell ids would name
         // two different triangles.
-        let ici = SubElementField::new(make_tri3_subfespace(), vec!["k".into()]).unwrap();
-        let ailleurs = SubElementField::new(make_tri3_subfespace(), vec!["E".into()]).unwrap();
+        let here = SubElementField::new(make_tri3_subfespace(), vec!["k".into()]).unwrap();
+        let elsewhere = SubElementField::new(make_tri3_subfespace(), vec!["E".into()]).unwrap();
         let mut f = ElementField::empty();
-        f.add_sub(Handle::new(ici)).unwrap();
-        let err = f.add_sub(Handle::new(ailleurs)).unwrap_err();
+        f.add_sub(Handle::new(here)).unwrap();
+        let err = f.add_sub(Handle::new(elsewhere)).unwrap_err();
         assert!(err.to_string().contains("mismatched Coords"), "{err}");
         assert_eq!(f.len(), 1);
     }

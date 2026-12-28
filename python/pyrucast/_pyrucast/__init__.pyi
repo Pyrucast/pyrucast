@@ -5581,9 +5581,9 @@ class SubMatrix:
         r"""
         The physics nature(s) of the sub-model that produced this block, as a list
         of tags (`"mechanical"`, `"thermal"`, `"diffusion"`, `"radiation"`,
-        `"constraint"`, `"contact"`, `"other"`). **Empty** for a block built outside assembly
-        (the "rien" case), or several tags for a coupled physics. Set by the
-        assembler; used by `Matrix.filter`.
+        `"constraint"`, `"contact"`, `"other"`). **Empty** for a block built outside
+        assembly, or several tags for a coupled physics. Set by the assembler;
+        used by `Matrix.filter`.
         """
     def field_names(self) -> builtins.list[builtins.str]:
         r"""
