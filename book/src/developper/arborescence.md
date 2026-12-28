@@ -149,7 +149,7 @@ src/
 │   ├── evolution/      # → Evolution : along
 │   ├── coords.rs       # écrit dans le magasin : set, displace, displace_from ;
 │   │                   #   calcule dans une configuration : in_config
-│   ├── measure/        # → un nombre : integral, xty, xtx
+│   ├── measure/        # → un nombre : integral, integral_element
 │   ├── geom/           # → une position : locate_points, project_points (internes)
 │   ├── field/          # opérateurs génériques champ → même type : psca, abs, sqrt, …
 │   ├── solver/         # → NodeField (l'exception nommée) : solve et ses variantes
