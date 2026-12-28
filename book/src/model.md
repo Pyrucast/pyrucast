@@ -312,8 +312,8 @@ Quelques cas à connaître :
   comme dans l'exemple. `fespace()` ne contient que l'espace des lois : pour le
   matériau d'un échange, d'un chargement ou d'un fluide acoustique, on ajoute
   son sous-espace avec `|`, par exemple `reste.fespace() | reste[1].fespace()`.
-  Si le modèle n'a aucune loi, comme un fluide seul, `fespace()` est une
-  erreur : on part de `pyrucast.FiniteElementSpace.empty()` ;
+  Si le modèle n'a aucune loi, comme un fluide seul, `fespace()` échoue : on
+  part de `pyrucast.FiniteElementSpace.empty()` ;
 - une physique dont toutes les mailles sont gardées revient **telle quelle** ;
 - une physique qui n'a plus aucune maille est **absente** du résultat, qui peut
   être vide ;
