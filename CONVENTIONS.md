@@ -108,9 +108,10 @@ always — but **not a determined container**. `abs` returns a `NodeField` or an
 *single* module. Careful not to confuse this with two monomorphic functions of
 the same family (`node_field::mask` / `element_field::mask`), which each have a
 determined product and are filed normally. These polymorphic operators are filed
-by **domain**: `ops::field` (band masking, component filtering and renaming,
-element-by-element maths). They remain full-fledged free functions, with their
-method on each of the four field flavours.
+by **domain**: `ops::field` (element-by-element maths, and `psca`, the scalar
+product at each point). They remain full-fledged free functions. The maths also
+have their method on each of the four field flavours; `psca` has none, because
+it is symmetric.
 
 ### The single, named exception: `solver`
 
@@ -261,7 +262,10 @@ name does not move: `mesh::consolidate(m)` and `m.consolidate()`.
 - Rust named constructor → Python `classmethod`.
 
 No op is allowed to be a function on one side and a method on the other, nor to
-change semantics between the two languages. The `py/` wrapper does not
+change semantics between the two languages. The one exception is `in_config`: a
+free function that takes a closure in Rust, a method of `Coords` used with `with`
+in Python, each the idiom of its language (its reason is in
+`tests/python/test_mirror_completeness.py`). The `py/` wrapper does not
 **redesign** the API; it can only **restrict** it — see the exception below.
 
 ### Accepted exception: low-level Rust, curated Python
@@ -283,6 +287,11 @@ exposes as `pub`. In Rust, the code that builds a field fills its zones through
   several" below). The unitary parent→sub coercion (`Aggregate::unit`) is the
   other face of that restriction: where an op needs a single sub-object, it is
   handed a unitary parent.
+
+  **One `Sub*` is constructed all the same: `SubEvolution`.** A tabulated curve
+  is defined by its samples alone, `SubEvolution([(t0, v0), (t1, v1), …])`: it
+  has no parent, mesh or finite-element space, to define it. It is therefore both
+  a view (`evolution[i]`) and an object one builds.
 
 This is a **surface restriction**, not a redesign: Python invents no op, renames
 none, changes no semantics; it simply **does not expose** certain constructors.
@@ -412,10 +421,10 @@ Three mechanical consequences:
    reached by indexing (`parent[i]`), exactly as `submesh[j] → Cell` and
    `cell[k] → Node` are already views. The `Sub*` keeps its own identity
    (`Handle` sharing, reference counting), but it leaves the construction path
-   **on the Python side**: the `Sub*` constructors are not exposed there (that
-   is the "Accepted exception: low-level Rust, curated Python" above). **On the
-   Rust side**, `SubMesh::new` & co. stay `pub` — the low-level layer needs
-   them.
+   **on the Python side**: the `Sub*` constructors are not exposed there, except
+   that of `SubEvolution` (that is the "Accepted exception: low-level Rust,
+   curated Python" above). **On the Rust side**, `SubMesh::new` & co. stay `pub`
+   — the low-level layer needs them.
 
    **Unitary case: `.unit()`, no re-coding at the parent.** To reach a method of
    the sub-object when the aggregate is unitary, we **do not expose** the `Sub`
@@ -442,8 +451,8 @@ constructor (Rust `FiniteElementSpace::lagrange1` → Python `classmethod`), the
 union (`union` → `__or__`), indexing → `__getitem__`. The only asymmetry is the
 **non-exposure** on the Python side of what builds an object by hand (and the
 unitary parent→sub coercion that accompanies it) — the exception described
-above. The rule applies uniformly to the aggregates and is carried by the
-`impl_aggregate!` / `impl_aggregate_pymethods!` macros.
+above. The rule applies uniformly to the aggregates, `SubEvolution` aside, and is
+carried by the `impl_aggregate!` / `impl_aggregate_pymethods!` macros.
 
 ### One zone at a time: `*_zone` and `subfespace`
 
@@ -611,7 +620,7 @@ container** (`pyrucast.<module>.f(...)`) — see the note on sub-modules above.
 | production of an evolution | `ops::evolution::*` | `pyrucast.evolution.along` |
 | reduction to a number | `ops::measure::*` | `pyrucast.measure.integral`, `pyrucast.measure.xty` |
 | writing into the store | `ops::coords::*` | `pyrucast.coords.set`, `pyrucast.coords.displace` |
-| field → **same** field (polymorphic) | `ops::field::*` | `pyrucast.field.mask`, `pyrucast.field.sqrt`, `pyrucast.field.filter_components` |
+| field → **same** field (polymorphic) | `ops::field::*` | `pyrucast.field.sqrt`, `pyrucast.field.psca` |
 | writing an external format | `ops::export::*` | `pyrucast.export.export_vtk` |
 | declaration of a physics | `ops::model::*` | `pyrucast.model.heat_conduction`, `pyrucast.model.dirichlet` |
 | assembly `Model` → `Matrix` | `ops::matrix::*` | `pyrucast.matrix.stiffness`, `pyrucast.matrix.mass` |
@@ -662,8 +671,8 @@ waiver, recorded in `tests/python/test_mirror_completeness.py`.
   they produce a `Mesh` and belong to the mesher family).
 - `select(field, ge=…)` → **`ops::mesh`**: it starts from a field but returns a
   `Mesh`, and one files by the output. Its twin `mask`, which rewrites the
-  values without changing the structure, returns a field of the kind received
-  and therefore stays in `ops::field`.
+  values without changing the structure, returns a field: it is filed in the
+  module of that field, `ops::node_field` or `ops::element_field`.
 - `material_field(model, …)` → **`ops::element_field`** (produces an
   `ElementField`).
 - `flux`, `internal_forces` → **`ops::node_field`**: these are assemblies, but
