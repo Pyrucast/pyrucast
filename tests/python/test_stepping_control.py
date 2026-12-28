@@ -366,6 +366,51 @@ def test_indirect_control_measures_part_of_a_beam():
     assert total.max() == pytest.approx(2.0 * target, rel=1e-6)
 
 
+@pytest.mark.parametrize("region", ["bar", "beyond"])
+def test_indirect_control_measures_the_laws_and_not_the_exchanges(region):
+    """A bar on the first half of a line glued to the ground, pulled at its tip.
+    An exchange has no strain: the one with the ground, which the region holds in
+    part, leaves the bar measured alone, and strained by Δτ at its tip. Beyond
+    the bar only the exchange is left: the region is refused."""
+    c, target = pc.Coords(1), 1e-3
+    line, ground = (
+        pc.FiniteElementSpace(pc.mesh.line(c.add_node([0.0]), c.add_node([L]), 4))
+        for _ in range(2)
+    )
+    cells = line.mesh()
+    root, tip = cells.node(0, 0, 0), cells.node(0, 2, 0)
+    half = pc.mesh.elements_on(
+        cells, pc.mesh.poi1_from_nodes([root, cells.node(0, 1, 0), tip])
+    )
+    beyond = pc.mesh.difference(cells, half)
+    bar = pc.model.truss(line.restrict(half))
+    glued = bar | pc.model.interface_transfer(line, ground, bar, ["u_x"])
+    held = pc.mesh.poi1_from_nodes([root]) | pc.mesh.to_poi1(ground.mesh())
+    materials = pc.element_field.material_field(
+        glued, [("E", E), ("A", 1.0), ("h_u_x", E)]
+    )
+    data = {
+        "model": glued | pc.model.dirichlet(held, bar, "u_x"),
+        "times": [0.0, 1.0],
+        "materials": materials,
+        "indirect_control": {
+            "load": pc.NodeField(pc.mesh.poi1_from_nodes([tip]), [("f_x", 1.0)]),
+            "increment": target,
+            "region": pc.model.truss(
+                line.restrict({"bar": half, "beyond": beyond}[region])
+            ),
+        },
+    }
+    if region == "beyond":
+        with pytest.raises(ValueError, match="region.*no cell of the mechanical model"):
+            pc.stepping.step_by_step(data)
+    else:
+        pc.stepping.step_by_step(data)
+        moved = data["results"][1]["displacement"]
+        strain = pc.element_field.strain(bar, moved, materials)
+        assert strain.max() == pytest.approx(target, rel=1e-6)
+
+
 def test_cells_taken_out_leave_the_others_their_plastic_strain():
     """A perfectly plastic strip pulled past its yield stress, then let back by
     Δε: it unloads elastically, σ = σ_y − E Δε, with the plastic strain it had.
