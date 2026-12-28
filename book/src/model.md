@@ -303,7 +303,8 @@ Le support de chaque physique est réduit comme par
 [`fespace.restrict`](fe-space.md#restreindre-un-espace) : une maille est la même
 quand elle a le même type et les mêmes nœuds dans le même ordre. Les zones du
 résultat sont celles du modèle, quelles que soient celles du maillage. Les lois
-qui partageaient un sous-espace en partagent encore un.
+qui partageaient un sous-espace en partagent encore un, et celles qui étaient
+sur une même zone de maillage y sont encore.
 
 Quelques cas à connaître :
 
@@ -318,7 +319,8 @@ Quelques cas à connaître :
   fonction la refuse. On la retire avec `exclude("constraint")`, puis on la
   déclare de nouveau sur ce qui reste ;
 - un `interface_transfer` est réduit par son premier côté ; les mailles en face
-  suivent.
+  suivent. Le second côté partage encore sa zone avec les lois qui en gardent
+  les mêmes mailles.
 
 ## Ce qui est vérifié, et quand
 

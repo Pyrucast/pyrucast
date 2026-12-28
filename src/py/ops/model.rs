@@ -302,7 +302,7 @@ pub fn contact(
 ///
 /// A new `Model`. A sub-model kept whole comes back as it is, shared; one with no
 /// cell left is absent, so the result may be empty. Laws that lay on one subspace
-/// lie on one subspace again.
+/// lie on one subspace again, and those on one zone on one zone.
 ///
 /// # Raises
 ///
@@ -318,7 +318,8 @@ pub fn contact(
 /// `part.fespace() | part[1].fespace()`.
 ///
 /// A `pyrucast.model.interface_transfer` is cut by its first side; the second
-/// one follows, cell by cell.
+/// one follows, cell by cell. It goes on sharing its zone with the laws that keep
+/// the same cells of it.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

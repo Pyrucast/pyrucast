@@ -286,7 +286,11 @@ impl SubModelKind for FluidStructure {
     }
 
     /// The side of each cell's normal follows the cell.
-    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+    fn laid_on(
+        &self,
+        fespace: Handle<SubFiniteElementSpace>,
+        _facing: Option<Handle<SubFiniteElementSpace>>,
+    ) -> Option<SubModel> {
         let (own, part) = (self.fespace.read().submesh(), fespace.read().submesh());
         let places = own.read().cells_in(&part.read());
         let reversed = self
