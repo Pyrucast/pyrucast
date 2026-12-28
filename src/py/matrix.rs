@@ -281,8 +281,8 @@ impl PyMatrix {
 
     /// `Matrix.filter(physics)` — a new `Matrix` holding only the blocks **whose
     /// nature set contains** the given physics (`"mechanical"`, `"thermal"`,
-    /// `"constraint"`, `"other"`, `"diffusion"`, `"radiation"`, `"contact"`). The result is
-    /// without values: call `assemble()` before solving.
+    /// `"constraint"`, `"other"`, `"diffusion"`, `"radiation"`, `"acoustic"`,
+    /// `"contact"`). The result is without values: call `assemble()` before solving.
     fn filter(&self, physics: Physics) -> Self {
         Self {
             inner: self.inner.filter(physics),

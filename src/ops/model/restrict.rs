@@ -19,7 +19,8 @@ use crate::ops::finite_element_space;
 /// The materials and the state follow by
 /// [`element_field::restrict`](fn@crate::ops::element_field::restrict) on the
 /// space of the result. [`Model::fespace`] holds the subspaces of the laws only:
-/// those of a load or an exchange are added to it.
+/// those of a load, an exchange or an acoustic fluid are added to it, or to an
+/// empty space when the result has no law.
 ///
 /// What a physics holds per cell follows the cells kept. Two kinds of sub-models
 /// are refused, to be declared again on what is left: a constraint, which has no
