@@ -16,7 +16,9 @@
 //! - [`matrix`] — the assemblers proper (`stiffness`, `mass`, `tangent`, …).
 //! - [`evolution`] — curves computed from other containers (a field along a
 //!   line).
-//! - [`coords`] — the two operators that write back into the coordinates.
+//! - [`finite_element_space`] — a space restricted to the cells of a mesh.
+//! - [`coords`] — the operators that write back into the coordinates, or
+//!   compute in one of their configurations.
 //!
 //! A third case: the **generic** operator, whose product is a container —
 //! always — but not a *determined* one. `abs` yields a `NodeField` or an
@@ -24,14 +26,14 @@
 //! one module. Those are grouped by domain instead:
 //!
 //! - [`field`] — anything that takes a field and gives back one of the same
-//!   flavour: the value-band mask, component filtering and renaming, and the
-//!   element-wise scalar maths.
+//!   flavour: the element-wise scalar maths and the scalar product at each
+//!   point.
 //!
 //! Operators that produce **no** container are grouped by activity, the
 //! product rule having nothing to say about them:
 //!
 //! - [`measure`] — integrals and other reductions to a number;
-//! - [`geom`] — geometric queries (locate, project, nearest);
+//! - [`geom`] — geometric queries (locate, project);
 //! - [`export`] — writing to external formats.
 //!
 //! # The one exception
@@ -51,13 +53,13 @@
 //! [`node_field::consolidate`](fn@node_field::consolidate) and [`element_field::consolidate`](fn@element_field::consolidate), rather
 //! than three suffixed functions in one place.
 //!
-//! Nothing here produces a `FiniteElementSpace`, and that is not an
-//! oversight: it is **declared** through named constructors on the type itself,
-//! never built by transformation. An `Evolution` is mostly declared the same
-//! way, from samples it is given; the few that are *computed* from other
-//! containers — a field read along a line — are operators, in [`evolution`]. A `Model` is not in that
-//! company: its declarations form a *catalogue* of physics — two dozen of
-//! them and growing — which is a module's job, not a type's surface. They
+//! A `FiniteElementSpace` is mostly **declared**, through named constructors on
+//! the type itself; the one that is *computed* from another — its restriction to
+//! a mesh — is an operator, in [`finite_element_space`]. An `Evolution` is mostly
+//! declared the same way, from samples it is given; the few that are computed from
+//! other containers — a field read along a line — are operators, in
+//! [`evolution`]. A `Model` is not in that company: its declarations form a
+//! *catalogue* of physics, which is a module's job, not a type's surface. They
 //! live in [`model`], filed by product like every other operator.
 
 pub mod coords;
