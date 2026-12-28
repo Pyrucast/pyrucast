@@ -65,9 +65,10 @@ never split between `ops/` and the container `impl`s.
   `impl`s on the container, never `ops::` functions. That is the idiomatic form
   in both languages. field+scalar and field+field arithmetic goes through them
   (`a + b`), not through an `ops::field::add`.
-- **Named constructors** (`from_poi1`, `lagrange1`, `with_choices`, `block`):
+- **Named constructors** (`from_poi1`, `lagrange1`, `with_choices`):
   associated functions / `classmethod`s. They build *their own* type → they
-  stay on the type. When that type is an **aggregate**, the constructor lives at
+  stay on the type. `Matrix.block` is one in Python only: it does what Rust
+  writes with `SubMatrix::new`, then `add_sub`. When that type is an **aggregate**, the constructor lives at
   the **parent** level and returns a parent — see "Aggregates: one or several,
   transparently" below.
   **The limit of the exception: a catalogue is not a constructor.** A type that
@@ -225,7 +226,7 @@ a **receiver that is not a borrow** (`merge_nodes` returns the object itself,
 hence `Py<Self>`), and a **method without a free function**, a canonical form in
 its own right.
 
-The **polymorphic operator** (`select`, `mask`) is not one of them. Its
+The **polymorphic operator** (`select`, `mask`, `project`) is not one of them. Its
 method must not point back to the free function, which returns `Any`: the
 receiver fixes the flavour, hence the produced type. The free function then
 dispatches to **one function per flavour**, with a `PyRef<…>` subject and a
@@ -689,10 +690,11 @@ waiver, recorded in `tests/python/test_mirror_completeness.py`.
   module of that field, `ops::node_field` or `ops::element_field`.
 - `material_field(model, …)` → **`ops::element_field`** (produces an
   `ElementField`).
-- `flux`, `internal_forces` → **`ops::node_field`**: these are assemblies, but
-  their result is a vector, not an operator. The machinery they share with
-  `ops::matrix` (`ops::coloring`, `ops::scatter`) lives at the root of `ops` —
-  those are not operators.
+- `external_forces`, `internal_forces` → **`ops::node_field`**: these are
+  assemblies, but their result is a vector, not an operator. The assembly
+  machinery lives at the root of `ops`, because it holds no operator:
+  `ops::coloring`, called by `models::kernel` for matrices and nodal vectors
+  alike, and `ops::scatter`, which only the matrices use.
 - `support()` on every field → **method**, the same name for both families and
   both levels: the `Mesh` (`SubMesh`) of POI1 zones a node field (zone) lives
   on, the `FiniteElementSpace` (`SubFiniteElementSpace`) of a field at the

@@ -76,8 +76,9 @@ pub mod model;
 pub mod node_field;
 pub mod solver;
 
-// Shared assembly machinery, used by the matrix assemblers and the nodal
-// ones alike (`node_field::flux`, `node_field::internal_forces`). Not a
-// theme — no operator lives here.
+// Assembly machinery. Not a theme — no operator lives here. `coloring` serves
+// the matrix assemblers and the nodal ones (`node_field::external_forces`,
+// `node_field::internal_forces`), through `models::kernel`; `scatter` serves the
+// matrix assemblers only.
 pub mod coloring;
 pub mod scatter;

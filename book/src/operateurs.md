@@ -232,11 +232,11 @@ mesh ──► (Mesh) ──► FiniteElementSpace
 element_field ── material_field ─┤
                                  ▼
 matrix ── stiffness ──────────► (Matrix) ──┐
-node_field ── flux/positions ──► (RHS) ──┤
+node_field ── external_forces ──► (RHS) ───┤
                                            ▼
                           solver ── solve ──► (NodeField solution)
                                            │
-   element_field ── strain ──► element_field.behavior ── integrate ──► (efforts)
+   element_field ── strain ──► element_field ── integrate_behavior ──► (efforts)
                                      │
                                      ▼
                                    viz ── plot

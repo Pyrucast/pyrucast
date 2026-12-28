@@ -3,12 +3,13 @@
 //!
 //! Uniaxial tension of the unit square `[0,1]²` (QUA4 grid), **plane stress**:
 //! rollers `u_x = 0` on the left edge and `u_y = 0` on the bottom edge, and a
-//! uniform traction `S` applied on the right edge — turned into consistent
-//! nodal forces by the [`flux`](pyrucast::ops::node_field::flux) operator. The
+//! uniform traction `S` applied on the right edge — declared by the
+//! [`flux`](pyrucast::ops::model::flux) physics, and turned into consistent nodal
+//! forces by [`external_forces`](pyrucast::ops::node_field::external_forces). The
 //! exact field is uniform stress `σ_xx = S` with the linear displacement
 //! `u_x = (S/E)·x`, `u_y = −(ν S/E)·y`, reproduced nodally by Q1.
 //!
-//! Single source for the « élasticité » example of the mechanics book chapter;
+//! Single source for the elasticity example of the mechanics book chapter;
 //! runs under `cargo test`.
 
 // ANCHOR: example
@@ -59,9 +60,9 @@ fn elasticity_unit_square_uniaxial_tension() -> Result<()> {
     }
     let fes = FiniteElementSpace::lagrange1(&mesh)?;
 
-    // ── Modèle : élasticité plane stress + appuis (rollers) ────────────────
+    // ── Model: plane-stress elasticity + supports (rollers) ────────────────
     // The support receives the model it constrains: the dual is read there, and
-    // contraints s'y vérifient.
+    // the variable must be one of its unknowns.
     let roller = |target: &Model, nodes: &[Node], var: &str| -> Result<Model> {
         let imposed = Mesh::from_submesh(SubMesh::poi1_from_nodes(nodes)?);
         model::dirichlet(&imposed, target, var, Default::default())
@@ -93,7 +94,7 @@ fn elasticity_unit_square_uniaxial_tension() -> Result<()> {
     )?;
     let rhs = pyrucast::ops::node_field::external_forces(&model, &materials)?;
 
-    // ── Assemblage + résolution ────────────────────────────────────────────
+    // ── Assembly + solve ───────────────────────────────────────────────────
     let stiffness = pyrucast::ops::matrix::stiffness(&model, &materials)?;
     let solution = solve(&stiffness, &rhs)?;
 
