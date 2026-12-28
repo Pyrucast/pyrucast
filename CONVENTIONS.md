@@ -878,8 +878,9 @@ Code, comments, docstrings, tests, examples, `book/` and `.md` files describe
 pyrucast by itself: they neither compare it with another finite-element code nor
 name the equivalent operator of one. The exceptions:
 
-- the `validation/` folder, whose purpose is to compare, and the lines that say
-  what this folder holds;
+- the `validation/` folder, whose purpose is to compare, the test that runs its
+  cases (`tests/python/test_validation.py`), and the lines that say what this
+  folder holds;
 - the two correspondence tables, `opérateur_castem.csv` and
   `modèle_castem.csv`.
 
