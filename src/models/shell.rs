@@ -503,11 +503,7 @@ impl SubModelKind for Shell {
     }
 
     /// The subspace of the transverse shear is built again on the new zone.
-    fn laid_on(
-        &self,
-        fespace: Handle<SubFiniteElementSpace>,
-        _facing: Option<Handle<SubFiniteElementSpace>>,
-    ) -> Option<SubModel> {
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
         let shell = Self::new(fespace, self.formulation, self.symmetry)
             .expect("a section that holds on a zone holds on part of its cells");
         Some(SubModel::Shell(shell))

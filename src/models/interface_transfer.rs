@@ -391,21 +391,8 @@ impl SubModelKind for InterfaceTransfer {
         Some(&self.side_a)
     }
 
-    /// The second side.
-    fn facing(&self) -> Option<&Handle<SubFiniteElementSpace>> {
-        Some(&self.side_b)
-    }
-
-    fn laid_on(
-        &self,
-        fespace: Handle<SubFiniteElementSpace>,
-        facing: Option<Handle<SubFiniteElementSpace>>,
-    ) -> Option<SubModel> {
-        Some(SubModel::InterfaceTransfer(Self {
-            side_a: fespace,
-            side_b: facing?,
-            ..self.clone()
-        }))
+    fn laid_on(&self, _fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+        None
     }
 
     /// One coefficient per transferred quantity, named after it — `h_T`,

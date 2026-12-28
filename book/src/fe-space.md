@@ -151,7 +151,8 @@ Un sous-espace dont la zone est gardée en entier revient **tel quel** : c'est l
 même objet, et les champs posés dessus se combinent avec ceux posés sur le
 résultat. Un sous-espace sans maille commune est absent du résultat, qui peut
 être vide. Deux sous-espaces posés sur une même zone, par exemple avec deux
-quadratures, sont encore sur une même zone après.
+quadratures, sont encore sur une même zone après. Un sous-espace présent deux
+fois, comme dans l'espace d'un modèle à deux lois, n'est rendu qu'une fois.
 
 C'est le chemin vers un champ aux points de Gauss sur une partie du maillage :
 `element_field.restrict(f, f.support().restrict(partie))` (voir [Champ aux

@@ -20,7 +20,7 @@ def _strip(dim):
 
 
 def _models():
-    """One model per physics that has cells."""
+    """One model per physics that can be cut down."""
     model = pyrucast.model
     line, strip = _strip(2)
     edge, plate = pyrucast.FiniteElementSpace(line), pyrucast.FiniteElementSpace(strip)
@@ -29,7 +29,6 @@ def _models():
     deflection = pyrucast.FiniteElementSpace(line, "HERMITE3")
     beam = model.bernoulli(deflection)
     fluid = model.acoustic_fluid(plate)
-    facing = pyrucast.FiniteElementSpace(pyrucast.mesh.translate(line, [0.0, 0.0]))
     # The cells of the wall do not all turn their normal to the same side.
     wall = pyrucast.Mesh(line.coords(), "SEG2")
     for cell in range(5):
@@ -41,7 +40,6 @@ def _models():
         "fick": model.fick(plate, "H2"),
         "radiation": model.radiation(edge, heat),
         "boundary_transfer": model.boundary_transfer(edge, heat, ["T"]),
-        "interface_transfer": model.interface_transfer(edge, facing, heat, ["T"]),
         "flux": model.flux(edge, solid, "n"),
         "beam_flux": model.flux(deflection, beam, "f_y"),
         "elasticity": solid,
@@ -109,42 +107,15 @@ def test_the_parts_of_a_model_add_up_to_the_whole(physics):
         assert (one - other.restrict_like(one)).norm() <= 1e-13 * one.norm()
 
 
-def test_a_doubled_cell_keeps_its_two_facing_cells():
-    """The first side lists one cell twice, each time facing another cell: cut
-    down to it, the interface still exchanges with both."""
-    c = pyrucast.Coords(2)
-
-    def side(*cells):
-        mesh = pyrucast.Mesh(c, "SEG2")
-        for cell in cells:
-            mesh.unit().add_cell(cell)
-        return pyrucast.FiniteElementSpace(mesh)
-
-    a, b, d = (c.add_node([x, 0.0]) for x in (0.0, 1.0, 2.0))
-    facing = [[c.add_node([x, 0.0]) for x in (0.0, 1.0)] for _ in range(2)]
-    far = [c.add_node([x, 0.0]) for x in (1.0, 2.0)]
-    first = side([a, b], [a, b], [b, d])
-    whole = pyrucast.model.interface_transfer(
-        first, side(*facing, far), pyrucast.model.heat_conduction(first), ["T"]
-    )
-    part = whole.restrict(_cells(whole[0], [0]))
-    assert part[0].fespace().cell_count == 2
-    # The cell left out is at zero on both sides: it exchanges nothing.
-    temperature = pyrucast.NodeField(
-        pyrucast.mesh.poi1_from_nodes(facing[0] + facing[1]),
-        ["T"],
-        values=[[1.0], [1.0], [5.0], [5.0]],
-    )
-    flux = [
-        pyrucast.matrix.stiffness(
-            model, pyrucast.element_field.material_field(model, [("h_T", 1.0)])
-        )
-        * temperature
-        for model in (whole, part)
-    ]
-    for node, expected in [(a, -3.0), (facing[0][0], 0.5), (facing[1][0], 2.5)]:
-        for field in flux:
-            assert field.value(node, "q") == pytest.approx(expected, rel=1e-14)
+def test_an_interface_is_refused_when_it_has_to_be_cut():
+    """Its two sides are not cut together: it is declared again on what is left."""
+    line, _ = _strip(2)
+    space = pyrucast.FiniteElementSpace(line)
+    facing = pyrucast.FiniteElementSpace(pyrucast.mesh.translate(line, [0.0, 0.0]))
+    heat = pyrucast.model.heat_conduction(space)
+    whole = heat | pyrucast.model.interface_transfer(space, facing, heat, ["T"])
+    with pytest.raises(RuntimeError, match="InterfaceTransfer cannot be cut down"):
+        whole.restrict(_cells(whole[1], [0, 1]))
 
 
 def test_a_restricted_model_survives_the_archive(tmp_path):

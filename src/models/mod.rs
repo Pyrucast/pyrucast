@@ -718,26 +718,14 @@ pub trait SubModelKind: Sync {
     /// sub-model reads material or integrates a behaviour.
     fn fespace(&self) -> Option<&Handle<SubFiniteElementSpace>>;
 
-    /// The second subspace of a physics between two sides, whose cell `i` faces
-    /// cell `i` of [`fespace`](Self::fespace); `None` (default) for any other.
-    fn facing(&self) -> Option<&Handle<SubFiniteElementSpace>> {
-        None
-    }
-
     /// The same physics, with the same settings, on `fespace`: part of the cells of
     /// its own subspace, in the same order, under the same finite-element
     /// definition. It is what [`restrict`](fn@crate::ops::model::restrict) cuts a
     /// model down with. What a physics holds per cell stays for each of its own
-    /// cells that `SubMesh::cells_in` finds in `fespace`: searched that way round,
-    /// a cell listed twice keeps what each of its two places holds. `facing` holds
-    /// the cells facing those of `fespace`, for a physics that has a
-    /// [`facing`](Self::facing) side. `None` where [`fespace`](Self::fespace) is
-    /// `None`. Required, so that no physics can be forgotten.
-    fn laid_on(
-        &self,
-        fespace: Handle<SubFiniteElementSpace>,
-        facing: Option<Handle<SubFiniteElementSpace>>,
-    ) -> Option<SubModel>;
+    /// cells that `SubMesh::cells_in` finds in `fespace`. `None` for a physics that
+    /// cannot be cut down, which `restrict` refuses: a constraint, or an exchange
+    /// between two sides. Required, so that no physics can be forgotten.
+    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel>;
 
     /// The linear relations this sub-model imposes through Lagrange
     /// multipliers, or `None` (default) for a sub-model that imposes none

@@ -318,9 +318,10 @@ Quelques cas à connaître :
 - une **contrainte** relie des nœuds et n'a pas de mailles à trier : la
   fonction la refuse. On la retire avec `exclude("constraint")`, puis on la
   déclare de nouveau sur ce qui reste ;
-- un `interface_transfer` est réduit par son premier côté ; les mailles en face
-  suivent. Le second côté partage encore sa zone avec les lois qui en gardent
-  les mêmes mailles.
+- un `interface_transfer` relie deux côtés, que la fonction ne sait pas couper
+  ensemble : elle le refuse si `maillage` ne contient qu'une partie de son
+  premier côté. On réduit alors le modèle sans lui, puis on le déclare de
+  nouveau.
 
 ## Ce qui est vérifié, et quand
 
