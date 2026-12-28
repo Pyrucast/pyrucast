@@ -149,13 +149,13 @@ in the counts comes from the convergence criteria, not from the operator.
 
 ## Reading
 
-- **Accuracy**: the three methods give the same result at both sizes — reference
-  and Anderson display the same deflections, their plastic strains differ at
-  most in the last digit shown, and the gap to Cast3M on the deflection stays ≤
-  3.7e-6 (relative): the pyrucast port and the Anderson acceleration are
+- **Accuracy**: the three methods agree at both sizes — reference and Anderson
+  display the same deflections, their plastic strains differ at most in the last
+  digit shown. The gap to Cast3M stays ≤ 3.7e-6 (relative) on the deflection and
+  below 0.8 % on the maximum plastic strain: the pyrucast port and the Anderson acceleration are
   validated.
-- **Iterations**: Anderson divides the modified Newton's iteration count by
-  ~3–3.8 on the plastic branch (down to 141 → 37 at the final step in 400×80),
+- **Iterations**: Anderson divides the modified Newton's iteration count by 2.2
+  to 3.8 on the plastic branch (141 → 37 at the final step in 400×80),
   bringing the count close to Cast3M's **while keeping `tol = 1e-6`**.
 - **Times**: at equal resources (both codes multithreaded, isolated runs), the
   Anderson acceleration is clear-cut — **200×40: 2.34 → 1.65 s (≈ −30 %)**;
