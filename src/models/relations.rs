@@ -518,7 +518,11 @@ impl SubModelKind for Relations {
         None
     }
 
-    fn laid_on(&self, _fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+    fn laid_on(
+        &self,
+        _fespace: Handle<SubFiniteElementSpace>,
+        _facing: Option<Handle<SubFiniteElementSpace>>,
+    ) -> Option<SubModel> {
         None
     }
 

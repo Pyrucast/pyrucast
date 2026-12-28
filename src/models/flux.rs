@@ -276,7 +276,11 @@ impl SubModelKind for Flux {
         Some(&self.fespace)
     }
 
-    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+    fn laid_on(
+        &self,
+        fespace: Handle<SubFiniteElementSpace>,
+        _facing: Option<Handle<SubFiniteElementSpace>>,
+    ) -> Option<SubModel> {
         Some(SubModel::Flux(Self {
             fespace,
             ..self.clone()
@@ -477,7 +481,11 @@ impl SubModelKind for BeamFlux {
         Some(&self.beam.fespace)
     }
 
-    fn laid_on(&self, fespace: Handle<SubFiniteElementSpace>) -> Option<SubModel> {
+    fn laid_on(
+        &self,
+        fespace: Handle<SubFiniteElementSpace>,
+        _facing: Option<Handle<SubFiniteElementSpace>>,
+    ) -> Option<SubModel> {
         Some(SubModel::BeamFlux(Self {
             beam: Beam {
                 fespace,

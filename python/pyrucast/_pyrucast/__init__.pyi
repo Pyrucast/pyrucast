@@ -3789,7 +3789,7 @@ class Model:
         
         A new `Model`. A sub-model kept whole comes back as it is, shared; one with no
         cell left is absent, so the result may be empty. Laws that lay on one subspace
-        lie on one subspace again.
+        lie on one subspace again, and those on one zone on one zone.
         
         # Raises
         
@@ -3805,7 +3805,8 @@ class Model:
         `part.fespace() | part[1].fespace()`.
         
         A `pyrucast.model.interface_transfer` is cut by its first side; the second
-        one follows, cell by cell.
+        one follows, cell by cell. It goes on sharing its zone with the laws that keep
+        the same cells of it.
         """
     def update_contact(self, displacement: NodeField) -> Model:
         r"""
@@ -10075,7 +10076,7 @@ def restrict_model(model: Model, mesh: Mesh) -> Model:
     
     A new `Model`. A sub-model kept whole comes back as it is, shared; one with no
     cell left is absent, so the result may be empty. Laws that lay on one subspace
-    lie on one subspace again.
+    lie on one subspace again, and those on one zone on one zone.
     
     # Raises
     
@@ -10091,7 +10092,8 @@ def restrict_model(model: Model, mesh: Mesh) -> Model:
     `part.fespace() | part[1].fespace()`.
     
     A `pyrucast.model.interface_transfer` is cut by its first side; the second
-    one follows, cell by cell.
+    one follows, cell by cell. It goes on sharing its zone with the laws that keep
+    the same cells of it.
     """
 
 def restrict_node(field: NodeField, mesh: Mesh) -> NodeField:

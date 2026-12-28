@@ -1,6 +1,8 @@
 use crate::aggregate::Aggregate;
+use crate::atoms::NodeId;
+use crate::containers::field::ABSENT_ROW;
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
-use crate::containers::mesh::Mesh;
+use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::model::Model;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
@@ -14,7 +16,7 @@ use crate::ops::finite_element_space;
 /// — the cells that `mesh` holds too, same type, same nodes in the same order. A
 /// sub-model with no cell in common is absent from the result, which may be
 /// empty; one kept whole comes back **as it is**, shared. Laws that lay on one
-/// subspace lie on one subspace again.
+/// subspace lie on one subspace again, and those on one zone on one zone.
 ///
 /// The materials and the state follow by
 /// [`element_field::restrict`](fn@crate::ops::element_field::restrict) on the
@@ -22,7 +24,8 @@ use crate::ops::finite_element_space;
 /// those of a load or an exchange are added to it.
 ///
 /// What a physics holds per cell follows the cells kept. An interface is cut by
-/// its first side, the second one following. A constraint has no cells of its own:
+/// its first side, the second one following: it goes on sharing its zone with the
+/// laws that keep the same cells of it. A constraint has no cells of its own:
 /// it is refused, and [`Model::exclude`] takes it out.
 ///
 /// ```
@@ -54,9 +57,8 @@ use crate::ops::finite_element_space;
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn restrict(model: &Model, mesh: &Mesh) -> Result<Model> {
-    // Each subspace is cut once: the laws of one subspace go on sharing theirs.
-    let mut cut: Vec<(Handle<SubFiniteElementSpace>, FiniteElementSpace)> = Vec::new();
-    let mut out = Model::empty();
+    // The subspace of each sub-model, in order.
+    let mut spaces = FiniteElementSpace::empty();
     for handle in model {
         let sub = handle.read();
         let Some(own) = sub.fespace() else {
@@ -66,37 +68,121 @@ pub fn restrict(model: &Model, mesh: &Mesh) -> Result<Model> {
                 sub.label()
             )));
         };
-        let k = match cut.iter().position(|(met, _)| met.same_object(own)) {
-            Some(k) => k,
-            None => {
-                let mut alone = FiniteElementSpace::empty();
-                alone
-                    .add_sub(own.clone())
-                    .expect("an empty space takes any subspace");
-                cut.push((own.clone(), finite_element_space::restrict(&alone, mesh)));
-                cut.len() - 1
-            }
+        spaces
+            .add_sub(own.clone())
+            .expect("the sub-models of `model` share its Coords");
+    }
+    let parts = cut_down(&spaces.deduplicate(), mesh);
+    let mut facing_parts: Vec<Cut> = Vec::new();
+    let mut out = Model::empty();
+    for (handle, own) in model.iter().zip(&spaces) {
+        let Some((_, part)) = parts.iter().find(|(from, _)| from.same_object(own)) else {
+            continue;
         };
-        // One subspace, or none when no cell is left.
-        for part in &cut[k].1 {
-            let kept = if part.same_object(own) {
-                handle.clone()
-            } else {
-                let law = sub.as_kind().laid_on(part.clone());
-                Handle::new(law.expect("a physics with a subspace can be laid on another"))
-            };
-            out.add_sub(kept)
-                .expect("the sub-models of `model` share its Coords");
-        }
+        let kept = if part.same_object(own) {
+            handle.clone()
+        } else {
+            let sub = handle.read();
+            let law = sub.as_kind();
+            let facing = law.facing().map(|side| {
+                let facing = facing_part(own, part, side, parts.iter().chain(&facing_parts));
+                facing_parts.push((side.clone(), facing.clone()));
+                facing
+            });
+            Handle::new(
+                law.laid_on(part.clone(), facing)
+                    .expect("a physics with a subspace can be laid on another"),
+            )
+        };
+        out.add_sub(kept)
+            .expect("the sub-models of `model` share its Coords");
     }
     Ok(out)
+}
+
+/// A subspace, and what is left of it once cut down.
+type Cut = (Handle<SubFiniteElementSpace>, Handle<SubFiniteElementSpace>);
+
+/// The subspaces of `spaces` that keep a cell of `mesh`, each with the part it keeps.
+///
+/// Those of one zone are cut together: they keep the same cells, on one zone
+/// again, or none of them is left.
+fn cut_down(spaces: &FiniteElementSpace, mesh: &Mesh) -> Vec<Cut> {
+    let zones = spaces
+        .mesh()
+        .expect("the subspaces of `spaces` share its Coords")
+        .deduplicate();
+    let mut parts = Vec::new();
+    for zone in &zones {
+        let mut on_zone = FiniteElementSpace::empty();
+        for sub in spaces {
+            if sub.read().submesh().same_object(zone) {
+                on_zone
+                    .add_sub(sub.clone())
+                    .expect("the subspaces of `spaces` share its Coords");
+            }
+        }
+        let kept = finite_element_space::restrict(&on_zone, mesh);
+        parts.extend(on_zone.iter().cloned().zip(kept.iter().cloned()));
+    }
+    parts
+}
+
+/// The cells of `side` facing those of `own` that `part` keeps, under the
+/// definition of `side`: cell `i` of the result faces cell `i` of `part`.
+///
+/// When one of `cut` already holds these very cells of the zone of `side`, the
+/// result lies on its zone, and is that subspace if it was cut from `side`.
+fn facing_part<'a>(
+    own: &Handle<SubFiniteElementSpace>,
+    part: &Handle<SubFiniteElementSpace>,
+    side: &Handle<SubFiniteElementSpace>,
+    cut: impl Iterator<Item = &'a Cut>,
+) -> Handle<SubFiniteElementSpace> {
+    let (own, part) = (own.read().submesh(), part.read().submesh());
+    let places = own.read().cells_in(&part.read());
+    let (zone, interpolation, quadrature) = {
+        let s = side.read();
+        (s.submesh(), s.interpolation(), s.quadrature())
+    };
+    let (coords, element_type, color, kept) = {
+        let z = zone.read();
+        let npc = z.element_type().nodes_per_cell();
+        let kept: Vec<NodeId> = z
+            .connectivity()
+            .chunks_exact(npc)
+            .zip(places)
+            .filter(|&(_, place)| place != ABSENT_ROW)
+            .flat_map(|(cell, _)| cell.iter().copied())
+            .collect();
+        (z.coords(), z.element_type(), z.face_color(), kept)
+    };
+    let mut on_zone = None;
+    for (from, to) in cut {
+        let there = to.read().submesh();
+        if from.read().submesh().same_object(&zone) && there.read().connectivity() == kept {
+            if from.same_object(side) {
+                return to.clone();
+            }
+            on_zone = Some(there);
+        }
+    }
+    let zone = on_zone.unwrap_or_else(|| {
+        let mut new = SubMesh::from_connectivity(coords, element_type, kept)
+            .expect("the facing cells are cells of `side`, on its Coords");
+        new.set_face_color(color);
+        Handle::new(new)
+    });
+    Handle::new(
+        SubFiniteElementSpace::new(zone, interpolation, quadrature)
+            .expect("a definition that holds on a zone holds on part of its cells"),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::atoms::{ElementType, Node};
-    use crate::containers::mesh::SubMesh;
+    use crate::atoms::{ElementType, Interpolation, Node, QuadratureRule};
     use crate::coords::Coords;
     use crate::models::symmetry::MaterialSymmetry;
     use crate::ops::mesh;
@@ -136,6 +222,69 @@ mod tests {
         assert_eq!(part.get(0).unwrap().read().cell_count(), 3);
         // The two laws still share their subspace.
         assert!(part.get(0).unwrap().same_object(&part.get(1).unwrap()));
+    }
+
+    #[test]
+    fn two_subspaces_of_one_zone_lie_on_one_zone_again() {
+        let (line, model) = line_model();
+        let reduced = [(Interpolation::Lagrange1, QuadratureRule::Reduced)];
+        let other = FiniteElementSpace::with_choices(&line, &reduced).unwrap();
+        let radiation = crate::ops::model::radiation(&other, &model).unwrap();
+        let both = model.union(&radiation).unwrap();
+        let part = restrict(&both, &cells(&line, &[1, 2])).unwrap();
+        let space = |k: usize| part.get(k).unwrap().read().fespace().unwrap().clone();
+        assert!(!space(0).same_object(&space(2)));
+        let zone = |k: usize| space(k).read().submesh();
+        assert!(zone(0).same_object(&zone(2)));
+    }
+
+    /// Two exchanges between the same two sides, and one of the second side with
+    /// the outside. Whatever the mesh holds of the second side, the exchanges share
+    /// both sides again, the second one with the cells facing the first; the law
+    /// of the outside lies on the same zone when it keeps the same cells.
+    #[test]
+    fn exchanges_between_two_sides_share_them_again() {
+        let (line, bodies) = line_model();
+        let facing = mesh::translate(&line, &[0.0]).unwrap();
+        let (side_a, side_b) = (
+            FiniteElementSpace::lagrange1(&line).unwrap(),
+            FiniteElementSpace::lagrange1(&facing).unwrap(),
+        );
+        let exchange = |variable: &str| {
+            let names = vec![variable.to_string()];
+            crate::ops::model::interface_transfer(&side_a, &side_b, &bodies, names, 1e-9).unwrap()
+        };
+        let outside = FiniteElementSpace::lagrange1(&facing).unwrap();
+        let outside =
+            crate::ops::model::boundary_transfer(&outside, &bodies, vec!["T".into()]).unwrap();
+        let whole = exchange("T").union(&exchange("c_H2")).unwrap();
+        let whole = whole.union(&outside).unwrap();
+        let first = cells(&line, &[0, 1]);
+        let with = |ranks: &[usize]| first.union(&cells(&facing, ranks)).unwrap();
+        for (kept, laws, one_zone) in [
+            (with(&[]), 2, false),
+            (with(&[0, 1]), 3, true),
+            (with(&[1, 2]), 3, false),
+        ] {
+            let part = restrict(&whole, &kept).unwrap();
+            assert_eq!(part.len(), laws);
+            let sides = |k: usize| {
+                let sub = part.get(k).unwrap();
+                let sub = sub.read();
+                let law = sub.as_kind();
+                (law.fespace().unwrap().clone(), law.facing().cloned())
+            };
+            let ((a, b), (other_a, other_b)) = (sides(0), sides(1));
+            let b = b.unwrap();
+            assert!(a.same_object(&other_a) && b.same_object(&other_b.unwrap()));
+            let zone = b.read().submesh();
+            let faced = cells(&facing, &[0, 1]).get(0).unwrap();
+            assert_eq!(zone.read().connectivity(), faced.read().connectivity());
+            if laws == 3 {
+                let outside = sides(2).0.read().submesh();
+                assert_eq!(outside.same_object(&zone), one_zone);
+            }
+        }
     }
 
     #[test]
