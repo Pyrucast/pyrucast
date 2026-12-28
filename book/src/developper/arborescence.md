@@ -2,8 +2,16 @@
 
 La carte des sources : où vit chaque morceau. La règle d'or est la
 **séparation conteneurs / opérateurs / binding** — les structures de données
-(`containers/`) ne connaissent pas les opérateurs (`ops/`), et le binding
+(`containers/`) n'ont pas à connaître les opérateurs (`ops/`), et le binding
 Python (`py/`) est un miroir 1:1 qui n'ajoute aucune logique.
+
+Trois usages d'`ops/` dans `containers/` s'écartent aujourd'hui de cette règle ;
+un nouveau code n'en ajoute pas :
+
+- l'union de deux champs nodaux appelle `ops::node_field::consolidate` ;
+- l'union de deux champs par éléments appelle
+  `ops::element_field::check_unique_component_per_support` ;
+- `SubModel` se sert du type `ops::element_field::StrainMeasure`.
 
 Deux découpages secondaires en découlent, et l'arborescence les rend
 visibles : les types indivisibles vivent dans `atoms/` (seul un conteneur
@@ -61,7 +69,7 @@ src/
 │   ├── band.rs         # Band (bande de valeurs ge/gt/le/lt — mask, select)
 │   └── color.rs        # RgbColor (couleur de face, viz)
 │
-├── containers/         # LES DIVISIBLES (structures de données, aucune dépendance à ops/)
+├── containers/         # LES DIVISIBLES (structures de données ; trois usages d'ops/, cités plus haut)
 │   ├── mod.rs
 │   ├── mesh.rs         # Mesh, SubMesh
 │   ├── finite_element_space/
@@ -243,14 +251,14 @@ flowchart LR
     end
 
     subgraph pyfeat["feature python-api / extension-module"]
-        pyo3["pyo3<br/><small>binding — py, et les macros et conversions de aggregate, dump, error, models, named</small>"]
+        pyo3["pyo3<br/><small>binding — py, lib, et les macros et conversions d'aggregate, dump, error, models, named</small>"]
         macros["pyrucast-macros<br/><small>#[py_op] — py::ops</small>"]
     end
     subgraph spillfeat["feature spill (Unix)"]
         libc["libc<br/><small>mmap — spill</small>"]
     end
     subgraph stubfeat["feature stub-gen"]
-        stubgen["pyo3-stub-gen<br/><small>_pyrucast/__init__.pyi — bin, py</small>"]
+        stubgen["pyo3-stub-gen<br/><small>_pyrucast/__init__.pyi — bin, py, lib, aggregate, models, named</small>"]
     end
     subgraph vizfeat["feature viz / viz-interactive"]
         plotters["plotters<br/><small>rendu PNG/SVG — viz</small>"]
@@ -294,7 +302,7 @@ reste compilable et testable sans aucune de ces crates optionnelles.
 
 | Couche | Rôle | Ne dépend pas de |
 |---|---|---|
-| `containers/` | structures de données + règles de cohérence | `ops/`, `py/` |
+| `containers/` | structures de données + règles de cohérence | `py/` ; `ops/`, sauf les trois usages cités en tête de page |
 | `ops/` | opérateurs croisant des conteneurs | `py/` |
 | `py/` | exposition Python (PyO3), miroir 1:1 | — |
 | `python/pyrucast/` | rangement du module plat `_pyrucast` en sous-modules | — |
