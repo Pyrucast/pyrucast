@@ -109,6 +109,44 @@ def test_the_parts_of_a_model_add_up_to_the_whole(physics):
         assert (one - other.restrict_like(one)).norm() <= 1e-13 * one.norm()
 
 
+def test_a_doubled_cell_keeps_its_two_facing_cells():
+    """The first side lists one cell twice, each time facing another cell: cut
+    down to it, the interface still exchanges with both."""
+    c = pyrucast.Coords(2)
+
+    def side(*cells):
+        mesh = pyrucast.Mesh(c, "SEG2")
+        for cell in cells:
+            mesh.unit().add_cell(cell)
+        return pyrucast.FiniteElementSpace(mesh)
+
+    a, b, d = (c.add_node([x, 0.0]) for x in (0.0, 1.0, 2.0))
+    facing = [[c.add_node([x, 0.0]) for x in (0.0, 1.0)] for _ in range(2)]
+    far = [c.add_node([x, 0.0]) for x in (1.0, 2.0)]
+    first = side([a, b], [a, b], [b, d])
+    whole = pyrucast.model.interface_transfer(
+        first, side(*facing, far), pyrucast.model.heat_conduction(first), ["T"]
+    )
+    part = whole.restrict(_cells(whole[0], [0]))
+    assert part[0].fespace().cell_count == 2
+    # The cell left out is at zero on both sides: it exchanges nothing.
+    temperature = pyrucast.NodeField(
+        pyrucast.mesh.poi1_from_nodes(facing[0] + facing[1]),
+        ["T"],
+        values=[[1.0], [1.0], [5.0], [5.0]],
+    )
+    flux = [
+        pyrucast.matrix.stiffness(
+            model, pyrucast.element_field.material_field(model, [("h_T", 1.0)])
+        )
+        * temperature
+        for model in (whole, part)
+    ]
+    for node, expected in [(a, -3.0), (facing[0][0], 0.5), (facing[1][0], 2.5)]:
+        for field in flux:
+            assert field.value(node, "q") == pytest.approx(expected, rel=1e-14)
+
+
 def test_a_restricted_model_survives_the_archive(tmp_path):
     """Its two laws still share their subspace once read back."""
     whole = MODELS["elasticity"] | MODELS["heat_conduction"]

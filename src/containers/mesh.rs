@@ -820,7 +820,7 @@ impl SubMesh {
 
     /// Where each of these cells lies in `other`, a zone of the same element type
     /// on the same `Coords`: the rank of the same cell — the same nodes in the
-    /// same order —, or [`ABSENT_ROW`]. A cell `other` lists twice is found at its
+    /// same order — or [`ABSENT_ROW`]. A cell `other` lists twice is found at its
     /// first place. Searched in parallel, through a table of the cells of `other`.
     pub(crate) fn cells_in(&self, other: &SubMesh) -> Vec<usize> {
         let npc = self.element_type.nodes_per_cell();

@@ -379,7 +379,8 @@ l'affichage) passe par `as_kind()`, qui rend la struct de la variante en
 
 `SubModelKind` (`src/models/mod.rs`) est ce que toute physique déclare : ses
 variables, ses natures (`physics()`, un `&'static [Physics]`), son nom
-(`label()`), son sous-espace (`fespace()`), son matériau, ses matrices et leurs
+(`label()`), son sous-espace (`fespace()`), la même physique sur une
+partie de ses mailles (`laid_on()`), son matériau, ses matrices et leurs
 noyaux, ses termes de forces internes et externes, ce que son affichage ajoute
 (`detail()`). Une physique qui a une loi au point la rend par `as_behavior`
 (`None` par défaut), sous le trait `BehaviorSubModel`. Les règles
