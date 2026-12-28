@@ -218,7 +218,8 @@ Le socle figé est :
 - **toujours lié** — `serde` + `bincode` (persistance), `nalgebra` +
   `nalgebra-sparse` (primitives et stockage creux), `faer` (factorisations creuses du
   solveur), `rayon` (parallélisme), `parking_lot` (verrous des objets), `paste`
-  (macros d'agrégat et `physics_operator!`) ;
+  (macros d'agrégat et `physics_operator!`), `rustfront` (lecture et appel des
+  lois compilées par MFront) ;
 - **optionnel, derrière une feature** — `pyo3` et `pyo3-stub-gen` (binding et
   stub), `pyrucast-macros` (la macro `#[py_op]`, qui tire `syn`, `quote` et
   `proc-macro2`), `libc` (allocations dans des fichiers, feature `spill`),
