@@ -81,12 +81,12 @@ const OUTPUT: &str = "von_mises";
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// let plaque = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+/// let plate = model::elasticity(&fes, Kinematics::PlaneStress, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
 /// let sigma = ElementField::new(
 ///     &fes, vec!["sigma_xx".into(), "sigma_yy".into(), "sigma_zz".into(), "sigma_xy".into()])?;
 /// sigma.get(0)?.write().set_uniform("sigma_xy", 100.0)?;
 /// // Pure shear: von Mises is √3 times the shear stress.
-/// let vm = element_field::von_mises(&plaque, &sigma, &VON_MISES)?;
+/// let vm = element_field::von_mises(&plate, &sigma, &VON_MISES)?;
 /// assert!((vm.get(0)?.read().value(0, 0, "von_mises")? - 100.0 * 3f64.sqrt()).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
