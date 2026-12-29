@@ -807,8 +807,9 @@ class ElementField:
         cell (same nodes in the same order) under the same definition: same element
         type, interpolation and quadrature. A zone of another definition is not
         read. To move a field to another definition, interpolate it from the nodes
-        (`interp_to_gauss`) or integrate it cell by cell (`cell_integral`). The part
-        of a field on a mesh is `restrict(f, f.support().restrict(part))`.
+        (`pyrucast.element_field.interp_to_gauss`) or integrate it cell by cell
+        (`pyrucast.element_field.cell_integral`). The part of a field `f` on a mesh
+        `part` is `f.restrict(f.support().restrict(part))`.
         
         A zone takes the components of the zones of `field` that hold at least one
         of its cells: a zone of `field` sharing no cell with the subspace, or of
@@ -837,7 +838,7 @@ class ElementField:
         subspace and with the zone's components: those `target` lacks are dropped,
         those no zone of `field` gives at its cells are created at `0.0`. Every
         zone of `target` gets its zone. The result combines with `target` directly
-        by the arithmetic operators (`target + restrict_like(f, target)`), even
+        by the arithmetic operators (`target + f.restrict_like(target)`), even
         when `field` lies on other subspaces of the same cells.
         
         # Parameters
@@ -883,8 +884,8 @@ class ElementField:
         Gauss points, only the values are rewritten (`1.0` inside the band, `0.0`
         outside). The result is therefore multipliable term by term with the field.
         
-        Its sibling `select` extracts the passing *cells* instead, and produces a
-        `Mesh`.
+        Its sibling `pyrucast.mesh.select` extracts the passing *cells* instead, and
+        produces a `Mesh`.
         
         The band is set by the four comparison bounds `ge` (`≥`), `gt` (`>`),
         `le` (`≤`), `lt` (`<`). There is **no** AND across components: each value
@@ -3609,11 +3610,11 @@ class Model:
         
         | sub-model | producer | zone returned |
         |---|---|---|
-        | elasticity, plasticity, damage, bar | `deformation` | `eps_*`, or the measure of the law (`E_*`, `H_*`) |
-        | conduction, Fick | `gradient` | `grad_T_*`, `grad_c_<species>_*` |
-        | radiation | `interp_to_gauss` | `T` at the points |
-        | Bernoulli and Timoshenko beams | `beam_deformation` | `eps`, `kappa*`, `gamma*`, `torsion` |
-        | shell | `shell_deformation` | `eps_*`, `kappa_*`, `drill`, `gamma_*` |
+        | elasticity, plasticity, damage, bar | `pyrucast.element_field.deformation` | `eps_*`, or the measure of the law (`E_*`, `H_*`) |
+        | conduction, Fick | `pyrucast.element_field.gradient` | `grad_T_*`, `grad_c_<species>_*` |
+        | radiation | `pyrucast.element_field.interp_to_gauss` | `T` at the points |
+        | Bernoulli and Timoshenko beams | `pyrucast.element_field.beam_deformation` | `eps`, `kappa*`, `gamma*`, `torsion` |
+        | shell | `pyrucast.element_field.shell_deformation` | `eps_*`, `kappa_*`, `drill`, `gamma_*` |
         
         # Parameters
         
@@ -4373,7 +4374,8 @@ class NodeField:
         
         A scalar gradient feeds `pyrucast.element_field.integrate_behavior` (heat
         conduction reads `grad_T_*`); a vector gradient is a tensor that
-        `tensor_dot`, `tensor_ddot` and `divergence` read under the name `grad_u`.
+        `pyrucast.element_field.tensor_dot`, `pyrucast.element_field.tensor_ddot`
+        and `pyrucast.node_field.divergence` read under the name `grad_u`.
         
         # Parameters
         
@@ -5054,8 +5056,8 @@ class SubElementField:
         outside). The result is therefore multipliable term by term with the
         sub-field.
         
-        Its sibling `select` extracts the passing *cells* instead, and produces a
-        `Mesh`.
+        Its sibling `pyrucast.mesh.select` extracts the passing *cells* instead, and
+        produces a `Mesh`.
         
         The band is set by the four comparison bounds `ge` (`≥`), `gt` (`>`),
         `le` (`≤`), `lt` (`<`). There is **no** AND across components: each value
@@ -8145,7 +8147,8 @@ def gradient(field: NodeField, fespace: FiniteElementSpace) -> ElementField:
     
     A scalar gradient feeds `pyrucast.element_field.integrate_behavior` (heat
     conduction reads `grad_T_*`); a vector gradient is a tensor that
-    `tensor_dot`, `tensor_ddot` and `divergence` read under the name `grad_u`.
+    `pyrucast.element_field.tensor_dot`, `pyrucast.element_field.tensor_ddot`
+    and `pyrucast.node_field.divergence` read under the name `grad_u`.
     
     # Parameters
     
@@ -10059,8 +10062,9 @@ def restrict_element(field: ElementField, fespace: FiniteElementSpace) -> Elemen
     cell (same nodes in the same order) under the same definition: same element
     type, interpolation and quadrature. A zone of another definition is not
     read. To move a field to another definition, interpolate it from the nodes
-    (`interp_to_gauss`) or integrate it cell by cell (`cell_integral`). The part
-    of a field on a mesh is `restrict(f, f.support().restrict(part))`.
+    (`pyrucast.element_field.interp_to_gauss`) or integrate it cell by cell
+    (`pyrucast.element_field.cell_integral`). The part of a field `f` on a mesh
+    `part` is `f.restrict(f.support().restrict(part))`.
     
     A zone takes the components of the zones of `field` that hold at least one
     of its cells: a zone of `field` sharing no cell with the subspace, or of
@@ -10113,7 +10117,7 @@ def restrict_like_element(field: ElementField, target: ElementField) -> ElementF
     subspace and with the zone's components: those `target` lacks are dropped,
     those no zone of `field` gives at its cells are created at `0.0`. Every
     zone of `target` gets its zone. The result combines with `target` directly
-    by the arithmetic operators (`target + restrict_like(f, target)`), even
+    by the arithmetic operators (`target + f.restrict_like(target)`), even
     when `field` lies on other subspaces of the same cells.
     
     # Parameters
@@ -10726,11 +10730,11 @@ def strain(model: Model, solution: NodeField, materials: ElementField) -> Elemen
     
     | sub-model | producer | zone returned |
     |---|---|---|
-    | elasticity, plasticity, damage, bar | `deformation` | `eps_*`, or the measure of the law (`E_*`, `H_*`) |
-    | conduction, Fick | `gradient` | `grad_T_*`, `grad_c_<species>_*` |
-    | radiation | `interp_to_gauss` | `T` at the points |
-    | Bernoulli and Timoshenko beams | `beam_deformation` | `eps`, `kappa*`, `gamma*`, `torsion` |
-    | shell | `shell_deformation` | `eps_*`, `kappa_*`, `drill`, `gamma_*` |
+    | elasticity, plasticity, damage, bar | `pyrucast.element_field.deformation` | `eps_*`, or the measure of the law (`E_*`, `H_*`) |
+    | conduction, Fick | `pyrucast.element_field.gradient` | `grad_T_*`, `grad_c_<species>_*` |
+    | radiation | `pyrucast.element_field.interp_to_gauss` | `T` at the points |
+    | Bernoulli and Timoshenko beams | `pyrucast.element_field.beam_deformation` | `eps`, `kappa*`, `gamma*`, `torsion` |
+    | shell | `pyrucast.element_field.shell_deformation` | `eps_*`, `kappa_*`, `drill`, `gamma_*` |
     
     # Parameters
     
@@ -10998,11 +11002,11 @@ def tensor_ddot(a: ElementField, b: ElementField, a_prefix: builtins.str, b_pref
     r"""
     Double contraction `A:B` of two tensors, at every Gauss point.
     
-    `A:B = Σ_ij A_ij B_ij`. The tensors are read and the fields paired as in `tensor_dot`. An
-    off-diagonal term stored once in a symmetric tensor stands for two entries,
-    so it counts twice; the `zz` terms count when both tensors carry them. The
-    trace of `A` is `A:I`, with `I` a uniform field carrying `I_xx = I_yy = I_zz
-    = 1` and `I_xy = 0`.
+    `A:B = Σ_ij A_ij B_ij`. The tensors are read and the fields paired as in
+    `pyrucast.element_field.tensor_dot`. An off-diagonal term stored once in a
+    symmetric tensor stands for two entries, so it counts twice; the `zz` terms
+    count when both tensors carry them. The trace of `A` is `A:I`, with `I` a
+    uniform field carrying `I_xx = I_yy = I_zz = 1` and `I_xy = 0`.
     
     # Parameters
     
@@ -11055,11 +11059,10 @@ def thermal_strain(model: Model, temperature: ElementField, materials: ElementFi
     The strain of free dilation at the Gauss points, for uncoupled
     thermomechanics, written as each law reads its strain: its layout is the one
     `pyrucast.element_field.strain` gives that law — normal components `α·ΔT`,
-    zero shears, and in 2-D the out-of-plane `eps_zz` —, so
-    `strain(model, u) - thermal_strain(model, ...)` is the mechanical strain
-    `ε(u) − ε_th`. No coupling is done here: the
-    thermal load and the stress `σ = D:(ε − ε_th)` are built from the other
-    operators.
+    zero shears, and in 2-D the out-of-plane `eps_zz` —, so subtracting it from
+    that strain gives the mechanical strain `ε(u) − ε_th`. No coupling is done
+    here: the thermal load and the stress `σ = D:(ε − ε_th)` are built from the
+    other operators.
     
     The model gives, law by law:
     
