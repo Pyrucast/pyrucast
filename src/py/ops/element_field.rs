@@ -334,6 +334,9 @@ pub fn thermal_strain(
 ///
 /// # Raises
 ///
+/// - `RuntimeError` if `stress` names no measure — none of `sigma_*`, `tau_*`,
+///   `P_*`, `S_*`, `T_*` nor a bar's `S_n` — or carries several of them, which
+///   leaves the conversion ambiguous: pass them in separate fields.
 /// - `RuntimeError` if `gradient` lacks a component `F_*`.
 /// - `ValueError` for an unknown `target`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
@@ -480,7 +483,8 @@ pub fn tensor_ddot(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `materials` lacks an elastic constant of a law.
+/// `RuntimeError` if `materials` lacks an elastic constant of a law, or if
+/// `strain` lacks a component a law reads.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -517,8 +521,9 @@ pub fn elastic_stress(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `D` is singular at a point (a zero modulus), or if
-/// `materials` lacks an elastic constant of a law.
+/// `RuntimeError` if `D` is singular at a point (a zero modulus), if `stress`
+/// lacks a component a law reads, or if `materials` lacks an elastic constant
+/// of a law.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -649,6 +654,11 @@ pub fn principal_stress(
 /// An `ElementField` with one zone per sub-model carrying a law, on its behaviour
 /// space; sub-models without a law (constraints, loads, exchanges) produce
 /// nothing. It feeds `pyrucast.element_field.integrate_behavior` as it is.
+///
+/// # Raises
+///
+/// `RuntimeError` on a degenerate shell cell, on a beam cell of zero length,
+/// or if `materials` lacks a component a beam reads.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -726,8 +736,10 @@ pub fn cell_integral(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if the cells of `fespace` are not SEG2, if a cell has zero
-/// length, or if a shear stiffness `G·A_s` is not positive.
+/// `RuntimeError` if the cells of `fespace` are not SEG2, if `field` does not
+/// carry every unknown of the configuration, if `material` has no zone on
+/// `fespace`, if a cell has zero length, or if a shear stiffness `G·A_s` is
+/// not positive.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn beam_deformation(
@@ -924,7 +936,9 @@ pub fn material_field_per_sub_model(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no `dt`.
+/// `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no
+/// `dt`, if `materials` lacks a component a law requires, or if `end` lacks a
+/// component the law reads.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -963,6 +977,11 @@ pub fn integrate_behavior(
 /// An `ElementField` with one zone per sub-model carrying a law, on its
 /// behaviour subspace, with every component that law writes. Constraint
 /// sub-models, which have no law, are skipped.
+///
+/// # Raises
+///
+/// `RuntimeError` if `materials` does not carry every component of a law's
+/// contract.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
