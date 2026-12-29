@@ -579,6 +579,47 @@ pub fn von_mises(
     Ok(PyElementField { inner: ef })
 }
 
+/// Principal stresses of `stress`: the three eigenvalues of its stress matrix.
+///
+/// The model says which zones carry a continuum stress; their dimension says
+/// which components to read:
+///
+/// | dimension | components read | taken as zero |
+/// |---|---|---|
+/// | 3-D | the six `sigma_*` | — |
+/// | 2-D (every kinematics) | `sigma_xx`, `sigma_yy`, `sigma_zz`, `sigma_xy` | `yz`, `xz` |
+///
+/// In 2-D the out-of-plane stress `sigma_zz` takes its place in the order with
+/// the two in-plane values, so `sigma_1` is always the largest.
+///
+/// # Parameters
+///
+/// - `model`: the continuum sub-models whose stress to read.
+/// - `stress`: the stresses the laws write (`sigma_xx`, …); the output of
+///   `pyrucast.element_field.elastic_stress` or the state of
+///   `pyrucast.element_field.integrate_behavior` will do, whatever else they
+///   carry.
+///
+/// # Returns
+///
+/// An `ElementField` with one zone per continuum sub-model, on its Gauss points,
+/// and the three components `"sigma_1"`, `"sigma_2"`, `"sigma_3"`, from the
+/// largest to the smallest.
+///
+/// # Raises
+///
+/// `RuntimeError` for a stress missing a component its dimension reads.
+#[py_op(method_on = PyModel)]
+#[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
+#[pyfunction]
+pub fn principal_stress(
+    model: PyRef<PyModel>,
+    stress: PyRef<PyElementField>,
+) -> PyResult<PyElementField> {
+    let ef = crate::ops::element_field::principal_stress(&model.inner, &stress.inner)?;
+    Ok(PyElementField { inner: ef })
+}
+
 /// The input of every law of `model`, computed from the nodal `solution`.
 ///
 /// The model's `B`, of which `pyrucast.node_field.internal_forces` is the

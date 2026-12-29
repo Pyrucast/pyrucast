@@ -15,6 +15,8 @@
 //!   its inverse [`elastic_strain`](fn@elastic_strain) (Cast3M `ELAS`);
 //! - *equivalent stress* — [`von_mises`](fn@von_mises), von Mises or Hill's
 //!   anisotropic form;
+//! - *principal stresses* — [`principal_stress`](fn@principal_stress), the
+//!   three eigenvalues of the stress matrix, largest to smallest;
 //! - *tensor contractions* — [`tensor_dot`](fn@tensor_dot) `A·B` and
 //!   [`tensor_ddot`](fn@tensor_ddot) `A:B`, at every Gauss point;
 //! - *material data* — [`material_field`](fn@material_field) & co., the
@@ -44,6 +46,7 @@ pub mod interp_to_gauss;
 pub mod mask;
 pub mod material_field;
 pub mod methods;
+pub mod principal_stress;
 pub mod restrict;
 pub mod rotate_frame;
 pub mod shell_deformation;
@@ -63,6 +66,7 @@ pub use gradient::gradient;
 pub use interp_to_gauss::interp_to_gauss;
 pub use mask::{mask, mask_sub};
 pub use material_field::{material_field, material_field_per_sub_model, sub_material_field};
+pub use principal_stress::principal_stress;
 pub use restrict::{restrict, restrict_like};
 pub use rotate_frame::rotate_frame;
 pub use shell_deformation::shell_deformation;

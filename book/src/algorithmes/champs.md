@@ -475,6 +475,32 @@ seule composante, `von_mises`. Aussi en méthode : `model.von_mises(stress)`.
 {{#include ../../../tests/python/test_doc_ops_champs.py:element_field-von_mises}}
 ```
 
+### `principal_stress(model, stress)` → `ElementField`
+
+{{#pyalgo element_field.principal_stress}}
+
+Les **contraintes principales** aux points de Gauss : les trois valeurs
+propres de la matrice de contrainte, de la plus grande à la plus petite.
+`stress` porte les contraintes qu'écrivent les lois (`sigma_xx`, …). Le
+**modèle** dit quelles zones portent une contrainte de milieu continu ; leur
+dimension dit quelles composantes lire :
+
+| dimension | composantes lues | prises nulles |
+|---|---|---|
+| 3D | les six `sigma_*` | — |
+| 2D (toute cinématique) | `sigma_xx`, `sigma_yy`, `sigma_zz`, `sigma_xy` | `yz`, `xz` |
+
+En 2D, la contrainte hors plan `sigma_zz` prend sa place dans l'ordre avec les
+deux valeurs dans le plan : `sigma_1` est toujours la plus grande.
+
+Le résultat a une zone par sous-modèle continu, sur ses points de Gauss, et les
+trois composantes `sigma_1`, `sigma_2`, `sigma_3`, de la plus grande à la plus
+petite. Aussi en méthode : `model.principal_stress(stress)`.
+
+```python
+{{#include ../../../tests/python/test_doc_ops_champs.py:element_field-principal_stress}}
+```
+
 ### `stress_measure(stress, gradient, target)` → `ElementField`
 
 {{#pyalgo element_field.stress_measure}}

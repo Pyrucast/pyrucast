@@ -278,6 +278,20 @@ assert abs(vm[0].value(0, 0, "von_mises") - math.sqrt(120e6**2 + 3 * 40e6**2)) <
 attendu = math.sqrt((0.4 + 0.5) * 120e6**2 + 2 * 2.0 * 40e6**2)
 assert abs(hill[0].value(0, 0, "von_mises") - attendu) < 1e-3
 
+# ── principal stresses ─────────────────────────────────────
+
+shear = pyrucast.ElementField(
+    fes, ["sigma_xx", "sigma_yy", "sigma_zz", ("sigma_xy", 100e6)]
+)
+# ANCHOR: element_field-principal_stress
+# In pure shear, σxy = 100 MPa, the principal stresses are 100, 0 and -100 MPa.
+principal = plasticite.principal_stress(shear)
+sigma_1 = principal[0].value(0, 0, "sigma_1")  # the largest
+# ANCHOR_END: element_field-principal_stress
+assert abs(sigma_1 - 100e6) < 1e-3
+assert abs(principal[0].value(0, 0, "sigma_2")) < 1e-3
+assert abs(principal[0].value(0, 0, "sigma_3") + 100e6) < 1e-3
+
 # ── intégrale par maille, ramener aux nœuds ────────────────
 
 _, mesh, fes, n = _plaque()
