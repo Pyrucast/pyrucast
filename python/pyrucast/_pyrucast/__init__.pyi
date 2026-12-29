@@ -3720,8 +3720,10 @@ class Model:
         `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no
         `dt`, if `start` lacks a component a law reads back, if `end` lacks a
         component the law reads, if `materials` lacks a component a law requires,
-        or if it carries a value a law refuses: a non-positive modulus, a null
-        orthotropy axis, a shell fibre normal to its facet.
+        if it carries a value a law refuses (a non-positive modulus, a null
+        orthotropy axis, a Poisson ratio that makes the compliance singular, a
+        shell fibre normal to its facet), or if the local integration of a law
+        fails — a strain increment too large.
         """
     def initial_state(self, materials: ElementField) -> ElementField:
         r"""
@@ -8470,8 +8472,10 @@ def integrate_behavior(model: Model, start: ElementField, end: ElementField, mat
     `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no
     `dt`, if `start` lacks a component a law reads back, if `end` lacks a
     component the law reads, if `materials` lacks a component a law requires,
-    or if it carries a value a law refuses: a non-positive modulus, a null
-    orthotropy axis, a shell fibre normal to its facet.
+    if it carries a value a law refuses (a non-positive modulus, a null
+    orthotropy axis, a Poisson ratio that makes the compliance singular, a
+    shell fibre normal to its facet), or if the local integration of a law
+    fails — a strain increment too large.
     """
 
 def interface_transfer(side_a: FiniteElementSpace, side_b: FiniteElementSpace, target: Model, variables: typing.Sequence[builtins.str], tol: builtins.float = 1e-09) -> Model:
@@ -10522,7 +10526,7 @@ def shell_deformation(field: NodeField, fespace: FiniteElementSpace, formulation
     - `RuntimeError` if `field` does not carry the six shell DOFs, on a
       `HERMITE3` or `MODEL_EMBEDDED` subspace, if a subspace of `fespace` is
       not a TRI3 or QUA4 surface in a 3-D configuration, or if a cell is
-      degenerate (null first edge or null normal).
+      degenerate.
     """
 
 def sin(field: typing.Any) -> typing.Any:

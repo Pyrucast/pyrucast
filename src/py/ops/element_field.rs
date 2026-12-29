@@ -791,7 +791,7 @@ pub fn beam_deformation(
 /// - `RuntimeError` if `field` does not carry the six shell DOFs, on a
 ///   `HERMITE3` or `MODEL_EMBEDDED` subspace, if a subspace of `fespace` is
 ///   not a TRI3 or QUA4 surface in a 3-D configuration, or if a cell is
-///   degenerate (null first edge or null normal).
+///   degenerate.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn shell_deformation(
@@ -946,8 +946,10 @@ pub fn material_field_per_sub_model(
 /// `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no
 /// `dt`, if `start` lacks a component a law reads back, if `end` lacks a
 /// component the law reads, if `materials` lacks a component a law requires,
-/// or if it carries a value a law refuses: a non-positive modulus, a null
-/// orthotropy axis, a shell fibre normal to its facet.
+/// if it carries a value a law refuses (a non-positive modulus, a null
+/// orthotropy axis, a Poisson ratio that makes the compliance singular, a
+/// shell fibre normal to its facet), or if the local integration of a law
+/// fails — a strain increment too large.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
