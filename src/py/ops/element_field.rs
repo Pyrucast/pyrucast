@@ -145,7 +145,7 @@ pub fn restrict_like(
 /// # Raises
 ///
 /// `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-/// value per node does not interpolate.
+/// value per node does not interpolate, or on a degenerate cell.
 #[py_op(method_on = PyNodeField)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -193,8 +193,8 @@ pub fn gradient(
 ///
 /// # Raises
 ///
-/// - `RuntimeError` if `u` does not carry one component per spatial axis, or on
-///   a `HERMITE3` or `MODEL_EMBEDDED` subspace.
+/// - `RuntimeError` if `u` does not carry one component per spatial axis, on
+///   a `HERMITE3` or `MODEL_EMBEDDED` subspace, or on a degenerate cell.
 /// - `ValueError` for an unknown `measure`.
 ///
 /// # Notes
@@ -337,6 +337,9 @@ pub fn thermal_strain(
 /// - `RuntimeError` if `stress` names no measure — none of `sigma_*`, `tau_*`,
 ///   `P_*`, `S_*`, `T_*` nor a bar's `S_n` — or carries several of them, which
 ///   leaves the conversion ambiguous: pass them in separate fields.
+/// - `RuntimeError` if `stress` is a bar's zone — `S_n` alone — and `target`
+///   is neither `pk2`, `pk1` nor `cauchy`: a bar carries a force along its
+///   axis, no other measure.
 /// - `RuntimeError` if `gradient` lacks a component `F_*`.
 /// - `ValueError` for an unknown `target`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
@@ -483,8 +486,9 @@ pub fn tensor_ddot(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `materials` lacks an elastic constant of a law, or if
-/// `strain` lacks a component a law reads.
+/// `RuntimeError` if `materials` lacks an elastic constant of a law or carries
+/// orthotropic constants or axes the law refuses, or if `strain` lacks a
+/// component a law reads.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -521,9 +525,10 @@ pub fn elastic_stress(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `D` is singular at a point (a zero modulus), if `stress`
-/// lacks a component a law reads, or if `materials` lacks an elastic constant
-/// of a law.
+/// `RuntimeError` if `D` is singular at a point (a zero modulus), if
+/// `materials` lacks an elastic constant of a law or carries orthotropic
+/// constants or axes the law refuses, or if `stress` lacks a component a law
+/// reads.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -657,8 +662,9 @@ pub fn principal_stress(
 ///
 /// # Raises
 ///
-/// `RuntimeError` on a degenerate shell cell, on a beam cell of zero length,
-/// or if `materials` lacks a component a beam reads.
+/// `RuntimeError` on a degenerate cell, for any law that differentiates the
+/// solution, if a beam's shear stiffness `G·A_s` is not positive, or if
+/// `materials` lacks a component a beam reads.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -738,8 +744,9 @@ pub fn cell_integral(
 ///
 /// `RuntimeError` if the cells of `fespace` are not SEG2, if `field` does not
 /// carry every unknown of the configuration, if `material` has no zone on
-/// `fespace`, if a cell has zero length, or if a shear stiffness `G·A_s` is
-/// not positive.
+/// `fespace` or its zone lacks `E` or the inertia (`I`, or `I_y` and `I_z` in
+/// 3-D), if a cell has zero length, or if a shear stiffness `G·A_s` is not
+/// positive.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn beam_deformation(
@@ -937,8 +944,10 @@ pub fn material_field_per_sub_model(
 /// # Raises
 ///
 /// `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no
-/// `dt`, if `materials` lacks a component a law requires, or if `end` lacks a
-/// component the law reads.
+/// `dt`, if `start` lacks a component a law reads back, if `end` lacks a
+/// component the law reads, if `materials` lacks a component a law requires,
+/// or if it carries a value a law refuses: a non-positive modulus, a null
+/// orthotropy axis, a shell fibre normal to its facet.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
