@@ -124,7 +124,7 @@ modèle en le recomposant.
 | `filter(nature)`, `exclude(nature)` | les sous-modèles qui portent, ou ne portent pas, cette nature |
 | `multiplier_mesh()` | les nœuds-multiplicateurs de toutes les contraintes |
 | `constraint_rhs([(nœud, g), …])`, `constraint_rhs_by_index([(i, g), …])` | les valeurs imposées, sur un modèle qui porte une seule contrainte (voir [Assembler et résoudre](#assembler-et-résoudre)) |
-| `stiffness_matrix`, `mass_matrix`, `geometric_matrix`, `tangent_matrix`, `material_field`, `material_field_per_sub_model`, `strain`, `integrate_behavior`, `elastic_stress`, `elastic_strain`, `von_mises`, `internal_forces`, `external_forces`, `restrict`, `update_contact` | les opérateurs qui prennent un modèle en premier argument, en méthode : `modele.stiffness_matrix(materiaux)` est `matrix.stiffness(modele, materiaux)` |
+| `stiffness_matrix`, `mass_matrix`, `geometric_matrix`, `tangent_matrix`, `material_field`, `material_field_per_sub_model`, `strain`, `integrate_behavior`, `elastic_stress`, `elastic_strain`, `von_mises`, `principal_stress`, `internal_forces`, `external_forces`, `restrict`, `update_contact` | les opérateurs qui prennent un modèle en premier argument, en méthode : `modele.stiffness_matrix(materiaux)` est `matrix.stiffness(modele, materiaux)` |
 | `dump()` | le détail de chaque sous-modèle |
 
 | `SubModel` (vue) | |

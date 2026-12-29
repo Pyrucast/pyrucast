@@ -85,6 +85,11 @@ impl Model {
     ) -> Result<ElementField> {
         crate::ops::element_field::von_mises(self, stress, coefficients)
     }
+
+    /// See [`element_field::principal_stress`](fn@crate::ops::element_field::principal_stress).
+    pub fn principal_stress(&self, stress: &ElementField) -> Result<ElementField> {
+        crate::ops::element_field::principal_stress(self, stress)
+    }
 }
 
 impl SubModel {

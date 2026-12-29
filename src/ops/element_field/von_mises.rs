@@ -120,70 +120,11 @@ pub fn von_mises(
 
 #[cfg(test)]
 mod tests {
+    use super::super::continuum_stress::fixtures::*;
     use super::*;
     use crate::aggregate::Aggregate;
-    use crate::atoms::{ElementType, Node};
-    use crate::containers::field::SubField;
-    use crate::containers::finite_element_space::FiniteElementSpace;
-    use crate::containers::mesh::{Mesh, SubMesh};
-    use crate::coords::Coords;
-    use crate::handle::Handle;
-    use crate::models::symmetry::MaterialSymmetry;
     use crate::models::tensor;
     use crate::models::tensor::Kinematics;
-    use crate::ops::element_field::StrainMeasure;
-    use crate::ops::model;
-
-    const FULL: [&str; 6] = [
-        "sigma_xx", "sigma_yy", "sigma_zz", "sigma_yz", "sigma_xz", "sigma_xy",
-    ];
-
-    fn tet4() -> FiniteElementSpace {
-        let coords = Handle::new(Coords::new(3).unwrap());
-        let n: Vec<Node> = [
-            [0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [0.0, 0.0, 1.0],
-        ]
-        .iter()
-        .map(|p| Node::create_in(coords.clone(), p).unwrap())
-        .collect();
-        let mut sm = SubMesh::new(coords, ElementType::TET4);
-        sm.add_cell(&[n[0].id(), n[1].id(), n[2].id(), n[3].id()])
-            .unwrap();
-        FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap()
-    }
-
-    fn tri3() -> FiniteElementSpace {
-        let coords = Handle::new(Coords::new(2).unwrap());
-        let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-            .iter()
-            .map(|p| Node::create_in(coords.clone(), p).unwrap())
-            .collect();
-        let mut sm = SubMesh::new(coords, ElementType::TRI3);
-        sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-        FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap()
-    }
-
-    fn solid(fes: &FiniteElementSpace, kinematics: Kinematics) -> Model {
-        model::elasticity(
-            fes,
-            kinematics,
-            MaterialSymmetry::Isotropic,
-            StrainMeasure::Linear,
-        )
-        .unwrap()
-    }
-
-    /// A uniform stress field carrying `names` with `values`.
-    fn stress(fes: &FiniteElementSpace, names: &[&str], values: &[f64]) -> ElementField {
-        let field = ElementField::new(fes, names.iter().map(|s| s.to_string()).collect()).unwrap();
-        for (name, &v) in names.iter().zip(values) {
-            field.get(0).unwrap().write().set_uniform(name, v).unwrap();
-        }
-        field
-    }
 
     fn first(vm: &ElementField) -> f64 {
         vm.get(0).unwrap().read().value(0, 0, OUTPUT).unwrap()

@@ -150,7 +150,8 @@ element_field.beam_deformation element_field.shell_deformation}}
 {{#pysummary
 element_field.initial_state element_field.integrate_behavior
 element_field.elastic_stress element_field.elastic_strain
-element_field.von_mises element_field.stress_measure
+element_field.von_mises element_field.principal_stress
+element_field.stress_measure
 element_field.rotate_frame}}
 
 ### Restreindre, projeter, réunir
