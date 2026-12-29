@@ -10484,9 +10484,9 @@ def shell_deformation(field: NodeField, fespace: FiniteElementSpace, formulation
     # Raises
     
     - `ValueError` for an unknown `formulation`.
-    - `RuntimeError` if `field` does not carry the six shell DOFs, or if a
-      subspace of `fespace` is not a TRI3 or QUA4 surface in a 3-D
-      configuration.
+    - `RuntimeError` if `field` does not carry the six shell DOFs, on a
+      `HERMITE3` or `MODEL_EMBEDDED` subspace, or if a subspace of `fespace` is
+      not a TRI3 or QUA4 surface in a 3-D configuration.
     """
 
 def sin(field: typing.Any) -> typing.Any:

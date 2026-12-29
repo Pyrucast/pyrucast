@@ -112,9 +112,9 @@ fn thickness_slot(symmetry: MaterialSymmetry, formulation: ShellFormulation) -> 
 /// shell's mass reads.
 const TRANSLATIONS: usize = 3;
 
-/// A shell's maximum width: four nodes (QUA4) at six DOFs. `Shell::new` refuses
-/// any element other than TRI3 or QUA4, so the bound is acquired at build time
-/// — and all of a kernel's buffers fit on the **stack**.
+/// A shell's maximum width: four nodes (QUA4) at six DOFs. `require_shell_space`
+/// refuses any element other than TRI3 or QUA4, so the bound is acquired before
+/// any use of these arrays — and all of a kernel's buffers fit on the **stack**.
 pub(crate) const MAX_SHELL_DOFS: usize = 24;
 
 /// A shell matrix, `MAX_SHELL_DOFS²` flat.
@@ -153,8 +153,7 @@ const STRAINS: [&str; SHELL_STRAINS] = [
 ///
 /// `M_drill` is conjugate to the drilling residual `θ_z − ω_z`, and it is an
 /// internal force like any other: the constraint does work, so a residual that
-/// omitted it would not equal `K·u`. It was missing only because nothing had
-/// ever asked a shell for its internal forces.
+/// omitted it would not equal `K·u`.
 const BEHAVIOR: [&str; SHELL_STRAINS] = [
     "N_xx", "N_yy", "N_xy", "M_xx", "M_yy", "M_xy", "M_drill", "Q_xz", "Q_yz",
 ];
@@ -300,31 +299,26 @@ pub struct Shell {
 }
 
 /// The FE subspace of a shell: a **manifold** of TRI3 or QUA4 in a 3-D
-/// configuration. It is settled here, once for the zone and as early as
-/// possible — by the physics at construction, by an operator on entry — and
-/// nothing below asks again: the shell kernels' arrays stop at four nodes, and
-/// the local frame reads the normal of the facet.
+/// configuration. The check comes before any loop on the cells: the shell
+/// kernels' arrays stop at four nodes, and the local frame reads the normal of
+/// the facet.
 pub(crate) fn require_shell_space(
     fespace: &Handle<SubFiniteElementSpace>,
     who: &str,
 ) -> Result<()> {
-    let (space_dim, ref_dim, element) = {
+    let (space_dim, element) = {
         let s = fespace.read();
-        (
-            s.space_dim(),
-            s.ref_dim(),
-            s.submesh().read().element_type(),
-        )
+        (s.space_dim(), s.submesh().read().element_type())
     };
     if !matches!(element, ElementType::TRI3 | ElementType::QUA4) {
         return Err(PyrucastError::Message(format!(
             "{who}: expected TRI3 or QUA4, got {element:?}"
         )));
     }
-    if space_dim != 3 || ref_dim != 2 {
+    if space_dim != 3 {
         return Err(PyrucastError::Message(format!(
             "{who}: a shell is a surface in space — expected a 2-D element in a 3-D \
-             configuration, got a {ref_dim}-D element in {space_dim}-D"
+             configuration, got a 2-D element in {space_dim}-D"
         )));
     }
     Ok(())
