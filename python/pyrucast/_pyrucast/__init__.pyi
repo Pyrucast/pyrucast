@@ -3499,7 +3499,8 @@ class Model:
         
         # Raises
         
-        `RuntimeError` if `materials` lacks an elastic constant of a law.
+        `RuntimeError` if `materials` lacks an elastic constant of a law, or if
+        `strain` lacks a component a law reads.
         """
     def elastic_strain(self, stress: ElementField, materials: ElementField) -> ElementField:
         r"""
@@ -3526,8 +3527,9 @@ class Model:
         
         # Raises
         
-        `RuntimeError` if `D` is singular at a point (a zero modulus), or if
-        `materials` lacks an elastic constant of a law.
+        `RuntimeError` if `D` is singular at a point (a zero modulus), if `stress`
+        lacks a component a law reads, or if `materials` lacks an elastic constant
+        of a law.
         """
     def von_mises(self, stress: ElementField, coefficients: typing.Sequence[builtins.float] = [0.5, 0.5, 0.5, 1.5, 1.5, 1.5]) -> ElementField:
         r"""
@@ -3630,6 +3632,11 @@ class Model:
         An `ElementField` with one zone per sub-model carrying a law, on its behaviour
         space; sub-models without a law (constraints, loads, exchanges) produce
         nothing. It feeds `pyrucast.element_field.integrate_behavior` as it is.
+        
+        # Raises
+        
+        `RuntimeError` on a degenerate shell cell, on a beam cell of zero length,
+        or if `materials` lacks a component a beam reads.
         """
     def material_field(self, components_and_values: typing.Sequence[tuple[builtins.str, builtins.float]]) -> ElementField:
         r"""
@@ -3707,7 +3714,9 @@ class Model:
         
         # Raises
         
-        `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no `dt`.
+        `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no
+        `dt`, if `materials` lacks a component a law requires, or if `end` lacks a
+        component the law reads.
         """
     def initial_state(self, materials: ElementField) -> ElementField:
         r"""
@@ -3728,6 +3737,11 @@ class Model:
         An `ElementField` with one zone per sub-model carrying a law, on its
         behaviour subspace, with every component that law writes. Constraint
         sub-models, which have no law, are skipped.
+        
+        # Raises
+        
+        `RuntimeError` if `materials` does not carry every component of a law's
+        contract.
         """
     def stiffness_matrix(self, materials: ElementField) -> Matrix:
         r"""
@@ -6615,8 +6629,10 @@ def beam_deformation(field: NodeField, fespace: FiniteElementSpace, material: El
     
     # Raises
     
-    `RuntimeError` if the cells of `fespace` are not SEG2, if a cell has zero
-    length, or if a shear stiffness `G·A_s` is not positive.
+    `RuntimeError` if the cells of `fespace` are not SEG2, if `field` does not
+    carry every unknown of the configuration, if `material` has no zone on
+    `fespace`, if a cell has zero length, or if a shear stiffness `G·A_s` is
+    not positive.
     """
 
 def bernoulli(fespace: FiniteElementSpace) -> Model:
@@ -7578,8 +7594,9 @@ def elastic_strain(model: Model, stress: ElementField, materials: ElementField) 
     
     # Raises
     
-    `RuntimeError` if `D` is singular at a point (a zero modulus), or if
-    `materials` lacks an elastic constant of a law.
+    `RuntimeError` if `D` is singular at a point (a zero modulus), if `stress`
+    lacks a component a law reads, or if `materials` lacks an elastic constant
+    of a law.
     """
 
 def elastic_stress(model: Model, strain: ElementField, materials: ElementField) -> ElementField:
@@ -7612,7 +7629,8 @@ def elastic_stress(model: Model, strain: ElementField, materials: ElementField) 
     
     # Raises
     
-    `RuntimeError` if `materials` lacks an elastic constant of a law.
+    `RuntimeError` if `materials` lacks an elastic constant of a law, or if
+    `strain` lacks a component a law reads.
     """
 
 def elasticity(fespace: FiniteElementSpace, kinematics: builtins.str, symmetry: builtins.str = 'isotropic', strain_measure: builtins.str = 'linear') -> Model:
@@ -8366,6 +8384,11 @@ def initial_state(model: Model, materials: ElementField) -> ElementField:
     An `ElementField` with one zone per sub-model carrying a law, on its
     behaviour subspace, with every component that law writes. Constraint
     sub-models, which have no law, are skipped.
+    
+    # Raises
+    
+    `RuntimeError` if `materials` does not carry every component of a law's
+    contract.
     """
 
 def integral(field: typing.Any, component: builtins.str, fespace: typing.Optional[FiniteElementSpace] = None) -> builtins.float:
@@ -8436,7 +8459,9 @@ def integrate_behavior(model: Model, start: ElementField, end: ElementField, mat
     
     # Raises
     
-    `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no `dt`.
+    `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no
+    `dt`, if `materials` lacks a component a law requires, or if `end` lacks a
+    component the law reads.
     """
 
 def interface_transfer(side_a: FiniteElementSpace, side_b: FiniteElementSpace, target: Model, variables: typing.Sequence[builtins.str], tol: builtins.float = 1e-09) -> Model:
@@ -10754,6 +10779,11 @@ def strain(model: Model, solution: NodeField, materials: ElementField) -> Elemen
     An `ElementField` with one zone per sub-model carrying a law, on its behaviour
     space; sub-models without a law (constraints, loads, exchanges) produce
     nothing. It feeds `pyrucast.element_field.integrate_behavior` as it is.
+    
+    # Raises
+    
+    `RuntimeError` on a degenerate shell cell, on a beam cell of zero length,
+    or if `materials` lacks a component a beam reads.
     """
 
 def stress_measure(stress: ElementField, gradient: ElementField, target: builtins.str) -> ElementField:
@@ -10786,6 +10816,9 @@ def stress_measure(stress: ElementField, gradient: ElementField, target: builtin
     
     # Raises
     
+    - `RuntimeError` if `stress` names no measure — none of `sigma_*`, `tau_*`,
+      `P_*`, `S_*`, `T_*` nor a bar's `S_n` — or carries several of them, which
+      leaves the conversion ambiguous: pass them in separate fields.
     - `RuntimeError` if `gradient` lacks a component `F_*`.
     - `ValueError` for an unknown `target`.
     """
