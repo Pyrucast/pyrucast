@@ -1,0 +1,139 @@
+name = "thme3"
+calculation_type = "TRANSIENT THERMAL ANALYSIS AND MECHANICS, GAP CLOSED BY THE EXPANSION"
+castem_element = "QUA8"
+source = "Analytical solution."
+dgibi = "thme3.dgibi"
+pyrucast = """`model.heat_conduction` and `model.elasticity(fes, "plane_strain")` in one \
+`stepping.step_by_step`, whose hook `after_step` adds a `model.dirichlet` when the gap closes, QUA8"""
+tolerance = 0.05
+tolerance_note = """
+the `.dgibi` file has one criterion, a mean relative gap ≤ 5 % between the temperature in
+the second bar and an analytical one, after the closing. The same 5 % is applied here to
+the other quantities, which the file does not check.
+"""
+
+topic = """
+Two bars are separated by a gap of 0.2 mm. The end of the first one is heated: it expands
+and the gap narrows. Once it is less than 0.1 mm wide, the gap is considered closed and
+the heat goes across.
+"""
+
+goal = """
+Find the instant at which the gap closes, then the temperature and the expansion of the
+second bar.
+"""
+
+model = """
+Two bars 0.1 m long and 0.01 m high, from x = 0 to 0.1 and from x = 0.1002 to 0.2002, in
+plane strain; 10 QUA8 along each.
+
+| Data | Value |
+|---|---|
+| k | 14.6 W/m/K |
+| c | 460 J/kg/K |
+| ρ | 7800 kg/m³ |
+| α | 1e-5 /°C |
+| E | 2e11 Pa |
+| ν | 1e-5 |
+| initial and reference temperature | 20 °C |
+
+- Mechanics: u_y = 0 everywhere, u_x = 0 at the outer ends x = 0 and x = 0.2002.
+- Heat: 20 °C at the two outer ends, 500 °C at x = 0.1 from t = 0. The end x = 0.1002 is
+  insulated until the displacement of the end x = 0.1 is more than 0.1 mm at the end of a
+  step; from the next step on, it is at 500 °C too.
+- Steps of 5 s up to 80 s, of 1 s up to 100 s, of 5 s up to 150 s, by the default heat scheme
+  of both codes, the implicit one.
+- References: exact solution of the heat equation in a bar, T = 20 + 480·erfc(d/(2√(a·t)))
+  at the distance d from the hot end for a short time t, a = k/(ρ·c), with the terms that
+  hold the other end at 20 °C; the displacements are its integral times α. The gap closes
+  at t = 83.79 s.
+- Temperature in the second bar: at the node x = 0.1202, 20 mm from its hot end.
+"""
+
+notes = """
+This is [thme2](#thme2) with the default heat scheme instead of Dupont's, and longer steps.
+As there, the `.dgibi` file adds the condition at x = 0.1002 in its procedure `PERSO1`, called
+at the end of each step, and the hook `after_step` does it here.
+
+Both codes find the closing at 85 s. At each of the 46 steps, before and after it, the
+temperature at one node of each bar and the displacements of the two facing ends are the same
+to 12 digits: the default scheme of `PASAPAS` does not have the defect of its Dupont's scheme,
+described in [tran9](#tran9). At 85 s the computed displacement is 0.1000012 mm, just over the
+0.1 mm that closes the gap.
+
+The gaps to the exact values come mostly from the steps. With steps four times smaller,
+pyrucast finds the closing at 84.25 s; with steps twenty times and elements four times
+smaller, at 83.85 s, and the temperatures and the displacements below are then within 0.2 %
+of the exact ones.
+
+Just after the closing, the computed temperature at x = 0.1202 swings, 21.2 °C at 86 s and
+20.1 °C at 87 s, while the exact one is still 20 °C: the elements are too long for heat that
+has just entered. With elements four times smaller and the same steps, it rises without
+swinging, from 20.02 °C at 86 s.
+
+The file's analytical temperature is the right one, but it is written at x = 0.12 while the
+temperature it is compared with is read at the nearest node, x = 0.1202. The mean gap below is
+the file's, 4.39 % for a limit of 5 %. At the right place it is 4.16 %, and 0.17 % with
+steps twenty times and elements four times smaller. It is counted from the closing found by
+the computation, so it does not check that instant.
+
+The reference temperature of α is 20 °C in this file, 0 °C in that of thme2. As α is constant,
+it changes nothing: Cast3M gives the same results with 0 °C here.
+"""
+
+[[quantity]]
+key = "t_closing"
+label = "first computed instant with the gap closed"
+unit = "s"
+reference = 83.786
+castem_probe = "ta.loup"
+
+[[quantity]]
+key = "u_hot_80"
+label = "u_x at the end x = 0.1, t = 80 s"
+unit = "µm"
+reference = 97.717
+castem_probe = "1.E6 * (EXTR (ta.deplacements . 16) UX P2)"
+
+[[quantity]]
+key = "u_hot_150"
+label = "u_x at the end x = 0.1, t = 150 s"
+unit = "µm"
+reference = 133.397
+castem_probe = "1.E6 * (EXTR (ta.deplacements . 46) UX P2)"
+
+[[quantity]]
+key = "T_20"
+label = "T at x = 0.1202, 20 s after the closing"
+unit = "°C"
+reference = 76.142
+castem_probe = "IPOL (ta.loup + 20.) tpr3 tpr1"
+
+[[quantity]]
+key = "T_40"
+label = "T at x = 0.1202, 40 s after the closing"
+unit = "°C"
+reference = 148.471
+castem_probe = "IPOL (ta.loup + 40.) tpr3 tpr1"
+
+[[quantity]]
+key = "T_60"
+label = "T at x = 0.1202, 60 s after the closing"
+unit = "°C"
+reference = 195.402
+castem_probe = "IPOL (ta.loup + 60.) tpr3 tpr1"
+
+[[quantity]]
+key = "u_face_60"
+label = "u_x at the end x = 0.1002, 60 s after the closing"
+unit = "µm"
+reference = -84.629
+castem_probe = "1.E6 * (EXTR (ta.deplacements . 45) UX P5)"
+
+[[quantity]]
+key = "mean_gap"
+label = "mean relative gap to the file's analytical temperature, after the closing"
+unit = "%"
+reference = 0.0
+abs_tolerance = 5.0
+castem_probe = "er1"

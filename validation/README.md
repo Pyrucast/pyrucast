@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-173 cases: 111 computed by pyrucast, 62 not computable yet, 0 pending.
+174 cases: 112 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -210,6 +210,7 @@ python validation/make_document.py    # this document
 | Thermo-mechanics | [formation_pasapas_4_solution_bis](#formation_pasapas_4_solution_bis) | run, within tolerance | 23.4 %; Δ = 0.0013 | 8.6e-13 |
 | Thermo-mechanics | [formation_pasapas_4_solution](#formation_pasapas_4_solution) | run, within tolerance | 37.6 %; Δ = 2.3e-12 | 2.3e-14 |
 | Thermo-mechanics | [thme2](#thme2) | run, within tolerance | 2.05 %; Δ = 3.8 | 1.2e-02 |
+| Thermo-mechanics | [thme3](#thme3) | run, within tolerance | 2.83 %; Δ = 4.4 | 1.8e-15 |
 | Magneto-static | [Ac2d93](#ac2d93) | gap | missing: magnetostatics | |
 | Magneto-static | [Ac3d93](#ac3d93) | gap | missing: magnetostatics | |
 
@@ -23962,6 +23963,281 @@ def main(out: str | None = None) -> dict[str, float]:
         "T_40": temperatures[TIMES.index(t_closing + 39.5)],
         "T_60": temperatures[TIMES.index(t_closing + 59.5)],
         "u_face_60": displacement(t_closing + 59.5, face_node),
+        "mean_gap": sum(gaps) / len(gaps),
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### thme3
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | thme3 |
+| Calculation type | TRANSIENT THERMAL ANALYSIS AND MECHANICS, GAP CLOSED BY THE EXPANSION |
+| Finite element type (Cast3M) | QUA8 |
+| pyrucast model | `model.heat_conduction` and `model.elasticity(fes, "plane_strain")` in one `stepping.step_by_step`, whose hook `after_step` adds a `model.dirichlet` when the gap closes, QUA8 |
+| Reference | Analytical solution. |
+| Cast3M 2026 `.dgibi` file | `dgibi/thme3.dgibi` |
+| Folder | [`15_thermo_mechanics/thme3/`](15_thermo_mechanics/thme3/) |
+
+**Topic.** Two bars are separated by a gap of 0.2 mm. The end of the first one is heated: it expands
+and the gap narrows. Once it is less than 0.1 mm wide, the gap is considered closed and
+the heat goes across.
+
+**Goal.** Find the instant at which the gap closes, then the temperature and the expansion of the
+second bar.
+
+**Model description.**
+
+Two bars 0.1 m long and 0.01 m high, from x = 0 to 0.1 and from x = 0.1002 to 0.2002, in
+plane strain; 10 QUA8 along each.
+
+| Data | Value |
+|---|---|
+| k | 14.6 W/m/K |
+| c | 460 J/kg/K |
+| ρ | 7800 kg/m³ |
+| α | 1e-5 /°C |
+| E | 2e11 Pa |
+| ν | 1e-5 |
+| initial and reference temperature | 20 °C |
+
+- Mechanics: u_y = 0 everywhere, u_x = 0 at the outer ends x = 0 and x = 0.2002.
+- Heat: 20 °C at the two outer ends, 500 °C at x = 0.1 from t = 0. The end x = 0.1002 is
+  insulated until the displacement of the end x = 0.1 is more than 0.1 mm at the end of a
+  step; from the next step on, it is at 500 °C too.
+- Steps of 5 s up to 80 s, of 1 s up to 100 s, of 5 s up to 150 s, by the default heat scheme
+  of both codes, the implicit one.
+- References: exact solution of the heat equation in a bar, T = 20 + 480·erfc(d/(2√(a·t)))
+  at the distance d from the hot end for a short time t, a = k/(ρ·c), with the terms that
+  hold the other end at 20 °C; the displacements are its integral times α. The gap closes
+  at t = 83.79 s.
+- Temperature in the second bar: at the node x = 0.1202, 20 mm from its hot end.
+
+**Notes.** This is [thme2](#thme2) with the default heat scheme instead of Dupont's, and longer steps.
+As there, the `.dgibi` file adds the condition at x = 0.1002 in its procedure `PERSO1`, called
+at the end of each step, and the hook `after_step` does it here.
+
+Both codes find the closing at 85 s. At each of the 46 steps, before and after it, the
+temperature at one node of each bar and the displacements of the two facing ends are the same
+to 12 digits: the default scheme of `PASAPAS` does not have the defect of its Dupont's scheme,
+described in [tran9](#tran9). At 85 s the computed displacement is 0.1000012 mm, just over the
+0.1 mm that closes the gap.
+
+The gaps to the exact values come mostly from the steps. With steps four times smaller,
+pyrucast finds the closing at 84.25 s; with steps twenty times and elements four times
+smaller, at 83.85 s, and the temperatures and the displacements below are then within 0.2 %
+of the exact ones.
+
+Just after the closing, the computed temperature at x = 0.1202 swings, 21.2 °C at 86 s and
+20.1 °C at 87 s, while the exact one is still 20 °C: the elements are too long for heat that
+has just entered. With elements four times smaller and the same steps, it rises without
+swinging, from 20.02 °C at 86 s.
+
+The file's analytical temperature is the right one, but it is written at x = 0.12 while the
+temperature it is compared with is read at the nearest node, x = 0.1202. The mean gap below is
+the file's, 4.39 % for a limit of 5 %. At the right place it is 4.16 %, and 0.17 % with
+steps twenty times and elements four times smaller. It is counted from the closing found by
+the computation, so it does not check that instant.
+
+The reference temperature of α is 20 °C in this file, 0 °C in that of thme2. As α is constant,
+it changes nothing: Cast3M gives the same results with 0 °C here.
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| first computed instant with the gap closed (s) | 83.786 | — | 85 (+1.45 %) | 85 | +1.45 % |
+| u_x at the end x = 0.1, t = 80 s (µm) | 97.717 | — | 96.942 (-0.793 %) | 96.942 | -0.793 % |
+| u_x at the end x = 0.1, t = 150 s (µm) | 133.397 | — | 132.783 (-0.46 %) | 132.783 | -0.46 % |
+| T at x = 0.1202, 20 s after the closing (°C) | 76.142 | — | 74.8263 (-1.73 %) | 74.8263 | -1.73 % |
+| T at x = 0.1202, 40 s after the closing (°C) | 148.471 | — | 144.266 (-2.83 %) | 144.266 | -2.83 % |
+| T at x = 0.1202, 60 s after the closing (°C) | 195.402 | — | 191.327 (-2.09 %) | 191.327 | -2.09 % |
+| u_x at the end x = 0.1002, 60 s after the closing (µm) | -84.629 | — | -83.932 (+0.824 %) | -83.932 | +0.824 % |
+| mean relative gap to the file's analytical temperature, after the closing (%) | 0 | — | 4.39284 (Δ = 4.4) | 4.39284 | Δ = 4.4 |
+
+Acceptance: the `.dgibi` file has one criterion, a mean relative gap ≤ 5 % between the temperature in
+the second bar and an analytical one, after the closing. The same 5 % is applied here to
+the other quantities, which the file does not check.
+
+pyrucast: the 8 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![T](15_thermo_mechanics/thme3/T.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""thme3 — a gap closed by a transient heating, two bars in plane strain, QUA8.
+
+Problem: two bars 0.1 m long, 0.2 mm apart, are at 20 °C. Their outer ends are
+clamped and stay at 20 °C. The end of the first bar that faces the gap is brought
+to 500 °C at t = 0: the bar expands and its end advances into the gap. Once it
+has moved by more than 0.1 mm, the heat goes across: the facing end of the
+second bar is at 500 °C too. The two bars do not touch mechanically.
+Reference: the exact solution of the heat equation in a bar, and its integral
+times α for the displacements.
+
+Compared: the first computed instant at which the gap is closed; the displacement
+of the hot end at t = 80 and 150 s; the temperature in the second bar, 20 mm
+from its hot end, and the displacement of its end, at instants counted from the closing;
+the `.dgibi` file's test, a mean relative gap to an analytical temperature.
+
+Mesh and times: the `.dgibi` file's — 10 QUA8 per bar, steps of 5 s up to 80 s, of
+1 s up to 100 s, of 5 s up to 150 s, by the default heat scheme (implicit). A hook
+reads the displacement at the end of each step: once the gap is closed, it adds
+the temperature imposed on the facing end, from the next step on.
+
+Running::
+
+    python validation/15_thermo_mechanics/thme3/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+LENGTH, HEIGHT, N = 0.1, 0.01, 10  # m, m, cells along each bar
+GAP, CLOSED = 0.2e-3, 0.1e-3  # m: the gap, the displacement that closes it
+K, C, RHO = 14.6, 460.0, 7800.0
+E, NU, ALPHA = 2e11, 1e-5, 1e-5
+T_START, T_HOT = 20.0, 500.0  # °C
+X_READ = 0.12  # m, the temperature is read at the nearest node, x = 0.1202
+TIMES = [5.0 * i for i in range(17)]
+TIMES += [80.0 + i for i in range(1, 20)]
+TIMES += [100.0 + 5.0 * i for i in range(11)]
+
+
+def file_solution(elapsed):
+    """The `.dgibi` file's temperature at x = 0.12, ``elapsed`` s after the closing."""
+    spread = 2.0 * math.sqrt(K / (RHO * C) * elapsed)
+    ratio = math.erf((X_READ - LENGTH - GAP) / spread) / math.erf(LENGTH / spread)
+    return T_HOT - (T_HOT - T_START) * ratio
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    coords = pc.Coords(2)
+
+    def bar(x):
+        """The row of cells whose left end is at ``x``."""
+        a, b, c, d = (
+            coords.add_node(p)
+            for p in (
+                [x, 0.0],
+                [x + LENGTH, 0.0],
+                [x + LENGTH, HEIGHT],
+                [x, HEIGHT],
+            )
+        )
+        bottom, top = pc.mesh.line(a, b, N, "SEG3"), pc.mesh.line(d, c, N, "SEG3")
+        return pc.mesh.sweep(bottom, top, 1, "QUA8")
+
+    def end(mesh, x):
+        """The nodes of ``mesh`` on the vertical line at ``x``."""
+        return pc.mesh.points_on_line(mesh, [x, 0.0], [x, HEIGHT])
+
+    x_face = LENGTH + GAP
+    first, second = bar(0.0), bar(x_face)
+    bars = first | second
+    outer_ends = end(first, 0.0) | end(second, x_face + LENGTH)
+    every_node = pc.mesh.consolidate(pc.mesh.to_poi1(bars))
+    hot_node = first.nearest_node([LENGTH, 0.0])
+    face_node = second.nearest_node([x_face, 0.0])
+    point = second.nearest_node([X_READ, 0.0])
+
+    fes = pc.FiniteElementSpace(bars)
+    conduction = pc.model.heat_conduction(fes)
+    solid = pc.model.elasticity(fes, "plane_strain")
+    cold = pc.model.dirichlet(outer_ends, conduction, "T")
+    hot = pc.model.dirichlet(end(first, LENGTH), conduction, "T")
+    face = pc.model.dirichlet(end(second, x_face), conduction, "T")
+    model = (
+        conduction
+        | solid
+        | cold
+        | hot
+        | pc.model.dirichlet(every_node, solid, "u_y")
+        | pc.model.dirichlet(outer_ends, solid, "u_x")
+    )
+    materials = pc.element_field.material_field(
+        model,
+        [("k", K), ("cp", C), ("rho", RHO), ("E", E), ("nu", NU), ("alpha", ALPHA)],
+    )
+    cold_value = pc.NodeField(cold.multiplier_mesh(), ["imposed"]) + T_START
+    hot_value = pc.NodeField(hot.multiplier_mesh(), ["imposed"]) + T_HOT
+    face_value = pc.NodeField(face.multiplier_mesh(), ["imposed"]) + T_HOT
+
+    def is_closed(displacement):
+        return displacement.value(hot_node, "u_x") > CLOSED
+
+    # Once the gap is closed, the facing end of the second bar is at 500 °C too.
+    closed_gap = {
+        "model": model | face,
+        "loads": cold_value | hot_value | face_value,
+    }
+
+    def close_the_gap(_data, state):
+        if is_closed(state.solution):
+            return closed_gap
+
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": cold_value | hot_value,
+        "initial": {"temperature": pc.NodeField(bars, ["T"]) + T_START},
+        "t_ref": T_START,
+        "hooks": {"after_step": close_the_gap},
+    }
+    pc.stepping.step_by_step(data)
+    records = data["results"]
+    t_closing = next(r["time"] for r in records if is_closed(r["displacement"]))
+
+    def displacement(t, node):
+        """u_x at ``node`` at the instant ``t``, in µm."""
+        return records[TIMES.index(t)]["displacement"].value(node, "u_x") * 1e6
+
+    temperatures = [record["temperature"].value(point, "T") for record in records]
+    gaps = []
+    for t, temperature in zip(TIMES, temperatures, strict=True):
+        if t > t_closing:
+            expected = file_solution(t - t_closing)
+            gaps.append(100.0 * abs(expected - temperature) / expected)
+
+    if out:
+        computed = list(zip(TIMES, temperatures, strict=True))
+        solution = [
+            (t, T_START if t <= t_closing else file_solution(t - t_closing))
+            for t in TIMES
+        ]
+        curves = pc.Evolution.empty()
+        for points in (computed, solution):
+            curves = curves | pc.SubEvolution(points)
+        curves.plot(
+            x_label="t (s)",
+            y_label="T (°C)",
+            title="thme3 — T in the second bar (zone 0: pyrucast; 1: the file's solution)",
+            save=os.path.join(out, "T.svg"),
+        )
+    return {
+        "t_closing": t_closing,
+        "u_hot_80": displacement(80.0, hot_node),
+        "u_hot_150": displacement(150.0, hot_node),
+        "T_20": temperatures[TIMES.index(t_closing + 20.0)],
+        "T_40": temperatures[TIMES.index(t_closing + 40.0)],
+        "T_60": temperatures[TIMES.index(t_closing + 60.0)],
+        "u_face_60": displacement(t_closing + 60.0, face_node),
         "mean_gap": sum(gaps) / len(gaps),
     }
 
