@@ -299,6 +299,37 @@ pub struct Shell {
     pub(crate) symmetry: MaterialSymmetry,
 }
 
+/// The FE subspace of a shell: a **manifold** of TRI3 or QUA4 in a 3-D
+/// configuration. It is settled here, once for the zone and as early as
+/// possible — by the physics at construction, by an operator on entry — and
+/// nothing below asks again: the shell kernels' arrays stop at four nodes, and
+/// the local frame reads the normal of the facet.
+pub(crate) fn require_shell_space(
+    fespace: &Handle<SubFiniteElementSpace>,
+    who: &str,
+) -> Result<()> {
+    let (space_dim, ref_dim, element) = {
+        let s = fespace.read();
+        (
+            s.space_dim(),
+            s.ref_dim(),
+            s.submesh().read().element_type(),
+        )
+    };
+    if !matches!(element, ElementType::TRI3 | ElementType::QUA4) {
+        return Err(PyrucastError::Message(format!(
+            "{who}: expected TRI3 or QUA4, got {element:?}"
+        )));
+    }
+    if space_dim != 3 || ref_dim != 2 {
+        return Err(PyrucastError::Message(format!(
+            "{who}: a shell is a surface in space — expected a 2-D element in a 3-D \
+             configuration, got a {ref_dim}-D element in {space_dim}-D"
+        )));
+    }
+    Ok(())
+}
+
 impl Shell {
     /// Shell physics on a surface FE subspace. Errors unless the subspace is a
     /// **manifold** of TRI3 or QUA4 in a 3-D configuration, and for an
@@ -350,23 +381,8 @@ impl Shell {
                     .into(),
             ));
         }
-        let (submesh, space_dim, ref_dim, element) = {
-            let s = fespace.read();
-            let sm = s.submesh();
-            let element = sm.read().element_type();
-            (sm, s.space_dim(), s.ref_dim(), element)
-        };
-        if space_dim != 3 || ref_dim != 2 {
-            return Err(PyrucastError::Message(format!(
-                "Shell: a shell is a surface in space — expected a 2-D element in a 3-D \
-                 configuration, got a {ref_dim}-D element in {space_dim}-D"
-            )));
-        }
-        if !matches!(element, ElementType::TRI3 | ElementType::QUA4) {
-            return Err(PyrucastError::Message(format!(
-                "Shell ({formulation}): expected TRI3 or QUA4, got {element:?}"
-            )));
-        }
+        let submesh = fespace.read().submesh();
+        require_shell_space(&fespace, "Shell")?;
         require_nodal_basis(&fespace, "Shell")?;
         // The shear subspace shares the mesh and differs only by quadrature. It
         // is built here rather than asked for: nothing about it is the caller's
@@ -1348,5 +1364,27 @@ mod tests {
             Ok(0.0)
         })
         .unwrap();
+    }
+
+    /// A shell is a surface in space: a facet laid in a 2-D configuration has
+    /// no normal to read, and `Shell::new` refuses it at construction.
+    #[test]
+    fn shell_new_refuses_a_plane_in_the_plane() {
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+            .iter()
+            .map(|p| Node::create_in(coords.clone(), p).unwrap())
+            .collect();
+        let mut sm = SubMesh::new(coords, ElementType::TRI3);
+        sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+        let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+        let err = Shell::new(
+            fes.get(0).unwrap(),
+            ShellFormulation::Thick,
+            MaterialSymmetry::Isotropic,
+        )
+        .err()
+        .unwrap();
+        assert!(format!("{err}").contains("surface in space"), "{err}");
     }
 }

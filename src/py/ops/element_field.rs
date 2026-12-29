@@ -768,7 +768,10 @@ pub fn beam_deformation(
 ///
 /// # Raises
 ///
-/// `ValueError` for an unknown `formulation`.
+/// - `ValueError` for an unknown `formulation`.
+/// - `RuntimeError` if `field` does not carry the six shell DOFs, or if a
+///   subspace of `fespace` is not a TRI3 or QUA4 surface in a 3-D
+///   configuration.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn shell_deformation(

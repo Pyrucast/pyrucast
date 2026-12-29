@@ -45,8 +45,8 @@ use crate::handle::Handle;
 use crate::models::kernel::{self, MAX_CELL_DOFS};
 use crate::models::owned_components;
 use crate::models::shell::{
-    b_into, bending_setup, local_dofs, local_frame, shear_b_into, ShellB, ShellFormulation,
-    MAX_SHELL_DOFS, SHEAR_ROW, SHELL_STRAINS,
+    b_into, bending_setup, local_dofs, local_frame, require_shell_space, shear_b_into, ShellB,
+    ShellFormulation, MAX_SHELL_DOFS, SHEAR_ROW, SHELL_STRAINS,
 };
 
 /// Displacement + rotation DOFs read from the nodal field — a shell's six, the
@@ -118,6 +118,7 @@ pub(crate) fn shell_deformation_zone(
     formulation: ShellFormulation,
 ) -> Result<SubElementField> {
     kernel::require_nodal_basis(subfespace, "shell_deformation")?;
+    require_shell_space(subfespace, "shell_deformation")?;
     // The field must carry every shell DOF up front (a clearer error than a
     // missing-component failure deep in the per-cell loop).
     for required in DOFS {
@@ -297,5 +298,35 @@ mod tests {
         let err =
             shell_deformation(&NodeField::from_sub(u), &fes, ShellFormulation::Thick).unwrap_err();
         assert!(format!("{err}").contains("must carry a 'r_z'"));
+    }
+
+    /// The strains are read on a surface facet: a volume cell has none to read,
+    /// and the shell kernels' arrays stop at four nodes. The element type is
+    /// named at entry, before the loop on the cells.
+    #[test]
+    fn rejects_volume_cells() {
+        let coords = Handle::new(Coords::new(3).unwrap());
+        let n: Vec<Node> = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [0.0, 1.0, 1.0],
+        ]
+        .iter()
+        .map(|p| Node::create_in(coords.clone(), p).unwrap())
+        .collect();
+        let mut sm = SubMesh::new(coords, ElementType::HEX8);
+        sm.add_cell(&n.iter().map(|x| x.id()).collect::<Vec<_>>())
+            .unwrap();
+        let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
+        let support = Handle::new(SubMesh::poi1_from_nodes(&n).unwrap());
+        let u = SubNodeField::from_poi1(&support, owned_components(&DOFS)).unwrap();
+        let err =
+            shell_deformation(&NodeField::from_sub(u), &fes, ShellFormulation::Thick).unwrap_err();
+        assert!(format!("{err}").contains("HEX8"), "{err}");
     }
 }
