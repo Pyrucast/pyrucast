@@ -3499,8 +3499,9 @@ class Model:
         
         # Raises
         
-        `RuntimeError` if `materials` lacks an elastic constant of a law, or if
-        `strain` lacks a component a law reads.
+        `RuntimeError` if `materials` lacks an elastic constant of a law or carries
+        orthotropic constants or axes the law refuses, or if `strain` lacks a
+        component a law reads.
         """
     def elastic_strain(self, stress: ElementField, materials: ElementField) -> ElementField:
         r"""
@@ -3527,9 +3528,10 @@ class Model:
         
         # Raises
         
-        `RuntimeError` if `D` is singular at a point (a zero modulus), if `stress`
-        lacks a component a law reads, or if `materials` lacks an elastic constant
-        of a law.
+        `RuntimeError` if `D` is singular at a point (a zero modulus), if
+        `materials` lacks an elastic constant of a law or carries orthotropic
+        constants or axes the law refuses, or if `stress` lacks a component a law
+        reads.
         """
     def von_mises(self, stress: ElementField, coefficients: typing.Sequence[builtins.float] = [0.5, 0.5, 0.5, 1.5, 1.5, 1.5]) -> ElementField:
         r"""
@@ -3635,8 +3637,9 @@ class Model:
         
         # Raises
         
-        `RuntimeError` on a degenerate shell cell, on a beam cell of zero length,
-        or if `materials` lacks a component a beam reads.
+        `RuntimeError` on a degenerate cell, for any law that differentiates the
+        solution, if a beam's shear stiffness `G·A_s` is not positive, or if
+        `materials` lacks a component a beam reads.
         """
     def material_field(self, components_and_values: typing.Sequence[tuple[builtins.str, builtins.float]]) -> ElementField:
         r"""
@@ -3715,8 +3718,10 @@ class Model:
         # Raises
         
         `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no
-        `dt`, if `materials` lacks a component a law requires, or if `end` lacks a
-        component the law reads.
+        `dt`, if `start` lacks a component a law reads back, if `end` lacks a
+        component the law reads, if `materials` lacks a component a law requires,
+        or if it carries a value a law refuses: a non-positive modulus, a null
+        orthotropy axis, a shell fibre normal to its facet.
         """
     def initial_state(self, materials: ElementField) -> ElementField:
         r"""
@@ -4404,7 +4409,7 @@ class NodeField:
         # Raises
         
         `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-        value per node does not interpolate.
+        value per node does not interpolate, or on a degenerate cell.
         """
     def interp_to_gauss(self, fespace: FiniteElementSpace) -> ElementField:
         r"""
@@ -6631,8 +6636,9 @@ def beam_deformation(field: NodeField, fespace: FiniteElementSpace, material: El
     
     `RuntimeError` if the cells of `fespace` are not SEG2, if `field` does not
     carry every unknown of the configuration, if `material` has no zone on
-    `fespace`, if a cell has zero length, or if a shear stiffness `G·A_s` is
-    not positive.
+    `fespace` or its zone lacks `E` or the inertia (`I`, or `I_y` and `I_z` in
+    3-D), if a cell has zero length, or if a shear stiffness `G·A_s` is not
+    positive.
     """
 
 def bernoulli(fespace: FiniteElementSpace) -> Model:
@@ -7287,8 +7293,8 @@ def deformation(u: NodeField, fespace: FiniteElementSpace, measure: builtins.str
     
     # Raises
     
-    - `RuntimeError` if `u` does not carry one component per spatial axis, or on
-      a `HERMITE3` or `MODEL_EMBEDDED` subspace.
+    - `RuntimeError` if `u` does not carry one component per spatial axis, on
+      a `HERMITE3` or `MODEL_EMBEDDED` subspace, or on a degenerate cell.
     - `ValueError` for an unknown `measure`.
     
     # Notes
@@ -7594,9 +7600,10 @@ def elastic_strain(model: Model, stress: ElementField, materials: ElementField) 
     
     # Raises
     
-    `RuntimeError` if `D` is singular at a point (a zero modulus), if `stress`
-    lacks a component a law reads, or if `materials` lacks an elastic constant
-    of a law.
+    `RuntimeError` if `D` is singular at a point (a zero modulus), if
+    `materials` lacks an elastic constant of a law or carries orthotropic
+    constants or axes the law refuses, or if `stress` lacks a component a law
+    reads.
     """
 
 def elastic_stress(model: Model, strain: ElementField, materials: ElementField) -> ElementField:
@@ -7629,8 +7636,9 @@ def elastic_stress(model: Model, strain: ElementField, materials: ElementField) 
     
     # Raises
     
-    `RuntimeError` if `materials` lacks an elastic constant of a law, or if
-    `strain` lacks a component a law reads.
+    `RuntimeError` if `materials` lacks an elastic constant of a law or carries
+    orthotropic constants or axes the law refuses, or if `strain` lacks a
+    component a law reads.
     """
 
 def elasticity(fespace: FiniteElementSpace, kinematics: builtins.str, symmetry: builtins.str = 'isotropic', strain_measure: builtins.str = 'linear') -> Model:
@@ -8181,7 +8189,7 @@ def gradient(field: NodeField, fespace: FiniteElementSpace) -> ElementField:
     # Raises
     
     `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-    value per node does not interpolate.
+    value per node does not interpolate, or on a degenerate cell.
     """
 
 def grid_surface(contour: Mesh, element_type: builtins.str, size: typing.Optional[builtins.float] = None, band: builtins.int = 0, prefer_quads: builtins.bool = False, relax: typing.Optional[builtins.str] = None) -> Mesh:
@@ -8460,8 +8468,10 @@ def integrate_behavior(model: Model, start: ElementField, end: ElementField, mat
     # Raises
     
     `RuntimeError` if a rate-dependent law (creep, viscoplasticity) gets no
-    `dt`, if `materials` lacks a component a law requires, or if `end` lacks a
-    component the law reads.
+    `dt`, if `start` lacks a component a law reads back, if `end` lacks a
+    component the law reads, if `materials` lacks a component a law requires,
+    or if it carries a value a law refuses: a non-positive modulus, a null
+    orthotropy axis, a shell fibre normal to its facet.
     """
 
 def interface_transfer(side_a: FiniteElementSpace, side_b: FiniteElementSpace, target: Model, variables: typing.Sequence[builtins.str], tol: builtins.float = 1e-09) -> Model:
@@ -10782,8 +10792,9 @@ def strain(model: Model, solution: NodeField, materials: ElementField) -> Elemen
     
     # Raises
     
-    `RuntimeError` on a degenerate shell cell, on a beam cell of zero length,
-    or if `materials` lacks a component a beam reads.
+    `RuntimeError` on a degenerate cell, for any law that differentiates the
+    solution, if a beam's shear stiffness `G·A_s` is not positive, or if
+    `materials` lacks a component a beam reads.
     """
 
 def stress_measure(stress: ElementField, gradient: ElementField, target: builtins.str) -> ElementField:
@@ -10819,6 +10830,9 @@ def stress_measure(stress: ElementField, gradient: ElementField, target: builtin
     - `RuntimeError` if `stress` names no measure — none of `sigma_*`, `tau_*`,
       `P_*`, `S_*`, `T_*` nor a bar's `S_n` — or carries several of them, which
       leaves the conversion ambiguous: pass them in separate fields.
+    - `RuntimeError` if `stress` is a bar's zone — `S_n` alone — and `target`
+      is neither `pk2`, `pk1` nor `cauchy`: a bar carries a force along its
+      axis, no other measure.
     - `RuntimeError` if `gradient` lacks a component `F_*`.
     - `ValueError` for an unknown `target`.
     """
