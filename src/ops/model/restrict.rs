@@ -65,7 +65,8 @@ pub fn restrict(model: &Model, mesh: &Mesh) -> Result<Model> {
             sub.label()
         ))
     };
-    // The subspace of each sub-model, in order.
+    // The subspace of each sub-model, in order: `Model::fespace` holds only those
+    // of the laws.
     let mut spaces = FiniteElementSpace::empty();
     for handle in model {
         let sub = handle.read();
@@ -76,9 +77,12 @@ pub fn restrict(model: &Model, mesh: &Mesh) -> Result<Model> {
     let distinct = spaces.deduplicate();
     let mut parts = Vec::new();
     for zone in &distinct.mesh()?.deduplicate() {
-        let on_zone = distinct.subset(
-            (0..distinct.len()).filter(|&k| distinct.items()[k].read().submesh().same_object(zone)),
-        )?;
+        let mut on_zone = FiniteElementSpace::empty();
+        for space in &distinct {
+            if space.read().submesh().same_object(zone) {
+                on_zone.add_sub(space.clone())?;
+            }
+        }
         let kept = finite_element_space::restrict(&on_zone, mesh);
         parts.extend(on_zone.iter().cloned().zip(kept.iter().cloned()));
     }
