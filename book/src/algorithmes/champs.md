@@ -83,10 +83,9 @@ porte un champ nodal aux nœuds de `target` en l'interpolant par les **mailles
 de `mesh`** : un nœud de `target` situé dans une maille de `mesh` reçoit
 `Σ Nᵢ(ξ) f(nœudᵢ)`, les fonctions de forme de cette maille en ses coordonnées
 de référence (une maille quadratique interpole quadratiquement), pour toutes
-les composantes. C'est le `PROI` de Cast3M sur une géométrie. Un champ nodal ne
-porte pas de mailles, d'où l'argument `mesh`, qui doit être sur le même
-`Coords` que le champ ; `target` peut vivre dans un autre `Coords`, pour porter
-un champ sur une pièce remaillée.
+les composantes. Un champ nodal ne porte pas de mailles, d'où l'argument
+`mesh`, qui doit être sur le même `Coords` que le champ ; `target` peut vivre
+dans un autre `Coords`, pour porter un champ sur une pièce remaillée.
 
 Un nœud de `target` **hors** de `mesh` — au-delà de `tol` hors de l'élément de
 référence de chaque maille, un jeu sans unité — reçoit **0**, comme un champ
@@ -166,10 +165,9 @@ n'est moyenné ni fusionné).
 
 `mask` garde la **structure exacte** du champ (mêmes zones, même support, mêmes
 composantes) et se contente de réécrire les valeurs : `1.0` là où la bande
-tient, `0.0` sinon — **composante par composante** (le `MASQUE` de Cast3M). Le
-résultat est donc du **même type** que l'entrée et se multiplie terme à terme
-avec elle. Un `NodeField` est masqué par nœud, un `ElementField` par point de
-Gauss.
+tient, `0.0` sinon — **composante par composante**. Le résultat est donc du
+**même type** que l'entrée et se multiplie terme à terme avec elle. Un
+`NodeField` est masqué par nœud, un `ElementField` par point de Gauss.
 
 | Python | Effet |
 |---|---|
@@ -193,12 +191,12 @@ scalaire de droite. `==` / `!=` gardent leur sens Python habituel (identité).
 > Exemple complet et exécutable : `examples/field_mask.py` (lancer avec
 > `python examples/field_mask.py` après `maturin develop`).
 
-## Extraction et renommage de composantes (`EXCO`)
+## Extraction et renommage de composantes
 
 Deux opérateurs travaillent sur le **jeu de composantes** d'un champ, sans
-toucher au support ni aux valeurs — l'équivalent de `EXCO` de Cast3M. Tous deux
-acceptent les quatre saveurs (`NodeField`, `SubNodeField`, `ElementField`,
-`SubElementField`) et renvoient la même saveur.
+toucher au support ni aux valeurs. Tous deux acceptent les quatre saveurs
+(`NodeField`, `SubNodeField`, `ElementField`, `SubElementField`) et renvoient
+la même saveur.
 
 | Python | Effet |
 |---|---|
@@ -237,7 +235,7 @@ zones sur un agrégat ; le tuple d'accès à une valeur sur un sous-champ
 (`sub[node, "UX"]`, `sub[cell, gauss, "E"]`) est inchangé.
 
 ```python
-{{#include ../../../tests/python/test_doc_ops_champs.py:indexation}}
+{{#include ../../../tests/python/test_doc_ops_champs.py:indexing}}
 ```
 
 L'accesseur `champ.components()` (présent sur les quatre saveurs) donne la
@@ -245,7 +243,7 @@ liste des composantes, d'où l'idiome **« reprojeter `u1` sur les composantes
 de `u2` »** :
 
 ```python
-{{#include ../../../tests/python/test_doc_ops_champs.py:alignement}}
+{{#include ../../../tests/python/test_doc_ops_champs.py:alignment}}
 ```
 
 Côté Rust, `filter_components` / `select_components` acceptent indifféremment
@@ -275,9 +273,9 @@ f(\xi_g) = \sum_i f_i\\, N_i(\xi_g).
 \\]
 
 Le résultat porte les **mêmes composantes** que l'entrée, une valeur par
-`(cellule, point de Gauss)`. C'est le pendant « valeurs » de `gradient`
-(direction nœuds → Gauss du `CHAN` de Cast3M) : typiquement pour porter une
-température nodale aux points de Gauss avant `thermal_strain`.
+`(cellule, point de Gauss)`. C'est le pendant « valeurs » de `gradient` :
+typiquement pour porter une température nodale aux points de Gauss avant
+`thermal_strain`.
 
 ### `gradient(field, fespace)` → `ElementField`
 
@@ -361,8 +359,8 @@ Green–Lagrange et Hencky se calculent sans broncher sur une maille retournée.
 
 {{#pyalgo element_field.thermal_strain}}
 
-Déformation thermique de libre dilatation (Cast3M `EPTH`), pour la
-thermomécanique **non couplée** :
+Déformation thermique de libre dilatation, pour la thermomécanique
+**non couplée** :
 
 \\[
 \varepsilon_{th} = \alpha\\,(T - T_{ref})\\,\big[\\,1,1,(1),0,0,0\\,\big].
@@ -401,8 +399,7 @@ donnée exactement, `½((1 + αΔT)² − 1)` en Green–Lagrange (`E_*`),
 
 {{#pyalgo element_field.elastic_stress element_field.elastic_strain}}
 
-L'**opérateur élastique** d'un modèle aux points de Gauss, dans les deux sens
-(Cast3M `ELAS`) :
+L'**opérateur élastique** d'un modèle aux points de Gauss, dans les deux sens :
 
 \\[
 \sigma = \mathbb D : \varepsilon
@@ -512,11 +509,11 @@ et 2 `S_*`, duale de Hencky `T_*`. La mesure d'entrée se reconnaît à ses noms
 une par zone ; `target` nomme celle qu'on veut (`"cauchy"`, `"kirchhoff"`,
 `"pk1"`, `"pk2"`, `"hencky"`). C'est
 ainsi que la contrainte lagrangienne d'une loi en grandes transformations
-devient la `P` que lisent les forces internes, ou la Cauchy des résultats —
-la moitié « contraintes » de Cast3M `CONF`. Une **barre** se reconnaît à son
-effort de Piola–Kirchhoff 2 axial `S_n` : `"pk1"` en fait le vecteur effort
-nominal `P_x, P_y(, P_z) = S_n F t₀`, `"cauchy"` l'effort vrai `n = λ S_n`
-(`t₀` sa direction sur la configuration active, la référence, comme `F`).
+devient la `P` que lisent les forces internes, ou la Cauchy des résultats. Une
+**barre** se reconnaît à son effort de Piola–Kirchhoff 2 axial `S_n` : `"pk1"`
+en fait le vecteur effort nominal `P_x, P_y(, P_z) = S_n F t₀`, `"cauchy"`
+l'effort vrai `n = λ S_n` (`t₀` sa direction sur la configuration active, la
+référence, comme `F`).
 Formules et exemples :
 [Grandes transformations](../mecanique/grandes-transformations.md).
 
@@ -556,14 +553,13 @@ ses noms : voir [`node_field.divergence`](../reference/node_field.md#node_field-
 
 {{#pyalgo element_field.cell_integral node_field.to_nodes}}
 
-Deux briques par maille (Cast3M `INTG 'ELEM'`, puis `CHAN 'NOEUD'` et `CHAN 'CHPO'`) :
+Deux briques par maille :
 
 - `element_field.cell_integral` intègre chaque composante **maille par maille**,
   avec la quadrature du champ d'entrée :
   `v_e = Σ_g f(g)·|J|_g·w_g` (le `2πr` inclus en axisymétrique). Le résultat vit
   sur `target`, un espace **à un point par maille** du même maillage —
-  `FiniteElementSpace(mesh, quadrature="REDUCED")`, un seul point au barycentre,
-  le support `'GRAVITE'` de Cast3M ;
+  `FiniteElementSpace(mesh, quadrature="REDUCED")`, un seul point au barycentre ;
 - `node_field.to_nodes` ramène un champ aux points de Gauss sur les nœuds.
   Chaque maille ajuste ses valeurs de Gauss sur ses propres nœuds, par moindres
   carrés sur ses fonctions de forme ; une maille qui a moins de points que de
@@ -644,8 +640,8 @@ déformation que l'élément ne porte pas.
 Les producteurs ci-dessus connaissent un espace EF, pas une loi. `strain` est
 leur pendant au niveau du **modèle** : il demande à chaque loi quel producteur
 la nourrit, l'applique à **ses** inconnues sur **son** espace, et rend l'entrée
-de toutes les lois du modèle — le `EPSI` de Cast3M, étendu à toutes les
-physiques. Aussi en méthode : `model.strain(solution, materials)`.
+de toutes les lois du modèle, quelle que soit leur physique.
+Aussi en méthode : `model.strain(solution, materials)`.
 
 | sous-modèle | producteur | zone rendue |
 |---|---|---|
@@ -755,8 +751,7 @@ Les deux champs sont appariés par sous-espace, comme dans
 [`psca`](../reference/field.md#field-psca) : le résultat a une zone par
 sous-espace que les deux portent, dans l'ordre du premier ; un sous-espace
 qu'un seul des deux porte ne donne pas de zone. Les deux tenseurs peuvent
-venir du même champ. Ces deux produits correspondent au `*` de Cast3M entre
-deux gradients, et à ses opérateurs `ENER` et `WORK`.
+venir du même champ.
 
 ### `tensor_dot(a, b, a_prefix, b_prefix, prefix)` → `ElementField`
 
@@ -804,10 +799,10 @@ Ici `A:B` = 1·4 + 2·5 + 2·6 + 3·7 = 47, et la trace de B vaut 4 + 7 = 11.
 Deux produits scalaires, à ne pas confondre — ils diffèrent par **ce qui est
 réduit** et donc par le **type du résultat** :
 
-| Python | Cast3M | Réduit | Résultat |
-|---|---|---|---|
-| `xty(x, y)` | `XTY` | tout (nœuds/points × composantes) | un `float` |
-| `psca(x, y)` | `PSCA` | les composantes seules, nœud par nœud | un **champ** à une composante `"psca"` |
+| Python | Réduit | Résultat |
+|---|---|---|
+| `xty(x, y)` | tout (nœuds/points × composantes) | un `float` |
+| `psca(x, y)` | les composantes seules, nœud par nœud | un **champ** à une composante `"psca"` |
 
 Les deux exigent la **même saveur** d'opérandes (`NodeField`, `SubNodeField`,
 `ElementField`, `SubElementField`), alignent les composantes **par nom** (l'ordre
@@ -890,7 +885,7 @@ méthode, à côté de `min` / `max` :
 | `field.min(comp)` / `field.max(comp)` | une composante | un `float` (exact) |
 | `field.min()` / `field.max()` | toutes les composantes | un `float` (exact) |
 | `field.sum(comp)` | une composante (`Σ` nœuds/points) | un `float` |
-| `xtx(field)` | toutes les valeurs au carré (`Σ v²`, `XTX`) | un `float` |
+| `xtx(field)` | toutes les valeurs au carré (`Σ v²`) | un `float` |
 | `xtx(field, components=[…])` | seules ces composantes au carré | un `float` |
 | `field.norm(p)` | toutes les valeurs : `(Σ \|v\|ᵖ)^(1/p)`, `p = 2` par défaut, `p = 0` pour le plus grand `\|v\|` | un `float` |
 | `field.norm(p, components=[…])` | seules ces composantes | un `float` |
@@ -918,12 +913,5 @@ Pour `xtx` et ses arguments, voir
 [`measure.xtx`](../reference/measure.md#measure-xtx).
 
 ```python
-{{#include ../../../tests/python/test_doc_ops_champs.py:sommes}}
+{{#include ../../../tests/python/test_doc_ops_champs.py:sums}}
 ```
-
-## À venir
-
-Le module est conçu pour accueillir d'autres dérivations sur le même patron
-`(champ, espace EF) → champ` : projection L² vers les nœuds (`project_to_nodes`),
-mesures non linéaires de déformation (Green-Lagrange). Elles arriveront avec les
-premiers besoins.

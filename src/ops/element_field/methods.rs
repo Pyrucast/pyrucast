@@ -77,6 +77,29 @@ impl Model {
         crate::ops::element_field::behavior::initial_state(self, materials)
     }
 
+    /// See [`element_field::strain`](fn@crate::ops::element_field::strain).
+    pub fn strain(&self, solution: &NodeField, materials: &ElementField) -> Result<ElementField> {
+        crate::ops::element_field::strain(self, solution, materials)
+    }
+
+    /// See [`element_field::elastic_stress`](fn@crate::ops::element_field::elastic_stress).
+    pub fn elastic_stress(
+        &self,
+        strain: &ElementField,
+        materials: &ElementField,
+    ) -> Result<ElementField> {
+        crate::ops::element_field::elastic_stress(self, strain, materials)
+    }
+
+    /// See [`element_field::elastic_strain`](fn@crate::ops::element_field::elastic_strain).
+    pub fn elastic_strain(
+        &self,
+        stress: &ElementField,
+        materials: &ElementField,
+    ) -> Result<ElementField> {
+        crate::ops::element_field::elastic_strain(self, stress, materials)
+    }
+
     /// See [`element_field::von_mises`](fn@crate::ops::element_field::von_mises).
     pub fn von_mises(
         &self,
