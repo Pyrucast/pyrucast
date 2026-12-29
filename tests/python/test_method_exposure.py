@@ -87,7 +87,7 @@ NO_METHOD_MODULES = {
         "condition (1): the first argument is the **support** the model covers "
         "(the FE space, or the meshes a constraint relates), not a subject being "
         "transformed. `fes.heat_conduction()` would have every FE space promise "
-        "the catalogue's 28 physics."
+        "the whole catalogue of physics."
     ),
 }
 
