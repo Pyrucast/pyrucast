@@ -17,6 +17,8 @@
 //!   anisotropic form;
 //! - *principal stresses* — [`principal_stress`](fn@principal_stress), the
 //!   three eigenvalues of the stress matrix, largest to smallest;
+//! - *stress measures* — [`stress_measure`](fn@stress_measure), a stress carried
+//!   from one measure to another;
 //! - *tensor contractions* — [`tensor_dot`](fn@tensor_dot) `A·B` and
 //!   [`tensor_ddot`](fn@tensor_ddot) `A:B`, at every Gauss point;
 //! - *material data* — [`material_field`](fn@material_field) & co., the
@@ -24,8 +26,10 @@
 //!   [`rotate_frame`](fn@rotate_frame), their axes turned with the part;
 //! - *constitutive law* — [`behavior::integrate`](fn@behavior::integrate), the
 //!   exact, possibly non-linear counterpart of the
-//!   [`crate::ops::matrix::stiffness`] linearization;
+//!   [`crate::ops::matrix::stiffness`] linearization, and
+//!   [`initial_state`](fn@initial_state), the state at rest it starts from;
 //! - [`cell_integral`](fn@cell_integral), one integral per cell;
+//! - [`mask`](fn@mask), 1 where a value lies in a band, 0 elsewhere;
 //! - [`consolidate`](fn@consolidate), the aggregate-level fusion;
 //! - [`restrict`](fn@restrict) and [`restrict_like`](fn@restrict_like), a
 //!   field read on other subspaces with the same cells and the same

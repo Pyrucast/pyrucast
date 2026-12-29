@@ -4,9 +4,11 @@
 Kinematics (gradient, strain and its structural variants, interpolation to the
 Gauss points, thermal expansion), the model's own strain operator ``strain``,
 the elastic operator both ways, the equivalent stress (von Mises, Hill), the
-conversion between stress measures, the single and double contractions of two
-tensors, material data, the integration of the constitutive law and its rest
-state.
+principal stresses, the conversion between stress measures, the single and
+double contractions of two tensors, material data and its axes turned with the
+part, the integration of the constitutive law and its rest state, the integral
+over each cell, the mask of a band of values, and the fusion and restriction of
+a field.
 """
 
 from ._pyrucast import (

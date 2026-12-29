@@ -3,11 +3,8 @@
 //! See `CONVENTIONS.md` § "The verb also exposed as a method". The free
 //! function stays the canonical form; these methods contain no logic.
 //!
-//! **Not** exposed here, for want of meaning for every instance of the type:
-//! `deformation`, `beam_deformation` (they require displacement components
-//! `u_x`/`u_y`/`u_z`) and `thermal_strain` (it requires a temperature, and an
-//! `alpha` in the material). They stay
-//! free functions only.
+//! Some operators stay free functions only: `NO_METHOD`, in
+//! `tests/python/test_method_exposure.py`, lists them with the reason of each.
 //!
 //! `sub_material_field` becomes `SubModel::material_field`: the type supplies
 //! the `sub` qualifier already, the method's name need not carry it.
