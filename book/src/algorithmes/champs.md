@@ -469,8 +469,7 @@ En 2D, `sigma_zz` est la contrainte hors plan — nulle en contraintes planes �
 ou l'orthoradiale en axisymétrie.
 
 Le résultat a une zone par sous-modèle continu, sur ses points de Gauss, et une
-seule composante, `von_mises`. Elle n'existe pas en méthode : elle ne
-s'applique qu'à un champ de contraintes.
+seule composante, `von_mises`. Aussi en méthode : `model.von_mises(stress)`.
 
 ```python
 {{#include ../../../tests/python/test_doc_ops_champs.py:element_field-von_mises}}

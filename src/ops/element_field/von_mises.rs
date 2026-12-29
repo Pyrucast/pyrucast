@@ -15,13 +15,9 @@
 //! knows. The model is therefore the first argument, as for
 //! [`elastic_stress`](fn@crate::ops::element_field::elastic_stress).
 
-use crate::aggregate::Aggregate;
 use crate::containers::element_field::ElementField;
-use crate::containers::field::SubField;
 use crate::containers::model::Model;
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
-use crate::models::kernel;
 
 /// Hill's coefficients `[F, G, H, L, M, N]` that give von Mises: `½` on the
 /// normal differences, `3/2` on the shears.
@@ -37,29 +33,6 @@ pub const VON_MISES: [f64; 6] = [0.5, 0.5, 0.5, 1.5, 1.5, 1.5];
 
 /// Name of the one component [`von_mises`] writes.
 const OUTPUT: &str = "von_mises";
-
-/// Slots of the full stress `[xx, yy, zz, yz, xz, xy]` that a continuum of
-/// dimension `space_dim` carries, with the names it carries them under. In 2-D
-/// the slots left out, `yz` and `xz`, are zero; `zz` is the out-of-plane
-/// stress — zero in plane stress — or the hoop on a body of revolution.
-fn carried(space_dim: usize) -> &'static [(usize, &'static str)] {
-    match space_dim {
-        2 => &[
-            (0, "sigma_xx"),
-            (1, "sigma_yy"),
-            (2, "sigma_zz"),
-            (5, "sigma_xy"),
-        ],
-        _ => &[
-            (0, "sigma_xx"),
-            (1, "sigma_yy"),
-            (2, "sigma_zz"),
-            (3, "sigma_yz"),
-            (4, "sigma_xz"),
-            (5, "sigma_xy"),
-        ],
-    }
-}
 
 /// Equivalent stress of `stress` at the Gauss points of every continuum
 /// sub-model of `model`: von Mises with [`VON_MISES`], Hill's anisotropic form
@@ -132,60 +105,15 @@ pub fn von_mises(
         )));
     }
 
-    let mut out = ElementField::empty();
-    for sub_model in model {
-        // What the zone needs, read under the sub-model lock and released
-        // before any field lock is taken.
-        let zone = {
-            let sub = sub_model.read();
-            sub.as_kind().as_behavior().and_then(|b| {
-                b.continuum()
-                    .map(|continuum| (continuum.fespace().clone(), continuum.space_dim()))
-            })
-        };
-        let Some((fespace, space_dim)) = zone else {
-            continue; // no continuum stress: no zone
-        };
-
-        let reads = carried(space_dim);
-        let names: Vec<String> = reads.iter().map(|&(_, name)| name.to_string()).collect();
-        let input = stress.sub_for_fespace_with(&fespace, &names, &[])?;
-        let input = input.read();
-        // Where each carried component sits in the input row, resolved once.
-        let refs: Vec<&str> = reads.iter().map(|&(_, name)| name).collect();
-        let at = input.resolve_components(&refs, "von_mises: stress")?;
-        let slots: Vec<(usize, usize)> = reads
-            .iter()
-            .zip(&at)
-            .map(|(&(slot, _), &i)| (slot, i))
-            .collect();
-
-        let zone = kernel::element_pointwise(
-            &fespace,
-            &input,
-            // The equivalent stress reads neither a previous state nor a
-            // material; the driver wants fields, so it gets one it never indexes.
-            &input,
-            &input,
-            vec![OUTPUT.to_string()],
-            |_geom, _g, row, _prev, _mat, slot| {
-                let mut s = [0.0_f64; 6];
-                for &(k, i) in &slots {
-                    s[k] = row[i];
-                }
-                let [xx, yy, zz, yz, xz, xy] = s;
-                let q2 = f * (yy - zz).powi(2)
-                    + g * (zz - xx).powi(2)
-                    + h * (xx - yy).powi(2)
-                    + 2.0 * (l * yz * yz + m * xz * xz + n * xy * xy);
-                // A non-negative form can still round to a hair below zero.
-                slot[0] = q2.max(0.0).sqrt();
-                Ok(())
-            },
-        )?;
-        out.add_sub(Handle::new(zone))?;
-    }
-    Ok(out)
+    super::continuum_stress::from_stress(model, stress, &[OUTPUT], move |s, out| {
+        let [xx, yy, zz, yz, xz, xy] = *s;
+        let q2 = f * (yy - zz).powi(2)
+            + g * (zz - xx).powi(2)
+            + h * (xx - yy).powi(2)
+            + 2.0 * (l * yz * yz + m * xz * xz + n * xy * xy);
+        // A non-negative form can still round to a hair below zero.
+        out[0] = q2.max(0.0).sqrt();
+    })
 }
 
 // ─── Unit tests ────────────────────────────────────────────────────────────
@@ -193,10 +121,13 @@ pub fn von_mises(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aggregate::Aggregate;
     use crate::atoms::{ElementType, Node};
+    use crate::containers::field::SubField;
     use crate::containers::finite_element_space::FiniteElementSpace;
     use crate::containers::mesh::{Mesh, SubMesh};
     use crate::coords::Coords;
+    use crate::handle::Handle;
     use crate::models::symmetry::MaterialSymmetry;
     use crate::models::tensor;
     use crate::models::tensor::Kinematics;
