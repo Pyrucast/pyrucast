@@ -1,0 +1,159 @@
+name = "formation_pasapas_2_solution"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRESS, NOTCHED PLATE WHOSE CELLS BREAK"
+castem_element = "TRI6"
+source = "before the first cell breaks, the converged solution of formation_pasapas_2_initial; afterwards, two exact properties of the solution. The file, part of Cast3M's training on `PASAPAS`, gives no reference and checks no value."
+dgibi = "formation_pasapas_2_solution.dgibi"
+pyrucast = "`model.elasticity(fes, \"plane_stress\")` in `stepping.step_by_step`, whose hook `after_step` returns the model cut down by `model.restrict`; `model.principal_stress`, `element_field.cell_integral` and `select` for the cells to take out; `mesh.triangulate_surface` then `mesh.to_quadratic`, TRI6"
+tolerance_note = """
+the `.dgibi` file has no criterion. 0.1 % on the force of the whole plate, as in
+formation_pasapas_2_initial; 1e-4, the default precision of `step_by_step`, on the ratio of the last
+force to that of the plate cut beforehand; 1 kN, a millionth of the force, on the balance. The other
+quantities depend on the mesh (see the notes): they are compared with Cast3M only, without a tolerance.
+"""
+
+topic = """
+The notched plate of formation_pasapas_2_initial is pulled little by little until it breaks. After
+each step, the cells where the stress is too high are taken out of the model, and the computation goes on
+with the others: a crack goes down from the notch.
+"""
+
+goal = """
+Find the force that the plate holds while the crack grows, how far the crack goes, and check that the
+cells taken out no longer carry anything.
+"""
+
+model = """
+Plate 1 m × 1 m, thickness 1 m, plane stress, elastic. The notch starts from the middle of the upper
+side, where it is 0.1 m wide, and goes down to the centre of the plate; it ends with an arc of circle of
+radius 5.59 mm.
+
+| Data | Value |
+|---|---|
+| E | 210 GPa |
+| ν | 0.3 |
+| largest stress of a cell | 10 GPa |
+
+- Mesh: the contour of the file, 10 cells on the lower side and on each vertical side, 5 on
+  each half of the upper side, 15 on each flank of the notch, from 5.4 mm at the bottom to 91 mm
+  at the top, and 3 on the arc; inside, a free mesh of 2073 TRI6.
+- Boundary conditions: u_x = 0 on the left side, u_y = 0 at the two lower corners.
+- Load: u_x on the right side grows in proportion to the time, up to 25 mm at t = 1.
+- 19 steps: t = 0.1, then every 0.05 up to t = 1.
+- After each step, the first principal stress is averaged on each cell. The cells where the average
+  reaches 10 GPa are taken out, and the next step is computed without them. The first cell breaks after
+  the step t = 0.25, at the bottom of the notch.
+- "Broken" at t = 1 means missing from the model of the last step: the cells taken out after it do not count.
+- The depth of the crack goes from the bottom of the notch to the lowest point of the broken cells.
+- Plate cut beforehand: a single linear solution, without the broken cells from the start, with
+  the whole displacement of 25 mm. The material being elastic, the order in which the cells went does not matter:
+  its force is that of the last step.
+"""
+
+notes = """
+**The result depends on the mesh, in both codes.** The stress has no bound at the tip of the crack, and
+it is averaged on a cell: smaller cells break sooner, and larger ones break a larger piece at once.
+The line x = 0.5 below the notch, which the crack follows, crosses 44 cells in the mesh of Cast3M. The
+default size of `triangulate_surface`, kept in formation_pasapas_2_initial, gives 30, larger away from the
+notch, and no cell breaks for six steps. The size is therefore set to 45 mm here,
+which gives 43. With other sizes:
+
+| Mesh | Cells | Largest force (GN) | Force at t = 1 (GN) |
+|---|---|---|---|
+| Cast3M, the file | 1645 | 1.92 | 1.72 |
+| Cast3M, 7 other densities of the contour | 1382 to 6681 | 1.94 to 2.08 | 1.78 to 1.93 |
+| pyrucast, this case | 2073 | 2.07 | 1.85 |
+| pyrucast, 10 finer or similar meshes | 1861 to 5104 | 1.98 to 2.07 | 1.85 to 1.93 |
+| pyrucast, size of 50 mm | 1725 | 2.19 | 2.09 |
+| pyrucast, default size | 977 | 2.51 | 2.45 |
+
+**Step by step.** "Same mesh" is pyrucast on the mesh of Cast3M; the cells are counted after the step.
+
+| t | Broken cells: Cast3M | same mesh | this case | Force (GN): Cast3M | same mesh | this case |
+|---|---|---|---|---|---|---|
+| 0.25 | 1 | 1 | 1 | 0.7540 | 0.7540 | 0.7542 |
+| 0.3 | 2 | 3 | 1 | 0.9013 | 0.9013 | 0.9021 |
+| 0.4 | 6 | 8 | 4 | 1.1888 | 1.1788 | 1.1879 |
+| 0.5 | 10 | 13 | 7 | 1.4469 | 1.4453 | 1.4707 |
+| 0.6 | 15 | 16 | 8 | 1.6600 | 1.6573 | 1.6805 |
+| 0.7 | 19 | 20 | 10 | 1.8099 | 1.7946 | 1.9227 |
+| 0.8 | 25 | 25 | 16 | 1.9022 | 1.9247 | 2.0194 |
+| 0.85 | 30 | 29 | 18 | 1.9235 | 1.9227 | 2.0288 |
+| 0.9 | 38 | 35 | 22 | 1.8860 | 1.9130 | 2.0685 |
+| 1 | 53 | 52 | 33 | 1.7204 | 1.7751 | 1.8519 |
+
+**On the same mesh, the average makes the difference.** `CHAN 'GRAVITE'` gives the plain mean of the 4
+integration points of the cell, whatever their weights; the script integrates over the cell, with 6
+points. The two differ where the stress varies a lot in a cell, near the tip. With the rule of Cast3M,
+pyrucast takes out the same 53 cells as Cast3M, each after the same step, and the forces
+are within 0.03 % at every step.
+
+**What is left comes from the precision of `PASAPAS`.** Once cells are gone, the last force of Cast3M
+is 0.024 % above that of the plate cut beforehand. With a `PRECISION` of 1e-9 instead of the default 1e-4 the
+ratio is 1 to 9 digits, and the forces are within 0.001 % of those of pyrucast at every step.
+"""
+
+improvements = [
+    "graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density)",
+    "`mesh.triangulate_surface`: one cell size for the whole surface, and cells that grow faster away from a finely cut contour than with Cast3M's `SURF`",
+    "`mesh.triangulate_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle",
+]
+
+[[quantity]]
+key = "force_intact"
+label = "force pulling the plate at t = 0.25, before the first cell breaks"
+unit = "GN"
+reference = 0.753925
+tolerance = 1e-3
+castem_probe = "(MAXI (RESU (EXCO 'FX' (REDU (tab1 . 'REACTIONS' . 4) l2)))) / 1.E9"
+
+[[quantity]]
+key = "balance"
+label = "sum of the forces of the two sides, t = 1"
+unit = "GN"
+reference = 0.0
+abs_tolerance = 1e-6
+castem_probe = "((MAXI (RESU (EXCO 'FX' (REDU (tab1 . 'REACTIONS' . (nt1 - 1)) l2)))) + (MINI (RESU (EXCO 'FX' (REDU (tab1 . 'REACTIONS' . (nt1 - 1)) l1))))) / 1.E9"
+
+[[quantity]]
+key = "force_ratio"
+label = "force at t = 1, over that of the plate cut beforehand"
+unit = ""
+reference = 1.0
+tolerance = 1e-4
+castem_probe = "(MAXI (RESU (EXCO 'FX' (REDU (tab1 . 'REACTIONS' . (nt1 - 1)) l2)))) / (MAXI (RESU (EXCO 'FX' (REDU (REAC bl (RESO ((RIGI mo1 (REDU ma mo1)) ET bl) u2)) l2))))"
+
+[[quantity]]
+key = "stress_first"
+label = "largest first principal stress averaged on a cell, t = 0.25"
+unit = "GPa"
+castem_probe = "(MAXI (CHAN 'GRAVITE' (EXCO 'SI11' (PRIN (tab1 . 'CONTRAINTES' . 4) mo)) mo)) / 1.E9"
+
+[[quantity]]
+key = "force_half"
+label = "force pulling the plate at t = 0.5"
+unit = "GN"
+castem_probe = "(MAXI (RESU (EXCO 'FX' (REDU (tab1 . 'REACTIONS' . 9) l2)))) / 1.E9"
+
+[[quantity]]
+key = "force_late"
+label = "force pulling the plate at t = 0.75"
+unit = "GN"
+castem_probe = "(MAXI (RESU (EXCO 'FX' (REDU (tab1 . 'REACTIONS' . 14) l2)))) / 1.E9"
+
+[[quantity]]
+key = "force_end"
+label = "force pulling the plate at t = 1"
+unit = "GN"
+castem_probe = "(MAXI (RESU (EXCO 'FX' (REDU (tab1 . 'REACTIONS' . (nt1 - 1)) l2)))) / 1.E9"
+
+[[quantity]]
+key = "broken_area"
+label = "area of the broken cells, t = 1"
+unit = "cm²"
+castem_probe = "((MESU s1) - (MESU msh1)) * 1.E4"
+
+[[quantity]]
+key = "crack_depth"
+label = "depth of the crack below the notch, t = 1"
+unit = "mm"
+castem_probe = "((COOR 2 (con POIN 'PROC' (0.5 0.4944098))) - (MINI (COOR 2 (DIFF s1 msh1)))) * 1.E3"

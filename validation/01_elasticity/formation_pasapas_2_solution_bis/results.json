@@ -1,0 +1,15 @@
+{
+  "pyrucast_version": "0.19.0",
+  "values": {
+    "balance": -1.9073486328125e-15,
+    "force_ratio": 0.9999934467094643,
+    "force_half": 5.029490492858629,
+    "stress_half": 13.892209852738567,
+    "t_first": 0.83,
+    "force_max": 8.315580015571996,
+    "stress_max": 37.406179425022415,
+    "supports_lost": 53.0,
+    "force_end": 5.097756426383614,
+    "opening": 48.04076542938782
+  }
+}

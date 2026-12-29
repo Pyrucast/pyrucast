@@ -35,7 +35,7 @@ python validation/make_document.py    # this document
 
 ## Summary
 
-174 cases: 112 computed by pyrucast, 62 not computable yet, 0 pending.
+176 cases: 114 computed by pyrucast, 62 not computable yet, 0 pending.
 
 | Chapter | Case | Status | Largest gap to the reference | Largest gap pyrucast / Cast3M 2026 |
 |---|---|---|---|---|
@@ -81,6 +81,8 @@ python validation/make_document.py    # this document
 | Elasticity | [vari-youn-2-auto](#vari-youn-2-auto) | run, within tolerance | 4.25e-14 %; Δ = 2.2e-16 | 4.2e-16 |
 | Elasticity | [formation_pasapas_2_initial](#formation_pasapas_2_initial) | run, within tolerance | 3.61 % | 3.9e-02 |
 | Elasticity | [vari-youn-1](#vari-youn-1) | run, within tolerance | 0.00121 % | 1.1e-15 |
+| Elasticity | [formation_pasapas_2_solution](#formation_pasapas_2_solution) | run, within tolerance | 0.0381 %; Δ = 4.8e-16 | 1.4e-01 |
+| Elasticity | [formation_pasapas_2_solution_bis](#formation_pasapas_2_solution_bis) | run, within tolerance | 0.000655 %; Δ = 1.9e-15 | 2.8e-01 |
 | Buckling | [flam1](#flam1) | gap | missing: axisymmetric shell element (COQ2) | |
 | Buckling | [four1](#four1) | gap | missing: Fourier harmonic analysis; axisymmetric shell element (COQ2) | |
 | Buckling | [snap](#snap) | run, within tolerance | 0.463 % | 9.8e-03 |
@@ -264,19 +266,22 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 
 | Point | Cases | Count |
 |---|---|---|
-| graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density) | [elas3](#elas3), [formation_pasapas_2_initial](#formation_pasapas_2_initial), [ther-perm](#ther-perm), [rayo-2D-4](#rayo-2d-4), [rayo-axi-3](#rayo-axi-3) | 5 |
+| graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density) | [elas3](#elas3), [formation_pasapas_2_initial](#formation_pasapas_2_initial), [formation_pasapas_2_solution](#formation_pasapas_2_solution), [formation_pasapas_2_solution_bis](#formation_pasapas_2_solution_bis), [ther-perm](#ther-perm), [rayo-2D-4](#rayo-2d-4), [rayo-axi-3](#rayo-axi-3) | 7 |
 | local sub-stepping of rate-dependent laws at the Gauss points (stiff Norton exponents) | [chaboche2](#chaboche2), [chaboche3](#chaboche3), [solvmec_03](#solvmec_03) | 3 |
 | B-bar (selective integration) against the volumetric locking of QUA4/QUA8 in incompressible plastic flow | [plas7](#plas7), [chaboche2](#chaboche2) | 2 |
 | Drucker-Prager with two surfaces: pyrucast's interpolation driven by H·p departs from Cast3M when K_L < K, or when K_L = K with H ≠ 0 | [plas5](#plas5), [plas9](#plas9) | 2 |
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 % | [thgdep1](#thgdep1), [thgdep2](#thgdep2) | 2 |
 | QUA4 shells on a doubly curved surface: far too stiff on coarse meshes, about 20 times on nafems-le3 (see also GitHub issue #26) | [nafems-le3](#nafems-le3), [nafems-le3-ortho](#nafems-le3-ortho) | 2 |
 | `dirichlet`: a node blocked twice for the same unknown (two supports meeting) makes the matrix singular, and the LU error does not name the cause | [elas2](#elas2), [elas3](#elas3) | 2 |
+| `mesh.triangulate_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle | [formation_pasapas_2_initial](#formation_pasapas_2_initial), [formation_pasapas_2_solution](#formation_pasapas_2_solution) | 2 |
+| `mesh.triangulate_surface`: one cell size for the whole surface, and cells that grow faster away from a finely cut contour than with Cast3M's `SURF` | [formation_pasapas_2_initial](#formation_pasapas_2_initial), [formation_pasapas_2_solution](#formation_pasapas_2_solution) | 2 |
 | Contact in its weak form (`'FAIB'`) or mortar form (`'MORT'`): with a relation at each node, the pressure is up to 20 % too high when the nodes of the two sides do not face each other | [Hertz-cylindre-plan-2D](#hertz-cylindre-plan-2d) | 1 |
 | DKT shell: u_z(P3) 3.2e-4 away from Cast3M's DKT on the same mesh (issue #26) | [elas2](#elas2) | 1 |
 | Isotropic hardening given by a curve σ_y(p) of several segments: `plasticity_isotropic` only has the linear one, enough here because the file's curve has two points | [gdep5](#gdep5) | 1 |
 | Kirchhoff quadrangle shell (DKQ): 4 % stiffer than Cast3M's COQ4 on elas4, to look into (GitHub issue #26) | [elas4](#elas4) | 1 |
 | Large plastic strains: the plastic strain is subtracted from the Hencky strain ½ ln C, which is right only when the axes of the strain do not turn in the material; in simple shear the stress is 20 % too low at γ = 2 and falls beyond γ = 2.8 although the material hardens. Splitting the motion, F = Fe·Fp, with Hooke's law on the logarithmic strain of the elastic part, or a stress rate as Cast3M does, gives the expected stress | [gdef2](#gdef2) | 1 |
 | Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 10 % of elastic stretch the forces differ by 13 to 16 % | [grot1](#grot1) | 1 |
+| Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); with 12 % of elastic stretch at the edge of a hole, a limit on the stress is reached 6 % earlier | [formation_pasapas_2_solution_bis](#formation_pasapas_2_solution_bis) | 1 |
 | Logarithmic strain in a bar: `truss` in large displacements only has the Green–Lagrange strain, Cast3M's bar follows the logarithmic one | [snap](#snap) | 1 |
 | Recording the steps of `automatic` control: `data["results"]` only keeps the instants of `save_times`, which these steps do not fall on, so the path is collected by the hook `after_step` | [snap](#snap) | 1 |
 | `damage_tc`: no fracture energy nor characteristic length (Cast3M's GVAL and HLEN); A_t has to be worked out by hand | [damage_tc_3d](#damage_tc_3d) | 1 |
@@ -286,8 +291,6 @@ What writing the computed cases showed: an operator or an option pyrucast lacks 
 | `mazars`: no shear exponent β (Cast3M's BETA, 1.06 in common use) | [mazars](#mazars) | 1 |
 | `mazars`: the compression part D_c of the damage is cut at 0; Cast3M keeps the negative values its formula gives just above the threshold when A_c > 1 | [solvmec_04](#solvmec_04) | 1 |
 | `mesh.pave_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle | [Test_celsius](#test_celsius) | 1 |
-| `mesh.triangulate_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle | [formation_pasapas_2_initial](#formation_pasapas_2_initial) | 1 |
-| `mesh.triangulate_surface`: one cell size for the whole surface, and cells that grow faster away from a finely cut contour than with Cast3M's `SURF` | [formation_pasapas_2_initial](#formation_pasapas_2_initial) | 1 |
 | `mpc`: one coefficient per term for every relation; relations whose coefficients differ need one `mpc` each | [plas1](#plas1) | 1 |
 | an ellipse, or the projection of a line onto a plane (Cast3M `PROJ`) | [elas8](#elas8) | 1 |
 | an integration rule of its own for the mass, richer in axisymmetry (issue #28) | [vibr2](#vibr2) | 1 |
@@ -6801,6 +6804,639 @@ def main(out: str | None = None) -> dict[str, float]:
             y_label="u_x of the end (m)",
             title="vari-youn-1 — exact (zone 0), the steps joined by lines (zone 1)",
             save=os.path.join(out, "u.svg"),
+        )
+    return values
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### formation_pasapas_2_solution
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | formation_pasapas_2_solution |
+| Calculation type | MECHANICS ELASTICITY 2D, PLANE STRESS, NOTCHED PLATE WHOSE CELLS BREAK |
+| Finite element type (Cast3M) | TRI6 |
+| pyrucast model | `model.elasticity(fes, "plane_stress")` in `stepping.step_by_step`, whose hook `after_step` returns the model cut down by `model.restrict`; `model.principal_stress`, `element_field.cell_integral` and `select` for the cells to take out; `mesh.triangulate_surface` then `mesh.to_quadratic`, TRI6 |
+| Reference | before the first cell breaks, the converged solution of formation_pasapas_2_initial; afterwards, two exact properties of the solution. The file, part of Cast3M's training on `PASAPAS`, gives no reference and checks no value. |
+| Cast3M 2026 `.dgibi` file | `dgibi/formation_pasapas_2_solution.dgibi` |
+| Folder | [`01_elasticity/formation_pasapas_2_solution/`](01_elasticity/formation_pasapas_2_solution/) |
+
+**Topic.** The notched plate of formation_pasapas_2_initial is pulled little by little until it breaks. After
+each step, the cells where the stress is too high are taken out of the model, and the computation goes on
+with the others: a crack goes down from the notch.
+
+**Goal.** Find the force that the plate holds while the crack grows, how far the crack goes, and check that the
+cells taken out no longer carry anything.
+
+**Model description.**
+
+Plate 1 m × 1 m, thickness 1 m, plane stress, elastic. The notch starts from the middle of the upper
+side, where it is 0.1 m wide, and goes down to the centre of the plate; it ends with an arc of circle of
+radius 5.59 mm.
+
+| Data | Value |
+|---|---|
+| E | 210 GPa |
+| ν | 0.3 |
+| largest stress of a cell | 10 GPa |
+
+- Mesh: the contour of the file, 10 cells on the lower side and on each vertical side, 5 on
+  each half of the upper side, 15 on each flank of the notch, from 5.4 mm at the bottom to 91 mm
+  at the top, and 3 on the arc; inside, a free mesh of 2073 TRI6.
+- Boundary conditions: u_x = 0 on the left side, u_y = 0 at the two lower corners.
+- Load: u_x on the right side grows in proportion to the time, up to 25 mm at t = 1.
+- 19 steps: t = 0.1, then every 0.05 up to t = 1.
+- After each step, the first principal stress is averaged on each cell. The cells where the average
+  reaches 10 GPa are taken out, and the next step is computed without them. The first cell breaks after
+  the step t = 0.25, at the bottom of the notch.
+- "Broken" at t = 1 means missing from the model of the last step: the cells taken out after it do not count.
+- The depth of the crack goes from the bottom of the notch to the lowest point of the broken cells.
+- Plate cut beforehand: a single linear solution, without the broken cells from the start, with
+  the whole displacement of 25 mm. The material being elastic, the order in which the cells went does not matter:
+  its force is that of the last step.
+
+**Notes.** **The result depends on the mesh, in both codes.** The stress has no bound at the tip of the crack, and
+it is averaged on a cell: smaller cells break sooner, and larger ones break a larger piece at once.
+The line x = 0.5 below the notch, which the crack follows, crosses 44 cells in the mesh of Cast3M. The
+default size of `triangulate_surface`, kept in formation_pasapas_2_initial, gives 30, larger away from the
+notch, and no cell breaks for six steps. The size is therefore set to 45 mm here,
+which gives 43. With other sizes:
+
+| Mesh | Cells | Largest force (GN) | Force at t = 1 (GN) |
+|---|---|---|---|
+| Cast3M, the file | 1645 | 1.92 | 1.72 |
+| Cast3M, 7 other densities of the contour | 1382 to 6681 | 1.94 to 2.08 | 1.78 to 1.93 |
+| pyrucast, this case | 2073 | 2.07 | 1.85 |
+| pyrucast, 10 finer or similar meshes | 1861 to 5104 | 1.98 to 2.07 | 1.85 to 1.93 |
+| pyrucast, size of 50 mm | 1725 | 2.19 | 2.09 |
+| pyrucast, default size | 977 | 2.51 | 2.45 |
+
+**Step by step.** "Same mesh" is pyrucast on the mesh of Cast3M; the cells are counted after the step.
+
+| t | Broken cells: Cast3M | same mesh | this case | Force (GN): Cast3M | same mesh | this case |
+|---|---|---|---|---|---|---|
+| 0.25 | 1 | 1 | 1 | 0.7540 | 0.7540 | 0.7542 |
+| 0.3 | 2 | 3 | 1 | 0.9013 | 0.9013 | 0.9021 |
+| 0.4 | 6 | 8 | 4 | 1.1888 | 1.1788 | 1.1879 |
+| 0.5 | 10 | 13 | 7 | 1.4469 | 1.4453 | 1.4707 |
+| 0.6 | 15 | 16 | 8 | 1.6600 | 1.6573 | 1.6805 |
+| 0.7 | 19 | 20 | 10 | 1.8099 | 1.7946 | 1.9227 |
+| 0.8 | 25 | 25 | 16 | 1.9022 | 1.9247 | 2.0194 |
+| 0.85 | 30 | 29 | 18 | 1.9235 | 1.9227 | 2.0288 |
+| 0.9 | 38 | 35 | 22 | 1.8860 | 1.9130 | 2.0685 |
+| 1 | 53 | 52 | 33 | 1.7204 | 1.7751 | 1.8519 |
+
+**On the same mesh, the average makes the difference.** `CHAN 'GRAVITE'` gives the plain mean of the 4
+integration points of the cell, whatever their weights; the script integrates over the cell, with 6
+points. The two differ where the stress varies a lot in a cell, near the tip. With the rule of Cast3M,
+pyrucast takes out the same 53 cells as Cast3M, each after the same step, and the forces
+are within 0.03 % at every step.
+
+**What is left comes from the precision of `PASAPAS`.** Once cells are gone, the last force of Cast3M
+is 0.024 % above that of the plate cut beforehand. With a `PRECISION` of 1e-9 instead of the default 1e-4 the
+ratio is 1 to 9 digits, and the forces are within 0.001 % of those of pyrucast at every step.
+
+**Improvement points.**
+
+- graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density)
+- `mesh.triangulate_surface`: one cell size for the whole surface, and cells that grow faster away from a finely cut contour than with Cast3M's `SURF`
+- `mesh.triangulate_surface` takes no contour in SEG3: the middle nodes of a curved boundary are left on the chords, and the script moves them onto the circle
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| force pulling the plate at t = 0.25, before the first cell breaks (GN) | 0.753925 | — | 0.754 (+0.00988 %) | 0.754212 | +0.0381 % |
+| sum of the forces of the two sides, t = 1 (GN) | 0 | — | 9.53674e-16 (Δ = 9.5e-16) | -4.76837e-16 | Δ = -4.8e-16 |
+| force at t = 1, over that of the plate cut beforehand | 1 | — | 1.00024 (+0.0237 %) | 1 | +1.3e-11 % |
+| largest first principal stress averaged on a cell, t = 0.25 (GPa) | — | — | 11.8237 | 11.8079 |  |
+| force pulling the plate at t = 0.5 (GN) | — | — | 1.44687 | 1.4707 |  |
+| force pulling the plate at t = 0.75 (GN) | — | — | 1.88744 | 2.00081 |  |
+| force pulling the plate at t = 1 (GN) | — | — | 1.72041 | 1.85195 |  |
+| area of the broken cells, t = 1 (cm²) | — | — | 100.951 | 86.9082 |  |
+| depth of the crack below the notch, t = 1 (mm) | — | — | 244.205 | 214.802 |  |
+
+Acceptance: the `.dgibi` file has no criterion. 0.1 % on the force of the whole plate, as in
+formation_pasapas_2_initial; 1e-4, the default precision of `step_by_step`, on the ratio of the last
+force to that of the plate cut beforehand; 1 kN, a millionth of the force, on the balance. The other
+quantities depend on the mesh (see the notes): they are compared with Cast3M only, without a tolerance.
+
+pyrucast: the 3 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![crack](01_elasticity/formation_pasapas_2_solution/crack.svg)
+
+![force](01_elasticity/formation_pasapas_2_solution/force.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""formation_pasapas_2_solution — a notched plate that breaks cell by cell, TRI6.
+
+Problem: a square plate of side 1 m, in plane stress, has a V-shaped notch that goes from
+the middle of its upper side down to its centre. The left side is held along x, the right
+side is pulled by 25 mm, little by little; the material is elastic. After each step, the
+cells where the first principal stress, averaged on the cell, reaches 10 GPa are taken out
+of the model: a crack goes down from the notch, and the force ends up falling.
+Reference: before the first cell breaks, the converged solution of
+`formation_pasapas_2_initial`; afterwards, two exact properties of the solution. The two
+sides pull with the same force, and the last force is that of a plate cut beforehand and
+pulled in one go, since the material is elastic.
+
+Compared: the force that pulls the plate, before and after the first cell breaks, the
+stress that breaks this cell, the broken area, the depth of the crack.
+
+Mesh and times: the nodes of the contour are those of the `.dgibi` file; the inside is a
+free mesh of TRI6, whose size gives as many cells along the crack as in Cast3M. The 19
+steps of the file.
+
+Running::
+
+    python validation/01_elasticity/formation_pasapas_2_solution/run.py
+"""
+
+import math
+import os
+
+import pyrucast as pc
+
+SIDE = 1.0  # m
+CENTRE = (0.5, 0.5)  # m, of the plate and of the arc
+NOTCH_WIDTH = 0.1  # m, at the upper side
+ARC_X, ARC_Y = 0.005, -0.0025  # m, from the centre to the right end of the arc
+RADIUS = math.hypot(ARC_X, ARC_Y)
+N_SIDE, N_TOP, N_FLANK, N_ARC = 10, 5, 15, 3  # cells
+GROWTH = 1.2068622  # from one cell of a flank to the next one, going up, as in Cast3M
+SIZE = 0.045  # m, of the cells inside
+E, NU = 210e9, 0.3  # Pa, -
+LIMIT = 10e9  # Pa, first principal stress averaged on a cell
+PULL = 0.025  # m
+TIMES = [0.0] + [i / 20 for i in range(2, 21)]
+
+
+def graded_line(start: pc.Node, end: pc.Node, n: int, growth: float) -> pc.Mesh:
+    """A line of ``n`` SEG2, each ``growth`` times longer than the one before."""
+    coords = start.coords()
+    (xa, ya), (xb, yb) = start.position(), end.position()
+    nodes = [start]
+    for i in range(1, n):
+        part = (growth**i - 1.0) / (growth**n - 1.0)
+        nodes.append(coords.add_node([xa + part * (xb - xa), ya + part * (yb - ya)]))
+    nodes.append(end)
+    line = pc.Mesh(coords, "SEG2")
+    for i in range(n):
+        line[0].add_cell([nodes[i], nodes[i + 1]])
+    return line
+
+
+def mean_by_cell(field: pc.ElementField) -> pc.ElementField:
+    """The mean of ``field`` over each cell, one value per cell."""
+    # One space for both integrals: two fields are divided on the same space only.
+    centres = pc.FiniteElementSpace(field.support().mesh(), quadrature="REDUCED")
+    areas = (field * 0.0 + 1.0).cell_integral(centres)
+    return field.cell_integral(centres) / areas
+
+
+def break_cells(data: dict, state) -> dict | None:
+    """After each step: go on without the cells whose stress reaches the limit."""
+    model = data["model"]
+    stress = mean_by_cell(model.principal_stress(state.behaviour)["sigma_1"])
+    if stress.max() < LIMIT:
+        return None
+    laws = model.exclude("constraint").restrict(stress.select(lt=LIMIT))
+    return {
+        "model": laws | model.filter("constraint"),
+        "materials": data["materials"].restrict(laws.fespace()),
+    }
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    # The points, named as in the `.dgibi` file.
+    coords = pc.Coords(2)
+    x, y = CENTRE
+    p1 = coords.add_node([0.0, 0.0])
+    p2 = coords.add_node([SIDE, 0.0])
+    p3 = coords.add_node([SIDE, SIDE])
+    p4 = coords.add_node([x + NOTCH_WIDTH / 2, SIDE])
+    p5 = coords.add_node([x + ARC_X, y + ARC_Y])
+    p6 = coords.add_node([x - ARC_X, y + ARC_Y])
+    p7 = coords.add_node([x - NOTCH_WIDTH / 2, SIDE])
+    p8 = coords.add_node([0.0, SIDE])
+    centre = coords.add_node([x, y])
+    contour = pc.mesh.consolidate(
+        pc.mesh.line(p1, p2, N_SIDE)
+        | pc.mesh.line(p2, p3, N_SIDE)
+        | pc.mesh.line(p3, p4, N_TOP)
+        | graded_line(p4, p5, N_FLANK, 1.0 / GROWTH)
+        | pc.mesh.arc(p5, centre, p6, N_ARC)
+        | graded_line(p6, p7, N_FLANK, GROWTH)
+        | pc.mesh.line(p7, p8, N_TOP)
+        | pc.mesh.line(p8, p1, N_SIDE)
+    )
+    plate = pc.mesh.to_quadratic(pc.mesh.triangulate_surface(contour, "TRI3", SIZE))
+    # The middle nodes of the arc are on its chords: put them on the arc.
+    arc = pc.mesh.arc(p5, centre, p6, N_ARC, "SEG3")
+    for i in range(N_ARC):
+        middle = arc.node(0, i, 2).position()
+        plate.nearest_node(middle).set_position(middle)
+
+    left = pc.mesh.points_on_line(plate, [0.0, 0.0], [0.0, SIDE])
+    right = pc.mesh.points_on_line(plate, [SIDE, 0.0], [SIDE, SIDE])
+    elasticity = pc.model.elasticity(pc.FiniteElementSpace(plate), "plane_stress")
+    pull = pc.model.dirichlet(right, elasticity, "u_x")
+    supports = (
+        pc.model.dirichlet(left, elasticity, "u_x")
+        | pc.model.dirichlet(pc.mesh.poi1_from_nodes([p1, p2]), elasticity, "u_y")
+        | pull
+    )
+    model = elasticity | supports
+    materials = pc.element_field.material_field(model, [("E", E), ("nu", NU)])
+    imposed = pc.NodeField(pull.multiplier_mesh(), ["imposed"])
+    data = {
+        "model": model,
+        "times": TIMES,
+        "materials": materials,
+        "loads": pc.Evolution(
+            [(0.0, imposed + 0.0), (1.0, imposed + PULL)], abscissa_type="t"
+        ),
+        "hooks": {"after_step": break_cells},
+    }
+    pc.stepping.step_by_step(data)
+    results = data["results"]
+    # The forces of the two sides on the plate, per metre of thickness.
+    pulling = [0.0]
+    for record in results[1:]:
+        pulling.append(record["reactions"].restrict(right).sum("f_x"))
+    holding = results[-1]["reactions"].restrict(left).sum("f_x")
+
+    # The cells the last step was solved on, and those broken before it.
+    standing = results[-1]["behaviour"].support().mesh()
+    broken = pc.mesh.difference(plate, standing)
+    one = pc.ElementField(pc.FiniteElementSpace(broken), [("one", 1.0)])
+
+    # The same plate, cut beforehand and pulled in one go.
+    laws = elasticity.restrict(standing)
+    kept_materials = materials.restrict(laws.fespace())
+    stiffness = pc.matrix.stiffness(laws | supports, kept_materials)
+    u = pc.solver.solve(stiffness, imposed + PULL)
+    forces = pc.matrix.stiffness(laws, kept_materials) * u
+    in_one_go = forces.restrict(right).sum("f_x")
+
+    if out:
+        curve = [
+            (1e3 * PULL * t, 1e-9 * f) for t, f in zip(TIMES, pulling, strict=True)
+        ]
+        pc.Evolution(curve, abscissa_type="u", ordinate_type="F").plot(
+            x_label="displacement of the right side (mm)",
+            y_label="force (GN)",
+            title="formation_pasapas_2_solution — force that pulls the plate",
+            save=os.path.join(out, "force.svg"),
+        )
+        last = results[-1]["behaviour"].restrict(laws.fespace())
+        stress = 1e-9 * laws.principal_stress(last)  # GPa
+        near = pc.mesh.points_in_sphere(standing, [x, 0.3], 0.25)
+        pc.mesh.elements_on(standing, near).plot(
+            title="formation_pasapas_2_solution — first principal stress at t = 1 (GPa)",
+            field=pc.node_field.to_nodes(stress),
+            component="sigma_1",
+            cmap="viridis",
+            view=(0.0, 90.0, 1.0),  # facing the plate
+            save=os.path.join(out, "crack.svg"),
+        )
+    # The last step solved on the whole plate, after which the first cell breaks.
+    first = TIMES.index(0.25)
+    principal = elasticity.principal_stress(results[first]["behaviour"])
+    first_stress = mean_by_cell(principal["sigma_1"])
+    return {
+        "force_intact": 1e-9 * pulling[first],
+        "balance": 1e-9 * (pulling[-1] + holding),
+        "force_ratio": pulling[-1] / in_one_go,
+        "stress_first": 1e-9 * first_stress.max(),
+        "force_half": 1e-9 * pulling[TIMES.index(0.5)],
+        "force_late": 1e-9 * pulling[TIMES.index(0.75)],
+        "force_end": 1e-9 * pulling[-1],
+        "broken_area": 1e4 * pc.measure.integral(one, "one"),
+        "crack_depth": 1e3 * (y - RADIUS - pc.node_field.positions(broken).min("Y")),
+    }
+
+
+if __name__ == "__main__":
+    print(main("."))
+```
+
+</details>
+
+### formation_pasapas_2_solution_bis
+
+#### Description sheet
+
+| | |
+|---|---|
+| Test name | formation_pasapas_2_solution_bis |
+| Calculation type | MECHANICS ELASTICITY 2D, PLANE STRAIN, LARGE DISPLACEMENTS, SUPPORTS TAKEN OFF |
+| Finite element type (Cast3M) | QUA8 |
+| pyrucast model | `model.elasticity(fes, "plane_strain", strain_measure="hencky")` in `stepping.step_by_step`, whose hook `after_step` returns the model with the supports that are left; `element_field.stress_measure`, `model.principal_stress`, `select` and `mesh.difference` for the supports to take off, QUA8 |
+| Reference | two exact properties of the solution. The file, part of Cast3M's training on `PASAPAS`, gives no reference and checks no value. |
+| Cast3M 2026 `.dgibi` file | `dgibi/formation_pasapas_2_solution_bis.dgibi` |
+| Folder | [`01_elasticity/formation_pasapas_2_solution_bis/`](01_elasticity/formation_pasapas_2_solution_bis/) |
+
+**Topic.** A plate with a hole is pulled until it tears off its supports. After each step, the supports that
+touch a cell where the stress is too high are taken off, and the computation goes on without them. The
+cells stay in the model: only the boundary conditions change.
+
+**Goal.** Find the force that the plate holds while it comes off its supports, and check that a support taken
+off no longer carries anything.
+
+**Model description.**
+
+Square plate of side 2 m, thickness 1 m, with a hole of radius 0.15 m at its centre: a quarter of it
+is computed, in plane strain and large displacements, elastic.
+
+| Data | Value |
+|---|---|
+| E | 200 GPa |
+| ν | 0.3 |
+| stress that tears off the supports | 22 GPa |
+
+- Mesh: 20 QUA8 around the hole and 33 layers up to the outer sides, from 9 mm at the hole to 55 mm on
+  the axes; the nodes are those of the file.
+- Boundary conditions: u_y = 0 on the lower side, u_x = 0 on the left side.
+- Load: u_y on the upper side grows in proportion to the time, up to 50 mm at t = 1.
+- 46 steps: every 0.1 up to t = 0.6, then every 0.01 up to t = 1.
+- After each step, the first principal Cauchy stress is read at the centre of each cell. Where it
+  reaches 22 GPa, the supports of all the nodes of the cell are taken off, on the three sides alike. Only
+  supports of the lower side go, from the hole outwards: this side opens like a crack.
+- There are 155 supports at the start, 67 of them on the lower side. Those lost at t = 1 are missing
+  from the model of the last step; the ones taken off after it do not count.
+- Opening: u_y of the node at the edge of the hole, on the lower side.
+- Plate held from the start by the supports of the last step: the same computation, in 10 steps, without the
+  hook. The material being elastic, the order in which the supports went does not matter: its
+  force is that of the last step.
+
+**Notes.** **The two codes do not use the same law.** In large displacements, Cast3M adds up stress increments
+(Truesdell's rate, the default of `GRANDS_DEPLACEMENTS`), while pyrucast reads a total strain: the
+Hencky strain here, the closer of its two choices. At the edge of the hole the plate stretches by 12 %, and
+each choice reaches 22 GPa at its own instant. From then on, each step takes off the same supports in
+both codes for the first 11 steps, but 5 steps earlier in pyrucast. The table gives the last step solved
+with every support, and the number of supports lost at t = 1:
+
+| Hooke's law on | Computed by | Last whole step | Force at t = 0.5 (GN) | Largest force (GN) | Force at t = 1 (GN) | Supports lost |
+|---|---|---|---|---|---|---|
+| Truesdell's rate (the file) | Cast3M | 0.88 | 5.193 | 9.296 | 7.044 | 45 |
+| Jaumann's rate | Cast3M | 0.79 | 5.102 | 8.183 | 3.835 | 59 |
+| the Hencky strain (this case) | pyrucast | 0.83 | 5.029 | 8.316 | 5.098 | 53 |
+| the Green-Lagrange strain | pyrucast | 0.67 | 5.418 | 7.767 | 0 | 67 |
+| the Green-Lagrange strain, limit on the second Piola-Kirchhoff stress | both | 0.76 | 5.418 | 8.684 | 3.050 | 63 |
+| small displacements | both | 0.75 | 5.214 | 7.997 | 0 | 67 |
+
+**With the same law, the two codes agree.** The last two rows were run in both codes, with
+`LAGRANGIEN = 'TOTAL'` in Cast3M for the first one. The same supports go after the same steps, and the force
+is the same within 0.001 % at each of the 46 steps. So the gap on the forces, on the instant and on the supports
+comes from the law. In small displacements, `PASAPAS` keeps its stiffness from one step to the next and no
+longer converges once a support is gone: `PERSO1` was changed to delete it.
+
+**The order matters a little in Cast3M.** With a stress rate, the force at t = 1 depends on the past: held from
+the start by the supports of the last step, the plate gives 7.003 GN instead of 7.044. With a total strain,
+the two are equal.
+
+**Stress at the centre of a cell.** `CHAN 'GRAVITE'` fits the 9 integration points of the cell by the
+shape functions and reads the result at the centre; the script computes the stress there from the
+displacement. With the same law, the two are the same within 0.02 % before the first support goes; afterwards
+the script reads 2 to 3 % more in the cell next to the torn part, where the stress varies a lot. Read as
+Cast3M does, the largest stress of this case would be 36.8 GPa instead of 37.4, for 36.0 in Cast3M.
+
+**The result depends on the mesh.** The stress has no bound where the torn part ends, and a step
+takes off the supports of two cells at most. With cells twice smaller, pyrucast finds the same force at t = 0.5
+(5.029 GN), but a largest force of 8.11 GN and 4.50 GN at t = 1.
+
+**Improvement points.**
+
+- Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); with 12 % of elastic stretch at the edge of a hole, a limit on the stress is reached 6 % earlier
+- graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density)
+
+#### Results
+
+| Quantity | Reference | Cast3M 2011 | Cast3M 2026 | pyrucast | pyrucast / reference |
+|---|---|---|---|---|---|
+| sum of the forces of the lower and upper sides, t = 1 (GN) | 0 | — | -1.90735e-15 (Δ = -1.9e-15) | -1.90735e-15 | Δ = -1.9e-15 |
+| force at t = 1, over that of the plate held from the start by the supports that are left | 1 | — | — | 0.999993 | -0.000655 % |
+| force pulling the plate at t = 0.5, with every support (GN) | — | — | 5.19298 | 5.02949 |  |
+| largest first principal stress at the centre of a cell, t = 0.5 (GPa) | — | — | 13.465 | 13.8922 |  |
+| last step solved with every support | — | — | 0.88 | 0.83 |  |
+| largest force pulling the plate (GN) | — | — | 9.29612 | 8.31558 |  |
+| largest first principal stress at the centre of a cell, all steps (t = 0.87 in pyrucast, 0.93 in Cast3M) (GPa) | — | — | 36.0272 | 37.4062 |  |
+| supports lost at t = 1, out of 155 | — | — | 45 | 53 |  |
+| force pulling the plate at t = 1 (GN) | — | — | 7.04356 | 5.09776 |  |
+| opening of the torn side at the edge of the hole, t = 1 (mm) | — | — | 42.0613 | 48.0408 |  |
+
+Acceptance: the `.dgibi` file has no criterion. 1e-4, the default precision of `step_by_step`, on the ratio of the
+last force to that of the plate held from the start by the supports that are left; 1 kN, less than a
+millionth of the force, on the balance. The other quantities depend on the strain that Hooke's law
+reads, which is not the same in the two codes (see the notes): they are compared with Cast3M only,
+without a tolerance.
+
+pyrucast: the 2 checked quantities are within tolerance.
+
+#### pyrucast figures
+
+![force](01_elasticity/formation_pasapas_2_solution_bis/force.svg)
+
+![stress](01_elasticity/formation_pasapas_2_solution_bis/stress.svg)
+
+#### pyrucast listing
+
+<details><summary><code>run.py</code></summary>
+
+```python
+"""formation_pasapas_2_solution_bis — a plate that tears off its supports, QUA8.
+
+Problem: a quarter of a square plate with a hole at its centre, in plane strain and large
+displacements. The two sides of symmetry are held along their normal, the upper side is
+pulled by 5 cm, little by little; the material is elastic. After each step, the cells whose
+first principal stress, at their centre, reaches 22 GPa lose the supports they touch: the
+plate comes off its lower side, from the hole outwards, as if a crack ran along this side.
+The cells themselves stay in the model.
+Reference: none for the values. Two exact properties of the solution are checked: the lower
+and the upper side pull with the same force, and the last force is that of a plate held from
+the start by the supports that are left, since the material is elastic.
+
+Compared: the force that pulls the plate, the largest principal stress, the instant when the
+first supports go, the number of supports lost, the opening of the torn side.
+
+Mesh and times: the `.dgibi` file's — 20 cells around the hole, 33 from the hole to the
+outer sides, QUA8; 46 steps.
+
+Running::
+
+    python validation/01_elasticity/formation_pasapas_2_solution_bis/run.py
+"""
+
+import math
+import os
+from itertools import pairwise
+
+import pyrucast as pc
+
+SIDE, RADIUS = 1.0, 0.15  # m, of the quarter of the plate and of the hole
+N_AROUND, N_LAYERS = 20, 33  # cells
+FIRST_LAYER = 0.0106036244  # thickness of the layer at the hole, over that of the plate
+GROWTH = 1.0583962934  # from one layer to the next one, going out, as in Cast3M
+E, NU = 200e9, 0.3  # Pa, -
+LIMIT = 22e9  # Pa, first principal stress at the centre of a cell
+PULL = 0.05  # m
+TIMES = [0.0] + [i / 10 for i in range(1, 7)] + [i / 100 for i in range(61, 101)]
+
+
+def quarter_of_plate() -> pc.Mesh:
+    """Layers of QUA8, thicker and thicker, from the hole to the outer sides."""
+    coords = pc.Coords(2)
+    n = 2 * N_AROUND  # half-cells
+    angles = [math.pi / 2 * i / n for i in range(n + 1)]
+    hole = [(RADIUS * math.cos(a), RADIUS * math.sin(a)) for a in angles]
+    # Up the right side, then along the upper one.
+    outside = [(SIDE, 2 * SIDE * i / n) for i in range(N_AROUND)]
+    outside += [(2 * SIDE * (1 - i / n), SIDE) for i in range(N_AROUND, n + 1)]
+    lines = []
+    for layer in range(N_LAYERS + 1):
+        s = FIRST_LAYER * (GROWTH**layer - 1.0) / (GROWTH - 1.0)
+        nodes = [
+            coords.add_node([(1.0 - s) * a + s * b for a, b in zip(p, q, strict=True)])
+            for p, q in zip(hole, outside, strict=True)
+        ]
+        line = pc.Mesh(coords, "SEG3")
+        for i in range(0, n, 2):
+            line[0].add_cell([nodes[i], nodes[i + 2], nodes[i + 1]])
+        lines.append(line)
+    plate = pc.Mesh.empty()
+    for inner, outer in pairwise(lines):
+        plate = plate | pc.mesh.sweep(inner, outer, 1, "QUA8")
+    return pc.mesh.consolidate(plate)
+
+
+def main(out: str | None = None) -> dict[str, float]:
+    plate = quarter_of_plate()
+    lower = pc.mesh.points_on_line(plate, [0.0, 0.0], [SIDE, 0.0])
+    left = pc.mesh.points_on_line(plate, [0.0, 0.0], [0.0, SIDE])
+    upper = pc.mesh.points_on_line(plate, [0.0, SIDE], [SIDE, SIDE])
+    elasticity = pc.model.elasticity(
+        pc.FiniteElementSpace(plate), "plane_strain", strain_measure="hencky"
+    )
+    constants = [("E", E), ("nu", NU)]
+
+    # The same law at the centre of each cell, where the stress is compared to the limit.
+    centres = pc.FiniteElementSpace(plate, quadrature="REDUCED")
+    law = pc.model.elasticity(centres, "plane_strain", strain_measure="hencky")
+    law_constants = pc.element_field.material_field(law, constants)
+    at_rest = pc.element_field.initial_state(law, law_constants)
+
+    def principal_stress(u: pc.NodeField) -> pc.ElementField:
+        """The first principal Cauchy stress at the centre of each cell (``sigma_1``)."""
+        stress = pc.element_field.stress_measure(
+            pc.element_field.integrate_behavior(
+                law,
+                at_rest,
+                pc.element_field.strain(law, u, law_constants),
+                law_constants,
+            ),
+            pc.element_field.deformation(u, centres, "gradient"),
+            "cauchy",
+        )
+        return law.principal_stress(stress)["sigma_1"]
+
+    def hold(lower: pc.Mesh, left: pc.Mesh, upper: pc.Mesh) -> dict:
+        """The model and the loads of the plate held on the nodes of these three sides."""
+        pull = pc.model.dirichlet(upper, elasticity, "u_y")
+        imposed = pc.NodeField(pull.multiplier_mesh(), [("imposed", PULL)])
+        return {
+            "model": elasticity
+            | pc.model.dirichlet(lower, elasticity, "u_y")
+            | pc.model.dirichlet(left, elasticity, "u_x")
+            | pull,
+            "loads": pc.Evolution(
+                [(0.0, 0.0 * imposed), (1.0, imposed)], abscissa_type="t"
+            ),
+        }
+
+    held = [lower, left, upper]
+    solved = []  # the model and the loads of each step
+
+    def tear_off(data: dict, state) -> dict | None:
+        """After each step: go on without the supports of the cells at the limit."""
+        solved.append({"model": data["model"], "loads": data["loads"]})
+        stress = principal_stress(state.solution[["u_x", "u_y"]])
+        if stress.max() < LIMIT:
+            return None
+        torn = pc.mesh.to_poi1(stress.select(ge=LIMIT))
+        held[:] = [pc.mesh.difference(side, torn) for side in held]
+        return hold(*held)
+
+    data = {
+        **hold(*held),
+        "times": TIMES,
+        "materials": pc.element_field.material_field(elasticity, constants),
+        "hooks": {"after_step": tear_off},
+    }
+    pc.stepping.step_by_step(data)
+    results = data["results"]
+    # The force of the upper side on the plate, per metre of thickness.
+    pulling = [0.0]
+    for record in results[1:]:
+        pulling.append(record["reactions"].restrict(upper).sum("f_y"))
+    holding = results[-1]["reactions"].restrict(lower).sum("f_y")
+    stresses = [principal_stress(record["displacement"]) for record in results]
+    supports = [entries["model"].multiplier_mesh().cell_count for entries in solved]
+
+    # The plate held from the start by the supports of the last step.
+    direct = data | solved[-1] | {"times": [i / 10 for i in range(11)], "hooks": {}}
+    pc.stepping.step_by_step(direct)
+    in_one_go = direct["results"][-1]["reactions"].restrict(upper).sum("f_y")
+
+    u = results[-1]["displacement"]
+    half = TIMES.index(0.5)
+    values = {
+        "balance": 1e-9 * (pulling[-1] + holding),
+        "force_ratio": pulling[-1] / in_one_go,
+        "force_half": 1e-9 * pulling[half],
+        "stress_half": 1e-9 * stresses[half].max(),
+        # The last step solved with every support.
+        "t_first": TIMES[supports.count(supports[0])],
+        "force_max": 1e-9 * max(pulling),
+        "stress_max": 1e-9 * max(stress.max() for stress in stresses),
+        "supports_lost": float(supports[0] - supports[-1]),
+        "force_end": 1e-9 * pulling[-1],
+        "opening": 1e3 * u.value(plate.nearest_node([RADIUS, 0.0]), "u_y"),
+    }
+
+    if out:
+        curve = [
+            (1e3 * PULL * t, 1e-9 * f) for t, f in zip(TIMES, pulling, strict=True)
+        ]
+        pc.Evolution(curve, abscissa_type="u", ordinate_type="F").plot(
+            x_label="displacement of the upper side (mm)",
+            y_label="force (GN)",
+            title="formation_pasapas_2_solution_bis — force that pulls the plate",
+            save=os.path.join(out, "force.svg"),
+        )
+        pc.coords.displace(u)
+        plate.plot(
+            title="formation_pasapas_2_solution_bis — first principal stress (GPa), "
+            "deformed plate, t = 1",
+            field=1e-9 * stresses[-1],
+            component="sigma_1",
+            cmap="viridis",
+            view=(0.0, 90.0, 1.0),  # facing the plate
+            smooth=1,  # one value per cell
+            save=os.path.join(out, "stress.svg"),
         )
     return values
 

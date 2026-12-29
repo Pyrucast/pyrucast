@@ -1,0 +1,15 @@
+{
+  "status": "ok",
+  "message": "",
+  "values": {
+    "force_intact": 0.753999500479809,
+    "balance": 9.5367431640625e-16,
+    "force_ratio": 1.000236777831561,
+    "stress_first": 11.82370276512198,
+    "force_half": 1.446865220605486,
+    "force_late": 1.887441377671467,
+    "force_end": 1.720414808029885,
+    "broken_area": 100.9509010623577,
+    "crack_depth": 244.2052192236764
+  }
+}

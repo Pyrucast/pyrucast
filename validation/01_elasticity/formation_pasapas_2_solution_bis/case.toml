@@ -1,0 +1,163 @@
+name = "formation_pasapas_2_solution_bis"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRAIN, LARGE DISPLACEMENTS, SUPPORTS TAKEN OFF"
+castem_element = "QUA8"
+source = "two exact properties of the solution. The file, part of Cast3M's training on `PASAPAS`, gives no reference and checks no value."
+dgibi = "formation_pasapas_2_solution_bis.dgibi"
+pyrucast = "`model.elasticity(fes, \"plane_strain\", strain_measure=\"hencky\")` in `stepping.step_by_step`, whose hook `after_step` returns the model with the supports that are left; `element_field.stress_measure`, `model.principal_stress`, `select` and `mesh.difference` for the supports to take off, QUA8"
+tolerance_note = """
+the `.dgibi` file has no criterion. 1e-4, the default precision of `step_by_step`, on the ratio of the
+last force to that of the plate held from the start by the supports that are left; 1 kN, less than a
+millionth of the force, on the balance. The other quantities depend on the strain that Hooke's law
+reads, which is not the same in the two codes (see the notes): they are compared with Cast3M only,
+without a tolerance.
+"""
+
+topic = """
+A plate with a hole is pulled until it tears off its supports. After each step, the supports that
+touch a cell where the stress is too high are taken off, and the computation goes on without them. The
+cells stay in the model: only the boundary conditions change.
+"""
+
+goal = """
+Find the force that the plate holds while it comes off its supports, and check that a support taken
+off no longer carries anything.
+"""
+
+model = """
+Square plate of side 2 m, thickness 1 m, with a hole of radius 0.15 m at its centre: a quarter of it
+is computed, in plane strain and large displacements, elastic.
+
+| Data | Value |
+|---|---|
+| E | 200 GPa |
+| ν | 0.3 |
+| stress that tears off the supports | 22 GPa |
+
+- Mesh: 20 QUA8 around the hole and 33 layers up to the outer sides, from 9 mm at the hole to 55 mm on
+  the axes; the nodes are those of the file.
+- Boundary conditions: u_y = 0 on the lower side, u_x = 0 on the left side.
+- Load: u_y on the upper side grows in proportion to the time, up to 50 mm at t = 1.
+- 46 steps: every 0.1 up to t = 0.6, then every 0.01 up to t = 1.
+- After each step, the first principal Cauchy stress is read at the centre of each cell. Where it
+  reaches 22 GPa, the supports of all the nodes of the cell are taken off, on the three sides alike. Only
+  supports of the lower side go, from the hole outwards: this side opens like a crack.
+- There are 155 supports at the start, 67 of them on the lower side. Those lost at t = 1 are missing
+  from the model of the last step; the ones taken off after it do not count.
+- Opening: u_y of the node at the edge of the hole, on the lower side.
+- Plate held from the start by the supports of the last step: the same computation, in 10 steps, without the
+  hook. The material being elastic, the order in which the supports went does not matter: its
+  force is that of the last step.
+"""
+
+notes = """
+**The two codes do not use the same law.** In large displacements, Cast3M adds up stress increments
+(Truesdell's rate, the default of `GRANDS_DEPLACEMENTS`), while pyrucast reads a total strain: the
+Hencky strain here, the closer of its two choices. At the edge of the hole the plate stretches by 12 %, and
+each choice reaches 22 GPa at its own instant. From then on, each step takes off the same supports in
+both codes for the first 11 steps, but 5 steps earlier in pyrucast. The table gives the last step solved
+with every support, and the number of supports lost at t = 1:
+
+| Hooke's law on | Computed by | Last whole step | Force at t = 0.5 (GN) | Largest force (GN) | Force at t = 1 (GN) | Supports lost |
+|---|---|---|---|---|---|---|
+| Truesdell's rate (the file) | Cast3M | 0.88 | 5.193 | 9.296 | 7.044 | 45 |
+| Jaumann's rate | Cast3M | 0.79 | 5.102 | 8.183 | 3.835 | 59 |
+| the Hencky strain (this case) | pyrucast | 0.83 | 5.029 | 8.316 | 5.098 | 53 |
+| the Green-Lagrange strain | pyrucast | 0.67 | 5.418 | 7.767 | 0 | 67 |
+| the Green-Lagrange strain, limit on the second Piola-Kirchhoff stress | both | 0.76 | 5.418 | 8.684 | 3.050 | 63 |
+| small displacements | both | 0.75 | 5.214 | 7.997 | 0 | 67 |
+
+**With the same law, the two codes agree.** The last two rows were run in both codes, with
+`LAGRANGIEN = 'TOTAL'` in Cast3M for the first one. The same supports go after the same steps, and the force
+is the same within 0.001 % at each of the 46 steps. So the gap on the forces, on the instant and on the supports
+comes from the law. In small displacements, `PASAPAS` keeps its stiffness from one step to the next and no
+longer converges once a support is gone: `PERSO1` was changed to delete it.
+
+**The order matters a little in Cast3M.** With a stress rate, the force at t = 1 depends on the past: held from
+the start by the supports of the last step, the plate gives 7.003 GN instead of 7.044. With a total strain,
+the two are equal.
+
+**Stress at the centre of a cell.** `CHAN 'GRAVITE'` fits the 9 integration points of the cell by the
+shape functions and reads the result at the centre; the script computes the stress there from the
+displacement. With the same law, the two are the same within 0.02 % before the first support goes; afterwards
+the script reads 2 to 3 % more in the cell next to the torn part, where the stress varies a lot. Read as
+Cast3M does, the largest stress of this case would be 36.8 GPa instead of 37.4, for 36.0 in Cast3M.
+
+**The result depends on the mesh.** The stress has no bound where the torn part ends, and a step
+takes off the supports of two cells at most. With cells twice smaller, pyrucast finds the same force at t = 0.5
+(5.029 GN), but a largest force of 8.11 GN and 4.50 GN at t = 1.
+"""
+
+improvements = [
+    "Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); with 12 % of elastic stretch at the edge of a hole, a limit on the stress is reached 6 % earlier",
+    "graded lines and extrusions (Cast3M `DINI`/`DFIN`, mesh density)",
+]
+
+[[quantity]]
+key = "balance"
+label = "sum of the forces of the lower and upper sides, t = 1"
+unit = "GN"
+reference = 0.0
+abs_tolerance = 1e-6
+castem_probe = "((MAXI (RESU (EXCO 'FY' (REDU r1 lih)))) + (MAXI (RESU (EXCO 'FY' (REDU r1 lib))))) / 1.E9"
+
+[[quantity]]
+key = "force_ratio"
+label = "force at t = 1, over that of the plate held from the start by the supports that are left"
+unit = ""
+reference = 1.0
+tolerance = 1e-4
+
+[[quantity]]
+key = "force_half"
+label = "force pulling the plate at t = 0.5, with every support"
+unit = "GN"
+castem_probe = "(MAXI (RESU (EXCO 'FY' (REDU (tab1 . 'REACTIONS' . 5) lih)))) / 1.E9"
+
+[[quantity]]
+key = "stress_half"
+label = "largest first principal stress at the centre of a cell, t = 0.5"
+unit = "GPa"
+castem_anchor = "  mail2 = sg11 ELEM 'INFERIEUR' 2\\.2E10 ;\\s*"
+castem_pass = 6
+castem_probe = "(MAXI (EXCO 'SI11' sg11)) / 1.E9"
+
+[[quantity]]
+key = "t_first"
+label = "last step solved with every support"
+unit = ""
+castem_anchor = "    bl1 = t1 \\. 'WTABLE' \\. 'BLOCAGES_MECANIQUES' ;\\s*"
+castem_pass = 1
+castem_probe = "t1 . 'ESTIMATION' . 'TEMPS'"
+
+[[quantity]]
+key = "force_max"
+label = "largest force pulling the plate"
+unit = "GN"
+castem_probe = "(MAXI (EXTR evf 'ORDO')) / 1.E9"
+
+[[quantity]]
+key = "stress_max"
+label = "largest first principal stress at the centre of a cell, all steps (t = 0.87 in pyrucast, 0.93 in Cast3M)"
+unit = "GPa"
+castem_anchor = "  mail2 = sg11 ELEM 'INFERIEUR' 2\\.2E10 ;\\s*"
+castem_pass = 40
+castem_probe = "(MAXI (EXCO 'SI11' sg11)) / 1.E9"
+
+[[quantity]]
+key = "supports_lost"
+label = "supports lost at t = 1, out of 155"
+unit = ""
+castem_anchor = "    bl1 = t1 \\. 'WTABLE' \\. 'BLOCAGES_MECANIQUES' ;\\s*"
+castem_probe = "155. - (NBEL (EXTR (t1 . 'WTABLE' . 'BLOCAGES_MECANIQUES') 'MAIL'))"
+
+[[quantity]]
+key = "force_end"
+label = "force pulling the plate at t = 1"
+unit = "GN"
+castem_probe = "(MAXI (RESU (EXCO 'FY' (REDU r1 lih)))) / 1.E9"
+
+[[quantity]]
+key = "opening"
+label = "opening of the torn side at the edge of the hole, t = 1"
+unit = "mm"
+castem_probe = "(EXTR u1 'UY' p1) * 1.E3"
