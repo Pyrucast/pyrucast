@@ -303,11 +303,11 @@ pub struct Shell {
 /// kernels' arrays stop at four nodes, and the local frame reads the normal of
 /// the facet.
 pub(crate) fn require_shell_space(
-    fespace: &Handle<SubFiniteElementSpace>,
+    subfespace: &Handle<SubFiniteElementSpace>,
     who: &str,
 ) -> Result<()> {
     let (space_dim, element) = {
-        let s = fespace.read();
+        let s = subfespace.read();
         (s.space_dim(), s.submesh().read().element_type())
     };
     if !matches!(element, ElementType::TRI3 | ElementType::QUA4) {
@@ -1228,7 +1228,7 @@ crate::physics_operator! {
         formulation: ShellFormulation,
         symmetry: MaterialSymmetry = MaterialSymmetry::Isotropic,
     ) via SubModel::shell;
-    python: "A shell: a surface carrying membrane forces and bending moments.\n\nOn a TRI3/QUA4 mesh in 3-D. Six unknowns per node (`u_x…u_z, r_x…r_z`), as\nfor a 3-D beam, so a shell and a space frame share nodes directly. The sixth —\nthe **drilling** rotation about the normal — is tied to the membrane's own\nin-plane rotation, which removes the singularity a flat facet would otherwise\nhave. An optional `rho` gives the mass matrix, on the translations only: the\nrotations carry no mass.\n\n# Parameters\n\n- `fespace`: the FE space, of surface cells in a 3-D `Coords`.\n- `formulation`:\n  - `\"thick\"` (Reissner-Mindlin), the general case, integrates the\n    transverse shear at **reduced** quadrature: at full quadrature it would\n    overwhelm the bending term by `1/h²` as the shell thins, and the element\n    would refuse to bend (shear locking). It takes an optional `k_s`, the\n    shear-correction factor (`5/6` by default).\n  - `\"kirchhoff\"` (DKT on a triangle, DKQ on a quadrangle), for thin shells,\n    has no transverse shear: `γ = 0` is imposed at the corners and along each\n    side, so the thin limit is exact by construction. It reports seven\n    generalized forces rather than nine.\n- `symmetry`: the material the section reads.\n  - `\"isotropic\"`: `E`, `nu`, `h` (the thickness).\n  - `\"orthotropic\"`: `E_1`, `E_2`, `nu_12`, `G_12` in the material axes,\n    then `G_13`, `G_23` for `\"thick\"`, then `h` and the fibre `V1X, V1Y, V1Z`.\n    The fibre is given in global axes and projected on each facet; it must\n    not be normal to one.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `formulation` or `symmetry`.\n- `RuntimeError` if the cells are not a surface in a 3-D `Coords`, for an\n  `\"anisotropic\"` symmetry, or on a `MODEL_EMBEDDED` subspace."
+    python: "A shell: a surface carrying membrane forces and bending moments.\n\nOn a TRI3/QUA4 mesh in 3-D. Six unknowns per node (`u_x…u_z, r_x…r_z`), as\nfor a 3-D beam, so a shell and a space frame share nodes directly. The sixth —\nthe **drilling** rotation about the normal — is tied to the membrane's own\nin-plane rotation, which removes the singularity a flat facet would otherwise\nhave. An optional `rho` gives the mass matrix, on the translations only: the\nrotations carry no mass.\n\n# Parameters\n\n- `fespace`: the FE space, of surface cells in a 3-D `Coords`.\n- `formulation`:\n  - `\"thick\"` (Reissner-Mindlin), the general case, integrates the\n    transverse shear at **reduced** quadrature: at full quadrature it would\n    overwhelm the bending term by `1/h²` as the shell thins, and the element\n    would refuse to bend (shear locking). It takes an optional `k_s`, the\n    shear-correction factor (`5/6` by default).\n  - `\"kirchhoff\"` (DKT on a triangle, DKQ on a quadrangle), for thin shells,\n    has no transverse shear: `γ = 0` is imposed at the corners and along each\n    side, so the thin limit is exact by construction. It reports seven\n    generalized forces rather than nine.\n- `symmetry`: the material the section reads.\n  - `\"isotropic\"`: `E`, `nu`, `h` (the thickness).\n  - `\"orthotropic\"`: `E_1`, `E_2`, `nu_12`, `G_12` in the material axes,\n    then `G_13`, `G_23` for `\"thick\"`, then `h` and the fibre `V1X, V1Y, V1Z`.\n    The fibre is given in global axes and projected on each facet; it must\n    not be normal to one.\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `formulation` or `symmetry`.\n- `RuntimeError` if the cells are not TRI3 or QUA4 in a 3-D `Coords`, for an\n  `\"anisotropic\"` symmetry, or on a `MODEL_EMBEDDED` subspace."
 }
 
 // ─── Unit tests ──────────────────────────────────────────────────────────────
