@@ -75,12 +75,10 @@ def main(out: str | None = None) -> dict[str, float]:
     # Each call starts a new list of results: the last record of this one is kept.
     reached = data["results"][-1]
 
-    # The same table, with the longer list of times. The first instant of `times` is
-    # the one of `initial`: the instants before the state reached are left out.
-    data["times"] = [t for t in ALL_TIMES if t >= reached["time"]]
-    data["initial"] = {
-        name: reached[name] for name in ("displacement", "behaviour", "temperature")
-    }
+    # The same table, with the longer list of times: the instants up to the one of
+    # the state given as `initial` are skipped.
+    data["times"] = ALL_TIMES
+    data["initial"] = reached
     pc.stepping.step_by_step(data)
 
     values = {}

@@ -1,0 +1,173 @@
+name = "formation_pasapas_4_solution"
+calculation_type = "THERMO-ELASTICITY 2D PLANE STRAIN, TRANSIENT CONDUCTION, UNILATERAL RELATION, HEAT CROSSING THE GAP WHEN IT IS CLOSED"
+castem_element = "QUA4"
+source = "None cited: the `.dgibi` file belongs to Cast3M's advanced training on `PASAPAS` and checks no value. The references are exact: series of the modes of the two bars, separate then joined."
+dgibi = "formation_pasapas_4_solution.dgibi"
+pyrucast = """`model.heat_conduction`, `model.elasticity(fes, "plane_strain")`, \
+`model.mpc(terms, target)` on the temperatures and with `sense="<="` on the displacements, \
+`stepping.step_by_step` with `coherence` and the hook `after_mechanics`, which gives the model to go on with, QUA4"""
+tolerance_note = """
+the `.dgibi` file checks nothing. The tolerances on the instants and the temperatures are chosen just above
+the error measured with the mesh and the steps of the file, which comes from the length of the steps
+(see the notes): two steps (10000 s) on the first closing and on the period, three (15000 s) on the opening, 10 °C
+at 150000 s, 20 °C at 250000 s. The force at 150000 s has a reference but no tolerance: it falls fast
+at that time, and the same delay changes it by 38 %. The two checks of the relation have no such error:
+1e-9 °C between the faces when the gap is closed, 1e-6 W/m² received by the second bar when it is open.
+"""
+
+topic = """
+Two bars in line are separated by a gap. The first one is heated from its outer end, expands and
+touches the second one. While they touch, their two faces have the same temperature and heat goes from one
+to the other; when they part, no heat crosses. The first bar cools down when it touches the second one, so
+the contact comes and goes.
+"""
+
+goal = """
+Put a relation between the temperatures of the two faces when the gap closes, take it off when it opens,
+within the step where it happens, and find the instants of these changes.
+"""
+
+model = """
+Two bars 1 m long and 0.1 m high, in plane strain, 10 × 1 QUA4 each, separated by a gap of 10 mm.
+100 implicit steps of 5000 s.
+
+| Data | First bar | Second bar |
+|---|---|---|
+| k (W/m/K) | 60 | 80 |
+| c (J/kg/K) | 800 | 100 |
+| ρ (kg/m³) | 7800 | 7800 |
+| E (GPa) | 200 | 200 |
+| ν | 0.3 | 0.3 |
+| α (1/°C), no expansion at 20 °C | 12e-6 | 12e-6 |
+
+- Both bars start at 20 °C. The outer end of the first one is at 500 °C from the first step on, that
+  of the second one stays at 20 °C.
+- u_y = 0 on both bars; u_x = 0 on their two outer ends.
+- At each of the two heights of the faces, u_x(first bar) − u_x(second bar) ≤ 10 mm.
+- At each of the two heights, T(first bar) − T(second bar) = 0, only while the gap is closed (less than
+  1e-10 m wide). After each mechanical solve the width of the gap decides whether this relation is there, and heat and
+  mechanics are solved again until the temperature no longer changes.
+
+Everything depends on x alone. With nothing in front of them, the two bars would grow together by
+g = (1 + ν)/(1 − ν) α (m_1 + m_2) L, where L = 1 m and m_1, m_2 are the means of T − 20 over each bar.
+The gap is 10 mm − g while this is positive; otherwise it is closed and the force per metre of thickness is
+0.1 m × M (g − 10 mm)/(2L), with M = E (1 − ν)/((1 + ν)(1 − 2ν)) = 269.2 GPa.
+
+- Gap open: T is a steady solution (500 °C in the first bar, 20 °C in the second one) plus a sum of the modes of each
+  bar, held at its outer end and insulated at the other.
+- Gap closed: T is the steady solution of the two bars joined (225.7 °C at the faces) plus a sum of their common modes.
+- At each change, the temperature reached is written in the modes of the new state, and the next change is
+  the instant when g crosses 10 mm. 50 modes or 400 give the same 12 digits. A separate program (finite volumes, 50, 100 and
+  200 per bar) tends to the same instants.
+"""
+
+notes = """
+**Both codes solve the same discrete problem.** They make the same 205 passes, and agree at each one on the
+temperatures of the two faces to 1e-10 °C and on the width of the gap to 1e-12 mm, then on the force at each of the
+100 steps to 1e-5 N/m.
+
+**What happens in the step where the state changes.** A step has two passes, the second one to check that
+the temperature no longer changes; the five steps where the gap closes or opens have three. The state changes once
+in the step, never back and forth. Both codes give, pass by pass:
+
+| Step ending at | Pass | Relation on T | T of the faces (°C) | Gap after the pass (mm) |
+|---|---|---|---|---|
+| 115000 s | 1 | no | 453.75 and 20.00 | 0 |
+| | 2 and 3 | yes | 317.55 | 0, force 30.3 MN/m |
+| 215000 s | 1 | yes | 227.90 | 0.0020 |
+| | 2 and 3 | no | 288.06 and 96.47 | 0.9785 |
+
+**Why the passes settle.** The heat that crosses the gap shortens the first bar and lengthens the second one. The
+second one stores eight times less heat per degree, so it lengthens eight times more than the first one
+shortens: joining the bars presses them harder, separating them widens the gap. With the two heat
+capacities exchanged, joining them opens the gap and separating them closes it: no state of the step
+agrees with itself. Both codes then switch at each pass in the step that ends at 20000 s (closed at 457.75 and 20 °C,
+then open by 2.351 mm at 128.48 °C), and stop with an error after 10 passes.
+
+**The contact comes and goes for ever.** With the bars joined, g tends to 9.93 mm, less than the gap; with the bars
+separate, it tends to 10.70 mm, more than the gap: there is no steady state.
+
+**The difference with the reference comes from the length of the steps.** An implicit step makes the temperature follow
+the exact one with a delay, and a change is only seen at the end of a step. Shorter steps bring
+all the quantities to the exact values; 40 cells per bar with steps of 5000 s change the two temperatures of the
+table by 0.03 °C at most, its force by 0.3 % and none of its instants. Down to steps of 100 s, the state never changes
+twice in a step.
+
+| Step (s) | Closed at (s) | Opened at (s) | Period (s) | T, 150000 s (°C) | T_1, 250000 s (°C) | Force, 150000 s (MN/m) |
+|---|---|---|---|---|---|---|
+| 5000 | 115000 | 215000 | 165000 | 251.24 | 410.56 | 9.290 |
+| 2500 | 110000 | 207500 | 160000 | 247.32 | 422.26 | 7.728 |
+| 1000 | 108000 | 204000 | 159000 | 246.05 | 427.12 | 7.222 |
+| 500 | 107000 | 203000 | 159000 | 245.30 | 428.41 | 6.923 |
+| exact | 106248 | 201608 | 158451 | 244.83 | 430.36 | 6.750 |
+
+The temperature at 500000 s depends above all on where the cycle stands at that instant: it is compared with Cast3M only.
+"""
+
+[[quantity]]
+key = "t_closed"
+label = "end of the first step where the gap is closed"
+unit = "s"
+reference = 106247.51352705334
+abs_tolerance = 1e4
+castem_probe = "EXTR ltps (1 + (POSI 1. 'DANS' ((ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 1) - (ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 101))))"
+
+[[quantity]]
+key = "t_opened"
+label = "end of the step where the gap opens again"
+unit = "s"
+reference = 201607.73766251036
+abs_tolerance = 1.5e4
+castem_probe = "EXTR ltps (1 + (POSI (-1.) 'DANS' ((ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 1) - (ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 101))))"
+
+[[quantity]]
+key = "period"
+label = "time between the first two closings"
+unit = "s"
+reference = 158450.79393911088
+abs_tolerance = 1e4
+castem_probe = "5.E3 * ((EXTR (POSI 1. 'DANS' ((ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 1) - (ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 101)) 'TOUS') 2) - (EXTR (POSI 1. 'DANS' ((ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 1) - (ENLE (ljeu MASQ 'INFERIEUR' 1.E-9) 101)) 'TOUS') 1))"
+
+[[quantity]]
+key = "T_1_150"
+label = "gap closed: T of the two faces, t = 150000 s"
+unit = "°C"
+reference = 244.82504712363098
+abs_tolerance = 10.0
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 30) 'T' p2"
+
+[[quantity]]
+key = "T_1_250"
+label = "gap open again: T of the first bar at the gap, t = 250000 s"
+unit = "°C"
+reference = 430.35875348005374
+abs_tolerance = 20.0
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 50) 'T' p2"
+
+[[quantity]]
+key = "force_150"
+label = "force between the bars, per metre of thickness, t = 150000 s"
+unit = "MN/m"
+reference = 6.749792452281303
+castem_probe = "1.E-6 * (MAXI (RESU (EXCO (REDU (tab1 . 'REACTIONS' . 30) l3) 'FX')))"
+
+[[quantity]]
+key = "T_1_end"
+label = "T of the first bar at the gap, t = 500000 s"
+unit = "°C"
+castem_probe = "EXTR (tab1 . 'TEMPERATURES' . 100) 'T' p2"
+
+[[quantity]]
+key = "T_jump"
+label = "largest difference between the temperatures of the two faces, at the steps where the gap is closed"
+unit = "°C"
+reference = 0.0
+abs_tolerance = 1e-9
+castem_probe = "MAXI ((ljeu MASQ 'INFERIEUR' 1.E-9) * (ABS ((EXTR t2vst 'ORDO') - (EXTR t3vst 'ORDO'))))"
+
+[[quantity]]
+key = "flux_open"
+label = "largest heat flux the second bar receives from the first one, at the steps where the gap is open"
+unit = "W/m²"
+reference = 0.0
+abs_tolerance = 1e-6

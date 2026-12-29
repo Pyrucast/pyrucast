@@ -65,11 +65,10 @@ codes. The deformation is uniform, so each choice has an exact answer (thermal e
 Each code gives the displacements of its own law within 0.02 %. The formula reads the
 displacements of the same computation, so it holds whatever the law.
 
-**The list of times of the second call.** Cast3M receives the whole list 0, 1, 2 and skips by itself
-the instants up to t = 1. In pyrucast, the first instant of `times` is the one of `initial`: the
-script gives the instants from t = 1 on. The displacements, the state of the law and the temperature
-of t = 1 are given by `initial`. In both codes, the results at t = 2 are those of a single
-computation from t = 0 to t = 2.
+**The list of times of the second call.** Both codes receive the whole list 0, 1, 2 and skip by
+themselves the instants up to t = 1. In pyrucast, the state of t = 1 is the record of the first call,
+given as `initial`. In both codes, the results at t = 2 are those of a single computation from t = 0
+to t = 2.
 
 **The header of the `.dgibi` file** says that the last step of the first call is computed again by
 the second one, which shifts the numbers of the results. Cast3M 2026 does not do so: the table holds
@@ -77,7 +76,6 @@ t = 0, 1 and 2 once each.
 """
 
 improvements = [
-    "`step_by_step` cannot be resumed with the whole list of times: `initial` carries no time, its state is placed at the first instant of `times`, and the steps already done are computed again from it without any message",
     "Large strains: Hooke's law is only read on a total strain (Green-Lagrange or Hencky), not on a stress rate as Cast3M does (Truesdell, Jaumann); at 5 % of elastic stretch the displacements differ by 7 %",
 ]
 

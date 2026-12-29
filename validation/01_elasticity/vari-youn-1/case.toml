@@ -1,0 +1,117 @@
+name = "vari-youn-1"
+calculation_type = "MECHANICS ELASTICITY 2D, PLANE STRAIN, YOUNG'S MODULUS DEPENDING ON THE DISPLACEMENT"
+castem_element = "QUA4"
+source = """analytical, root of a second-degree equation; for five steps, \
+u = F L / (E S) with E one step late."""
+dgibi = "vari-youn-1.dgibi"
+pyrucast = """`model.elasticity(fes, "plane_strain")`, `model.flux`, \
+`stepping.step_by_step` with E(LDPL) in `material_laws` and LDPL in `variables`, replaced \
+at each step by the hook `after_step`, QUA4"""
+tolerance_note = """
+the `.dgibi` file asks a largest gap to the exact displacement of at most 1.1 times the one
+it expects for five steps, 0.25095 m. Here the gap may not be smaller by more than 10 %
+either: a smaller gap would mean that the modulus is not one step late. The file does not
+check the displacements themselves; they are asked to 1e-13 m, as for `vari-youn-2`.
+"""
+
+topic = """
+A bar is pulled by a growing force. Its Young's modulus depends on the result: it falls
+as the end of the bar moves.
+"""
+
+goal = """
+Check that a quantity computed at the end of a step can change the material of the next
+one. The modulus is then always one step late, and the gap to the exact displacement is
+known in advance.
+"""
+
+model = """
+Length L = 10 m, height 1 m, thickness 1 m (section S = 1 m²); one QUA4, plane strain,
+small displacements; five steps of 0.2, up to t = 1.
+
+| Data | Value |
+|---|---|
+| E(u) | 2e11 − 1e11·u (Pa), u in m, given by its values at u = −1 and 1 |
+| ν | 0 |
+| F(t) | 9.9e9 t (N) |
+
+- u is the displacement u_x of the end x = L, reached at the end of the step before; it is 0
+  for the first step. It is put, uniform on the bar, in the parameter LDPL that E reads.
+- u_x = 0 on the side x = 0, u_y = 0 at its lower corner.
+- The force F is spread uniformly on the side x = L.
+- Exact displacement, with E read at the present u: u(t) = 1 − √(1 − 0.99 t), in m.
+- Displacement expected at step n, with E one step late: u_n = F(t_n) L / (E(u_{n−1}) S).
+
+| t | E one step late (Pa) | u expected (m) | exact u (m) | gap (m) |
+|---|---|---|---|---|
+| 0.2 | 2.00000e11 | 0.099000 | 0.104455 | 0.005455 |
+| 0.4 | 1.90100e11 | 0.208311 | 0.222826 | 0.014514 |
+| 0.6 | 1.79169e11 | 0.331531 | 0.362819 | 0.031288 |
+| 0.8 | 1.66847e11 | 0.474687 | 0.543930 | 0.069243 |
+| 1 | 1.52531e11 | 0.649047 | 0.900000 | 0.250953 |
+"""
+
+notes = """
+In the `.dgibi` file, the procedure `PERSO1`, called at the end of each step, replaces the
+loading that holds LDPL. Here the hook `after_step` returns a new field `variables`.
+
+The gap comes from the method the file tests, not from the elements: it shrinks when the
+steps are shorter. The file expects 0.405 m with one step, 0.0692 m with 100 and 0.0040 m
+with 5000. The gap is largest at the last step, because the force is then 1 % below the
+largest one the bar can carry, and the displacement grows very fast with the force.
+
+The data are not those of a real bar: the exact strain reaches 9 % at t = 1. The file asks
+for small displacements, and so does the computation here.
+
+In both codes the stress is the present modulus times the total strain. If each step only
+added E dε to the stress already there, the displacement at t = 1 would be 0.557 m instead
+of 0.649 m.
+"""
+
+[[quantity]]
+key = "gap_max"
+label = "largest gap to the exact displacement, over the instants"
+unit = "m"
+reference = 0.25095
+tolerance = 0.1
+castem_probe = "precis"
+
+[[quantity]]
+key = "u_1"
+label = "u_x of the end, t = 0.2"
+unit = "m"
+reference = 0.099
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 2"
+
+[[quantity]]
+key = "u_2"
+label = "u_x of the end, t = 0.4"
+unit = "m"
+reference = 0.20831141504471332
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 3"
+
+[[quantity]]
+key = "u_3"
+label = "u_x of the end, t = 0.6"
+unit = "m"
+reference = 0.3315308279506753
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 4"
+
+[[quantity]]
+key = "u_4"
+label = "u_x of the end, t = 0.8"
+unit = "m"
+reference = 0.47468662488214447
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 5"
+
+[[quantity]]
+key = "u_5"
+label = "u_x of the end, t = 1"
+unit = "m"
+reference = 0.6490469539897047
+abs_tolerance = 1e-13
+castem_probe = "EXTR listux 6"
