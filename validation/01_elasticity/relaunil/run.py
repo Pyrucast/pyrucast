@@ -74,9 +74,7 @@ def main(out: str | None = None) -> dict[str, float]:
     )
     stiffness = pc.matrix.stiffness(model, materials)
 
-    pinch = pc.NodeField(on([top[2], bottom[2]]), ["f_y"])
-    pinch[0].set_value(top[2], "f_y", -FORCE)
-    pinch[0].set_value(bottom[2], "f_y", FORCE)
+    pinch = pc.NodeField(on([top[2], bottom[2]]), ["f_y"], values=[[-FORCE], [FORCE]])
     limits = gaps.constraint_rhs_by_index([(r, -GAP) for r in range(5)])
     multipliers = [gaps.multiplier_mesh().node(0, r, 0) for r in range(5)]
 

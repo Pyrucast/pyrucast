@@ -48,8 +48,7 @@ def main(out: str | None = None) -> dict[str, float]:
             ("J", TORSION),
         ],
     )
-    load = pc.NodeField(pc.mesh.poi1_from_nodes([pc_]), ["f_y"])
-    load[0].set_value(pc_, "f_y", FORCE)
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([pc_]), [("f_y", FORCE)])
     u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
     return {
         "rz_A": u.value(pa, "r_z"),

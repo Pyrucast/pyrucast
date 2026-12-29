@@ -30,9 +30,7 @@ def deflection(plate, clamped, loaded, formulation: str, h: float) -> float:
     for variable in shell.primal_vars():
         model = model | pc.model.dirichlet(clamped, shell, variable)
     materials = pc.element_field.material_field(model, [("E", E), ("nu", NU), ("h", h)])
-    load = pc.NodeField(pc.mesh.poi1_from_nodes(loaded), ["f_z"])
-    for node in loaded:
-        load[0].set_value(node, "f_z", FORCE)
+    load = pc.NodeField(pc.mesh.poi1_from_nodes(loaded), [("f_z", FORCE)])
     u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
     return u.value(loaded[0], "u_z")
 

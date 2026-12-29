@@ -41,8 +41,7 @@ def main(out: str | None = None) -> dict[str, float]:
             ("J", i_y + i_z),
         ],
     )
-    load = pc.NodeField(pc.mesh.poi1_from_nodes([tip]), ["f_y"])
-    load[0].set_value(tip, "f_y", FORCE)
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([tip]), [("f_y", FORCE)])
     u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
     return {"uy_tip": u.value(tip, "u_y")}
 

@@ -91,9 +91,11 @@ def main(out: str | None = None) -> dict[str, float]:
             ("h", THICKNESS),
         ],
     )
-    load = pc.NodeField(pc.mesh.poi1_from_nodes([at_x, at_y]), ["f_x", "f_y"])
-    load[0].set_value(at_x, "f_x", FORCE)
-    load[0].set_value(at_y, "f_y", -FORCE)
+    load = pc.NodeField(
+        pc.mesh.poi1_from_nodes([at_x, at_y]),
+        ["f_x", "f_y"],
+        values=[[FORCE, 0.0], [0.0, -FORCE]],
+    )
     u = pc.solver.solve(pc.matrix.stiffness(model, materials), load)
 
     if out:

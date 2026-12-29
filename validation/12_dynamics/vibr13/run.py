@@ -52,8 +52,7 @@ def frequencies(line, clamped, tip, interpolation: str) -> list[float]:
         ],
     )
     stiffness = pc.matrix.stiffness(model, materials)
-    load = pc.NodeField(pc.mesh.poi1_from_nodes([tip]), ["f_x"])
-    load[0].set_value(tip, "f_x", TENSION)
+    load = pc.NodeField(pc.mesh.poi1_from_nodes([tip]), [("f_x", TENSION)])
     u = pc.solver.solve(stiffness, load)
     strain = pc.element_field.strain(beam, u, materials)
     forces = pc.element_field.integrate_behavior(

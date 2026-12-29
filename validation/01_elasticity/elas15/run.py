@@ -63,9 +63,7 @@ def main(out: str | None = None) -> dict[str, float]:
         )
         stiffness = pc.matrix.stiffness(model, materials)
         for state, (loads, displacement, rotation, force) in STATES.items():
-            load = pc.NodeField(pc.mesh.poi1_from_nodes([tip]), list(loads))
-            for component, value in loads.items():
-                load[0].set_value(tip, component, value)
+            load = pc.NodeField(pc.mesh.poi1_from_nodes([tip]), list(loads.items()))
             u = pc.solver.solve(stiffness, load)
             strain = pc.element_field.strain(beam, u, materials)
             forces = pc.element_field.integrate_behavior(
