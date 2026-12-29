@@ -131,7 +131,7 @@ def test_a_restricted_model_survives_the_archive(tmp_path):
 
 @pytest.mark.parametrize("constraint", ["dirichlet", "contact"])
 def test_a_constraint_is_refused(constraint):
-    """Neither the relations nor a contact have cells to choose from."""
+    """Neither the relations nor a contact has cells to choose from."""
     solid = MODELS["elasticity"]
     if constraint == "dirichlet":
         held = pyrucast.mesh.from_live_nodes(solid.fespace().mesh().coords())
