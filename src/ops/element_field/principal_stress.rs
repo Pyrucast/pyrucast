@@ -69,12 +69,9 @@ const COMPONENTS: [&str; 3] = ["sigma_1", "sigma_2", "sigma_3"];
 /// ```
 pub fn principal_stress(model: &Model, stress: &ElementField) -> Result<ElementField> {
     super::continuum_stress::from_stress(model, stress, &COMPONENTS, |s, out| {
-        // The three eigenvalues, in no particular order.
+        // The three eigenvalues come in no particular order: largest first.
         let eigenvalues = crate::models::tensor::symmetric_matrix(s).symmetric_eigenvalues();
-        out.iter_mut()
-            .zip(eigenvalues.iter())
-            .for_each(|(slot, &value)| *slot = value);
-        // Largest first.
+        out.copy_from_slice(eigenvalues.as_slice());
         out.sort_unstable_by(|a, b| b.total_cmp(a));
     })
 }
