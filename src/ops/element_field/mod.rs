@@ -34,6 +34,7 @@ pub mod beam_deformation;
 pub mod behavior;
 pub mod cell_integral;
 pub mod consolidate;
+mod continuum_stress;
 pub mod contraction;
 pub mod deformation;
 pub mod elastic;

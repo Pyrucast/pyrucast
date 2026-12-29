@@ -36,8 +36,7 @@ deux formes (`matrix.stiffness(model, mats)` / `model.stiffness_matrix(mats)`,
 `element_field.sub_material_field(sub, …)` / `sub_model.material_field(…)`),
 et les cinématiques (`deformation`, `beam_deformation`, `shell_deformation`,
 `thermal_strain`) n'ont **pas** de méthode : elles exigent des composantes
-nommées, elles n'auraient pas de sens sur un champ quelconque. `von_mises`
-non plus : elle ne s'applique qu'à des contraintes.
+nommées, elles n'auraient pas de sens sur un champ quelconque.
 `internal_forces`, elle, a sa méthode, sur son sujet le modèle :
 `model.internal_forces(state, solution, materials)`.
 
@@ -254,7 +253,7 @@ par la sortie.
 | `thermal_strain(model: &Model, temperature: &ElementField, material: &ElementField, t_ref: f64) -> ElementField` | `thermal_strain(model, temperature, materials, t_ref) -> ElementField` (la dilatation exacte dans la mesure et la cinématique de chaque loi) |
 | `strain(model: &Model, solution: &NodeField, materials: &ElementField) -> ElementField` | `strain(model, solution, materials) -> ElementField` (l'entrée de chaque loi ; aussi `model.strain(solution, materials)`) |
 | `elastic_stress(model: &Model, strain: &ElementField, materials: &ElementField) -> ElementField` | `elastic_stress(model, strain, materials) -> ElementField` (`σ = D:ε` ; aussi `model.elastic_stress(strain, materials)`) |
-| `von_mises(model: &Model, stress: &ElementField, coefficients: &[f64; 6]) -> ElementField` | `von_mises(model, stress, coefficients=[0.5, 0.5, 0.5, 1.5, 1.5, 1.5]) -> ElementField` (von Mises, ou Hill avec `[F, G, H, L, M, N]` ; défaut Rust : la constante `VON_MISES` ; pas de méthode) |
+| `von_mises(model: &Model, stress: &ElementField, coefficients: &[f64; 6]) -> ElementField` | `von_mises(model, stress, coefficients=[0.5, 0.5, 0.5, 1.5, 1.5, 1.5]) -> ElementField` (von Mises, ou Hill avec `[F, G, H, L, M, N]` ; défaut Rust : la constante `VON_MISES` ; aussi `model.von_mises(stress)`) |
 | `elastic_strain(model: &Model, stress: &ElementField, materials: &ElementField) -> ElementField` | `elastic_strain(model, stress, materials) -> ElementField` (`ε = D⁻¹:σ` ; aussi `model.elastic_strain(stress, materials)`) |
 | `stress_measure(stress: &ElementField, gradient: &ElementField, target: StressMeasure) -> ElementField` | `stress_measure(stress, gradient, target) -> ElementField` (`StressMeasure` par son nom : `"cauchy"`, `"kirchhoff"`, `"pk1"`, `"pk2"`, `"hencky"` ; pas de méthode : elle exige une contrainte et un gradient nommés) |
 | `rotate_frame(field: &ElementField, gradient: &ElementField) -> ElementField` | `rotate_frame(field, gradient) -> ElementField` (axes `V1*`, `V2*` tournés par la rotation `R` de `F = R U` ; pas de méthode : elle exige des axes et un gradient nommés) |

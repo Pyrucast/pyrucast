@@ -141,7 +141,7 @@ def test_von_mises_of_a_uniform_tension_is_the_tension():
     assert vm.min("von_mises") == pytest.approx(P, rel=1e-9)
     assert vm.max("von_mises") == pytest.approx(P, rel=1e-9)
     # Hill: in uniaxial tension along x, σ_eq² = (G + H)·σxx².
-    hill = pc.element_field.von_mises(model, stress, [1.0, 2.0, 3.0, 0.5, 0.5, 0.5])
+    hill = model.von_mises(stress, [1.0, 2.0, 3.0, 0.5, 0.5, 0.5])
     assert hill.max("von_mises") == pytest.approx(math.sqrt(5.0) * P, rel=1e-9)
     with pytest.raises(Exception, match="≥ 0"):
         pc.element_field.von_mises(model, stress, [0.5, 0.5, 0.5, -1.0, 1.5, 1.5])

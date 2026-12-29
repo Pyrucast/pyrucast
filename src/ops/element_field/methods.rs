@@ -76,6 +76,15 @@ impl Model {
     pub fn initial_state(&self, materials: &ElementField) -> Result<ElementField> {
         crate::ops::element_field::behavior::initial_state(self, materials)
     }
+
+    /// See [`element_field::von_mises`](fn@crate::ops::element_field::von_mises).
+    pub fn von_mises(
+        &self,
+        stress: &ElementField,
+        coefficients: &[f64; 6],
+    ) -> Result<ElementField> {
+        crate::ops::element_field::von_mises(self, stress, coefficients)
+    }
 }
 
 impl SubModel {

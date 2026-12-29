@@ -3527,6 +3527,44 @@ class Model:
         `RuntimeError` if `D` is singular at a point (a zero modulus), or if
         `materials` lacks an elastic constant of a law.
         """
+    def von_mises(self, stress: ElementField, coefficients: typing.Sequence[builtins.float] = [0.5, 0.5, 0.5, 1.5, 1.5, 1.5]) -> ElementField:
+        r"""
+        Equivalent stress of `stress`: von Mises, or Hill's form with `coefficients`.
+        
+        `σ_eq² = F(σyy − σzz)² + G(σzz − σxx)² + H(σxx − σyy)² + 2Lσyz² + 2Mσxz² + 2Nσxy²`
+        
+        The model says which zones carry a continuum stress; their dimension says
+        which components to read:
+        
+        | dimension | components read | taken as zero |
+        |---|---|---|
+        | 3-D | the six `sigma_*` | — |
+        | 2-D (every kinematics) | `sigma_xx`, `sigma_yy`, `sigma_zz`, `sigma_xy` | `yz`, `xz` |
+        
+        In 2-D `sigma_zz` is the out-of-plane stress — zero in plane stress — or the
+        hoop on a body of revolution.
+        
+        # Parameters
+        
+        - `model`: the continuum sub-models whose stress to read.
+        - `stress`: the stresses the laws write (`sigma_xx`, …); the output of
+          `pyrucast.element_field.elastic_stress` or the state of
+          `pyrucast.element_field.integrate_behavior` will do, whatever else they
+          carry.
+        - `coefficients`: `[F, G, H, L, M, N]`; the default
+          `[0.5, 0.5, 0.5, 1.5, 1.5, 1.5]` is von Mises, `√(3 J₂)`.
+        
+        # Returns
+        
+        An `ElementField` with one zone per continuum sub-model, on its Gauss points,
+        and the single component `"von_mises"`.
+        
+        # Raises
+        
+        `RuntimeError` for coefficients that let the form go negative (each of `L`,
+        `M`, `N`, `F + G`, `G + H`, `H + F`, `FG + GH + HF` must be `≥ 0`), and for a
+        stress missing a component its dimension reads.
+        """
     def strain(self, solution: NodeField, materials: ElementField) -> ElementField:
         r"""
         The input of every law of `model`, computed from the nodal `solution`.

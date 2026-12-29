@@ -225,7 +225,7 @@ champs](algorithmes/champs.md), [Construction](algorithmes/champs-materiau.md) e
 |---|---|
 | matériau | `material_field(modele, [(nom, valeur)…])`, `material_field_per_sub_model`, `sub_material_field` |
 | d'un champ aux nœuds | `interp_to_gauss`, `gradient`, `deformation`, `beam_deformation`, `shell_deformation`, `strain` |
-| comportement | `integrate_behavior`, `elastic_stress`, `elastic_strain`, `thermal_strain`, `stress_measure`, `rotate_frame` |
+| comportement | `integrate_behavior`, `elastic_stress`, `elastic_strain`, `von_mises`, `thermal_strain`, `stress_measure`, `rotate_frame` |
 | d'un champ aux points de Gauss | `cell_integral`, `mask`, `consolidate`, `restrict`, `restrict_like` |
 | produits de tenseurs | `tensor_dot`, `tensor_ddot` |
 

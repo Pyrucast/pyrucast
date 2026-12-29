@@ -566,6 +566,7 @@ pub fn elastic_strain(
 /// `RuntimeError` for coefficients that let the form go negative (each of `L`,
 /// `M`, `N`, `F + G`, `G + H`, `H + F`, `FG + GH + HF` must be `≥ 0`), and for a
 /// stress missing a component its dimension reads.
+#[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (model, stress, coefficients=crate::ops::element_field::VON_MISES))]
