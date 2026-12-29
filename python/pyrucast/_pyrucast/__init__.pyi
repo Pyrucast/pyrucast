@@ -3578,8 +3578,8 @@ class Model:
         | 3-D | the six `sigma_*` | — |
         | 2-D (every kinematics) | `sigma_xx`, `sigma_yy`, `sigma_zz`, `sigma_xy` | `yz`, `xz` |
         
-        In 2-D the out-of-plane stress `sigma_zz` takes its place in the order with
-        the two in-plane values, so `sigma_1` is always the largest.
+        In 2-D the out-of-plane stress `sigma_zz` is sorted together with the two
+        in-plane values, so `sigma_1` is always the largest.
         
         # Parameters
         
@@ -9673,8 +9673,8 @@ def principal_stress(model: Model, stress: ElementField) -> ElementField:
     | 3-D | the six `sigma_*` | — |
     | 2-D (every kinematics) | `sigma_xx`, `sigma_yy`, `sigma_zz`, `sigma_xy` | `yz`, `xz` |
     
-    In 2-D the out-of-plane stress `sigma_zz` takes its place in the order with
-    the two in-plane values, so `sigma_1` is always the largest.
+    In 2-D the out-of-plane stress `sigma_zz` is sorted together with the two
+    in-plane values, so `sigma_1` is always the largest.
     
     # Parameters
     

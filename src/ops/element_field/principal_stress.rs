@@ -25,8 +25,8 @@ const COMPONENTS: [&str; 3] = ["sigma_1", "sigma_2", "sigma_3"];
 /// | 3-D | the six `sigma_*` | — |
 /// | 2-D (every kinematics) | `sigma_xx`, `sigma_yy`, `sigma_zz`, `sigma_xy` | `yz`, `xz` |
 ///
-/// In 2-D the out-of-plane stress `sigma_zz` takes its place in the order with
-/// the two in-plane values, so `sigma_1` is always the largest.
+/// In 2-D the out-of-plane stress `sigma_zz` is sorted together with the two
+/// in-plane values, so `sigma_1` is always the largest.
 ///
 /// Returns one zone per continuum sub-model, on its FE space and Gauss points,
 /// with the three components `"sigma_1"`, `"sigma_2"`, `"sigma_3"` in that

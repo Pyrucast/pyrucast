@@ -1,5 +1,6 @@
-//! The zone loop the operators that act on a continuum stress share: the model
-//! says which zones carry one, and their dimension which stresses they read.
+//! The zone loop shared by the operators that act on a continuum stress: the
+//! model says which zones carry one, and the dimension of each zone which
+//! stresses it reads.
 
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::ElementField;
@@ -15,9 +16,9 @@ use crate::models::tensor;
 /// `sigma_*` the zone carries, gathered into `[xx, yy, zz, yz, xz, xy]` — the
 /// slots a 2-D zone does not carry stay zero — and fills the output row.
 ///
-/// A sub-model with no continuum stress gives no zone. It errs when a
-/// continuum sub-model's FE space finds no zone of `stress` carrying the
-/// `sigma_*` its dimension reads.
+/// A sub-model with no continuum stress gives no zone. It fails when no zone of
+/// `stress` on a continuum sub-model's FE space carries the `sigma_*` its
+/// dimension reads.
 pub(super) fn from_stress(
     model: &Model,
     stress: &ElementField,
