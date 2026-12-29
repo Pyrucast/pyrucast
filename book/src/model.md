@@ -257,7 +257,8 @@ quelle physique il appartient :
 | `"diffusion"` | `fick` |
 | `"constraint"` | `dirichlet`, `mpc`, `embedded`, `mean_value`, `contact` |
 | `"contact"` | `contact`, en plus de `"constraint"` et `"mechanical"` |
-| `"other"` | aucune physique ; sert, en Rust, à classer un bloc de matrice monté à la main |
+| `"acoustic"` | `acoustic_fluid` |
+| `"other"` | `fluid_structure`, qui lie deux physiques ; sert aussi, en Rust, à classer un bloc de matrice monté à la main |
 
 Un `flux` et les échanges prennent la nature de leur cible : sur une
 conduction, ils sont `"thermal"`, sur une diffusion, `"diffusion"`. Une
