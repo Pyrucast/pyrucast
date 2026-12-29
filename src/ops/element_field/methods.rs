@@ -9,6 +9,7 @@
 //! `sub_material_field` becomes `SubModel::material_field`: the type supplies
 //! the `sub` qualifier already, the method's name need not carry it.
 
+use crate::atoms::Band;
 use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::finite_element_space::FiniteElementSpace;
 use crate::containers::model::{Model, SubModel};
@@ -16,9 +17,19 @@ use crate::containers::node_field::NodeField;
 use crate::error::Result;
 
 impl ElementField {
+    /// See [`element_field::cell_integral`](fn@crate::ops::element_field::cell_integral).
+    pub fn cell_integral(&self, target: &FiniteElementSpace) -> Result<ElementField> {
+        crate::ops::element_field::cell_integral(self, target)
+    }
+
     /// See [`element_field::consolidate`](fn@crate::ops::element_field::consolidate).
     pub fn consolidate(&self) -> Result<ElementField> {
         crate::ops::element_field::consolidate(self)
+    }
+
+    /// See [`element_field::mask`](fn@crate::ops::element_field::mask).
+    pub fn mask(&self, band: &Band, components: Option<Vec<String>>) -> Result<ElementField> {
+        crate::ops::element_field::mask(self, band, components)
     }
 
     /// See [`element_field::restrict`](fn@crate::ops::element_field::restrict).
@@ -29,6 +40,13 @@ impl ElementField {
     /// `self` on the subspaces **and components** of `target`, see [`element_field::restrict_like`](fn@crate::ops::element_field::restrict_like).
     pub fn restrict_like(&self, target: &ElementField) -> ElementField {
         crate::ops::element_field::restrict_like(self, target)
+    }
+}
+
+impl SubElementField {
+    /// See [`element_field::mask_sub`](fn@crate::ops::element_field::mask_sub).
+    pub fn mask(&self, band: &Band, components: Option<Vec<String>>) -> SubElementField {
+        crate::ops::element_field::mask_sub(self, band, components)
     }
 }
 
