@@ -68,17 +68,17 @@ use super::locate::{interpolation_for, reference_centroid, solve_normal};
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// // The "surface" has topological dimension **dim − 1**: in 2-D, segments.
 /// // The mesh's border is what plays that part.
-/// let bord = mesh::border(&maillage, None)?;
+/// let border = mesh::border(&body, None)?;
 /// // A point off the facet **falls back onto it**, the reference coordinates
 /// // being bounded to the domain.
-/// let p = geom::project_points(&bord, &[vec![1.0, -5.0]])?;
-/// assert!((p[0].point[1] - 0.0).abs() < 1e-12); // ramené sur l'arête y = 0
+/// let p = geom::project_points(&border, &[vec![1.0, -5.0]])?;
+/// assert!((p[0].point[1] - 0.0).abs() < 1e-12); // the point lands on the edge y = 0
 /// assert!((p[0].weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
 /// // The `gap` is **signed**: positive on the normal's side, negative behind
 /// // — it is what tells the penetration, in contact.
@@ -137,17 +137,17 @@ pub struct Projection {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// // The "surface" has topological dimension **dim − 1**: in 2-D, segments.
 /// // The mesh's border is what plays that part.
-/// let bord = mesh::border(&maillage, None)?;
+/// let border = mesh::border(&body, None)?;
 /// // A point off the facet **falls back onto it**, the reference coordinates
 /// // being bounded to the domain.
-/// let p = geom::project_points(&bord, &[vec![1.0, -5.0]])?;
-/// assert!((p[0].point[1] - 0.0).abs() < 1e-12); // ramené sur l'arête y = 0
+/// let p = geom::project_points(&border, &[vec![1.0, -5.0]])?;
+/// assert!((p[0].point[1] - 0.0).abs() < 1e-12); // the point lands on the edge y = 0
 /// assert!((p[0].weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
 /// // The `gap` is **signed**: positive on the normal's side, negative behind
 /// // — it is what tells the penetration, in contact.
@@ -165,8 +165,8 @@ pub fn project_points(surface: &Mesh, points: &[Vec<f64>]) -> Result<Vec<Project
             bad.len()
         )));
     }
-    // The points as stack buffers — the projection's fixed size, 2-D and
-    // 3-D —, the missing components 0.
+    // The points as stack buffers of three components, in 2-D as in 3-D; a
+    // missing component is 0.
     let pts: Vec<[f64; 3]> = points
         .iter()
         .map(|x| {
@@ -556,22 +556,24 @@ fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> 
     let npc = element_type.nodes_per_cell();
     let mut xi = reference_centroid(element_type);
 
-    // Scratch buffers reused across the Gauss–Newton steps (see `invert_cell`).
-    let mut n = vec![0.0; npc];
-    let mut dn = vec![0.0; npc * tdim];
-    let mut jac = vec![0.0; sdim * tdim];
+    // Scratch on the stack, sized for the largest facet and dimension, as
+    // `along_normal` keeps its own: the Gauss–Newton steps allocate nothing.
+    let mut n = [0.0; MAX_FACET_NODES];
+    let mut dn = [0.0; 2 * MAX_FACET_NODES];
+    let mut jac = [0.0; 3 * 2];
+    let mut r = [0.0; 3];
 
     for _ in 0..40 {
-        kind.shape_into(&xi, &mut n);
+        kind.shape_into(&xi, &mut n[..npc]);
         // Residual r = x − F(ξ)  (length sdim).
-        let mut r = x.to_vec();
-        for (i, &ni) in n.iter().enumerate() {
+        r[..sdim].copy_from_slice(x);
+        for (i, &ni) in n[..npc].iter().enumerate() {
             for a in 0..sdim {
                 r[a] -= ni * coords[i][a];
             }
         }
         // Jacobian J[a][j] = ∂x_a/∂ξ_j  (sdim × tdim).
-        kind.dshape_into(&xi, &mut dn);
+        kind.dshape_into(&xi, &mut dn[..npc * tdim]);
         jac.fill(0.0);
         for (i, coord) in coords.iter().enumerate() {
             for a in 0..sdim {
@@ -649,7 +651,7 @@ mod tests {
     use crate::handle::Handle;
 
     fn mesh_2d_segment() -> Mesh {
-        // One SEG2 from (0,0) to (2,0): tangent +x ⇒ normal (0,−1)… wait,
+        // One SEG2 from (0,0) to (2,0): tangent +x, so the normal
         // n = (t_y, −t_x)/‖t‖ = (0, −1). Points above have negative gap.
         let coords = Handle::new(Coords::new(2).unwrap());
         let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();

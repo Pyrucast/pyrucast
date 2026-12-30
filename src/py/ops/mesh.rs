@@ -1026,11 +1026,12 @@ pub fn arc(
 ///
 /// # Raises
 ///
-/// `RuntimeError` for an `element_type` the source does not give or a source
-/// pyrucast cannot sweep (before any node is created), if `n_layers` is zero,
-/// if either mesh has not exactly one submesh, if the two meshes are attached
-/// to different `Coords` or differ in type, degree or cell count, if both
-/// lines hold no element, or for a closed loop swept onto an open line.
+/// - `ValueError` for an unknown `element_type`.
+/// - `RuntimeError` for an `element_type` the source does not give or a source
+///   pyrucast cannot sweep (before any node is created), if `n_layers` is zero,
+///   if either mesh has not exactly one submesh, if the two meshes are attached
+///   to different `Coords` or differ in type, degree or cell count, if both
+///   lines hold no element, or for a closed loop swept onto an open line.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1084,11 +1085,12 @@ pub fn sweep(
 ///
 /// # Raises
 ///
-/// `RuntimeError` for an `element_type` the sides do not give or sides of
-/// different degrees (both before any node is created), if a side has not
-/// exactly one submesh, is not a SEG2 or SEG3 line, or holds no element, if
-/// the sides belong to different `Coords`, if opposite sides differ in cell
-/// count, or if the sides do not close.
+/// - `ValueError` for an unknown `element_type`.
+/// - `RuntimeError` for an `element_type` the sides do not give or sides of
+///   different degrees (both before any node is created), if a side has not
+///   exactly one submesh, is not a SEG2 or SEG3 line, or holds no element, if
+///   the sides belong to different `Coords`, if opposite sides differ in cell
+///   count, or if the sides do not close.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1156,11 +1158,13 @@ pub fn transfinite(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `mesh` has no submesh or its zones hold no cell, for an
-/// `element_type` a zone does not give (before any node is created), if
-/// `n_layers` is zero, if `vector` does not have the dimension of the nodes,
-/// or if the produced cells need 3-D coordinates the mesh does not have (a
-/// surface extruded in 2-D).
+/// - `ValueError` for an unknown `element_type`.
+/// - `RuntimeError` if `mesh` has no submesh or its zones hold no cell, for an
+///   `element_type` a zone does not give or a source pyrucast cannot sweep
+///   (before any node is created), for linear and quadratic zones swept
+///   together, if `n_layers` is zero, if `vector` does not have the dimension
+///   of the nodes, or if the produced cells need 3-D coordinates the mesh does
+///   not have (a surface extruded in 2-D).
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1209,13 +1213,15 @@ pub fn extrude(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `mesh` has no submesh or its zones hold no cell, for an
-/// `element_type` a zone does not give (before any node is created), if
-/// `n_layers` is zero, if `angle` is zero, not finite, or exceeds a full turn,
-/// if `center` does not have the dimension of the mesh, in 3-D without
-/// `axis`, if `axis` does not have three components or is the zero vector, if
-/// the produced cells need 3-D coordinates the mesh does not have, or for a
-/// cell the axis would collapse.
+/// - `ValueError` for an unknown `element_type`.
+/// - `RuntimeError` if `mesh` has no submesh or its zones hold no cell, for an
+///   `element_type` a zone does not give or a source pyrucast cannot sweep
+///   (before any node is created), for linear and quadratic zones swept
+///   together, if `n_layers` is zero, if `angle` is zero, not finite, or
+///   exceeds a full turn, if `center` does not have the dimension of the mesh,
+///   in 3-D without `axis`, if `axis` does not have three components or is the
+///   zero vector, if the produced cells need 3-D coordinates the mesh does not
+///   have, or for a cell the axis would collapse.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1540,10 +1546,12 @@ pub fn symmetry_plane(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `contour` has no submesh, carries a zone that is not
-/// SEG2, no counterclockwise loop, a loop of fewer than three segments, or a
-/// loop of zero area, for an `element_type` other than TRI3 or QUA4, or if
-/// `size` is not positive.
+/// - `ValueError` for an unknown `element_type`.
+/// - `RuntimeError` if `contour` has no submesh, carries a zone that is not
+///   SEG2, a boundary that is not closed, a boundary that is not a simple loop
+///   — a branch, or a repeated node —, no counterclockwise loop, a loop of
+///   fewer than three segments, or a loop of zero area, for an `element_type`
+///   other than TRI3 or QUA4, or if `size` is not positive.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1612,13 +1620,15 @@ pub fn triangulate_surface(
 ///
 /// # Raises
 ///
+/// - `ValueError` for an unknown `element_type`.
 /// - `ValueError` for an unknown `relax`.
 /// - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-///   SEG2, no counterclockwise loop, a loop of fewer than three segments, or
-///   a loop of zero area, for an `element_type` other than QUA4, QUA8 or
-///   QUA9, with `prefer_quads=True` on an odd loop, if `size` is not
-///   positive, or for a contour too coarse for the size asked, where the
-///   front folds onto itself.
+///   SEG2, a boundary that is not closed, a boundary that is not a simple loop
+///   — a branch, or a repeated node —, no counterclockwise loop, a loop of
+///   fewer than three segments, or a loop of zero area, for an `element_type`
+///   other than QUA4, QUA8 or QUA9, with `prefer_quads=True` on an odd loop,
+///   if `size` is not positive, or for a contour too coarse for the size
+///   asked, where the front folds onto itself.
 /// - `RuntimeError` also for a run that fails to converge.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
@@ -1812,13 +1822,15 @@ pub fn merge_triangles(mesh: PyRef<PyMesh>) -> PyResult<PyMesh> {
 ///
 /// # Raises
 ///
+/// - `ValueError` for an unknown `element_type`.
 /// - `ValueError` for an unknown `relax`.
 /// - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-///   SEG2, no counterclockwise loop, a loop of fewer than three segments, or
-///   a loop of zero area, for an `element_type` other than QUA4, QUA8 or
-///   QUA9, with `prefer_quads=True` on an odd loop, if `size` is not
-///   positive, or for a contour too coarse for the size asked, where the
-///   front folds onto itself.
+///   SEG2, a boundary that is not closed, a boundary that is not a simple loop
+///   — a branch, or a repeated node —, no counterclockwise loop, a loop of
+///   fewer than three segments, or a loop of zero area, for an `element_type`
+///   other than QUA4, QUA8 or QUA9, with `prefer_quads=True` on an odd loop,
+///   if `size` is not positive, or for a contour too coarse for the size
+///   asked, where the front folds onto itself.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1890,13 +1902,15 @@ pub fn grid_surface(
 ///
 /// # Raises
 ///
+/// - `ValueError` for an unknown `element_type`.
 /// - `ValueError` for an unknown `relax`.
 /// - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-///   SEG2, no counterclockwise loop, a loop of fewer than three segments, or
-///   a loop of zero area, for an `element_type` other than QUA4, QUA8 or
-///   QUA9, with `prefer_quads=True` on an odd loop, if `size` is not
-///   positive, or for a contour too coarse for the size asked, where the
-///   front folds onto itself.
+///   SEG2, a boundary that is not closed, a boundary that is not a simple loop
+///   — a branch, or a repeated node —, no counterclockwise loop, a loop of
+///   fewer than three segments, or a loop of zero area, for an `element_type`
+///   other than QUA4, QUA8 or QUA9, with `prefer_quads=True` on an odd loop,
+///   if `size` is not positive, or for a contour too coarse for the size
+///   asked, where the front folds onto itself.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -2174,9 +2188,10 @@ pub fn match_gauss(
 ///
 /// - `ValueError` for an unknown `order` or element type.
 /// - `RuntimeError` for a tag that appears twice, a reference to a tag that
-///   is not given, arrays whose value count the tags do not call for, a
+///   is not given, an array whose number of values does not match its tags, a
 ///   block whose node tags are not a whole number of cells or whose cell
-///   tags do not match it, or a cell field defining no group entirely.
+///   tags do not match it, or a cell field that does not cover any group
+///   entirely.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (coords, node_tags, node_coords, blocks, *, node_fields = Vec::new(), cell_fields = Vec::new(), order = NodeOrder::Pyrucast))]

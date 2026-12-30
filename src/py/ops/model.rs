@@ -175,10 +175,10 @@ pub fn mean_value(
 /// # Raises
 ///
 /// - `ValueError` for an unknown `sense`.
-/// - `RuntimeError` if `terms` is empty, if a mesh of it is not POI1 or holds
-///   no node, if the meshes do not share a `Coords`, if they do not hold the
-///   same number of zones, and of nodes in each, or if a variable is not a
-///   primal of `target`.
+/// - `RuntimeError` if `terms` is empty, if one of its meshes is not POI1 or
+///   holds no node, if the meshes do not share a `Coords`, if they do not hold
+///   the same number of zones, and of nodes in each, or if a variable is not
+///   a primal of `target`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (terms, target, sense = RelationSense::Equality))]

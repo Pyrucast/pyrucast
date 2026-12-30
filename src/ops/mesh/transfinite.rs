@@ -56,10 +56,10 @@ use crate::ops::mesh::sweep_kernel::line_row;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-/// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-/// # let materiaux = element_field::material_field(&modele,
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
+/// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+/// # let materials = element_field::material_field(&model,
 /// #     &[("k", 1.0), ("rho", 2.0), ("cp", 3.0)]).unwrap();
 /// // Four sides **chained end to end** — the end of one is the start of the
 /// // next — and opposite in pairs with the same split: the grid
@@ -282,7 +282,7 @@ fn transfinite_surface(side1: &Mesh, side2: &Mesh, side3: &Mesh, side4: &Mesh) -
 /// cell between its corners), with its element type and the positions of
 /// the row's nodes — the same convention as
 /// [`super::sweep_kernel::surface_between`]. The positions are stack
-/// buffers: the repo lives in 2-D and 3-D.
+/// buffers: the nodes live in 2-D or 3-D.
 type SideColumns = (Handle<Coords>, ElementType, Vec<NodeId>, Vec<[f64; 3]>);
 
 fn side_columns(mesh: &Mesh, label: &str) -> Result<SideColumns> {
