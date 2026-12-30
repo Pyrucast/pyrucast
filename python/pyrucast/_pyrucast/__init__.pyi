@@ -3684,9 +3684,10 @@ class Model:
         
         # Raises
         
-        `RuntimeError` if the number of lists is not the number of sub-models, or
-        if a sub-model that needs no material (a constraint) gets a non-empty
-        list.
+        `RuntimeError` if the number of lists is not the number of sub-models, if
+        a sub-model that needs no material (a constraint) gets a non-empty list,
+        or if two sub-models on the same FE subspace get different values for one
+        component.
         """
     def integrate_behavior(self, start: ElementField, end: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
         r"""
@@ -8891,9 +8892,10 @@ def material_field_per_sub_model(model: Model, components_and_values_per_sub_mod
     
     # Raises
     
-    `RuntimeError` if the number of lists is not the number of sub-models, or
-    if a sub-model that needs no material (a constraint) gets a non-empty
-    list.
+    `RuntimeError` if the number of lists is not the number of sub-models, if
+    a sub-model that needs no material (a constraint) gets a non-empty list,
+    or if two sub-models on the same FE subspace get different values for one
+    component.
     """
 
 def mazars(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -10836,13 +10838,17 @@ def stress_measure(stress: ElementField, gradient: ElementField, target: builtin
     
     # Raises
     
-    - `RuntimeError` if `stress` names no measure — none of `sigma_*`, `tau_*`,
-      `P_*`, `S_*`, `T_*` nor a bar's `S_n` — or carries several of them, which
+    - `RuntimeError` if a zone of `stress` carries no measure in full — none
+      of `sigma_*`, `tau_*`, `P_*`, `S_*`, `T_*` nor a bar's `S_n`, or only
+      part of one; every in-plane component of a measure is required, all six
+      for a symmetric measure in 3-D.
+    - `RuntimeError` if a zone of `stress` carries several measures, which
       leaves the conversion ambiguous: pass them in separate fields.
     - `RuntimeError` if `stress` is a bar's zone — `S_n` alone — and `target`
       is neither `pk2`, `pk1` nor `cauchy`: a bar carries a force along its
       axis, no other measure.
-    - `RuntimeError` if `gradient` lacks a component `F_*`.
+    - `RuntimeError` if `gradient` has no zone on the FE space of a zone of
+      `stress`, or lacks a component `F_*` there.
     - `ValueError` for an unknown `target`.
     """
 
