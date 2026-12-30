@@ -175,10 +175,17 @@ impl Truss {
                 )))
             }
         }
-        let (axisymmetric, element_type) = {
+        let (axisymmetric, element_type, space_dim) = {
             let s = fespace.read();
-            (s.is_axisymmetric(), s.element_type())
+            (s.is_axisymmetric(), s.element_type(), s.space_dim())
         };
+        // A bar names its components on three axes: a space above 3-D is
+        // refused here, at the source.
+        if space_dim > 3 {
+            return Err(PyrucastError::Message(format!(
+                "Truss: the space must live in at most 3-D, got dim={space_dim}"
+            )));
+        }
         if element_type != ElementType::SEG2 {
             return Err(PyrucastError::Message(format!(
                 "Truss: a bar needs SEG2 elements, got {element_type}"
@@ -714,6 +721,23 @@ mod tests {
         }
     }
 
+    /// A space above 3-D is refused at the source: the component names span
+    /// three axes, so a 4-D bar would index past them in every model method.
+    #[test]
+    fn refuses_a_space_above_3d() {
+        let coords = Handle::new(Coords::new(4).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0, 0.0, 0.0, 0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[1.0, 0.0, 0.0, 0.0]).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        mesh.add_cell(&[a.id(), b.id()]).unwrap();
+        let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+        let err = Truss::new(fes.get(0).unwrap(), StrainMeasure::Linear)
+            .err()
+            .expect("a bar above 3-D must be refused")
+            .to_string();
+        assert!(err.contains("at most 3-D"), "{err}");
+    }
+
     #[test]
     fn vars_follow_space_dim() {
         let (truss, ..) = inclined_bar(3.0, 4.0);
@@ -795,6 +819,6 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn truss(fespace, strain_measure: StrainMeasure = StrainMeasure::Linear) via SubModel::truss;
-    python: "A truss of bars carrying axial force only, on SEG2 cells.\n\nThe unknowns are the displacement `u_x, u_y(, u_z)`; each bar's orientation is\ntaken from its node coordinates. Material `E`, `A`.\n\n# Parameters\n\n- `fespace`: the FE space, on SEG2 cells; one sub-model per subspace.\n- `strain_measure`: the strain the law reads: `\"linear\"` (the default; it\n  writes the axial force `n`) or `\"green_lagrange\"` (large displacements: it\n  writes the second Piola–Kirchhoff axial force `S_n`, which\n  `pyrucast.element_field.stress_measure` turns into the nominal force vector\n  `P_*` or the true force `n`).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `strain_measure`.\n- `RuntimeError` if a cell is not SEG2, or for a measure a bar does not have\n  (`\"hencky\"`)."
+    python: "A truss of bars carrying axial force only, on SEG2 cells.\n\nThe unknowns are the displacement `u_x, u_y(, u_z)`; each bar's orientation is\ntaken from its node coordinates. Material `E`, `A`.\n\n# Parameters\n\n- `fespace`: the FE space, on SEG2 cells; one sub-model per subspace.\n- `strain_measure`: the strain the law reads: `\"linear\"` (the default; it\n  writes the axial force `n`) or `\"green_lagrange\"` (large displacements: it\n  writes the second Piola–Kirchhoff axial force `S_n`, which\n  `pyrucast.element_field.stress_measure` turns into the nominal force vector\n  `P_*` or the true force `n`).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `strain_measure`.\n- `RuntimeError` if a cell is not SEG2, for a measure a bar does not have\n  (`\"hencky\"`), or if `fespace` lives above 3-D."
 }
 // ANCHOR_END: operator

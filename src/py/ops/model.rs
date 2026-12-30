@@ -277,9 +277,9 @@ pub fn embedded(
 /// # Raises
 ///
 /// `RuntimeError` if `target` has no displacement of the space (`u_z` in 3-D,
-/// say), if `slave` and `master` do not share a `Coords`, if the meshes live
-/// above 3-D, if `slave` carries no node, if `master` is not a surface mesh of
-/// the space or is empty, if a master facet is degenerate, or if, with
+/// say), if `slave` and `master` do not share a `Coords`, if the meshes do not
+/// live in 2-D or 3-D, if `slave` carries no node, if `master` is not a surface
+/// mesh of the space or is empty, if a master facet is degenerate, or if, with
 /// `smooth_normals`, two facets around a master node face opposite ways.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

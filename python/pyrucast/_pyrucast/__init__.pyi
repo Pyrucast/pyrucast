@@ -3314,7 +3314,7 @@ class Mesh:
         `RuntimeError` if `envelope` has no submesh, does not live in 3-D, is not
         made of TRI3 or QUA4 facets, or is not closed, if its facets disagree on
         orientation, if its normals point into the material rather than out of it,
-        or if its inner surface cannot be filled, if `layers` is zero, or if
+        if its inner surface cannot be filled, if `layers` is zero, or if
         `thickness` or `size` is not positive.
         """
     def triangulate_volume(self, size: typing.Optional[builtins.float] = None, allow_surface_nodes: builtins.bool = False) -> Mesh:
@@ -3410,8 +3410,9 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` for a component other than `"X"`, `"Y"`, `"Z"`, or an axis
-        beyond the dimension of the `Coords`.
+        `RuntimeError` for a component other than `"X"`, `"Y"`, `"Z"`, an axis
+        beyond the dimension of the `Coords`, empty `components`, or an axis given
+        twice.
         """
 
 @typing.final
@@ -7083,9 +7084,9 @@ def contact(slave: Mesh, master: Mesh, target: Model, smooth_normals: builtins.b
     # Raises
     
     `RuntimeError` if `target` has no displacement of the space (`u_z` in 3-D,
-    say), if `slave` and `master` do not share a `Coords`, if the meshes live
-    above 3-D, if `slave` carries no node, if `master` is not a surface mesh of
-    the space or is empty, if a master facet is degenerate, or if, with
+    say), if `slave` and `master` do not share a `Coords`, if the meshes do not
+    live in 2-D or 3-D, if `slave` carries no node, if `master` is not a surface
+    mesh of the space or is empty, if a master facet is degenerate, or if, with
     `smooth_normals`, two facets around a master node face opposite ways.
     """
 
@@ -9440,7 +9441,7 @@ def pave_volume(envelope: Mesh, layers: builtins.int = 1, thickness: typing.Opti
     `RuntimeError` if `envelope` has no submesh, does not live in 3-D, is not
     made of TRI3 or QUA4 facets, or is not closed, if its facets disagree on
     orientation, if its normals point into the material rather than out of it,
-    or if its inner surface cannot be filled, if `layers` is zero, or if
+    if its inner surface cannot be filled, if `layers` is zero, or if
     `thickness` or `size` is not positive.
     """
 
@@ -9872,8 +9873,9 @@ def positions(mesh: Mesh, components: typing.Optional[typing.Sequence[builtins.s
     
     # Raises
     
-    `RuntimeError` for a component other than `"X"`, `"Y"`, `"Z"`, or an axis
-    beyond the dimension of the `Coords`.
+    `RuntimeError` for a component other than `"X"`, `"Y"`, `"Z"`, an axis
+    beyond the dimension of the `Coords`, empty `components`, or an axis given
+    twice.
     """
 
 def principal_stress(model: Model, stress: ElementField) -> ElementField:
@@ -11660,8 +11662,8 @@ def truss(fespace: FiniteElementSpace, strain_measure: builtins.str = 'linear') 
     # Raises
     
     - `ValueError` for an unknown `strain_measure`.
-    - `RuntimeError` if a cell is not SEG2, or for a measure a bar does not have
-      (`"hencky"`).
+    - `RuntimeError` if a cell is not SEG2, for a measure a bar does not have
+      (`"hencky"`), or if `fespace` lives above 3-D.
     """
 
 def update_contact(model: Model, displacement: NodeField) -> Model:

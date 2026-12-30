@@ -33,8 +33,9 @@ use pyrucast_macros::py_op;
 ///
 /// # Raises
 ///
-/// `RuntimeError` for a component other than `"X"`, `"Y"`, `"Z"`, or an axis
-/// beyond the dimension of the `Coords`.
+/// `RuntimeError` for a component other than `"X"`, `"Y"`, `"Z"`, an axis
+/// beyond the dimension of the `Coords`, empty `components`, or an axis given
+/// twice.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

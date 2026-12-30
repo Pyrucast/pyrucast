@@ -762,8 +762,7 @@ mod tests {
         sm.add_cell(&ids).unwrap();
         let mesh = Mesh::from_submesh(sm);
 
-        // A 1-D point on a 2-D host: it carries no `y`, and used to be
-        // "located" at a wrong `ξ` instead of refused.
+        // A 1-D point on a 2-D host carries no `y`: it has no location to give.
         let err = locate_points(&mesh, &[vec![0.5]], 1e-6).unwrap_err();
         assert!(err.to_string().contains("point has dim 1"));
     }

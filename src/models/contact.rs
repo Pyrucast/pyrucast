@@ -160,7 +160,7 @@ impl Contact {
     /// - `target` has no displacement of the space (`u_z` in 3-D, say);
     /// - `slave` and `master` do not share a `Coords`, or `slave` carries no
     ///   node;
-    /// - the meshes live above 3-D — the geometry is laid in at most 3-D;
+    /// - the meshes do not live in 2-D or 3-D;
     /// - `master` is not a surface mesh (facet dim ≠ `sdim − 1`), or is empty;
     /// - a master facet is degenerate, or — the normals smoothed — two facets
     ///   around a master node face opposite ways.
@@ -213,11 +213,12 @@ impl Contact {
             ));
         }
         let sdim = coords.read().dim() as usize;
-        // The primal names are three axes wide, and the geometry is laid in at
-        // most 3-D: a space above 3-D is refused before the components resolve.
-        if sdim > 3 {
+        // The component names span three axes, and a contact masters the
+        // surface of a 2-D or 3-D space: any other dimension is refused before
+        // the components resolve.
+        if !(2..=3).contains(&sdim) {
             return Err(PyrucastError::Message(format!(
-                "Contact: the meshes must live in at most 3-D, got dim={sdim}"
+                "Contact: the meshes must live in 2-D or 3-D, got dim={sdim}"
             )));
         }
 
@@ -562,6 +563,7 @@ mod tests {
     use crate::containers::finite_element_space::FiniteElementSpace;
     use crate::coords::Coords;
     use crate::handle::Handle;
+    use crate::models::symmetry::MaterialSymmetry;
     use crate::ops::element_field::StrainMeasure;
 
     #[test]
@@ -651,13 +653,38 @@ mod tests {
         let master = Mesh::from_submesh(facet);
         let s = Node::create_in(coords, &[0.5, 0.1, 0.0, 0.0]).unwrap();
         let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&s)).unwrap());
-        // A truss on the bar: the structural physics that lives on a line.
+        // Heat conduction is scalar, so it builds in any space: it is the
+        // contact guard that refuses the 4-D space, not the target.
         let fes = FiniteElementSpace::lagrange1(&master).unwrap();
-        let target = crate::ops::model::truss(&fes, StrainMeasure::Linear).unwrap();
+        let target = crate::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
 
         let err = Contact::new(&slave, &master, &target, false)
             .err()
             .expect("a 4-D space is refused");
-        assert!(err.to_string().contains("at most 3-D"));
+        assert!(err.to_string().contains("2-D or 3-D"));
+    }
+
+    /// A 1-D space is refused: a contact masters the surface of a 2-D or 3-D
+    /// space, and a 1-D space has no such surface.
+    #[test]
+    fn contact_refuses_a_1d_space() {
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let p = Node::create_in(coords.clone(), &[0.0]).unwrap();
+        let q = Node::create_in(coords.clone(), &[1.0]).unwrap();
+        let mut line = SubMesh::new(coords.clone(), ElementType::SEG2);
+        line.add_cell(&[p.id(), q.id()]).unwrap();
+        // Heat conduction is scalar, so it builds in 1-D; the contact refuses
+        // the space before it reads the target.
+        let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(line)).unwrap();
+        let target = crate::ops::model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+        let mut master = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::POI1));
+        master.add_cell(&[p.id()]).unwrap();
+        let s = Node::create_in(coords, &[0.5]).unwrap();
+        let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&s)).unwrap());
+
+        let err = Contact::new(&slave, &master, &target, false)
+            .err()
+            .expect("a 1-D space is refused");
+        assert!(err.to_string().contains("2-D or 3-D"));
     }
 }

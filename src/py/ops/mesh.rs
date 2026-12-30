@@ -1977,7 +1977,7 @@ pub fn grid_surface2(
 /// `RuntimeError` if `envelope` has no submesh, does not live in 3-D, is not
 /// made of TRI3 or QUA4 facets, or is not closed, if its facets disagree on
 /// orientation, if its normals point into the material rather than out of it,
-/// or if its inner surface cannot be filled, if `layers` is zero, or if
+/// if its inner surface cannot be filled, if `layers` is zero, or if
 /// `thickness` or `size` is not positive.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
