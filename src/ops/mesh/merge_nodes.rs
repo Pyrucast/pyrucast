@@ -569,8 +569,8 @@ mod tests {
     #[test]
     fn a_chain_of_close_nodes_closes_into_one_cluster() {
         let coords = coords2();
-        // a—b—c espacés de 0,9 : a touche b, b touche c, mais a et c sont à
-        // 1.8, that is far more than the tolerance.
+        // a—b—c spaced 0.9 apart: a touches b, b touches c, but a and c are
+        // 1.8 apart, far more than the tolerance.
         let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
         let b = Node::create_in(coords.clone(), &[0.9, 0.0]).unwrap();
         let c = Node::create_in(coords.clone(), &[1.8, 0.0]).unwrap();

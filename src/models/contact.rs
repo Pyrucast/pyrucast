@@ -296,12 +296,20 @@ impl Contact {
             (slaves.coords(), slaves.connectivity().to_vec())
         };
         // `u` at every node a pairing may reach — the slaves and every master
-        // node — read once, before the projection: the master zones under
-        // their read guards, their connectivity borrowed in place, the guards
+        // node — read once, before the projection: the displacement through a
+        // view of it, its guards held for the reading, and the master zones
+        // under their read guards, their connectivity borrowed in place. All
         // released before the pairing, which takes its own.
         let components = self.relations.components();
-        let mut displaced: HashMap<NodeId, Vec<f64>> = HashMap::new();
+        let mut displaced: HashMap<NodeId, [f64; 3]> = HashMap::new();
         {
+            let view = displacement.view();
+            // The names resolved once: one slot per displacement component.
+            let primals: Vec<String> = components
+                .iter()
+                .map(|(primal, _)| primal.clone())
+                .collect();
+            let reads = view.resolve_reads(&primals);
             let guards: Vec<_> = self.masters.iter().map(Handle::read).collect();
             for &node in slave_ids
                 .iter()
@@ -310,11 +318,13 @@ impl Contact {
                 if displaced.contains_key(&node) {
                     continue;
                 }
-                let u: Vec<f64> = components
-                    .iter()
-                    .map(|(primal, _)| displacement.value_opt(node, primal).unwrap_or(0.0))
-                    .collect();
-                if u.iter().any(|&v| v != 0.0) {
+                let mut u = [0.0; 3];
+                let mut moved = false;
+                for (slot, value) in u.iter_mut().enumerate().take(components.len()) {
+                    *value = view.value_at_slot(node, slot, &reads).unwrap_or(0.0);
+                    moved |= *value != 0.0;
+                }
+                if moved {
                     displaced.insert(node, u);
                 }
             }
@@ -469,7 +479,7 @@ fn pair(
     slave_ids: &[NodeId],
     master: &Mesh,
     smooth_normals: bool,
-    displaced: &HashMap<NodeId, Vec<f64>>,
+    displaced: &HashMap<NodeId, [f64; 3]>,
 ) -> Result<(Vec<usize>, Vec<Term>, Vec<f64>)> {
     let at = |c: &crate::coords::Coords, n: NodeId| -> Result<Vec<f64>> {
         let mut x = c.position(n)?.to_vec();

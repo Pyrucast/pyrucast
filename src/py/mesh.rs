@@ -51,8 +51,8 @@ fn mesh_style(wireframe: bool, has_field: bool) -> PyResult<crate::viz::MeshStyl
 
 /// Resolve a `Handle<SubMesh>` from either a `SubMesh` view or a
 /// **unitary** `Mesh` (the parent→sub coercion — see `CONVENTIONS.md`,
-/// « Agrégats : un ou plusieurs »). Used wherever an API takes a single
-/// submesh support (`Matrix.block`, …). A multi-submesh
+/// "Aggregates: one or several, transparently"). Used wherever an API takes a
+/// single submesh support (`Matrix.block`, …). A multi-submesh
 /// `Mesh` is rejected with a clear error.
 pub(crate) fn submesh_handle(obj: &Bound<'_, PyAny>) -> PyResult<Handle<SubMesh>> {
     if let Ok(sm) = obj.extract::<PyRef<PySubMesh>>() {

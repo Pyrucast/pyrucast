@@ -177,7 +177,8 @@ pub fn mean_value(
 /// - `ValueError` for an unknown `sense`.
 /// - `RuntimeError` if `terms` is empty, if a mesh of it is not POI1 or holds
 ///   no node, if the meshes do not share a `Coords`, if they do not hold the
-///   same number of nodes, or if a variable is not a primal of `target`.
+///   same number of zones, and of nodes in each, or if a variable is not a
+///   primal of `target`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (terms, target, sense = RelationSense::Equality))]
@@ -276,9 +277,9 @@ pub fn embedded(
 ///
 /// `RuntimeError` if `target` has no displacement of the space (`u_z` in 3-D,
 /// say), if `slave` and `master` do not share a `Coords`, if `slave` carries
-/// no node, if `master` is not a surface mesh of the space or is empty, or if
-/// a master facet is degenerate — the normals smoothed, two facets around a
-/// master node face opposite ways.
+/// no node, if `master` is not a surface mesh of the space or is empty, if a
+/// master facet is degenerate, or if, with `smooth_normals`, two facets around
+/// a master node face opposite ways.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (slave, master, target, smooth_normals=false))]

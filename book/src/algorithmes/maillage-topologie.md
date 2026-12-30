@@ -492,9 +492,9 @@ D'où deux refus, vérifiés **sur tout le maillage avant la moindre écriture**
   dire précisément l'invariant sur lequel repose l'appel sur place. Baissez
   `tol`, ou passez par la variante copiante ;
 - un sous-maillage **scellé** est une erreur : un espace d'éléments finis, une
-  matrice — ou un champ, si c'est une zone POI1 qui lui sert de support — l'a
-  capturé et lit sa numérotation de nœuds. Soudez avant de les construire (ou
-  repartez d'un `duplicate()`).
+  matrice, un contact — ou un champ, si c'est une zone POI1 qui lui sert de
+  support — l'a capturé et lit sa numérotation de nœuds. Soudez avant de les
+  construire (ou repartez d'un `duplicate()`).
 
 Les caches dérivés de la connectivité (index des nœuds, compagnon POI1 de
 `to_poi1`) sont invalidés par la réécriture, et les refcounts suivent : chaque
