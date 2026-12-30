@@ -126,13 +126,10 @@ fn transfinite_surface(side1: &Mesh, side2: &Mesh, side3: &Mesh, side4: &Mesh) -
     let quadratic = et1 == ElementType::SEG3;
     // The distance between two corners in a side's row.
     let step = if quadratic { 2 } else { 1 };
+    // Every side holds at least one element (refused in `side_columns`), so
+    // the row is never a lone corner.
     let (last1, last2) = (side1_ids.len() - 1, side2_ids.len() - 1);
     let (n1, n2) = (last1 / step, last2 / step);
-    if n1 == 0 || n2 == 0 {
-        return Err(PyrucastError::Message(
-            "transfinite: every side must have at least 1 element".into(),
-        ));
-    }
     if side3_ids.len() - 1 != last1 {
         return Err(PyrucastError::Message(format!(
             "transfinite: side1 has {n1} elements but side3 (opposite) has {}",
@@ -308,6 +305,13 @@ fn side_columns(mesh: &Mesh, label: &str) -> Result<SideColumns> {
             "transfinite: {label} must be a SEG2 or SEG3 line, got {et}"
         )));
     }
+    // The row below reads the first node of the connectivity: a side without
+    // an element is refused here, before it is read.
+    if n_elems == 0 {
+        return Err(PyrucastError::Message(
+            "transfinite: every side must have at least 1 element".into(),
+        ));
+    }
     let ids = line_row(conn, et, n_elems);
     let coord_vals: Vec<Vec<f64>> = ids
         .iter()
@@ -373,6 +377,32 @@ mod tests {
         assert_eq!(mesh.node(0, 0, 1).unwrap().id(), p1);
         assert_eq!(mesh.node(0, 0, 2).unwrap().id(), p2);
         assert_eq!(mesh.node(0, 0, 3).unwrap().id(), p3);
+    }
+
+    #[test]
+    fn transfinite_refuses_a_side_without_an_element() {
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let p = |x: &[f64]| Node::create_in(coords.clone(), x).unwrap();
+        let (p0, p1, p2, p3) = (
+            p(&[0.0, 0.0]),
+            p(&[1.0, 0.0]),
+            p(&[1.0, 1.0]),
+            p(&[0.0, 1.0]),
+        );
+        let side1 = line(&p0, &p1, 1, ElementType::SEG2).unwrap();
+        let side2 = line(&p1, &p2, 1, ElementType::SEG2).unwrap();
+        let side3 = line(&p2, &p3, 1, ElementType::SEG2).unwrap();
+        // A fourth side with a zone but no element: the row of its first
+        // node would read an empty connectivity — refused, not panicked.
+        let empty = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        let err = transfinite(&side1, &side2, &side3, &empty, ElementType::QUA4)
+            .err()
+            .unwrap();
+        assert!(
+            err.to_string()
+                .contains("every side must have at least 1 element"),
+            "{err}"
+        );
     }
 
     /// The node id at column `i` of a `SEG2` line mesh with `n` elements
