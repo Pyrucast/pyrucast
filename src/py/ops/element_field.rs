@@ -375,8 +375,9 @@ pub fn stress_measure(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if a zone carries part of the axes only, or if `gradient` has
-/// no zone on the FE space of a zone of `field`.
+/// `RuntimeError` if a zone carries part of the axes only, or if `gradient`
+/// has no zone on the FE space of a zone of `field`, or lacks a component
+/// `F_*` there.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn rotate_frame(
@@ -895,7 +896,9 @@ pub fn material_field(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if the number of lists is not the number of sub-models.
+/// `RuntimeError` if the number of lists is not the number of sub-models, or
+/// if a sub-model that needs no material (a constraint) gets a non-empty
+/// list.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

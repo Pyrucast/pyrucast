@@ -3684,7 +3684,9 @@ class Model:
         
         # Raises
         
-        `RuntimeError` if the number of lists is not the number of sub-models.
+        `RuntimeError` if the number of lists is not the number of sub-models, or
+        if a sub-model that needs no material (a constraint) gets a non-empty
+        list.
         """
     def integrate_behavior(self, start: ElementField, end: ElementField, materials: ElementField, dt: typing.Optional[builtins.float] = None) -> ElementField:
         r"""
@@ -8889,7 +8891,9 @@ def material_field_per_sub_model(model: Model, components_and_values_per_sub_mod
     
     # Raises
     
-    `RuntimeError` if the number of lists is not the number of sub-models.
+    `RuntimeError` if the number of lists is not the number of sub-models, or
+    if a sub-model that needs no material (a constraint) gets a non-empty
+    list.
     """
 
 def mazars(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -10373,8 +10377,9 @@ def rotate_frame(field: ElementField, gradient: ElementField) -> ElementField:
     
     # Raises
     
-    `RuntimeError` if a zone carries part of the axes only, or if `gradient` has
-    no zone on the FE space of a zone of `field`.
+    `RuntimeError` if a zone carries part of the axes only, or if `gradient`
+    has no zone on the FE space of a zone of `field`, or lacks a component
+    `F_*` there.
     """
 
 def save(path: builtins.str, objects: dict) -> None:
