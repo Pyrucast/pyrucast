@@ -16,10 +16,10 @@
 //! For a point on a shared face the first containing cell (in submesh, then
 //! cell order) wins.
 
-use crate::atoms::Interpolation;
-use crate::atoms::{ElementType, NodeId};
+use crate::atoms::point::pad3;
+use crate::atoms::{ElementType, Interpolation, NodeId, Point3};
 use crate::containers::mesh::Mesh;
-use crate::error::Result;
+use crate::error::{PyrucastError, Result};
 use crate::parallel::*;
 
 /// Where one physical point sits inside a host mesh.
@@ -126,9 +126,9 @@ pub fn locate_points(host: &Mesh, points: &[Vec<f64>], tol: f64) -> Result<Vec<O
         cell: usize,
         element_type: ElementType,
         nodes: Vec<NodeId>,
-        coords: Vec<Vec<f64>>,
-        lo: Vec<f64>,
-        hi: Vec<f64>,
+        coords: Vec<Point3>,
+        lo: Point3,
+        hi: Point3,
     }
 
     let mut cells: Vec<Cell> = Vec::new();
@@ -142,17 +142,24 @@ pub fn locate_points(host: &Mesh, points: &[Vec<f64>], tol: f64) -> Result<Vec<O
         }
         let npc = element_type.nodes_per_cell();
         let c = coords_handle.read();
+        // The Newton buffers are three components wide: a dimension above 3
+        // is refused before any copy.
+        if c.dim() > 3 {
+            return Err(PyrucastError::Message(format!(
+                "locate_points: the host must live in 2-D or 3-D, got dim={}",
+                c.dim()
+            )));
+        }
         for cell in 0..conn.len() / npc {
             let ids = &conn[cell * npc..(cell + 1) * npc];
-            let coords: Vec<Vec<f64>> = ids
+            let coords: Vec<Point3> = ids
                 .iter()
-                .map(|&n| Ok(c.position(n)?.to_vec()))
+                .map(|&n| Ok(pad3(c.position(n)?)))
                 .collect::<Result<_>>()?;
-            let dim = coords[0].len();
-            let mut lo = coords[0].clone();
-            let mut hi = coords[0].clone();
-            for p in &coords[1..] {
-                for a in 0..dim {
+            let mut lo = coords[0];
+            let mut hi = coords[0];
+            for &p in &coords[1..] {
+                for a in 0..3 {
                     lo[a] = lo[a].min(p[a]);
                     hi[a] = hi[a].max(p[a]);
                 }
@@ -176,10 +183,11 @@ pub fn locate_points(host: &Mesh, points: &[Vec<f64>], tol: f64) -> Result<Vec<O
     // Spatial index: a uniform grid bucketing cells by the grid cells their
     // (margin-expanded) bbox overlaps. A query then tests only the cells in the
     // point's own bucket instead of scanning all of them — any cell whose
-    // broad-phase bbox contains the point was inserted into that bucket.
-    let lo: Vec<Vec<f64>> = cells.iter().map(|c| c.lo.clone()).collect();
-    let hi: Vec<Vec<f64>> = cells.iter().map(|c| c.hi.clone()).collect();
-    let grid = Grid::build(&lo, &hi);
+    // broad-phase bbox contains the point was inserted into that bucket. The
+    // boxes go to the grid as they are: `Point3` is `Copy`, nothing is cloned.
+    let los: Vec<Point3> = cells.iter().map(|c| c.lo).collect();
+    let his: Vec<Point3> = cells.iter().map(|c| c.hi).collect();
+    let grid = Grid::build(&los, &his);
 
     // One independent location per point, in parallel (each writes its own output
     // slot exactly once ⇒ result is independent of the thread count). Within a
@@ -213,44 +221,55 @@ pub fn locate_points(host: &Mesh, points: &[Vec<f64>], tol: f64) -> Result<Vec<O
 /// cells whose (margin-expanded) bbox overlaps it — the broad-phase accelerator
 /// of [`locate_points`].
 struct Grid {
-    lo: Vec<f64>,
-    inv: Vec<f64>,   // 1 / grid-cell size per axis (0 on a degenerate axis)
-    res: Vec<usize>, // grid cells per axis
-    stride: Vec<usize>,
+    lo: Point3,
+    inv: [f64; 3],   // 1 / grid-cell size per axis (0 on a degenerate axis)
+    res: [usize; 3], // grid cells per axis
+    stride: [usize; 3],
     buckets: Vec<Vec<usize>>,
 }
 
 impl Grid {
     /// Build the grid from per-cell bounding boxes (`lo[i]`, `hi[i]`), aiming for
-    /// roughly one host cell per grid cell.
-    fn build(lo: &[Vec<f64>], hi: &[Vec<f64>]) -> Grid {
+    /// roughly one host cell per grid cell. The boxes are read as they are:
+    /// `Point3` is `Copy`, nothing is cloned. An axis the boxes do not span
+    /// stays degenerate (`res` 1, `inv` 0) and contributes nothing to the
+    /// bucket count.
+    fn build(lo: &[Point3], hi: &[Point3]) -> Grid {
         let n = lo.len();
-        let dim = lo[0].len();
 
         // Global bbox.
-        let mut glo = lo[0].clone();
-        let mut ghi = hi[0].clone();
+        let mut glo = lo[0];
+        let mut ghi = hi[0];
         for i in 1..n {
-            for a in 0..dim {
+            for a in 0..3 {
                 glo[a] = glo[a].min(lo[i][a]);
                 ghi[a] = ghi[a].max(hi[i][a]);
             }
         }
 
-        // ~n buckets total ⇒ res ≈ n^(1/dim) per non-degenerate axis.
-        let target = (n as f64).powf(1.0 / dim as f64).round().max(1.0) as usize;
-        let target = target.clamp(1, 128);
-        let mut res = vec![1usize; dim];
-        let mut inv = vec![0.0f64; dim];
-        for a in 0..dim {
-            let extent = ghi[a] - glo[a];
-            if extent > 1e-12 {
-                res[a] = target;
-                inv[a] = res[a] as f64 / extent;
+        // ~n buckets total ⇒ res ≈ n^(1/live) per non-degenerate axis, `live`
+        // the number of axes the boxes actually span.
+        let mut extents = [0.0; 3];
+        let mut live = 0;
+        for a in 0..3 {
+            extents[a] = ghi[a] - glo[a];
+            if extents[a] > 1e-12 {
+                live += 1;
             }
         }
-        let mut stride = vec![1usize; dim];
-        for a in 1..dim {
+        let live = live.max(1);
+        let target = (n as f64).powf(1.0 / live as f64).round().max(1.0) as usize;
+        let target = target.clamp(1, 128);
+        let mut res = [1usize; 3];
+        let mut inv = [0.0f64; 3];
+        for a in 0..3 {
+            if extents[a] > 1e-12 {
+                res[a] = target;
+                inv[a] = res[a] as f64 / extents[a];
+            }
+        }
+        let mut stride = [1usize; 3];
+        for a in 1..3 {
             stride[a] = stride[a - 1] * res[a - 1];
         }
         let total: usize = res.iter().product();
@@ -260,12 +279,12 @@ impl Grid {
         // (the same margin as `in_bbox`, so a point that passes the broad phase
         // for a cell always lands in a bucket holding that cell).
         for i in 0..n {
-            let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(dim);
-            for a in 0..dim {
+            let mut ranges = [(0, 0); 3];
+            for a in 0..3 {
                 let margin = 0.1 * (hi[i][a] - lo[i][a]).abs() + 1e-12;
                 let la = axis_index(lo[i][a] - margin, glo[a], inv[a], res[a]);
                 let ha = axis_index(hi[i][a] + margin, glo[a], inv[a], res[a]);
-                ranges.push((la, ha));
+                ranges[a] = (la, ha);
             }
             insert_ranges(&mut buckets, &ranges, &stride, i);
         }
@@ -283,7 +302,7 @@ impl Grid {
     /// in ascending cell order.
     fn candidates(&self, x: &[f64]) -> &[usize] {
         let mut linear = 0;
-        for a in 0..self.lo.len() {
+        for a in 0..x.len() {
             linear += axis_index(x[a], self.lo[a], self.inv[a], self.res[a]) * self.stride[a];
         }
         &self.buckets[linear]
@@ -309,18 +328,17 @@ fn axis_index(v: f64, origin: f64, inv: f64, res: usize) -> usize {
 /// (inclusive per axis), enumerating the cartesian product.
 fn insert_ranges(
     buckets: &mut [Vec<usize>],
-    ranges: &[(usize, usize)],
-    stride: &[usize],
+    ranges: &[(usize, usize); 3],
+    stride: &[usize; 3],
     i: usize,
 ) {
-    let dim = ranges.len();
-    let mut idx = vec![0usize; dim];
+    let mut idx = [0usize; 3];
     for (a, &(l, _)) in ranges.iter().enumerate() {
         idx[a] = l;
     }
     loop {
         let mut linear = 0;
-        for a in 0..dim {
+        for a in 0..3 {
             linear += idx[a] * stride[a];
         }
         buckets[linear].push(i);
@@ -328,7 +346,7 @@ fn insert_ranges(
         // Increment the multi-index (row-major over the ranges).
         let mut a = 0;
         loop {
-            if a == dim {
+            if a == 3 {
                 return;
             }
             if idx[a] < ranges[a].1 {
@@ -342,7 +360,7 @@ fn insert_ranges(
 }
 
 /// Is `x` within the axis-aligned box `[lo, hi]` expanded by 10 % of its size?
-fn in_bbox(x: &[f64], lo: &[f64], hi: &[f64]) -> bool {
+fn in_bbox(x: &[f64], lo: &Point3, hi: &Point3) -> bool {
     for a in 0..x.len() {
         let margin = 0.1 * (hi[a] - lo[a]).abs() + 1e-12;
         if x[a] < lo[a] - margin || x[a] > hi[a] + margin {
@@ -360,7 +378,7 @@ const MAX_CELL_NODES: usize = 27;
 /// to a reference point inside the element (within `tol`), `None` otherwise.
 fn invert_cell(
     element_type: ElementType,
-    coords: &[Vec<f64>],
+    coords: &[Point3],
     x: &[f64],
     tol: f64,
 ) -> Option<(Vec<f64>, Vec<f64>)> {
@@ -503,10 +521,9 @@ fn solve_small(a: &mut [f64], b: &mut [f64], x: &mut [f64], n: usize) {
 }
 
 /// A characteristic length of a cell (its bbox diagonal) for scaling residuals.
-fn bbox_scale(coords: &[Vec<f64>]) -> f64 {
-    let dim = coords[0].len();
+fn bbox_scale(coords: &[Point3]) -> f64 {
     let mut d2 = 0.0;
-    for a in 0..dim {
+    for a in 0..3 {
         let mut lo = coords[0][a];
         let mut hi = coords[0][a];
         for p in &coords[1..] {
@@ -700,6 +717,29 @@ mod tests {
         let loc = locate_points(&mesh, &pts, 1e-6).unwrap();
         assert!(loc[0].is_some());
         assert!(loc[1].is_none());
+    }
+
+    /// A host above 3-D is refused, not panicked on: the Newton buffers are
+    /// three components wide.
+    #[test]
+    fn locate_points_refuses_a_4d_host() {
+        let coords = Handle::new(Coords::new(4).unwrap());
+        let v = [
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+        ];
+        let ids: Vec<_> = v
+            .iter()
+            .map(|c| Node::create_in(coords.clone(), c).unwrap().id())
+            .collect();
+        let mut sm = SubMesh::new(coords, ElementType::QUA4);
+        sm.add_cell(&ids).unwrap();
+        let mesh = Mesh::from_submesh(sm);
+
+        let err = locate_points(&mesh, &[vec![0.5, 0.5, 0.0, 0.0]], 1e-6).unwrap_err();
+        assert!(err.to_string().contains("2-D or 3-D"));
     }
 
     /// A singular system yields a zero step, not a panic or a NaN: the Newton

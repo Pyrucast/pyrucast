@@ -225,8 +225,9 @@ pub fn mpc(
 /// # Raises
 ///
 /// `RuntimeError` if `immersed` and `host` do not share a `Coords`, if
-/// `immersed` carries no node, if `variables` is empty, if an immersed node
-/// lies outside the host, or if a variable is not a primal of `target`.
+/// `immersed` carries no node, if `variables` is empty, if `host` does not
+/// live in 2-D or 3-D, if an immersed node lies outside the host, or if a
+/// variable is not a primal of `target`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (immersed, host, target, variables, tol = crate::models::embedded::DEFAULT_TOL))]

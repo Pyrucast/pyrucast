@@ -159,6 +159,13 @@ pub fn project_points(surface: &Mesh, points: &[Vec<f64>]) -> Result<Vec<Project
     // The point dimension is checked **once**, on the lists as they come: a
     // property of the input, not of each projection.
     let sdim = surface.coords()?.read().dim() as usize;
+    // The facet buffers are three components wide: a dimension above 3 is
+    // refused before any copy.
+    if sdim > 3 {
+        return Err(PyrucastError::Message(format!(
+            "project_points: the surface must live in 2-D or 3-D, got dim={sdim}"
+        )));
+    }
     if let Some(bad) = points.iter().find(|x| x.len() != sdim) {
         return Err(PyrucastError::Message(format!(
             "project_points: point has dim {} but the surface lives in {sdim}-D",
@@ -281,7 +288,7 @@ pub(crate) fn project_points_at(
         .par_iter()
         .with_min_len(MIN_PARALLEL_LEN)
         .map(|x| -> Result<Projection> {
-            let mut best: Option<(f64, &Facet, Vec<f64>)> = None;
+            let mut best: Option<(f64, &Facet, [f64; 3])> = None;
             // The shape functions of each candidate facet, on the stack.
             let mut shape_buf = [0.0; MAX_FACET_NODES];
             for facet in &facets {
@@ -314,8 +321,9 @@ pub(crate) fn project_points_at(
             };
 
             // Rebuild the projection data at the winning ξ.
+            let tdim = facet.element_type.topological_dim();
             let interp = interpolation_for(facet.element_type);
-            let weights = interp.shape(facet.element_type, &xi)?;
+            let weights = interp.shape(facet.element_type, &xi[..tdim])?;
             let mut point = vec![0.0; sdim];
             for (i, &ni) in weights.iter().enumerate() {
                 for a in 0..sdim {
@@ -330,7 +338,7 @@ pub(crate) fn project_points_at(
                 // decides what that means.
                 None => {
                     let mut dn = [0.0; 2 * MAX_FACET_NODES];
-                    let (t1, t2) = tangents(facet, &xi, &mut dn);
+                    let (t1, t2) = tangents(facet, &xi[..tdim], &mut dn);
                     t1.cross(&t2).normalize().as_slice()[..sdim].to_vec()
                 }
                 Some(nodal) => nodal.at(facet, &weights).as_slice()[..sdim].to_vec(),
@@ -340,7 +348,7 @@ pub(crate) fn project_points_at(
             Ok(Projection {
                 submesh: facet.submesh,
                 cell: facet.cell,
-                xi,
+                xi: xi[..tdim].to_vec(),
                 weights,
                 nodes: facet.nodes.clone(),
                 point,
@@ -464,7 +472,7 @@ fn along_smoothed_normal<'a>(
     nodal: &NodalNormals,
     closest: &'a Facet,
     x: &[f64],
-) -> (&'a Facet, Vec<f64>) {
+) -> (&'a Facet, [f64; 3]) {
     let x = pad3(x).coords;
     let mut chosen: Option<(f64, &Facet, Vector2)> = None;
     for (k, &r) in closest.ranks.iter().enumerate() {
@@ -485,10 +493,7 @@ fn along_smoothed_normal<'a>(
         }
     }
     let (_, facet, xi) = chosen.expect("a facet is around each of its own nodes");
-    (
-        facet,
-        xi.as_slice()[..facet.element_type.topological_dim()].to_vec(),
-    )
+    (facet, pad3(xi.as_slice()).coords.into())
 }
 
 /// Where the ray from `x` along the smoothed normal meets `facet`: the `ξ`
@@ -559,8 +564,10 @@ fn bbox_dist2(x: &[f64], lo: &Point3, hi: &Point3) -> f64 {
 }
 
 /// Projected Gauss–Newton: the `ξ` (clamped to the reference domain) minimising
-/// `‖x − F(ξ)‖²` over one facet. Clamping handles edge/corner projections.
-fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> Vec<f64> {
+/// `‖x − F(ξ)‖²` over one facet. Clamping handles edge/corner projections. The
+/// step lands in a three-component buffer; only the winning `ξ` becomes a
+/// `Vec`, at the `Projection`.
+fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> [f64; 3] {
     let kind = element_type.as_kind();
     let tdim = element_type.topological_dim();
     let sdim = x.len();
@@ -611,7 +618,7 @@ fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> 
             break;
         }
     }
-    xi[..tdim].to_vec()
+    xi
 }
 
 /// Clamp `ξ` into `element_type`'s reference domain (in place).
@@ -834,5 +841,26 @@ mod tests {
             }
             assert!((a.1 - b.1).abs() < 1e-12);
         }
+    }
+
+    /// A surface above 3-D is refused, not panicked on: the facet buffers are
+    /// three components wide.
+    #[test]
+    fn project_points_refuses_a_4d_surface() {
+        let coords = Handle::new(Coords::new(4).unwrap());
+        let ids: Vec<_> = [
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+        ]
+        .iter()
+        .map(|p| Node::create_in(coords.clone(), p).unwrap().id())
+        .collect();
+        let mut sm = SubMesh::new(coords, ElementType::TRI3);
+        sm.add_cell(&ids).unwrap();
+        let surface = Mesh::from_submesh(sm);
+
+        let err = project_points(&surface, &[vec![0.2, 0.2, 0.0, 0.0]]).unwrap_err();
+        assert!(err.to_string().contains("2-D or 3-D"));
     }
 }

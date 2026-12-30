@@ -318,6 +318,13 @@ fn side_columns(mesh: &Mesh, label: &str) -> Result<SideColumns> {
     let coord_vals: Vec<[f64; 3]> = {
         let c = coords.read();
         let dim = c.dim() as usize;
+        // The stack buffers are three components wide: a dimension above 3
+        // is refused before any copy.
+        if dim > 3 {
+            return Err(PyrucastError::Message(format!(
+                "transfinite: {label} must live in 2-D or 3-D, got dim={dim}"
+            )));
+        }
         ids.iter()
             .map(|&id| {
                 let mut x = [0.0; 3];
@@ -519,6 +526,22 @@ mod tests {
         tri_mesh.add_cell(&[a.id(), b.id(), c.id()]).unwrap();
 
         assert!(transfinite(&tri_mesh, &side2, &side3, &side4, ElementType::QUA4).is_err());
+    }
+
+    /// A side above 3-D is refused, not panicked on: the position buffers are
+    /// three components wide.
+    #[test]
+    fn transfinite_refuses_a_4d_side() {
+        let coords = Handle::new(Coords::new(4).unwrap());
+        let p = |x: f64, y: f64| Node::create_in(coords.clone(), &[x, y, 0.0, 0.0]).unwrap();
+        let (a, b, c, d) = (p(0.0, 0.0), p(1.0, 0.0), p(1.0, 1.0), p(0.0, 1.0));
+        let side1 = line(&a, &b, 1, ElementType::SEG2).unwrap();
+        let side2 = line(&b, &c, 1, ElementType::SEG2).unwrap();
+        let side3 = line(&c, &d, 1, ElementType::SEG2).unwrap();
+        let side4 = line(&d, &a, 1, ElementType::SEG2).unwrap();
+
+        let err = transfinite(&side1, &side2, &side3, &side4, ElementType::QUA4).unwrap_err();
+        assert!(err.to_string().contains("2-D or 3-D"));
     }
 
     /// Node positions of every cell of the single zone, in local order.

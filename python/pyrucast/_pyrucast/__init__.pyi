@@ -2653,9 +2653,9 @@ class Mesh:
         - `ValueError` for an unknown `element_type`.
         - `RuntimeError` for an `element_type` the sides do not give or sides of
           different degrees (both before any node is created), if a side does not
-          have exactly one submesh, is not a SEG2 or SEG3 line, or holds no
-          element, if the sides belong to different `Coords`, if opposite sides
-          differ in cell count, or if the sides do not close.
+          have exactly one submesh, is not a SEG2 or SEG3 line, holds no element,
+          or does not live in 2-D or 3-D, if the sides belong to different `Coords`,
+          if opposite sides differ in cell count, or if the sides do not close.
         """
     def extrude(self, vector: typing.Sequence[builtins.float], n_layers: builtins.int, element_type: typing.Optional[builtins.str] = None) -> Mesh:
         r"""
@@ -2739,8 +2739,8 @@ class Mesh:
         # Raises
         
         - `ValueError` for an unknown `element_type`.
-        - `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, or
-          its zones hold no cell, for an `element_type` a zone does not give or a
+        - `RuntimeError` if `mesh` has no submesh or does not live in 2-D or 3-D,
+          if its zones hold no cell, for an `element_type` a zone does not give or a
           source pyrucast cannot sweep (before any node is created), for linear and
           quadratic zones swept together, if `n_layers` is zero, if `angle` is zero,
           not finite, or exceeds a full turn, if `center` does not have the
@@ -2891,7 +2891,7 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+        `RuntimeError` if `mesh` has no submesh or does not live in 2-D or 3-D, if
         `center` does not have the dimension of the mesh, in 3-D without `axis`, or
         if `axis` does not have three components or is the zero vector.
         """
@@ -2938,7 +2938,7 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+        `RuntimeError` if `mesh` has no submesh or does not live in 2-D or 3-D, if
         `a` or `b` does not have the dimension of the mesh, or if `a` and `b`
         coincide.
         """
@@ -2991,8 +2991,9 @@ class Mesh:
         # Raises
         
         - `ValueError` for an unknown `element_type`.
-        - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-          SEG2, a boundary that is not closed, a boundary that is not a simple loop
+        - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
+          carries a zone that is not SEG2, a boundary that is not closed, a boundary
+          that is not a simple loop
           — a branch, or a repeated node —, no counterclockwise loop, a clockwise
           loop that no outer loop contains, a loop of fewer than three segments,
           or a loop of zero area, for an `element_type` other than TRI3 or QUA4,
@@ -3050,8 +3051,9 @@ class Mesh:
         
         - `ValueError` for an unknown `element_type`.
         - `ValueError` for an unknown `relax`.
-        - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-          SEG2, a boundary that is not closed, a boundary that is not a simple loop
+        - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
+          carries a zone that is not SEG2, a boundary that is not closed, a boundary
+          that is not a simple loop
           — a branch, or a repeated node —, no counterclockwise loop, a clockwise
           loop that no outer loop contains, a loop of fewer than three segments,
           or a loop of zero area, for an `element_type` other than QUA4, QUA8 or
@@ -3089,8 +3091,9 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if `mesh` has no submesh, is not 2-D, or has no surface
-        cells (TRI3/QUA4).
+        `RuntimeError` if `mesh` has no submesh, is not 2-D, carries a cell that is
+        not POI1, SEG2, TRI3 or QUA4, has no TRI3 or QUA4 cell to improve, or
+        if every node is on the boundary — there is nothing to move.
         """
     def cleanup(self) -> Mesh:
         r"""
@@ -3115,8 +3118,8 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if `mesh` has no submesh, is not 2-D, or has no surface
-        cells (TRI3/QUA4).
+        `RuntimeError` if `mesh` has no submesh, is not 2-D, carries a cell that is
+        not POI1, SEG2, TRI3 or QUA4, or has no TRI3 or QUA4 cell to improve.
         
         # Notes
         
@@ -3156,8 +3159,8 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if `mesh` has no submesh, is not 2-D, or has no surface
-        cells (TRI3/QUA4).
+        `RuntimeError` if `mesh` has no submesh, is not 2-D, carries a cell that is
+        not POI1, SEG2, TRI3 or QUA4, or has no TRI3 or QUA4 cell to improve.
         """
     def grid_surface(self, element_type: builtins.str, size: typing.Optional[builtins.float] = None, band: builtins.int = 0, prefer_quads: builtins.bool = False, relax: typing.Optional[builtins.str] = None) -> Mesh:
         r"""
@@ -3211,8 +3214,9 @@ class Mesh:
         
         - `ValueError` for an unknown `element_type`.
         - `ValueError` for an unknown `relax`.
-        - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-          SEG2, a boundary that is not closed, a boundary that is not a simple loop
+        - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
+          carries a zone that is not SEG2, a boundary that is not closed, a boundary
+          that is not a simple loop
           — a branch, or a repeated node —, no counterclockwise loop, a clockwise
           loop that no outer loop contains, a loop of fewer than three segments,
           or a loop of zero area, for an `element_type` other than QUA4, QUA8 or
@@ -3270,8 +3274,9 @@ class Mesh:
         
         - `ValueError` for an unknown `element_type`.
         - `ValueError` for an unknown `relax`.
-        - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-          SEG2, a boundary that is not closed, a boundary that is not a simple loop
+        - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
+          carries a zone that is not SEG2, a boundary that is not closed, a boundary
+          that is not a simple loop
           — a branch, or a repeated node —, no counterclockwise loop, a clockwise
           loop that no outer loop contains, a loop of fewer than three segments,
           or a loop of zero area, for an `element_type` other than QUA4, QUA8 or
@@ -3307,9 +3312,9 @@ class Mesh:
         # Raises
         
         `RuntimeError` if `envelope` has no submesh, does not live in 3-D, is not
-        made of TRI3 or QUA4 facets, is not closed, or if its normals point into
-        the material rather than out of it, if `layers` is zero, or if `thickness`
-        or `size` is not positive.
+        made of TRI3 or QUA4 facets, is not closed, its facets disagree on
+        orientation, or if its normals point into the material rather than out of
+        it, if `layers` is zero, or if `thickness` or `size` is not positive.
         """
     def triangulate_volume(self, size: typing.Optional[builtins.float] = None, allow_surface_nodes: builtins.bool = False) -> Mesh:
         r"""
@@ -3340,7 +3345,8 @@ class Mesh:
         # Raises
         
         `RuntimeError` if `envelope` is empty, does not live in 3-D, is not made
-        of TRI3 facets, is not a closed surface, or if its normals point into the
+        of TRI3 facets, is not a closed surface, its facets disagree on orientation,
+        or its facets pass through each other, or if its normals point into the
         material rather than out of it, if `size` is not positive, or, without
         `allow_surface_nodes`, for a surface the mesher cannot fit.
         """
@@ -6679,8 +6685,8 @@ def arc(a: Node, center: Node, b: Node, n_elems: builtins.int, element_type: typ
     
     - `ValueError` for an unknown `element_type`.
     - `RuntimeError` for an `element_type` other than SEG2 or SEG3, if
-      `n_elems` is zero, if `a`, `center` and `b` do not belong to one `Coords`,
-      do not live in 2-D or 3-D, if `a` and `b` are not equidistant from
+      `n_elems` is zero, if `a`, `center` and `b` do not belong to one `Coords`
+      or do not live in 2-D or 3-D, if `a` and `b` are not equidistant from
       `center` — or coincide with it —, or if the three are aligned (the plane
       of the arc is undefined).
     """
@@ -6944,8 +6950,8 @@ def cleanup(mesh: Mesh) -> Mesh:
     
     # Raises
     
-    `RuntimeError` if `mesh` has no submesh, is not 2-D, or has no surface
-    cells (TRI3/QUA4).
+    `RuntimeError` if `mesh` has no submesh, is not 2-D, carries a cell that is
+    not POI1, SEG2, TRI3 or QUA4, or has no TRI3 or QUA4 cell to improve.
     
     # Notes
     
@@ -7866,8 +7872,9 @@ def embedded(immersed: Mesh, host: Mesh, target: Model, variables: typing.Sequen
     # Raises
     
     `RuntimeError` if `immersed` and `host` do not share a `Coords`, if
-    `immersed` carries no node, if `variables` is empty, if an immersed node
-    lies outside the host, or if a variable is not a primal of `target`.
+    `immersed` carries no node, if `variables` is empty, if `host` does not
+    live in 2-D or 3-D, if an immersed node lies outside the host, or if a
+    variable is not a primal of `target`.
     """
 
 def exp(field: typing.Any) -> typing.Any:
@@ -8370,8 +8377,9 @@ def grid_surface(contour: Mesh, element_type: builtins.str, size: typing.Optiona
     
     - `ValueError` for an unknown `element_type`.
     - `ValueError` for an unknown `relax`.
-    - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-      SEG2, a boundary that is not closed, a boundary that is not a simple loop
+    - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
+      carries a zone that is not SEG2, a boundary that is not closed, a boundary
+      that is not a simple loop
       — a branch, or a repeated node —, no counterclockwise loop, a clockwise
       loop that no outer loop contains, a loop of fewer than three segments,
       or a loop of zero area, for an `element_type` other than QUA4, QUA8 or
@@ -8430,8 +8438,9 @@ def grid_surface2(contour: Mesh, element_type: builtins.str, size: typing.Option
     
     - `ValueError` for an unknown `element_type`.
     - `ValueError` for an unknown `relax`.
-    - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-      SEG2, a boundary that is not closed, a boundary that is not a simple loop
+    - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
+      carries a zone that is not SEG2, a boundary that is not closed, a boundary
+      that is not a simple loop
       — a branch, or a repeated node —, no counterclockwise loop, a clockwise
       loop that no outer loop contains, a loop of fewer than three segments,
       or a loop of zero area, for an `element_type` other than QUA4, QUA8 or
@@ -9179,8 +9188,8 @@ def merge_triangles(mesh: Mesh) -> Mesh:
     
     # Raises
     
-    `RuntimeError` if `mesh` has no submesh, is not 2-D, or has no surface
-    cells (TRI3/QUA4).
+    `RuntimeError` if `mesh` has no submesh, is not 2-D, carries a cell that is
+    not POI1, SEG2, TRI3 or QUA4, or has no TRI3 or QUA4 cell to improve.
     """
 
 def mfront(fespace: FiniteElementSpace, kinematics: builtins.str, library: builtins.str, behaviour: builtins.str, strain_measure: builtins.str = 'linear', symmetrize_tangent: builtins.bool = False) -> Model:
@@ -9387,8 +9396,9 @@ def pave_surface(contour: Mesh, element_type: builtins.str, size: typing.Optiona
     
     - `ValueError` for an unknown `element_type`.
     - `ValueError` for an unknown `relax`.
-    - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-      SEG2, a boundary that is not closed, a boundary that is not a simple loop
+    - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
+      carries a zone that is not SEG2, a boundary that is not closed, a boundary
+      that is not a simple loop
       — a branch, or a repeated node —, no counterclockwise loop, a clockwise
       loop that no outer loop contains, a loop of fewer than three segments,
       or a loop of zero area, for an `element_type` other than QUA4, QUA8 or
@@ -9426,9 +9436,9 @@ def pave_volume(envelope: Mesh, layers: builtins.int = 1, thickness: typing.Opti
     # Raises
     
     `RuntimeError` if `envelope` has no submesh, does not live in 3-D, is not
-    made of TRI3 or QUA4 facets, is not closed, or if its normals point into
-    the material rather than out of it, if `layers` is zero, or if `thickness`
-    or `size` is not positive.
+    made of TRI3 or QUA4 facets, is not closed, its facets disagree on
+    orientation, or if its normals point into the material rather than out of
+    it, if `layers` is zero, or if `thickness` or `size` is not positive.
     """
 
 def plasticity_isotropic(fespace: FiniteElementSpace, kinematics: builtins.str, strain_measure: builtins.str = 'linear') -> Model:
@@ -10251,8 +10261,9 @@ def regularize(mesh: Mesh, sweeps: builtins.int = 20, angular: builtins.bool = T
     
     # Raises
     
-    `RuntimeError` if `mesh` has no submesh, is not 2-D, or has no surface
-    cells (TRI3/QUA4).
+    `RuntimeError` if `mesh` has no submesh, is not 2-D, carries a cell that is
+    not POI1, SEG2, TRI3 or QUA4, has no TRI3 or QUA4 cell to improve, or
+    if every node is on the boundary — there is nothing to move.
     """
 
 def restrict_element(field: ElementField, fespace: FiniteElementSpace) -> ElementField:
@@ -10486,8 +10497,8 @@ def revolve(mesh: Mesh, angle: builtins.float, n_layers: builtins.int, center: t
     # Raises
     
     - `ValueError` for an unknown `element_type`.
-    - `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, or
-      its zones hold no cell, for an `element_type` a zone does not give or a
+    - `RuntimeError` if `mesh` has no submesh or does not live in 2-D or 3-D,
+      if its zones hold no cell, for an `element_type` a zone does not give or a
       source pyrucast cannot sweep (before any node is created), for linear and
       quadratic zones swept together, if `n_layers` is zero, if `angle` is zero,
       not finite, or exceeds a full turn, if `center` does not have the
@@ -10514,7 +10525,7 @@ def rotate(mesh: Mesh, angle: builtins.float, center: typing.Sequence[builtins.f
     
     # Raises
     
-    `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+    `RuntimeError` if `mesh` has no submesh or does not live in 2-D or 3-D, if
     `center` does not have the dimension of the mesh, in 3-D without `axis`, or
     if `axis` does not have three components or is the zero vector.
     """
@@ -11107,7 +11118,7 @@ def symmetry_line(mesh: Mesh, a: typing.Sequence[builtins.float], b: typing.Sequ
     
     # Raises
     
-    `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+    `RuntimeError` if `mesh` has no submesh or does not live in 2-D or 3-D, if
     `a` or `b` does not have the dimension of the mesh, or if `a` and `b`
     coincide.
     """
@@ -11528,9 +11539,9 @@ def transfinite(side1: Mesh, side2: Mesh, side3: Mesh, side4: Mesh, element_type
     - `ValueError` for an unknown `element_type`.
     - `RuntimeError` for an `element_type` the sides do not give or sides of
       different degrees (both before any node is created), if a side does not
-      have exactly one submesh, is not a SEG2 or SEG3 line, or holds no
-      element, if the sides belong to different `Coords`, if opposite sides
-      differ in cell count, or if the sides do not close.
+      have exactly one submesh, is not a SEG2 or SEG3 line, holds no element,
+      or does not live in 2-D or 3-D, if the sides belong to different `Coords`,
+      if opposite sides differ in cell count, or if the sides do not close.
     """
 
 def translate(mesh: Mesh, vector: typing.Sequence[builtins.float]) -> Mesh:
@@ -11578,8 +11589,9 @@ def triangulate_surface(contour: Mesh, element_type: builtins.str, size: typing.
     # Raises
     
     - `ValueError` for an unknown `element_type`.
-    - `RuntimeError` if `contour` has no submesh, carries a zone that is not
-      SEG2, a boundary that is not closed, a boundary that is not a simple loop
+    - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
+      carries a zone that is not SEG2, a boundary that is not closed, a boundary
+      that is not a simple loop
       — a branch, or a repeated node —, no counterclockwise loop, a clockwise
       loop that no outer loop contains, a loop of fewer than three segments,
       or a loop of zero area, for an `element_type` other than TRI3 or QUA4,
@@ -11615,7 +11627,8 @@ def triangulate_volume(envelope: Mesh, size: typing.Optional[builtins.float] = N
     # Raises
     
     `RuntimeError` if `envelope` is empty, does not live in 3-D, is not made
-    of TRI3 facets, is not a closed surface, or if its normals point into the
+    of TRI3 facets, is not a closed surface, its facets disagree on orientation,
+    or its facets pass through each other, or if its normals point into the
     material rather than out of it, if `size` is not positive, or, without
     `allow_surface_nodes`, for a surface the mesher cannot fit.
     """
