@@ -27,14 +27,14 @@ git fetch origin pull/N/head:pr-N   # read changed files in context with git sho
 ## 2. Review
 Against the issue and the rules of `master`:
 - correctness, with the input that breaks it when you claim a bug;
-- scope: nothing outside the issue, except changes that bring existing code or text in line with `CLAUDE.md` or `CONVENTIONS.md`, in any file. Accept them when they are there, and review them like the rest;
+- scope: nothing outside the issue, except changes that bring existing code or text in line with `CLAUDE.md` or `CONVENTIONS.md`, in the files the pull request changes. Accept them when they are there, and review them like the rest;
 - tests prove something no other test proves;
 - documentation and `book/` follow the change (`CLAUDE.md` lists what no guard catches).
 
 Then the rules, as a separate pass over the whole of every changed file, at every round. Take each `##` section of `CLAUDE.md` and of `CONVENTIONS.md` in turn:
 - decide whether the changed files, not only their changed lines, contain what the section is about;
 - if they do, compare them with each rule of the section, one by one: search for what the rule forbids, open the code around it, count the callers. An overall impression is not a check;
-- a rule that the pull request breaks is an item of the verdict, like a bug, and quotes the rule. A rule already broken on `master` is not an item, even in a changed file and although `CLAUDE.md` asks the developer to fix it: never request that fix, nor the rest of it when the pull request fixes only a part. A rule that the CI already checks (formatting, `script/check_doc.sh`) needs no second check.
+- the rules are required of the diff, that is of the lines it adds or changes: a rule broken there is an item of the verdict, like a bug, and quotes the rule. In the rest of a changed file, fixing a broken rule is allowed, never requested, although `CLAUDE.md` asks the developer for it, and even when the pull request fixes only a part. A rule that the CI already checks (formatting, `script/check_doc.sh`) needs no second check.
 
 A pull request that changes `CLAUDE.md`, `CONVENTIONS.md`, `.github/`, `script/` or a ratchet file under `script/` always needs the maintainer, whatever its author.
 
@@ -43,7 +43,7 @@ Post exactly one comment per round, `gh pr comment N --body-file <file>`, starti
 
 - **Changes requested**: one numbered list, each item `file:line`, the problem, the expected fix. Nothing left for a later round.
 - **Disagreement** (the developer disputes an item and you maintain it): comment that the pull request goes to the maintainer, and stop. The number of rounds is not limited.
-- **Rules**, whatever the verdict: a `### Rules` section accounts for every `##` section of the two files, by its exact title. One line for each section that concerns the changed files: what was compared, and the number of the item if the pull request breaks a rule. Then a single line, `Not concerned:`, with the titles of the others.
+- **Rules**, whatever the verdict: a `### Rules` section accounts for every `##` section of the two files, by its exact title. One line for each section that concerns the changed files: what was compared, and the number of the item if the diff breaks a rule. Then a single line, `Not concerned:`, with the titles of the others.
 - **Accepted**:
   - author is the maintainer (`gh variable get MAINTAINER`), or the maintainer has approved the current head on GitHub: merge.
   - otherwise: comment `accepted, waiting for the maintainer's approval`, and stop. The maintainer approves on GitHub, then starts a review again, which merges.
