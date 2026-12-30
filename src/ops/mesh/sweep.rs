@@ -262,6 +262,21 @@ mod tests {
     }
 
     #[test]
+    fn sweep_refuses_two_empty_lines() {
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let mesh_a = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::SEG2));
+        let mesh_b = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        // The row of a line reads its first node: an empty connectivity
+        // would panic — the refusal comes before the read.
+        let err = sweep(&mesh_a, &mesh_b, 1, ElementType::QUA4).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("both lines must have at least 1 element"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn sweep_rejects_non_seg2() {
         let coords = Handle::new(Coords::new(2).unwrap());
         let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();

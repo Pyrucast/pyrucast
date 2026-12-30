@@ -123,6 +123,14 @@ pub fn surface_between(mesh_a: &Mesh, mesh_b: &Mesh, n_layers: usize) -> Result<
             n_elems, n_elems_b
         )));
     }
+    // The rows below read the first node of each connectivity: a line
+    // without an element is refused here, before it is read. The count
+    // check above already caught one line empty and the other not.
+    if n_elems == 0 {
+        return Err(PyrucastError::Message(
+            "sweep: both lines must have at least 1 element".into(),
+        ));
+    }
 
     let coords = coords_a;
     let row_a = line_row(conn_a, et_a, n_elems);
