@@ -3410,9 +3410,9 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` for a component other than `"X"`, `"Y"`, `"Z"`, an axis
-        beyond the dimension of the `Coords`, empty `components`, or an axis given
-        twice.
+        `RuntimeError` for a mesh without a submesh, a component other than `"X"`,
+        `"Y"`, `"Z"`, an axis beyond the dimension of the `Coords`, empty
+        `components`, or an axis given twice.
         """
 
 @typing.final
@@ -9873,9 +9873,9 @@ def positions(mesh: Mesh, components: typing.Optional[typing.Sequence[builtins.s
     
     # Raises
     
-    `RuntimeError` for a component other than `"X"`, `"Y"`, `"Z"`, an axis
-    beyond the dimension of the `Coords`, empty `components`, or an axis given
-    twice.
+    `RuntimeError` for a mesh without a submesh, a component other than `"X"`,
+    `"Y"`, `"Z"`, an axis beyond the dimension of the `Coords`, empty
+    `components`, or an axis given twice.
     """
 
 def principal_stress(model: Model, stress: ElementField) -> ElementField:
@@ -11662,8 +11662,9 @@ def truss(fespace: FiniteElementSpace, strain_measure: builtins.str = 'linear') 
     # Raises
     
     - `ValueError` for an unknown `strain_measure`.
-    - `RuntimeError` if a cell is not SEG2, for a measure a bar does not have
-      (`"hencky"`), or if `fespace` lives above 3-D.
+    - `RuntimeError` if a cell is not SEG2, for any `strain_measure` but
+      `"linear"` and `"green_lagrange"`, if the space is axisymmetric, or if
+      `fespace` lives above 3-D.
     """
 
 def update_contact(model: Model, displacement: NodeField) -> Model:

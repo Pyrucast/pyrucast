@@ -213,7 +213,7 @@ impl Contact {
             ));
         }
         let sdim = coords.read().dim() as usize;
-        // The component names span three axes, and a contact masters the
+        // The component names span three axes, and the master of a contact is a
         // surface of a 2-D or 3-D space: any other dimension is refused before
         // the components resolve.
         if !(2..=3).contains(&sdim) {
@@ -640,9 +640,8 @@ mod tests {
         ));
     }
 
-    /// A space above 3-D is refused before the components resolve: the primal
-    /// names span three axes, and a 4-D target reads past their end. With a
-    /// truss on the bar, `Contact::new` refuses the space with a message.
+    /// A space above 3-D is refused before the components resolve: the
+    /// component names span three axes.
     #[test]
     fn contact_refuses_a_space_above_3d() {
         let coords = Handle::new(Coords::new(4).unwrap());
@@ -664,8 +663,8 @@ mod tests {
         assert!(err.to_string().contains("2-D or 3-D"));
     }
 
-    /// A 1-D space is refused: a contact masters the surface of a 2-D or 3-D
-    /// space, and a 1-D space has no such surface.
+    /// A 1-D space is refused: the master of a contact is a surface of a 2-D or
+    /// 3-D space, and a 1-D space has none.
     #[test]
     fn contact_refuses_a_1d_space() {
         let coords = Handle::new(Coords::new(1).unwrap());

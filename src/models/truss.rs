@@ -113,6 +113,7 @@ impl Truss {
     /// distinct nodes, is the support of its blocks.
     ///
     /// Errors:
+    /// - a space above 3-D: a bar names its components on three axes;
     /// - any element but `SEG2`: the bar kernels read the two end nodes of a
     ///   straight segment;
     /// - an axisymmetric geometry: a segment in a meridian plane sweeps a cone
@@ -819,6 +820,6 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn truss(fespace, strain_measure: StrainMeasure = StrainMeasure::Linear) via SubModel::truss;
-    python: "A truss of bars carrying axial force only, on SEG2 cells.\n\nThe unknowns are the displacement `u_x, u_y(, u_z)`; each bar's orientation is\ntaken from its node coordinates. Material `E`, `A`.\n\n# Parameters\n\n- `fespace`: the FE space, on SEG2 cells; one sub-model per subspace.\n- `strain_measure`: the strain the law reads: `\"linear\"` (the default; it\n  writes the axial force `n`) or `\"green_lagrange\"` (large displacements: it\n  writes the second Piola–Kirchhoff axial force `S_n`, which\n  `pyrucast.element_field.stress_measure` turns into the nominal force vector\n  `P_*` or the true force `n`).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `strain_measure`.\n- `RuntimeError` if a cell is not SEG2, for a measure a bar does not have\n  (`\"hencky\"`), or if `fespace` lives above 3-D."
+    python: "A truss of bars carrying axial force only, on SEG2 cells.\n\nThe unknowns are the displacement `u_x, u_y(, u_z)`; each bar's orientation is\ntaken from its node coordinates. Material `E`, `A`.\n\n# Parameters\n\n- `fespace`: the FE space, on SEG2 cells; one sub-model per subspace.\n- `strain_measure`: the strain the law reads: `\"linear\"` (the default; it\n  writes the axial force `n`) or `\"green_lagrange\"` (large displacements: it\n  writes the second Piola–Kirchhoff axial force `S_n`, which\n  `pyrucast.element_field.stress_measure` turns into the nominal force vector\n  `P_*` or the true force `n`).\n\n# Returns\n\nA `Model` with one sub-model per subspace of `fespace`.\n\n# Raises\n\n- `ValueError` for an unknown `strain_measure`.\n- `RuntimeError` if a cell is not SEG2, for any `strain_measure` but\n  `\"linear\"` and `\"green_lagrange\"`, if the space is axisymmetric, or if\n  `fespace` lives above 3-D."
 }
 // ANCHOR_END: operator
