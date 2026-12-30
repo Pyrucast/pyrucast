@@ -15,8 +15,8 @@ sous-modèle à part, parce qu'il apparie de nouveau ses nœuds à chaque mise �
 jour et garde ses jeux ; il tient lui aussi un `Relations`, refait à chaque
 appariement. Une contrainte copie les numéros des nœuds qu'on lui donne : les
 maillages donnés restent libres de changer, et les changer ne change rien au
-modèle, sauf la surface maître du contact — le contact garde ses zones et les
-scelle, puisqu'il les relit à chaque appariement.
+modèle — sauf la surface maître, que le contact garde et scelle, puisqu'il la
+relit à chaque appariement.
 
 ## Ce qu'elles ont en commun
 

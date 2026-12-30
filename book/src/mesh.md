@@ -131,9 +131,9 @@ bon, `add_cell` lève une `RuntimeError` (« submesh is sealed »), et
   ses nœuds multiplicateurs (`multiplier_mesh()`) et celles qui portent les
   colonnes de ses blocs. Le **contact** scelle en plus les zones de sa surface
   maître : `update_contact` les relit, et une maille ajoutée après coup
-  changerait l'appariement suivant sans erreur. Les autres contraintes ne
-  scellent aucune des zones qu'on leur donne : elles en copient les numéros de
-  nœuds.
+  ferait porter l'appariement suivant sur une surface modifiée. Les autres
+  contraintes ne scellent aucune des zones qu'on leur donne : elles en copient
+  les numéros de nœuds.
 
 Contenir une zone ne la scelle pas : un maillage, une union `|`, une tranche
 la partagent sans la figer, et la zone peut grossir tant qu'aucun de ces objets
