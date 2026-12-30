@@ -131,9 +131,10 @@ pub fn restrict(field: PyRef<PyNodeField>, mesh: PyRef<PyMesh>) -> PyResult<PyNo
 /// # Raises
 ///
 /// - `TypeError` if `field` is none of the four field types.
-/// - `RuntimeError` if `mesh` and `target` differ in dimension, if a field at
-///   the nodes and `mesh` hang from different `Coords`, or if a submesh of
-///   `mesh` carries no zone of a field at the Gauss points.
+/// - `RuntimeError` if `mesh` and `target` differ in dimension, if `mesh` has
+///   more than three coordinates per node, if a field at the nodes and `mesh`
+///   hang from different `Coords`, or if a submesh of `mesh` carries no zone
+///   of a field at the Gauss points.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (field, mesh, target, tol=1e-6))]
@@ -172,7 +173,8 @@ pub fn project(
 /// — gets zero. Read first zone first, a node of `mesh` the field does not
 /// define reading zero. `mesh` and `target` may live in different `Coords`.
 /// One zone per submesh of `target`. Errors: the field and `mesh` on
-/// different `Coords`; `mesh` and `target` in different dimensions.
+/// different `Coords`; `mesh` above 3-D; `mesh` and `target` in different
+/// dimensions.
 #[py_op(method_on = PyNodeField, name = "project")]
 #[pyfunction]
 #[pyo3(signature = (field, mesh, target, tol=1e-6))]
@@ -213,8 +215,8 @@ pub fn project_sub_node(
 /// them; a point on a shared face is read in one of the two. `mesh` is the
 /// field's own cells (each submesh must carry a zone of it). A node outside
 /// `mesh` gets zero. One zone per submesh of `target`. Errors: a submesh of
-/// `mesh` without a zone of the field; `mesh` and `target` in different
-/// dimensions.
+/// `mesh` without a zone of the field; `mesh` above 3-D; `mesh` and `target`
+/// in different dimensions.
 #[py_op(method_on = PyElementField, name = "project")]
 #[pyfunction]
 #[pyo3(signature = (field, mesh, target, tol=1e-6))]

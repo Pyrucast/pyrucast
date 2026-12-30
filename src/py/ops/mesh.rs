@@ -1092,8 +1092,9 @@ pub fn sweep(
 /// - `RuntimeError` for an `element_type` the sides do not give or sides of
 ///   different degrees (both before any node is created), if a side does not
 ///   have exactly one submesh, is not a SEG2 or SEG3 line, holds no element,
-///   or does not live in 2-D or 3-D, if the sides belong to different `Coords`,
-///   if opposite sides differ in cell count, or if the sides do not close.
+///   or has more than three coordinates per node, if the sides belong to
+///   different `Coords`, if opposite sides differ in cell count, or if the
+///   sides do not close.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1483,9 +1484,8 @@ pub fn symmetry_point(mesh: PyRef<PyMesh>, center: Vec<f64>) -> PyResult<PyMesh>
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `mesh` has no submesh or does not live in 2-D or 3-D, if
-/// `a` or `b` does not have the dimension of the mesh, or if `a` and `b`
-/// coincide.
+/// `RuntimeError` if `mesh` has no submesh or is 1-D, if `a` or `b` does not
+/// have the dimension of the mesh, or if `a` and `b` coincide.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1552,7 +1552,7 @@ pub fn symmetry_plane(
 ///
 /// - `ValueError` for an unknown `element_type`.
 /// - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
-///   carries a zone that is not SEG2, a boundary that is not closed, a boundary
+///   if it carries a zone that is not SEG2, a boundary that is not closed, a boundary
 ///   that is not a simple loop
 ///   — a branch, or a repeated node —, no counterclockwise loop, a clockwise
 ///   loop that no outer loop contains, a loop of fewer than three segments,
@@ -1629,7 +1629,7 @@ pub fn triangulate_surface(
 /// - `ValueError` for an unknown `element_type`.
 /// - `ValueError` for an unknown `relax`.
 /// - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
-///   carries a zone that is not SEG2, a boundary that is not closed, a boundary
+///   if it carries a zone that is not SEG2, a boundary that is not closed, a boundary
 ///   that is not a simple loop
 ///   — a branch, or a repeated node —, no counterclockwise loop, a clockwise
 ///   loop that no outer loop contains, a loop of fewer than three segments,
@@ -1834,7 +1834,7 @@ pub fn merge_triangles(mesh: PyRef<PyMesh>) -> PyResult<PyMesh> {
 /// - `ValueError` for an unknown `element_type`.
 /// - `ValueError` for an unknown `relax`.
 /// - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
-///   carries a zone that is not SEG2, a boundary that is not closed, a boundary
+///   if it carries a zone that is not SEG2, a boundary that is not closed, a boundary
 ///   that is not a simple loop
 ///   — a branch, or a repeated node —, no counterclockwise loop, a clockwise
 ///   loop that no outer loop contains, a loop of fewer than three segments,
@@ -1916,7 +1916,7 @@ pub fn grid_surface(
 /// - `ValueError` for an unknown `element_type`.
 /// - `ValueError` for an unknown `relax`.
 /// - `RuntimeError` if `contour` has no submesh or does not live in 2-D or 3-D,
-///   carries a zone that is not SEG2, a boundary that is not closed, a boundary
+///   if it carries a zone that is not SEG2, a boundary that is not closed, a boundary
 ///   that is not a simple loop
 ///   — a branch, or a repeated node —, no counterclockwise loop, a clockwise
 ///   loop that no outer loop contains, a loop of fewer than three segments,
@@ -1975,9 +1975,10 @@ pub fn grid_surface2(
 /// # Raises
 ///
 /// `RuntimeError` if `envelope` has no submesh, does not live in 3-D, is not
-/// made of TRI3 or QUA4 facets, is not closed, its facets disagree on
-/// orientation, or if its normals point into the material rather than out of
-/// it, if `layers` is zero, or if `thickness` or `size` is not positive.
+/// made of TRI3 or QUA4 facets, or is not closed, if its facets disagree on
+/// orientation, if its normals point into the material rather than out of it,
+/// or if its inner surface cannot be filled, if `layers` is zero, or if
+/// `thickness` or `size` is not positive.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -2027,8 +2028,8 @@ pub fn pave_volume(
 /// # Raises
 ///
 /// `RuntimeError` if `envelope` is empty, does not live in 3-D, is not made
-/// of TRI3 facets, is not a closed surface, its facets disagree on orientation,
-/// or its facets pass through each other, or if its normals point into the
+/// of TRI3 facets, or is not a closed surface, if its facets disagree on
+/// orientation or pass through each other, if its normals point into the
 /// material rather than out of it, if `size` is not positive, or, without
 /// `allow_surface_nodes`, for a surface the mesher cannot fit.
 #[py_op(method_on = PyMesh)]

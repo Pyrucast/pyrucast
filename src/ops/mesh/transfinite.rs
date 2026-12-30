@@ -282,7 +282,7 @@ fn transfinite_surface(side1: &Mesh, side2: &Mesh, side3: &Mesh, side4: &Mesh) -
 /// cell between its corners), with its element type and the positions of
 /// the row's nodes — the same convention as
 /// [`super::sweep_kernel::surface_between`]. The positions are stack
-/// buffers: the nodes live in 2-D or 3-D.
+/// buffers: the nodes live in at most 3-D.
 type SideColumns = (Handle<Coords>, ElementType, Vec<NodeId>, Vec<[f64; 3]>);
 
 fn side_columns(mesh: &Mesh, label: &str) -> Result<SideColumns> {
@@ -322,7 +322,7 @@ fn side_columns(mesh: &Mesh, label: &str) -> Result<SideColumns> {
         // is refused before any copy.
         if dim > 3 {
             return Err(PyrucastError::Message(format!(
-                "transfinite: {label} must live in 2-D or 3-D, got dim={dim}"
+                "transfinite: {label} must live in at most 3-D, got dim={dim}"
             )));
         }
         ids.iter()
@@ -541,7 +541,7 @@ mod tests {
         let side4 = line(&d, &a, 1, ElementType::SEG2).unwrap();
 
         let err = transfinite(&side1, &side2, &side3, &side4, ElementType::QUA4).unwrap_err();
-        assert!(err.to_string().contains("2-D or 3-D"));
+        assert!(err.to_string().contains("at most 3-D"));
     }
 
     /// Node positions of every cell of the single zone, in local order.

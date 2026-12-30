@@ -225,8 +225,8 @@ pub fn mpc(
 /// # Raises
 ///
 /// `RuntimeError` if `immersed` and `host` do not share a `Coords`, if
-/// `immersed` carries no node, if `variables` is empty, if `host` does not
-/// live in 2-D or 3-D, if an immersed node lies outside the host, or if a
+/// `immersed` carries no node, if `variables` is empty, if `host` has more
+/// than three coordinates per node, if an immersed node lies outside the host, or if a
 /// variable is not a primal of `target`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -277,10 +277,10 @@ pub fn embedded(
 /// # Raises
 ///
 /// `RuntimeError` if `target` has no displacement of the space (`u_z` in 3-D,
-/// say), if `slave` and `master` do not share a `Coords`, if `slave` carries
-/// no node, if `master` is not a surface mesh of the space or is empty, if a
-/// master facet is degenerate, or if, with `smooth_normals`, two facets around
-/// a master node face opposite ways.
+/// say), if `slave` and `master` do not share a `Coords`, if the meshes live
+/// above 3-D, if `slave` carries no node, if `master` is not a surface mesh of
+/// the space or is empty, if a master facet is degenerate, or if, with
+/// `smooth_normals`, two facets around a master node face opposite ways.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (slave, master, target, smooth_normals=false))]

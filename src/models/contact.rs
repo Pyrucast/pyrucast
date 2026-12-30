@@ -160,6 +160,7 @@ impl Contact {
     /// - `target` has no displacement of the space (`u_z` in 3-D, say);
     /// - `slave` and `master` do not share a `Coords`, or `slave` carries no
     ///   node;
+    /// - the meshes live above 3-D — the geometry is laid in at most 3-D;
     /// - `master` is not a surface mesh (facet dim ≠ `sdim − 1`), or is empty;
     /// - a master facet is degenerate, or — the normals smoothed — two facets
     ///   around a master node face opposite ways.
@@ -212,6 +213,13 @@ impl Contact {
             ));
         }
         let sdim = coords.read().dim() as usize;
+        // The primal names are three axes wide, and the geometry is laid in at
+        // most 3-D: a space above 3-D is refused before the components resolve.
+        if sdim > 3 {
+            return Err(PyrucastError::Message(format!(
+                "Contact: the meshes must live in at most 3-D, got dim={sdim}"
+            )));
+        }
 
         // The displacements the normal couples, one per space dimension in
         // ambient order: the translations every mechanical model lists first.
@@ -628,5 +636,28 @@ mod tests {
             zone.write().add_cell(&[a.id(), b.id()]).unwrap_err(),
             PyrucastError::MeshSealed
         ));
+    }
+
+    /// A space above 3-D is refused before the components resolve: the primal
+    /// names span three axes, and a 4-D target reads past their end. With a
+    /// truss on the bar, `Contact::new` refuses the space with a message.
+    #[test]
+    fn contact_refuses_a_space_above_3d() {
+        let coords = Handle::new(Coords::new(4).unwrap());
+        let d = Node::create_in(coords.clone(), &[0.0, 0.0, 0.0, 0.0]).unwrap();
+        let e = Node::create_in(coords.clone(), &[1.0, 0.0, 0.0, 0.0]).unwrap();
+        let mut facet = SubMesh::new(coords.clone(), ElementType::SEG2);
+        facet.add_cell(&[d.id(), e.id()]).unwrap();
+        let master = Mesh::from_submesh(facet);
+        let s = Node::create_in(coords, &[0.5, 0.1, 0.0, 0.0]).unwrap();
+        let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&s)).unwrap());
+        // A truss on the bar: the structural physics that lives on a line.
+        let fes = FiniteElementSpace::lagrange1(&master).unwrap();
+        let target = crate::ops::model::truss(&fes, StrainMeasure::Linear).unwrap();
+
+        let err = Contact::new(&slave, &master, &target, false)
+            .err()
+            .expect("a 4-D space is refused");
+        assert!(err.to_string().contains("at most 3-D"));
     }
 }

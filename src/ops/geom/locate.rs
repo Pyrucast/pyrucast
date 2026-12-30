@@ -73,6 +73,17 @@ pub struct Location {
     pub nodes: Vec<NodeId>,
 }
 
+/// One host cell, as the location reads it.
+struct Cell {
+    submesh: usize,
+    cell: usize,
+    element_type: ElementType,
+    nodes: Vec<NodeId>,
+    coords: Vec<Point3>,
+    lo: Point3,
+    hi: Point3,
+}
+
 /// Locate each physical point of `points` inside `host`.
 ///
 /// Returns one entry per input point, `None` when the point lies in no host
@@ -121,16 +132,6 @@ pub fn locate_points(host: &Mesh, points: &[Vec<f64>], tol: f64) -> Result<Vec<O
     // Snapshot every host cell once: (submesh, cell, element type, node ids,
     // node coordinates, bbox). One read lock per submesh; coordinates are copied
     // out so no Coords guard is held during the Newton solves.
-    struct Cell {
-        submesh: usize,
-        cell: usize,
-        element_type: ElementType,
-        nodes: Vec<NodeId>,
-        coords: Vec<Point3>,
-        lo: Point3,
-        hi: Point3,
-    }
-
     let mut cells: Vec<Cell> = Vec::new();
     for (s_idx, sm_handle) in host.into_iter().enumerate() {
         // Guard held across the `Coords` read below: they are distinct objects.
@@ -146,7 +147,7 @@ pub fn locate_points(host: &Mesh, points: &[Vec<f64>], tol: f64) -> Result<Vec<O
         // is refused before any copy.
         if c.dim() > 3 {
             return Err(PyrucastError::Message(format!(
-                "locate_points: the host must live in 2-D or 3-D, got dim={}",
+                "locate_points: the host must live in at most 3-D, got dim={}",
                 c.dim()
             )));
         }
@@ -179,15 +180,21 @@ pub fn locate_points(host: &Mesh, points: &[Vec<f64>], tol: f64) -> Result<Vec<O
     if cells.is_empty() {
         return Ok(vec![None; points.len()]);
     }
+    // The point dimension is checked once, on the lists as they come, as
+    // `project_points` does: a property of the input, not of each location.
+    let sdim = host.coords()?.read().dim() as usize;
+    if let Some(bad) = points.iter().find(|x| x.len() != sdim) {
+        return Err(PyrucastError::Message(format!(
+            "locate_points: point has dim {} but the host lives in {sdim}-D",
+            bad.len()
+        )));
+    }
 
     // Spatial index: a uniform grid bucketing cells by the grid cells their
     // (margin-expanded) bbox overlaps. A query then tests only the cells in the
     // point's own bucket instead of scanning all of them — any cell whose
-    // broad-phase bbox contains the point was inserted into that bucket. The
-    // boxes go to the grid as they are: `Point3` is `Copy`, nothing is cloned.
-    let los: Vec<Point3> = cells.iter().map(|c| c.lo).collect();
-    let his: Vec<Point3> = cells.iter().map(|c| c.hi).collect();
-    let grid = Grid::build(&los, &his);
+    // broad-phase bbox contains the point was inserted into that bucket.
+    let grid = Grid::build(&cells);
 
     // One independent location per point, in parallel (each writes its own output
     // slot exactly once ⇒ result is independent of the thread count). Within a
@@ -229,21 +236,20 @@ struct Grid {
 }
 
 impl Grid {
-    /// Build the grid from per-cell bounding boxes (`lo[i]`, `hi[i]`), aiming for
-    /// roughly one host cell per grid cell. The boxes are read as they are:
-    /// `Point3` is `Copy`, nothing is cloned. An axis the boxes do not span
-    /// stays degenerate (`res` 1, `inv` 0) and contributes nothing to the
-    /// bucket count.
-    fn build(lo: &[Point3], hi: &[Point3]) -> Grid {
-        let n = lo.len();
+    /// Build the grid from the cells' bounding boxes, aiming for roughly one
+    /// host cell per grid cell. The boxes are read from the cells directly. An
+    /// axis the boxes do not span stays degenerate (`res` 1, `inv` 0) and
+    /// contributes nothing to the bucket count.
+    fn build(cells: &[Cell]) -> Grid {
+        let n = cells.len();
 
         // Global bbox.
-        let mut glo = lo[0];
-        let mut ghi = hi[0];
-        for i in 1..n {
+        let mut glo = cells[0].lo;
+        let mut ghi = cells[0].hi;
+        for c in &cells[1..] {
             for a in 0..3 {
-                glo[a] = glo[a].min(lo[i][a]);
-                ghi[a] = ghi[a].max(hi[i][a]);
+                glo[a] = glo[a].min(c.lo[a]);
+                ghi[a] = ghi[a].max(c.hi[a]);
             }
         }
 
@@ -278,12 +284,12 @@ impl Grid {
         // Insert each cell into every bucket its margin-expanded bbox overlaps
         // (the same margin as `in_bbox`, so a point that passes the broad phase
         // for a cell always lands in a bucket holding that cell).
-        for i in 0..n {
+        for (i, c) in cells.iter().enumerate() {
             let mut ranges = [(0, 0); 3];
             for a in 0..3 {
-                let margin = 0.1 * (hi[i][a] - lo[i][a]).abs() + 1e-12;
-                let la = axis_index(lo[i][a] - margin, glo[a], inv[a], res[a]);
-                let ha = axis_index(hi[i][a] + margin, glo[a], inv[a], res[a]);
+                let margin = 0.1 * (c.hi[a] - c.lo[a]).abs() + 1e-12;
+                let la = axis_index(c.lo[a] - margin, glo[a], inv[a], res[a]);
+                let ha = axis_index(c.hi[a] + margin, glo[a], inv[a], res[a]);
                 ranges[a] = (la, ha);
             }
             insert_ranges(&mut buckets, &ranges, &stride, i);
@@ -739,7 +745,27 @@ mod tests {
         let mesh = Mesh::from_submesh(sm);
 
         let err = locate_points(&mesh, &[vec![0.5, 0.5, 0.0, 0.0]], 1e-6).unwrap_err();
-        assert!(err.to_string().contains("2-D or 3-D"));
+        assert!(err.to_string().contains("at most 3-D"));
+    }
+
+    /// A point of a dimension other than the host's is refused, not given a
+    /// wrong location: the doc requires the dimension of the host.
+    #[test]
+    fn locate_points_refuses_a_point_of_the_wrong_dimension() {
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let v = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let ids: Vec<_> = v
+            .iter()
+            .map(|c| Node::create_in(coords.clone(), c).unwrap().id())
+            .collect();
+        let mut sm = SubMesh::new(coords, ElementType::QUA4);
+        sm.add_cell(&ids).unwrap();
+        let mesh = Mesh::from_submesh(sm);
+
+        // A 1-D point on a 2-D host: it carries no `y`, and used to be
+        // "located" at a wrong `ξ` instead of refused.
+        let err = locate_points(&mesh, &[vec![0.5]], 1e-6).unwrap_err();
+        assert!(err.to_string().contains("point has dim 1"));
     }
 
     /// A singular system yields a zero step, not a panic or a NaN: the Newton

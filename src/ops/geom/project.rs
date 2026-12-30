@@ -163,7 +163,7 @@ pub fn project_points(surface: &Mesh, points: &[Vec<f64>]) -> Result<Vec<Project
     // refused before any copy.
     if sdim > 3 {
         return Err(PyrucastError::Message(format!(
-            "project_points: the surface must live in 2-D or 3-D, got dim={sdim}"
+            "project_points: the surface must live in at most 3-D, got dim={sdim}"
         )));
     }
     if let Some(bad) = points.iter().find(|x| x.len() != sdim) {
@@ -564,8 +564,8 @@ fn bbox_dist2(x: &[f64], lo: &Point3, hi: &Point3) -> f64 {
 }
 
 /// Projected Gauss–Newton: the `ξ` (clamped to the reference domain) minimising
-/// `‖x − F(ξ)‖²` over one facet. Clamping handles edge/corner projections. The
-/// step lands in a three-component buffer; only the winning `ξ` becomes a
+/// `‖x − F(ξ)‖²` over one facet. Clamping handles edge/corner projections. `ξ`
+/// is returned in a three-component buffer; only the winning one becomes a
 /// `Vec`, at the `Projection`.
 fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> [f64; 3] {
     let kind = element_type.as_kind();
@@ -861,6 +861,6 @@ mod tests {
         let surface = Mesh::from_submesh(sm);
 
         let err = project_points(&surface, &[vec![0.2, 0.2, 0.0, 0.0]]).unwrap_err();
-        assert!(err.to_string().contains("2-D or 3-D"));
+        assert!(err.to_string().contains("at most 3-D"));
     }
 }
