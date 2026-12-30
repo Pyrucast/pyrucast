@@ -42,20 +42,20 @@ use crate::parallel::*;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// // Locating a point in the host mesh: the cell containing it, its reference
 /// // coordinates, and the Nᵢ weights that interpolate it — that is where an
 /// // immersed bar's coupling comes from.
-/// let l = geom::locate_points(&maillage, &[vec![0.5, 0.5]], 1e-6)?;
+/// let l = geom::locate_points(&body, &[vec![0.5, 0.5]], 1e-6)?;
 /// let l = l[0].as_ref().unwrap();
 /// assert_eq!(l.cell, 0);
 /// assert_eq!(l.nodes.len(), 3);
 /// assert!((l.weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
 /// // Outside the mesh, `None` rather than an error: this is information.
-/// assert!(geom::locate_points(&maillage, &[vec![9.0, 9.0]], 1e-6)?[0].is_none());
+/// assert!(geom::locate_points(&body, &[vec![9.0, 9.0]], 1e-6)?[0].is_none());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Debug)]
@@ -101,20 +101,20 @@ pub struct Location {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let body = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&body).unwrap();
 /// # let zone = fes.get(0).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// // Locating a point in the host mesh: the cell containing it, its reference
 /// // coordinates, and the Nᵢ weights that interpolate it — that is where an
 /// // immersed bar's coupling comes from.
-/// let l = geom::locate_points(&maillage, &[vec![0.5, 0.5]], 1e-6)?;
+/// let l = geom::locate_points(&body, &[vec![0.5, 0.5]], 1e-6)?;
 /// let l = l[0].as_ref().unwrap();
 /// assert_eq!(l.cell, 0);
 /// assert_eq!(l.nodes.len(), 3);
 /// assert!((l.weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
 /// // Outside the mesh, `None` rather than an error: this is information.
-/// assert!(geom::locate_points(&maillage, &[vec![9.0, 9.0]], 1e-6)?[0].is_none());
+/// assert!(geom::locate_points(&body, &[vec![9.0, 9.0]], 1e-6)?[0].is_none());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn locate_points(host: &Mesh, points: &[Vec<f64>], tol: f64) -> Result<Vec<Option<Location>>> {
@@ -352,6 +352,10 @@ fn in_bbox(x: &[f64], lo: &[f64], hi: &[f64]) -> bool {
     true
 }
 
+/// The most nodes a cell carries (`HEX27`): the size of the shape buffers the
+/// inverse map keeps on the stack.
+const MAX_CELL_NODES: usize = 27;
+
 /// Newton inverse map for one cell. Returns `Some((ξ, N))` when `x` converges
 /// to a reference point inside the element (within `tol`), `None` otherwise.
 fn invert_cell(
@@ -364,25 +368,30 @@ fn invert_cell(
     let tdim = element_type.topological_dim();
     let sdim = x.len();
     let npc = element_type.nodes_per_cell();
-    let mut xi = reference_centroid(element_type);
 
-    // Scratch buffers, reused across the up-to-40 Newton steps: `shape_into` /
-    // `dshape_into` write in place, so the loop allocates nothing.
-    let mut n = vec![0.0; npc];
-    let mut dn = vec![0.0; npc * tdim];
-    let mut jac = vec![0.0; sdim * tdim];
+    // Scratch on the stack, sized for the largest cell and dimension, as
+    // `along_normal` keeps its own: the Newton steps allocate nothing.
+    let mut xi = [0.0; 3];
+    reference_centroid(element_type, &mut xi[..tdim]);
+    let mut n = [0.0; MAX_CELL_NODES];
+    let mut dn = [0.0; MAX_CELL_NODES * 3];
+    let mut jac = [0.0; 3 * 3];
+    let mut r = [0.0; 3];
+    let mut normal_eq = [0.0; 3 * 3];
+    let mut rhs = [0.0; 3];
+    let mut dxi = [0.0; 3];
 
     for _ in 0..40 {
-        kind.shape_into(&xi, &mut n);
+        kind.shape_into(&xi[..tdim], &mut n[..npc]);
         // Residual r = x − Σᵢ Nᵢ·Xᵢ  (length sdim).
-        let mut r = x.to_vec();
-        for (i, &ni) in n.iter().enumerate() {
+        r[..sdim].copy_from_slice(x);
+        for (i, &ni) in n[..npc].iter().enumerate() {
             for a in 0..sdim {
                 r[a] -= ni * coords[i][a];
             }
         }
         // Jacobian J[a][j] = ∂x_a/∂ξ_j = Σᵢ (∂Nᵢ/∂ξ_j)·X[i][a]  (sdim × tdim).
-        kind.dshape_into(&xi, &mut dn); // [i*tdim + j]
+        kind.dshape_into(&xi[..tdim], &mut dn[..npc * tdim]); // [i*tdim + j]
         jac.fill(0.0);
         for (i, coord) in coords.iter().enumerate() {
             for a in 0..sdim {
@@ -392,7 +401,7 @@ fn invert_cell(
             }
         }
         // Solve J·δξ = r in the least-squares sense (normal equations, tdim ≤ 3).
-        let dxi = solve_normal(&jac, &r, sdim, tdim);
+        solve_normal(&jac, &r, sdim, tdim, &mut normal_eq, &mut rhs, &mut dxi);
         let mut step = 0.0;
         for j in 0..tdim {
             xi[j] += dxi[j];
@@ -405,18 +414,18 @@ fn invert_cell(
 
     // Accept iff the converged point maps back onto x and lies in the reference
     // domain (a diverged / out-of-cell solve fails one of the two).
-    kind.shape_into(&xi, &mut n);
+    kind.shape_into(&xi[..tdim], &mut n[..npc]);
     let mut r2 = 0.0;
     for a in 0..sdim {
         let mut xa = 0.0;
-        for (i, &ni) in n.iter().enumerate() {
+        for (i, &ni) in n[..npc].iter().enumerate() {
             xa += ni * coords[i][a];
         }
         r2 += (x[a] - xa).powi(2);
     }
     let scale = bbox_scale(coords);
-    if r2.sqrt() <= 1e-9 * scale.max(1.0) && contains_reference(element_type, &xi, tol) {
-        Some((xi, n))
+    if r2.sqrt() <= 1e-9 * scale.max(1.0) && contains_reference(element_type, &xi[..tdim], tol) {
+        Some((xi[..tdim].to_vec(), n[..npc].to_vec()))
     } else {
         None
     }
@@ -424,10 +433,18 @@ fn invert_cell(
 
 /// Solve the (possibly rectangular) system `J·δ = r` via normal equations
 /// `(JᵀJ)·δ = Jᵀr`, with `J` stored row-major `sdim × tdim`. `tdim ≤ 3`.
-pub(super) fn solve_normal(jac: &[f64], r: &[f64], sdim: usize, tdim: usize) -> Vec<f64> {
+/// Writes the step into `delta`; `a` (`tdim × tdim`) and `b` (`tdim`) are the
+/// scratch the caller keeps.
+pub(super) fn solve_normal(
+    jac: &[f64],
+    r: &[f64],
+    sdim: usize,
+    tdim: usize,
+    a: &mut [f64],
+    b: &mut [f64],
+    delta: &mut [f64],
+) {
     // A = JᵀJ (tdim × tdim), b = Jᵀr (tdim).
-    let mut a = vec![0.0; tdim * tdim];
-    let mut b = vec![0.0; tdim];
     for i in 0..tdim {
         for k in 0..tdim {
             let mut s = 0.0;
@@ -442,13 +459,14 @@ pub(super) fn solve_normal(jac: &[f64], r: &[f64], sdim: usize, tdim: usize) -> 
         }
         b[i] = s;
     }
-    solve_small(&mut a, &mut b, tdim)
+    solve_small(a, b, delta, tdim);
 }
 
-/// In-place Gaussian elimination with partial pivoting for `n ≤ 3`. A singular
-/// system yields a zero step (the Newton iteration then simply stalls and the
-/// cell is rejected by the residual test).
-fn solve_small(a: &mut [f64], b: &mut [f64], n: usize) -> Vec<f64> {
+/// In-place Gaussian elimination with partial pivoting for `n ≤ 3`, writing
+/// the solution into `x`. A singular system yields a zero step (the Newton
+/// iteration then simply stalls and the cell is rejected by the residual
+/// test).
+fn solve_small(a: &mut [f64], b: &mut [f64], x: &mut [f64], n: usize) {
     for col in 0..n {
         // Partial pivot.
         let mut piv = col;
@@ -458,7 +476,8 @@ fn solve_small(a: &mut [f64], b: &mut [f64], n: usize) -> Vec<f64> {
             }
         }
         if a[piv * n + col].abs() < 1e-300 {
-            return vec![0.0; n];
+            x.fill(0.0);
+            return;
         }
         if piv != col {
             for k in 0..n {
@@ -474,7 +493,6 @@ fn solve_small(a: &mut [f64], b: &mut [f64], n: usize) -> Vec<f64> {
             b[row] -= f * b[col];
         }
     }
-    let mut x = vec![0.0; n];
     for col in (0..n).rev() {
         let mut s = b[col];
         for k in (col + 1)..n {
@@ -482,23 +500,20 @@ fn solve_small(a: &mut [f64], b: &mut [f64], n: usize) -> Vec<f64> {
         }
         x[col] = s / a[col * n + col];
     }
-    x
 }
 
 /// A characteristic length of a cell (its bbox diagonal) for scaling residuals.
 fn bbox_scale(coords: &[Vec<f64>]) -> f64 {
     let dim = coords[0].len();
-    let mut lo = coords[0].clone();
-    let mut hi = coords[0].clone();
-    for p in &coords[1..] {
-        for a in 0..dim {
-            lo[a] = lo[a].min(p[a]);
-            hi[a] = hi[a].max(p[a]);
-        }
-    }
     let mut d2 = 0.0;
     for a in 0..dim {
-        d2 += (hi[a] - lo[a]).powi(2);
+        let mut lo = coords[0][a];
+        let mut hi = coords[0][a];
+        for p in &coords[1..] {
+            lo = lo.min(p[a]);
+            hi = hi.max(p[a]);
+        }
+        d2 += (hi - lo).powi(2);
     }
     d2.sqrt()
 }
@@ -513,12 +528,12 @@ pub(super) fn interpolation_for(element_type: ElementType) -> Interpolation {
     }
 }
 
-/// A reference-domain interior point used as the Newton starting guess.
-///
-/// The element's own centroid — the same point the one-point (`Reduced`)
-/// quadrature integrates at.
-pub(super) fn reference_centroid(element_type: ElementType) -> Vec<f64> {
-    element_type.as_kind().ref_centroid().to_vec()
+/// A reference-domain interior point used as the Newton starting guess,
+/// written into `xi` (of the topological dimension): the element's own
+/// centroid — the same point the one-point (`Reduced`) quadrature integrates
+/// at.
+pub(super) fn reference_centroid(element_type: ElementType, xi: &mut [f64]) {
+    xi.copy_from_slice(element_type.as_kind().ref_centroid());
 }
 
 /// Is `ξ` inside `element_type`'s reference domain, allowing `tol` of slack?
@@ -685,5 +700,17 @@ mod tests {
         let loc = locate_points(&mesh, &pts, 1e-6).unwrap();
         assert!(loc[0].is_some());
         assert!(loc[1].is_none());
+    }
+
+    /// A singular system yields a zero step, not a panic or a NaN: the Newton
+    /// iteration then stalls and the residual test rejects the cell.
+    #[test]
+    fn solve_small_singular_is_a_zero_step() {
+        // JᵀJ = 0 (every node coincident, say): every pivot is zero.
+        let mut a = [0.0; 4];
+        let mut b = [1.0; 2];
+        let mut x = [9.0; 2];
+        solve_small(&mut a, &mut b, &mut x, 2);
+        assert_eq!(x, [0.0; 2]);
     }
 }

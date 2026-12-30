@@ -932,8 +932,9 @@ pub fn line(
 ///
 /// - `ValueError` for an unknown `element_type`.
 /// - `RuntimeError` for an `element_type` other than SEG2 or SEG3, if
-///   `n_elems` is below 3, if `radius` is not positive, or if `normal` does
-///   not have three components or is the zero vector.
+///   `n_elems` is below 3, if `radius` is not positive, if `center` does not
+///   live in 2-D or 3-D, or if `normal` does not have three components or is
+///   the zero vector.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (center, normal, radius, n_elems, element_type=None))]
@@ -969,8 +970,9 @@ pub fn circle(
 /// - `ValueError` for an unknown `element_type`.
 /// - `RuntimeError` for an `element_type` other than SEG2 or SEG3, if
 ///   `n_elems` is zero, if `a`, `center` and `b` do not belong to one `Coords`,
-///   if `a` and `b` are not equidistant from `center` — or coincide with it —,
-///   or if the three are aligned (the plane of the arc is undefined).
+///   do not live in 2-D or 3-D, if `a` and `b` are not equidistant from
+///   `center` — or coincide with it —, or if the three are aligned (the plane
+///   of the arc is undefined).
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (a, center, b, n_elems, element_type=None))]
@@ -1031,7 +1033,7 @@ pub fn arc(
 ///   pyrucast cannot sweep (before any node is created), if `n_layers` is zero,
 ///   if either mesh does not have exactly one submesh, if the two meshes are
 ///   attached to different `Coords` or differ in type, degree or cell count,
-///   or their cells do not pair their nodes the same way, if both lines hold
+///   if their cells do not pair their nodes the same way, if both lines hold
 ///   no element, or for a closed loop swept onto an open line.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
@@ -1215,14 +1217,14 @@ pub fn extrude(
 /// # Raises
 ///
 /// - `ValueError` for an unknown `element_type`.
-/// - `RuntimeError` if `mesh` has no submesh or its zones hold no cell, for an
-///   `element_type` a zone does not give or a source pyrucast cannot sweep
-///   (before any node is created), for linear and quadratic zones swept
-///   together, if `n_layers` is zero, if `angle` is zero, not finite, or
-///   exceeds a full turn, if `center` does not have the dimension of the mesh,
-///   in 3-D without `axis`, if `axis` does not have three components or is the
-///   zero vector, if the produced cells need 3-D coordinates the mesh does not
-///   have, or for a cell the axis would collapse.
+/// - `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, or
+///   its zones hold no cell, for an `element_type` a zone does not give or a
+///   source pyrucast cannot sweep (before any node is created), for linear and
+///   quadratic zones swept together, if `n_layers` is zero, if `angle` is zero,
+///   not finite, or exceeds a full turn, if `center` does not have the
+///   dimension of the mesh, in 3-D without `axis`, if `axis` does not have
+///   three components or is the zero vector, if the produced cells need 3-D
+///   coordinates the mesh does not have, or for a cell the axis would collapse.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1418,9 +1420,9 @@ pub fn translate(mesh: PyRef<PyMesh>, vector: Vec<f64>) -> PyResult<PyMesh> {
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `mesh` has no submesh, if `center` does not have the
-/// dimension of the mesh, in 3-D without `axis`, or if `axis` does not have
-/// three components or is the zero vector.
+/// `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+/// `center` does not have the dimension of the mesh, in 3-D without `axis`, or
+/// if `axis` does not have three components or is the zero vector.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -1481,8 +1483,9 @@ pub fn symmetry_point(mesh: PyRef<PyMesh>, center: Vec<f64>) -> PyResult<PyMesh>
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `mesh` has no submesh, if `a` or `b` does not have the
-/// dimension of the mesh, or if `a` and `b` coincide.
+/// `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+/// `a` or `b` does not have the dimension of the mesh, or if `a` and `b`
+/// coincide.
 #[py_op(method_on = PyMesh)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

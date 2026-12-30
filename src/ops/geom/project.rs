@@ -352,7 +352,7 @@ pub(crate) fn project_points_at(
 }
 
 /// The most nodes a surface facet carries (`QUA9`): the size of the shape
-/// buffers the projection along the smoothed normal keeps on the stack.
+/// buffers the projection keeps on the stack.
 const MAX_FACET_NODES: usize = 9;
 
 /// One facet of the surface, as the projection reads it.
@@ -565,7 +565,8 @@ fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> 
     let tdim = element_type.topological_dim();
     let sdim = x.len();
     let npc = element_type.nodes_per_cell();
-    let mut xi = reference_centroid(element_type);
+    let mut xi = [0.0; 3];
+    reference_centroid(element_type, &mut xi[..tdim]);
 
     // Scratch on the stack, sized for the largest facet and dimension, as
     // `along_normal` keeps its own: the Gauss–Newton steps allocate nothing.
@@ -573,9 +574,12 @@ fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> 
     let mut dn = [0.0; 2 * MAX_FACET_NODES];
     let mut jac = [0.0; 3 * 2];
     let mut r = [0.0; 3];
+    let mut normal_eq = [0.0; 2 * 2];
+    let mut rhs = [0.0; 2];
+    let mut dxi = [0.0; 2];
 
     for _ in 0..40 {
-        kind.shape_into(&xi, &mut n[..npc]);
+        kind.shape_into(&xi[..tdim], &mut n[..npc]);
         // Residual r = x − F(ξ)  (length sdim).
         r[..sdim].copy_from_slice(x);
         for (i, &ni) in n[..npc].iter().enumerate() {
@@ -584,7 +588,7 @@ fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> 
             }
         }
         // Jacobian J[a][j] = ∂x_a/∂ξ_j  (sdim × tdim).
-        kind.dshape_into(&xi, &mut dn[..npc * tdim]);
+        kind.dshape_into(&xi[..tdim], &mut dn[..npc * tdim]);
         jac.fill(0.0);
         for (i, coord) in coords.iter().enumerate() {
             for a in 0..sdim {
@@ -594,12 +598,12 @@ fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> 
             }
         }
         // Gauss–Newton step (least squares on the tangent), then clamp.
-        let dxi = solve_normal(&jac, &r, sdim, tdim);
+        solve_normal(&jac, &r, sdim, tdim, &mut normal_eq, &mut rhs, &mut dxi);
         let mut step = 0.0;
         for j in 0..tdim {
             xi[j] += dxi[j];
         }
-        clamp_reference(element_type, &mut xi);
+        clamp_reference(element_type, &mut xi[..tdim]);
         for j in 0..tdim {
             step += dxi[j] * dxi[j];
         }
@@ -607,7 +611,7 @@ fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> 
             break;
         }
     }
-    xi
+    xi[..tdim].to_vec()
 }
 
 /// Clamp `ξ` into `element_type`'s reference domain (in place).

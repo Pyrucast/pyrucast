@@ -402,8 +402,8 @@ mod tests {
         let side1 = line(&p0, &p1, 1, ElementType::SEG2).unwrap();
         let side2 = line(&p1, &p2, 1, ElementType::SEG2).unwrap();
         let side3 = line(&p2, &p3, 1, ElementType::SEG2).unwrap();
-        // A fourth side with a zone but no element: the row of its first
-        // node would read an empty connectivity — refused, not panicked.
+        // A fourth side with a zone but no element: reading its first
+        // node would index an empty connectivity — refused, not panicked.
         let empty = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
         let err = transfinite(&side1, &side2, &side3, &empty, ElementType::QUA4)
             .err()

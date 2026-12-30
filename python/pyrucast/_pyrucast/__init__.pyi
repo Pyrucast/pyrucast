@@ -2618,7 +2618,7 @@ class Mesh:
           pyrucast cannot sweep (before any node is created), if `n_layers` is zero,
           if either mesh does not have exactly one submesh, if the two meshes are
           attached to different `Coords` or differ in type, degree or cell count,
-          or their cells do not pair their nodes the same way, if both lines hold
+          if their cells do not pair their nodes the same way, if both lines hold
           no element, or for a closed loop swept onto an open line.
         """
     def transfinite(self, side2: Mesh, side3: Mesh, side4: Mesh, element_type: typing.Optional[builtins.str] = None) -> Mesh:
@@ -2739,14 +2739,14 @@ class Mesh:
         # Raises
         
         - `ValueError` for an unknown `element_type`.
-        - `RuntimeError` if `mesh` has no submesh or its zones hold no cell, for an
-          `element_type` a zone does not give or a source pyrucast cannot sweep
-          (before any node is created), for linear and quadratic zones swept
-          together, if `n_layers` is zero, if `angle` is zero, not finite, or
-          exceeds a full turn, if `center` does not have the dimension of the mesh,
-          in 3-D without `axis`, if `axis` does not have three components or is the
-          zero vector, if the produced cells need 3-D coordinates the mesh does not
-          have, or for a cell the axis would collapse.
+        - `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, or
+          its zones hold no cell, for an `element_type` a zone does not give or a
+          source pyrucast cannot sweep (before any node is created), for linear and
+          quadratic zones swept together, if `n_layers` is zero, if `angle` is zero,
+          not finite, or exceeds a full turn, if `center` does not have the
+          dimension of the mesh, in 3-D without `axis`, if `axis` does not have
+          three components or is the zero vector, if the produced cells need 3-D
+          coordinates the mesh does not have, or for a cell the axis would collapse.
         """
     def to_quadratic(self) -> Mesh:
         r"""
@@ -2891,9 +2891,9 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if `mesh` has no submesh, if `center` does not have the
-        dimension of the mesh, in 3-D without `axis`, or if `axis` does not have
-        three components or is the zero vector.
+        `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+        `center` does not have the dimension of the mesh, in 3-D without `axis`, or
+        if `axis` does not have three components or is the zero vector.
         """
     def symmetry_point(self, center: typing.Sequence[builtins.float]) -> Mesh:
         r"""
@@ -2938,8 +2938,9 @@ class Mesh:
         
         # Raises
         
-        `RuntimeError` if `mesh` has no submesh, if `a` or `b` does not have the
-        dimension of the mesh, or if `a` and `b` coincide.
+        `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+        `a` or `b` does not have the dimension of the mesh, or if `a` and `b`
+        coincide.
         """
     def symmetry_plane(self, a: typing.Sequence[builtins.float], b: typing.Sequence[builtins.float], c: typing.Sequence[builtins.float]) -> Mesh:
         r"""
@@ -6679,8 +6680,9 @@ def arc(a: Node, center: Node, b: Node, n_elems: builtins.int, element_type: typ
     - `ValueError` for an unknown `element_type`.
     - `RuntimeError` for an `element_type` other than SEG2 or SEG3, if
       `n_elems` is zero, if `a`, `center` and `b` do not belong to one `Coords`,
-      if `a` and `b` are not equidistant from `center` — or coincide with it —,
-      or if the three are aligned (the plane of the arc is undefined).
+      do not live in 2-D or 3-D, if `a` and `b` are not equidistant from
+      `center` — or coincide with it —, or if the three are aligned (the plane
+      of the arc is undefined).
     """
 
 def barycenter(mesh: Mesh) -> Mesh:
@@ -6914,8 +6916,9 @@ def circle(center: Node, normal: typing.Sequence[builtins.float], radius: builti
     
     - `ValueError` for an unknown `element_type`.
     - `RuntimeError` for an `element_type` other than SEG2 or SEG3, if
-      `n_elems` is below 3, if `radius` is not positive, or if `normal` does
-      not have three components or is the zero vector.
+      `n_elems` is below 3, if `radius` is not positive, if `center` does not
+      live in 2-D or 3-D, or if `normal` does not have three components or is
+      the zero vector.
     """
 
 def cleanup(mesh: Mesh) -> Mesh:
@@ -10483,14 +10486,14 @@ def revolve(mesh: Mesh, angle: builtins.float, n_layers: builtins.int, center: t
     # Raises
     
     - `ValueError` for an unknown `element_type`.
-    - `RuntimeError` if `mesh` has no submesh or its zones hold no cell, for an
-      `element_type` a zone does not give or a source pyrucast cannot sweep
-      (before any node is created), for linear and quadratic zones swept
-      together, if `n_layers` is zero, if `angle` is zero, not finite, or
-      exceeds a full turn, if `center` does not have the dimension of the mesh,
-      in 3-D without `axis`, if `axis` does not have three components or is the
-      zero vector, if the produced cells need 3-D coordinates the mesh does not
-      have, or for a cell the axis would collapse.
+    - `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, or
+      its zones hold no cell, for an `element_type` a zone does not give or a
+      source pyrucast cannot sweep (before any node is created), for linear and
+      quadratic zones swept together, if `n_layers` is zero, if `angle` is zero,
+      not finite, or exceeds a full turn, if `center` does not have the
+      dimension of the mesh, in 3-D without `axis`, if `axis` does not have
+      three components or is the zero vector, if the produced cells need 3-D
+      coordinates the mesh does not have, or for a cell the axis would collapse.
     """
 
 def rotate(mesh: Mesh, angle: builtins.float, center: typing.Sequence[builtins.float], axis: typing.Optional[typing.Sequence[builtins.float]] = None) -> Mesh:
@@ -10511,9 +10514,9 @@ def rotate(mesh: Mesh, angle: builtins.float, center: typing.Sequence[builtins.f
     
     # Raises
     
-    `RuntimeError` if `mesh` has no submesh, if `center` does not have the
-    dimension of the mesh, in 3-D without `axis`, or if `axis` does not have
-    three components or is the zero vector.
+    `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+    `center` does not have the dimension of the mesh, in 3-D without `axis`, or
+    if `axis` does not have three components or is the zero vector.
     """
 
 def rotate_frame(field: ElementField, gradient: ElementField) -> ElementField:
@@ -11079,7 +11082,7 @@ def sweep(mesh_a: Mesh, mesh_b: Mesh, n_layers: builtins.int, element_type: typi
       pyrucast cannot sweep (before any node is created), if `n_layers` is zero,
       if either mesh does not have exactly one submesh, if the two meshes are
       attached to different `Coords` or differ in type, degree or cell count,
-      or their cells do not pair their nodes the same way, if both lines hold
+      if their cells do not pair their nodes the same way, if both lines hold
       no element, or for a closed loop swept onto an open line.
     """
 
@@ -11104,8 +11107,9 @@ def symmetry_line(mesh: Mesh, a: typing.Sequence[builtins.float], b: typing.Sequ
     
     # Raises
     
-    `RuntimeError` if `mesh` has no submesh, if `a` or `b` does not have the
-    dimension of the mesh, or if `a` and `b` coincide.
+    `RuntimeError` if `mesh` has no submesh, does not live in 2-D or 3-D, if
+    `a` or `b` does not have the dimension of the mesh, or if `a` and `b`
+    coincide.
     """
 
 def symmetry_plane(mesh: Mesh, a: typing.Sequence[builtins.float], b: typing.Sequence[builtins.float], c: typing.Sequence[builtins.float]) -> Mesh:
