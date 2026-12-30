@@ -697,8 +697,8 @@ pub fn consolidate(mesh: PyRef<PyMesh>) -> PyMesh {
 ///   that union in place welds `mesh_a` and `mesh_b` themselves: afterwards they
 ///   share their interface nodes. The structure is kept (same submeshes, same
 ///   cells in the same order), so a cell that would collapse is an error, as is a
-///   submesh already sealed by a finite-element space, a field or a matrix; both
-///   are checked before anything is written.
+///   submesh already sealed by a finite-element space, a field, a matrix or a
+///   contact; both are checked before anything is written.
 ///
 /// # Returns
 ///
@@ -2664,8 +2664,8 @@ impl PyMesh {
     ///   that union in place welds `mesh_a` and `mesh_b` themselves: afterwards they
     ///   share their interface nodes. The structure is kept (same submeshes, same
     ///   cells in the same order), so a cell that would collapse is an error, as is a
-    ///   submesh already sealed by a finite-element space, a field or a matrix; both
-    ///   are checked before anything is written.
+    ///   submesh already sealed by a finite-element space, a field, a matrix or a
+    ///   contact; both are checked before anything is written.
     ///
     /// # Returns
     ///

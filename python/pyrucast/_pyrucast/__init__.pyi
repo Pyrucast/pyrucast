@@ -3287,8 +3287,8 @@ class Mesh:
           that union in place welds `mesh_a` and `mesh_b` themselves: afterwards they
           share their interface nodes. The structure is kept (same submeshes, same
           cells in the same order), so a cell that would collapse is an error, as is a
-          submesh already sealed by a finite-element space, a field or a matrix; both
-          are checked before anything is written.
+          submesh already sealed by a finite-element space, a field, a matrix or a
+          contact; both are checked before anything is written.
         
         # Returns
         
@@ -5760,7 +5760,8 @@ class SubMesh:
     def is_sealed(self) -> builtins.bool:
         r"""
         Whether this submesh is sealed: `True` once it is used by a
-        finite-element space, field or matrix, after which `add_cell` fails.
+        finite-element space, field, matrix or contact, after which `add_cell`
+        fails.
         """
     @property
     def face_color(self) -> tuple[builtins.int, builtins.int, builtins.int]:
@@ -6969,7 +6970,11 @@ def contact(slave: Mesh, master: Mesh, target: Model, smooth_normals: builtins.b
     
     # Raises
     
-    `RuntimeError` if `target` has no displacement of the space.
+    `RuntimeError` if `target` has no displacement of the space (`u_z` in 3-D,
+    say), if `slave` and `master` do not share a `Coords`, if `slave` carries
+    no node, if `master` is not a surface mesh of the space or is empty, or if
+    a master facet is degenerate — the normals smoothed, two facets around a
+    master node face opposite ways.
     """
 
 def convert(mesh: Mesh, element_type: builtins.str, alternate: builtins.bool = False) -> Mesh:
@@ -7756,8 +7761,9 @@ def embedded(immersed: Mesh, host: Mesh, target: Model, variables: typing.Sequen
     
     # Raises
     
-    `RuntimeError` if an immersed node lies outside the host, or if a variable is
-    not a primal of `target`.
+    `RuntimeError` if `immersed` and `host` do not share a `Coords`, if
+    `immersed` carries no node, if `variables` is empty, if an immersed node
+    lies outside the host, or if a variable is not a primal of `target`.
     """
 
 def exp(field: typing.Any) -> typing.Any:
@@ -8512,9 +8518,9 @@ def interface_transfer(side_a: FiniteElementSpace, side_b: FiniteElementSpace, t
     
     # Raises
     
-    `RuntimeError` if the two sides do not match, for a variable `target` does
-    not declare, for variables of two natures, or on a `HERMITE3` or
-    `MODEL_EMBEDDED` subspace.
+    `RuntimeError` if `variables` is empty, if the two sides do not match, for
+    a variable `target` does not declare, for variables of two natures, or on
+    a `HERMITE3` or `MODEL_EMBEDDED` subspace.
     """
 
 def internal_forces(model: Model, state: ElementField, solution: NodeField, materials: ElementField) -> NodeField:
@@ -9016,8 +9022,8 @@ def merge_nodes(mesh: Mesh, tol: builtins.float, in_place: builtins.bool = False
       that union in place welds `mesh_a` and `mesh_b` themselves: afterwards they
       share their interface nodes. The structure is kept (same submeshes, same
       cells in the same order), so a cell that would collapse is an error, as is a
-      submesh already sealed by a finite-element space, a field or a matrix; both
-      are checked before anything is written.
+      submesh already sealed by a finite-element space, a field, a matrix or a
+      contact; both are checked before anything is written.
     
     # Returns
     
@@ -9133,8 +9139,9 @@ def mpc(terms: typing.Sequence[tuple[Mesh, builtins.str, builtins.float]], targe
     # Raises
     
     - `ValueError` for an unknown `sense`.
-    - `RuntimeError` if the meshes of `terms` do not hold the same number of
-      nodes, or if a variable is not a primal of `target`.
+    - `RuntimeError` if `terms` is empty, if a mesh of it is not POI1 or holds
+      no node, if the meshes do not share a `Coords`, if they do not hold the
+      same number of nodes, or if a variable is not a primal of `target`.
     """
 
 def orient(mesh: Mesh) -> Mesh:

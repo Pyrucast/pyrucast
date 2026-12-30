@@ -296,24 +296,27 @@ impl Contact {
             (slaves.coords(), slaves.connectivity().to_vec())
         };
         // `u` at every node a pairing may reach — the slaves and every master
-        // node — read once, before the projection.
+        // node — read once, before the projection: the master zones under
+        // their read guards, their connectivity borrowed in place, the guards
+        // released before the pairing, which takes its own.
         let components = self.relations.components();
         let mut displaced: HashMap<NodeId, Vec<f64>> = HashMap::new();
-        let master_nodes: Vec<NodeId> = self
-            .masters
-            .iter()
-            .flat_map(|sm| sm.read().connectivity().to_vec())
-            .collect();
-        for &node in slave_ids.iter().chain(&master_nodes) {
-            if displaced.contains_key(&node) {
-                continue;
-            }
-            let u: Vec<f64> = components
+        {
+            let guards: Vec<_> = self.masters.iter().map(Handle::read).collect();
+            for &node in slave_ids
                 .iter()
-                .map(|(primal, _)| displacement.value_opt(node, primal).unwrap_or(0.0))
-                .collect();
-            if u.iter().any(|&v| v != 0.0) {
-                displaced.insert(node, u);
+                .chain(guards.iter().flat_map(|g| g.connectivity()))
+            {
+                if displaced.contains_key(&node) {
+                    continue;
+                }
+                let u: Vec<f64> = components
+                    .iter()
+                    .map(|(primal, _)| displacement.value_opt(node, primal).unwrap_or(0.0))
+                    .collect();
+                if u.iter().any(|&v| v != 0.0) {
+                    displaced.insert(node, u);
+                }
             }
         }
         let (offsets, terms, gaps) = pair(
@@ -518,7 +521,7 @@ fn pair(
         } else {
             // The gap of this pairing, on `X`.
             let x_s = c.position(s)?;
-            let mut point = vec![0.0; x_s.len()];
+            let mut point = [0.0; 3];
             for (&n, &w) in p.nodes.iter().zip(&p.weights) {
                 for (pa, xa) in point.iter_mut().zip(c.position(n)?) {
                     *pa += w * xa;

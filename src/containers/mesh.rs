@@ -646,8 +646,8 @@ impl SubMesh {
     /// connectivity and are therefore dropped.
     ///
     /// Refuses with [`PyrucastError::MeshSealed`] on a **sealed** submesh: a
-    /// consumer (finite-element space, field, matrix) has captured it, and its
-    /// node numbering must not move under it. Use
+    /// consumer (finite-element space, field, matrix, contact) has captured it,
+    /// and its node numbering must not move under it. Use
     /// [`duplicate`](SubMesh::duplicate) to get an editable copy.
     ///
     /// Node **positions** are never touched — this only rewrites which node a

@@ -40,9 +40,9 @@ use pyrucast_macros::py_op;
 ///
 /// # Raises
 ///
-/// `RuntimeError` if the two sides do not match, for a variable `target` does
-/// not declare, for variables of two natures, or on a `HERMITE3` or
-/// `MODEL_EMBEDDED` subspace.
+/// `RuntimeError` if `variables` is empty, if the two sides do not match, for
+/// a variable `target` does not declare, for variables of two natures, or on
+/// a `HERMITE3` or `MODEL_EMBEDDED` subspace.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (side_a, side_b, target, variables, tol = crate::models::interface_transfer::DEFAULT_TOL))]
@@ -175,8 +175,9 @@ pub fn mean_value(
 /// # Raises
 ///
 /// - `ValueError` for an unknown `sense`.
-/// - `RuntimeError` if the meshes of `terms` do not hold the same number of
-///   nodes, or if a variable is not a primal of `target`.
+/// - `RuntimeError` if `terms` is empty, if a mesh of it is not POI1 or holds
+///   no node, if the meshes do not share a `Coords`, if they do not hold the
+///   same number of nodes, or if a variable is not a primal of `target`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (terms, target, sense = RelationSense::Equality))]
@@ -222,8 +223,9 @@ pub fn mpc(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if an immersed node lies outside the host, or if a variable is
-/// not a primal of `target`.
+/// `RuntimeError` if `immersed` and `host` do not share a `Coords`, if
+/// `immersed` carries no node, if `variables` is empty, if an immersed node
+/// lies outside the host, or if a variable is not a primal of `target`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (immersed, host, target, variables, tol = crate::models::embedded::DEFAULT_TOL))]
@@ -272,7 +274,11 @@ pub fn embedded(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `target` has no displacement of the space.
+/// `RuntimeError` if `target` has no displacement of the space (`u_z` in 3-D,
+/// say), if `slave` and `master` do not share a `Coords`, if `slave` carries
+/// no node, if `master` is not a surface mesh of the space or is empty, or if
+/// a master facet is degenerate — the normals smoothed, two facets around a
+/// master node face opposite ways.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (slave, master, target, smooth_normals=false))]

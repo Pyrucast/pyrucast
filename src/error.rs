@@ -52,8 +52,8 @@ pub enum PyrucastError {
     Interrupted,
     /// A structural mutation was attempted on a **sealed** [`crate::containers::mesh::SubMesh`].
     /// A submesh is sealed the first time a non-mesh object (finite-element
-    /// space, field, matrix, …) captures it, after which its connectivity is
-    /// frozen so downstream objects cannot be left inconsistent.
+    /// space, field, matrix, contact, …) captures it, after which its
+    /// connectivity is frozen so downstream objects cannot be left inconsistent.
     MeshSealed,
     /// Generic error with a message.
     Message(String),
@@ -68,7 +68,7 @@ impl fmt::Display for PyrucastError {
             PyrucastError::MeshSealed => write!(
                 f,
                 "submesh is sealed: it is already used by a finite-element space, \
-                 field or matrix and can no longer be modified"
+                 field, matrix or contact and can no longer be modified"
             ),
             PyrucastError::Message(m) => write!(f, "{m}"),
         }
