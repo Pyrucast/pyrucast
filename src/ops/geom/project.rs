@@ -282,6 +282,8 @@ pub(crate) fn project_points_at(
         .with_min_len(MIN_PARALLEL_LEN)
         .map(|x| -> Result<Projection> {
             let mut best: Option<(f64, &Facet, Vec<f64>)> = None;
+            // The shape functions of each candidate facet, on the stack.
+            let mut shape_buf = [0.0; MAX_FACET_NODES];
             for facet in &facets {
                 if let Some((d2_min, _, _)) = &best
                     && bbox_dist2(&x[..sdim], &facet.lo, &facet.hi) >= *d2_min
@@ -289,12 +291,12 @@ pub(crate) fn project_points_at(
                     continue; // cannot beat the current best
                 }
                 let xi = closest_on_facet(facet.element_type, &facet.coords, &x[..sdim]);
-                let interp = interpolation_for(facet.element_type);
-                let n = interp.shape(facet.element_type, &xi)?;
+                let shape = &mut shape_buf[..facet.element_type.nodes_per_cell()];
+                facet.element_type.as_kind().shape_into(&xi, shape);
                 let mut d2 = 0.0;
                 for a in 0..sdim {
                     let mut pa = 0.0;
-                    for (i, &ni) in n.iter().enumerate() {
+                    for (i, &ni) in shape.iter().enumerate() {
                         pa += ni * facet.coords[i][a];
                     }
                     d2 += (x[a] - pa).powi(2);
@@ -321,7 +323,16 @@ pub(crate) fn project_points_at(
                 }
             }
             let normal = match &nodal {
-                None => facet_normal(facet.element_type, &facet.coords, &xi, sdim)?,
+                // The facet's own normal from its tangents, as `NodalNormals`
+                // sums them: the cross product, which in 2-D is the −90°-rotated
+                // tangent (the second one is the z axis). A collapsed facet
+                // divides by zero: its normal is non-finite, and the caller
+                // decides what that means.
+                None => {
+                    let mut dn = [0.0; 2 * MAX_FACET_NODES];
+                    let (t1, t2) = tangents(facet, &xi, &mut dn);
+                    t1.cross(&t2).normalize().as_slice()[..sdim].to_vec()
+                }
                 Some(nodal) => nodal.at(facet, &weights).as_slice()[..sdim].to_vec(),
             };
             let gap: f64 = (0..sdim).map(|a| (x[a] - point[a]) * normal[a]).sum();
@@ -602,44 +613,6 @@ fn closest_on_facet(element_type: ElementType, coords: &[Point3], x: &[f64]) -> 
 /// Clamp `ξ` into `element_type`'s reference domain (in place).
 fn clamp_reference(element_type: ElementType, xi: &mut [f64]) {
     element_type.as_kind().clamp_ref(xi);
-}
-
-/// Unit facet normal at `ξ`, from the facet's node ordering: the −90°-rotated
-/// tangent in 2D, the cross product of the tangents in 3D.
-fn facet_normal(
-    element_type: ElementType,
-    coords: &[Point3],
-    xi: &[f64],
-    sdim: usize,
-) -> Result<Vec<f64>> {
-    let interp = interpolation_for(element_type);
-    let tdim = element_type.topological_dim();
-    let dn = interp.dshape_dxi(element_type, xi)?;
-    // Tangents t_j[a] = Σᵢ ∂Nᵢ/∂ξ_j · X[i][a].
-    let mut t = vec![vec![0.0; sdim]; tdim];
-    for (i, coord) in coords.iter().enumerate() {
-        for (j, tj) in t.iter_mut().enumerate() {
-            for a in 0..sdim {
-                tj[a] += dn[i * tdim + j] * coord[a];
-            }
-        }
-    }
-    let mut n = match (sdim, tdim) {
-        (2, 1) => vec![t[0][1], -t[0][0]],
-        (3, 2) => vec![
-            t[0][1] * t[1][2] - t[0][2] * t[1][1],
-            t[0][2] * t[1][0] - t[0][0] * t[1][2],
-            t[0][0] * t[1][1] - t[0][1] * t[1][0],
-        ],
-        _ => unreachable!("facet dimensions validated at snapshot time"),
-    };
-    // A collapsed facet divides by zero: its normal is non-finite, and the
-    // caller decides what that means.
-    let norm = n.iter().map(|v| v * v).sum::<f64>().sqrt();
-    for v in &mut n {
-        *v /= norm;
-    }
-    Ok(n)
 }
 
 #[cfg(test)]
