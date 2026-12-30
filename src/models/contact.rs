@@ -125,8 +125,8 @@ pub struct Contact {
     /// POI1 zone of their ids, its own and sealed, paired again at each
     /// update.
     slaves: Handle<SubMesh>,
-    /// The zones of the oriented master surface, kept to pair the slaves again
-    /// ([`update_contact`](crate::ops::model::update_contact())).
+    /// The zones of the oriented master surface, sealed and kept to pair the
+    /// slaves again ([`update_contact`](crate::ops::model::update_contact())).
     masters: Vec<Handle<SubMesh>>,
     /// Whether the normal is smoothed at the master nodes rather than the
     /// facet's own — kept to pair the slaves again the same way.
@@ -150,7 +150,10 @@ impl Contact {
     /// minted beside its slave node. `smooth_normals` directs each relation
     /// along the normal smoothed at the master nodes rather than the facet's
     /// own (see the module documentation); the Python face defaults it to
-    /// `False`.
+    /// `False`. The zones of `master` are sealed:
+    /// [`update_contact`](crate::ops::model::update_contact()) reads them
+    /// again, and a cell added afterwards would change the pairing without a
+    /// word.
     ///
     /// # Errors
     ///
@@ -251,9 +254,14 @@ impl Contact {
 
         // Fresh multiplier nodes, colocated with the slave nodes.
         let multipliers = barycenter(&Mesh::from_zone(slaves.clone()))?.unit()?;
+        // The master zones, sealed: `update_contact` pairs the slaves again
+        // on them, and a cell added afterwards would change the pairing
+        // without a word. The seal comes last, so that a build that failed
+        // leaves the caller's mesh as it was.
+        let masters: Vec<_> = master.items().iter().map(SubMesh::seal).collect();
         Ok(Self {
             slaves,
-            masters: master.items().to_vec(),
+            masters,
             smooth_normals,
             gaps,
             relations: Relations::new(
@@ -573,5 +581,37 @@ mod tests {
         let master_y: f64 = on("u_y").into_iter().filter(|&c| c > 0.0).sum();
         assert!((master_y - 1.0).abs() < 1e-12);
         assert!((contact.gaps()[0] + 0.25).abs() < 1e-12);
+    }
+
+    #[test]
+    fn contact_seals_the_master_zones() {
+        // The target lives on its own bar mesh, so that the master facets are
+        // sealed by the contact alone.
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[2.0, 0.0]).unwrap();
+        let mut facet = SubMesh::new(coords.clone(), ElementType::SEG2);
+        facet.add_cell(&[a.id(), b.id()]).unwrap();
+        let master = Mesh::from_submesh(facet);
+        let s = Node::create_in(coords.clone(), &[0.5, 0.25]).unwrap();
+        let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(&[s.clone()]).unwrap());
+        let mut bar = SubMesh::new(coords, ElementType::SEG2);
+        bar.add_cell(&[a.id(), s.id()]).unwrap();
+        let target = crate::ops::model::truss(
+            &FiniteElementSpace::lagrange1(&Mesh::from_submesh(bar)).unwrap(),
+            StrainMeasure::Linear,
+        )
+        .unwrap();
+
+        let zone = master.get(0).unwrap();
+        assert!(!zone.read().is_sealed());
+        let _contact = Contact::new(&slave, &master, &target, false).unwrap();
+        // The contact keeps the master zones to pair the slaves again: sealed,
+        // so no cell can be added behind its back.
+        assert!(zone.read().is_sealed());
+        assert!(matches!(
+            zone.write().add_cell(&[a.id(), b.id()]).unwrap_err(),
+            PyrucastError::MeshSealed
+        ));
     }
 }

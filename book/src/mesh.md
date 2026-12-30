@@ -129,8 +129,11 @@ bon, `add_cell` lève une `RuntimeError` (« submesh is sealed »), et
 - un **champ aux nœuds** scelle sa zone **support**, une zone POI1 ;
 - une **contrainte** scelle ses propres zones dès sa construction, celle de
   ses nœuds multiplicateurs (`multiplier_mesh()`) et celles qui portent les
-  colonnes de ses blocs. Elle ne scelle aucune des zones qu'on lui donne : elle
-  en copie les numéros de nœuds.
+  colonnes de ses blocs. Le **contact** scelle en plus les zones de sa surface
+  maître : `update_contact` les relit, et une maille ajoutée après coup
+  changerait l'appariement suivant sans erreur. Les autres contraintes ne
+  scellent aucune des zones qu'on leur donne : elles en copient les numéros de
+  nœuds.
 
 Contenir une zone ne la scelle pas : un maillage, une union `|`, une tranche
 la partagent sans la figer, et la zone peut grossir tant qu'aucun de ces objets

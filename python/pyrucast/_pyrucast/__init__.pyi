@@ -6941,7 +6941,9 @@ def contact(slave: Mesh, master: Mesh, target: Model, smooth_normals: builtins.b
     slave node is paired at build with its closest master facet (projection
     weights, facet normal, initial signed gap); the pairing is then fixed
     (linearized, frictionless contact) until `pyrucast.model.update_contact`
-    pairs it again. Each relation gets a multiplier node of its own, minted
+    pairs it again. The zones of `master` are sealed: the contact reads them
+    again at each update, and a cell added afterwards would change the pairing
+    without a word. Each relation gets a multiplier node of its own, minted
     beside its slave node. The initial-gap right-hand side `-g0` is a load the
     contact carries: `pyrucast.node_field.external_forces` returns it with the
     other loads of the model. Solve with `pyrucast.solver.solve`, which runs its
