@@ -169,7 +169,7 @@ fn transfinite_surface(side1: &Mesh, side2: &Mesh, side3: &Mesh, side4: &Mesh) -
     let p10 = &side1_coords[last1];
     let p01 = &side3_coords[last1];
     let p11 = &side3_coords[0];
-    let dim = p00.len();
+    let dim = coords.read().dim() as usize;
 
     // The position of the grid point (i, j): on the border the side's own
     // node, inside the Coons patch. At a corner index it reads the corners of
@@ -188,7 +188,7 @@ fn transfinite_surface(side1: &Mesh, side2: &Mesh, side3: &Mesh, side4: &Mesh) -
             None
         };
         match border {
-            Some(p) => x[..dim].copy_from_slice(p),
+            Some(p) => x[..dim].copy_from_slice(&p[..dim]),
             None => {
                 let u = i as f64 / last1 as f64;
                 let v = j as f64 / last2 as f64;
@@ -281,8 +281,9 @@ fn transfinite_surface(side1: &Mesh, side2: &Mesh, side3: &Mesh, side4: &Mesh) -
 /// along it ([`line_row`]: corners, and for a `SEG3` the mid-node of each
 /// cell between its corners), with its element type and the positions of
 /// the row's nodes — the same convention as
-/// [`super::sweep_kernel::surface_between`].
-type SideColumns = (Handle<Coords>, ElementType, Vec<NodeId>, Vec<Vec<f64>>);
+/// [`super::sweep_kernel::surface_between`]. The positions are stack
+/// buffers: the repo lives in 2-D and 3-D.
+type SideColumns = (Handle<Coords>, ElementType, Vec<NodeId>, Vec<[f64; 3]>);
 
 fn side_columns(mesh: &Mesh, label: &str) -> Result<SideColumns> {
     if mesh.len() != 1 {
@@ -313,10 +314,19 @@ fn side_columns(mesh: &Mesh, label: &str) -> Result<SideColumns> {
         ));
     }
     let ids = line_row(conn, et, n_elems);
-    let coord_vals: Vec<Vec<f64>> = ids
-        .iter()
-        .map(|&id| -> Result<Vec<f64>> { Ok(coords.read().position(id)?.to_vec()) })
-        .collect::<Result<_>>()?;
+    // One read guard for the whole loop, each position a stack buffer.
+    let coord_vals: Vec<[f64; 3]> = {
+        let c = coords.read();
+        let dim = c.dim() as usize;
+        ids.iter()
+            .map(|&id| {
+                let mut x = [0.0; 3];
+                let p = c.position(id)?;
+                x[..dim].copy_from_slice(p);
+                Ok(x)
+            })
+            .collect::<Result<_>>()?
+    };
     Ok((coords, et, ids, coord_vals))
 }
 

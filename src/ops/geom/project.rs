@@ -156,8 +156,31 @@ pub struct Projection {
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn project_points(surface: &Mesh, points: &[Vec<f64>]) -> Result<Vec<Projection>> {
-    let projections =
-        project_points_at(surface, points, false, |c, n| Ok(c.position(n)?.to_vec()))?;
+    // The point dimension is checked **once**, on the lists as they come: a
+    // property of the input, not of each projection.
+    let sdim = surface.coords()?.read().dim() as usize;
+    if let Some(bad) = points.iter().find(|x| x.len() != sdim) {
+        return Err(PyrucastError::Message(format!(
+            "project_points: point has dim {} but the surface lives in {sdim}-D",
+            bad.len()
+        )));
+    }
+    // The points as stack buffers — the projection's fixed size, 2-D and
+    // 3-D —, the missing components 0.
+    let pts: Vec<[f64; 3]> = points
+        .iter()
+        .map(|x| {
+            let mut p = [0.0; 3];
+            p[..sdim].copy_from_slice(x);
+            p
+        })
+        .collect();
+    let projections = project_points_at(surface, &pts, false, |c, n| {
+        let mut x = [0.0; 3];
+        let p = c.position(n)?;
+        x[..p.len()].copy_from_slice(p);
+        Ok(x)
+    })?;
     // A facet collapsed to a point has no normal: on a surface the caller hands
     // over, that is an error to report.
     if projections
@@ -178,11 +201,15 @@ pub fn project_points(surface: &Mesh, points: &[Vec<f64>]) -> Result<Vec<Project
 /// point yields a non-finite normal instead of an error — on a displaced
 /// surface, a collapsed mesh is not the projection's to detect —, and so does a
 /// node whose facets face opposite ways, when the normals are smoothed.
+///
+/// The points and the positions are stack buffers, `[f64; 3]`: 2-D and 3-D
+/// geometry runs through the same code, the missing component being 0 (as
+/// [`pad3`], which the facet nodes take).
 pub(crate) fn project_points_at(
     surface: &Mesh,
-    points: &[Vec<f64>],
+    points: &[[f64; 3]],
     smooth_normals: bool,
-    position: impl Fn(&crate::coords::Coords, NodeId) -> Result<Vec<f64>>,
+    position: impl Fn(&crate::coords::Coords, NodeId) -> Result<[f64; 3]>,
 ) -> Result<Vec<Projection>> {
     // Snapshot every facet once (same pattern as `locate_points`): no Coords
     // guard is held during the Gauss–Newton solves.
@@ -248,15 +275,8 @@ pub(crate) fn project_points_at(
     // One independent projection per point, in parallel. Facets are scanned in
     // (submesh, cell) order with a cheap bbox-distance lower bound pruning the
     // ones that cannot beat the best candidate — result identical to a full
-    // scan, so the tie-break is deterministic.
-    // Every point's dimension, checked **once**: it is a property of the list,
-    // and asking it inside the parallel map asked it per point.
-    if let Some(bad) = points.iter().find(|x| x.len() != sdim) {
-        return Err(PyrucastError::Message(format!(
-            "project_points: point has dim {} but the surface lives in {sdim}-D",
-            bad.len()
-        )));
-    }
+    // scan, so the tie-break is deterministic. The point dimension is checked
+    // by the caller that owns the points as given (`project_points`).
     points
         .par_iter()
         .with_min_len(MIN_PARALLEL_LEN)
@@ -264,11 +284,11 @@ pub(crate) fn project_points_at(
             let mut best: Option<(f64, &Facet, Vec<f64>)> = None;
             for facet in &facets {
                 if let Some((d2_min, _, _)) = &best
-                    && bbox_dist2(x, &facet.lo, &facet.hi) >= *d2_min
+                    && bbox_dist2(&x[..sdim], &facet.lo, &facet.hi) >= *d2_min
                 {
                     continue; // cannot beat the current best
                 }
-                let xi = closest_on_facet(facet.element_type, &facet.coords, x);
+                let xi = closest_on_facet(facet.element_type, &facet.coords, &x[..sdim]);
                 let interp = interpolation_for(facet.element_type);
                 let n = interp.shape(facet.element_type, &xi)?;
                 let mut d2 = 0.0;
@@ -755,9 +775,9 @@ mod tests {
     fn smoothed_projection_follows_the_nodal_normals() {
         let (r, step) = (10.0_f64, std::f64::consts::PI / 8.0);
         let beside = 5.0_f64.to_radians();
-        let points = vec![
-            vec![10.2, 0.0],
-            vec![r + 0.2 * beside.cos(), 0.2 * beside.sin()],
+        let points: Vec<[f64; 3]> = vec![
+            [10.2, 0.0, 0.0],
+            [r + 0.2 * beside.cos(), 0.2 * beside.sin(), 0.0],
         ];
         let mut read = Vec::new();
         for reversed in [false, true] {
@@ -780,8 +800,13 @@ mod tests {
                 sm.add_cell(&[ids[i], ids[i + 1]]).unwrap();
             }
             let mesh = Mesh::from_submesh(sm);
-            let p = project_points_at(&mesh, &points, true, |c, n| Ok(c.position(n)?.to_vec()))
-                .unwrap();
+            let p = project_points_at(&mesh, &points, true, |c, n| {
+                let mut x = [0.0; 3];
+                let q = c.position(n)?;
+                x[..q.len()].copy_from_slice(q);
+                Ok(x)
+            })
+            .unwrap();
 
             // Facing the vertex at θ = 0.
             assert!((p[0].normal[0] - 1.0).abs() < 1e-12 && p[0].normal[1].abs() < 1e-12);

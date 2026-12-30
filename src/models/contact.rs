@@ -481,8 +481,10 @@ fn pair(
     smooth_normals: bool,
     displaced: &HashMap<NodeId, [f64; 3]>,
 ) -> Result<(Vec<usize>, Vec<Term>, Vec<f64>)> {
-    let at = |c: &crate::coords::Coords, n: NodeId| -> Result<Vec<f64>> {
-        let mut x = c.position(n)?.to_vec();
+    let at = |c: &crate::coords::Coords, n: NodeId| -> Result<[f64; 3]> {
+        let mut x = [0.0; 3];
+        let p = c.position(n)?;
+        x[..p.len()].copy_from_slice(p);
         if let Some(u) = displaced.get(&n) {
             for (xa, ua) in x.iter_mut().zip(u) {
                 *xa += ua;
@@ -491,7 +493,7 @@ fn pair(
         Ok(x)
     };
     // The guard is released before the projection, which takes its own.
-    let points: Vec<Vec<f64>> = {
+    let points: Vec<[f64; 3]> = {
         let c = coords.read();
         slave_ids
             .iter()
