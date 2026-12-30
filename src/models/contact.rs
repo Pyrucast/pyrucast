@@ -594,7 +594,7 @@ mod tests {
         facet.add_cell(&[a.id(), b.id()]).unwrap();
         let master = Mesh::from_submesh(facet);
         let s = Node::create_in(coords.clone(), &[0.5, 0.25]).unwrap();
-        let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(&[s.clone()]).unwrap());
+        let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&s)).unwrap());
         let mut bar = SubMesh::new(coords, ElementType::SEG2);
         bar.add_cell(&[a.id(), s.id()]).unwrap();
         let target = crate::ops::model::truss(
