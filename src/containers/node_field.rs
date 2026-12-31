@@ -85,9 +85,8 @@ use std::ops::{Index, IndexMut};
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::atoms::Node;
 /// # use pyrucast::containers::field::SubField;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::containers::node_field::{NodeField, SubNodeField};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
@@ -95,9 +94,6 @@ use std::ops::{Index, IndexMut};
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
 /// // The values at the **nodes** of a POI1 support: one field zone.
 /// let support = mesh::poi1_from_nodes(&n)?;
 /// let mut f = SubNodeField::from_poi1(&support.get(0)?, vec!["T".into()])?;
@@ -105,8 +101,8 @@ use std::ops::{Index, IndexMut};
 /// assert_eq!(f.node_count(), 3);
 /// assert_eq!(f.value(n[0].id(), "T")?, 20.0);
 /// // A node outside the support is an error, not a zero.
-/// # let dehors = Node::create_in(coords.clone(), &[9.0, 9.0])?;
-/// assert!(f.value(dehors.id(), "T").is_err());
+/// # let outside = Node::create_in(coords.clone(), &[9.0, 9.0])?;
+/// assert!(f.value(outside.id(), "T").is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize)]
@@ -262,18 +258,17 @@ impl SubNodeField {
     /// # use pyrucast::containers::node_field::{NodeField, SubNodeField};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// # use pyrucast::handle::Handle as H;
     /// // On a TRI3, the field settles on the sub-mesh's **canonical POI1
     /// // companion**, materialised once and shared: two fields built that way
     /// // match under `same_support`.
-    /// let zone = maillage.get(0)?;
+    /// let zone = mesh.get(0)?;
     /// let a = SubNodeField::from_support(&zone, vec!["T".into()])?;
     /// let b = SubNodeField::from_support(&zone, vec!["q".into()])?;
     /// assert!(H::same_object(&a.support(), &b.support()));
@@ -357,14 +352,13 @@ impl SubNodeField {
     /// # use pyrucast::containers::node_field::{NodeField, SubNodeField};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// let f = SubNodeField::from_support(&maillage.get(0)?, vec!["T".into()])?;
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// let f = SubNodeField::from_support(&mesh.get(0)?, vec!["T".into()])?;
     /// // Always a POI1: the support is the zone's POI1 companion.
     /// assert_eq!(f.support().read().element_type(), ElementType::POI1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -518,21 +512,20 @@ impl SubNodeField {
     /// # use pyrucast::containers::node_field::{NodeField, SubNodeField};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // The O(1) lookup **without retaking the lock**: for a tight loop
     /// // resolving many identifiers under a single guard.
-    /// let f = SubNodeField::from_support(&maillage.get(0)?, vec!["T".into()])?;
+    /// let f = SubNodeField::from_support(&mesh.get(0)?, vec!["T".into()])?;
     /// let support = f.support();
     /// let guard = support.read();
     /// assert_eq!(f.index_of_with(&guard, n[1].id()), Some(1));
-    /// # let etranger = Node::create_in(coords.clone(), &[9.0, 9.0])?;
-    /// assert_eq!(f.index_of_with(&guard, etranger.id()), None);
+    /// # let foreign = Node::create_in(coords.clone(), &[9.0, 9.0])?;
+    /// assert_eq!(f.index_of_with(&guard, foreign.id()), None);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn index_of_with(&self, support: &SubMesh, nid: NodeId) -> Option<usize> {
@@ -673,6 +666,9 @@ impl crate::containers::field::SubField for SubNodeField {
     type Support = SubMesh;
     fn support(&self) -> Handle<SubMesh> {
         self.support.clone()
+    }
+    fn coords(&self) -> Handle<Coords> {
+        SubNodeField::coords(self)
     }
     fn components(&self) -> &[String] {
         &self.components
@@ -827,9 +823,8 @@ crate::impl_subfield_field_ops!(SubNodeField);
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::atoms::Node;
 /// # use pyrucast::containers::field::SubField;
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::containers::node_field::{NodeField, SubNodeField};
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
@@ -837,9 +832,6 @@ crate::impl_subfield_field_ops!(SubNodeField);
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
 /// // The aggregate: one zone per support. Two physics laid on different
 /// // regions therefore cohabit in a single field.
 /// let support = mesh::poi1_from_nodes(&n)?;
@@ -1384,9 +1376,8 @@ impl NodeField {
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::atoms::Node;
     /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::containers::node_field::{NodeField, SubNodeField};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
@@ -1394,9 +1385,6 @@ impl NodeField {
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
     /// let support = mesh::poi1_from_nodes(&n)?;
     /// let f = NodeField::from_submesh(&support.get(0)?, vec!["T".into()])?;
     /// f.get(0)?.write().set_value(n[1].id(), "T", 50.0)?;
@@ -1442,11 +1430,11 @@ impl NodeField {
     /// # z.set_value(n[1].id(), "T", 50.0)?;
     /// # let f = NodeField::from_sub(z);
     /// // The same values as `gather`, without a `String` per DOF.
-    /// let noms = vec!["T".to_string()];
-    /// let cles = vec![dof_key(n[0].id(), 0), dof_key(n[1].id(), 0)];
-    /// assert_eq!(f.gather_keys(&cles, &noms), vec![10.0, 50.0]);
+    /// let names = vec!["T".to_string()];
+    /// let keys = vec![dof_key(n[0].id(), 0), dof_key(n[1].id(), 0)];
+    /// assert_eq!(f.gather_keys(&keys, &names), vec![10.0, 50.0]);
     /// // A DOF no zone defines is zero, as everywhere else.
-    /// assert_eq!(f.gather_keys(&[dof_key(n[0].id(), 1)], &["absente".into()]), vec![0.0]);
+    /// assert_eq!(f.gather_keys(&[dof_key(n[0].id(), 1)], &["absent".into()]), vec![0.0]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn gather_keys(
@@ -1476,9 +1464,8 @@ impl NodeField {
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::atoms::Node;
     /// # use pyrucast::containers::field::SubField;
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::containers::node_field::{NodeField, SubNodeField};
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
@@ -1486,9 +1473,6 @@ impl NodeField {
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
     /// // The inverse of `gather`: together they bridge the abstract field and
     /// // the flat vectors of linear algebra.
     /// let dofs = vec![(n[0].id(), "T".to_string()), (n[1].id(), "T".to_string())];
@@ -2434,9 +2418,9 @@ mod tests {
         let f = SubNodeField::from_support(&zone, vec!["T".into()]).unwrap();
         assert!(
             !zone.read().is_sealed(),
-            "le champ ne scelle pas le maillage donné en argument"
+            "the field does not seal the mesh given as argument"
         );
-        assert!(f.support().read().is_sealed(), "c'est le compagnon POI1");
+        assert!(f.support().read().is_sealed(), "it is the POI1 companion");
         assert_eq!(f.node_count(), 3);
 
         // A second field on the same zone falls back on the same support.

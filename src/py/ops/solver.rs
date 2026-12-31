@@ -96,8 +96,11 @@ use pyrucast_macros::py_op;
 /// `"cholesky"` meets a matrix not declared symmetric, if `"ldmt"` meets a matrix
 /// whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that is
 /// not positive definite, if there is not enough memory for the factors, if a
-/// relation is out of the scope of `"eliminate"`, or if the active-set loop has not
-/// converged after `max_iter` status changes. `ValueError` for an unknown `method`,
+/// relation is out of the scope of `"eliminate"`, if the active-set loop has not
+/// converged after `max_iter` status changes, or if `rhs` stands on another
+/// `Coords` than `matrix` — a node number only means something inside one
+/// `Coords`, and the rows of `matrix` would read `rhs` under the wrong
+/// numbering. `ValueError` for an unknown `method`,
 /// `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
 ///
 /// # Notes

@@ -145,7 +145,9 @@ pub fn restrict_like(
 /// # Raises
 ///
 /// `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-/// value per node does not interpolate, or on a degenerate cell.
+/// value per node does not interpolate, on a degenerate cell, or if `field`
+/// stands on another `Coords` than `fespace` — a node number only means
+/// something inside one `Coords`.
 #[py_op(method_on = PyNodeField)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -235,7 +237,9 @@ pub fn deformation(
 /// # Raises
 ///
 /// `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-/// value per node does not interpolate.
+/// value per node does not interpolate, or if `field` stands on another
+/// `Coords` than `fespace` — a node number only means something inside one
+/// `Coords`.
 #[py_op(method_on = PyNodeField)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

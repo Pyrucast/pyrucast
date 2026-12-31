@@ -49,11 +49,11 @@
 //! # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 //! # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 //! # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-//! let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-//! let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
-//! # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-//! let k = matrix::stiffness(&modele, &materiaux)?;
-//! # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+//! let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+//! let system = bar.union(&model::dirichlet(&impose, &bar, "T", RelationSense::Equality)?)?;
+//! # let materials = element_field::material_field(&system, &[("k", 1.0)])?;
+//! let k = matrix::stiffness(&system, &materials)?;
+//! # let charge = NodeField::from_submesh(&system.multiplier_mesh().get(0)?,
 //! #                                      vec!["imposed".into()])?;
 //! # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 //! // A bar held at 100 °C on its left end, with no other load: 100 °C
@@ -66,6 +66,7 @@
 //! # Ok::<(), pyrucast::PyrucastError>(())
 //! ```
 
+use crate::aggregate::Aggregate;
 use crate::containers::matrix::Matrix;
 use crate::containers::node_field::NodeField;
 use crate::error::Result;
@@ -114,11 +115,11 @@ pub use unilateral::ActiveSetMethod;
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// # let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let system = bar.union(&model::dirichlet(&impose, &bar, "T", RelationSense::Equality)?)?;
+/// # let materials = element_field::material_field(&system, &[("k", 1.0)])?;
+/// # let k = matrix::stiffness(&system, &materials)?;
+/// # let charge = NodeField::from_submesh(&system.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// assert_eq!(RelationMethod::default(), RelationMethod::Lagrange);
@@ -128,7 +129,7 @@ pub use unilateral::ActiveSetMethod;
 /// let lagrange = solver::solve(&k, &charge)?;
 /// let elimine = solver::solve_with_options(&k, &charge, &SolveOptions {
 ///     relations: RelationMethod::Eliminate, ..Default::default() })?;
-/// let m = modele.multiplier_mesh().get(0)?.read().connectivity()[0];
+/// let m = system.multiplier_mesh().get(0)?.read().connectivity()[0];
 /// assert!((elimine.value(m, "lambda")? - lagrange.value(m, "lambda")?).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -245,6 +246,10 @@ impl Default for SolveOptions {
 /// The solution has one zone per distinct column support of the matrix's
 /// blocks, each sharing that block's POI1 support — the multipliers included.
 ///
+/// The matrix and the right-hand side must stand on one `Coords`: a node
+/// number only means something inside one `Coords`, and an `rhs` on another is
+/// refused (« mismatched Coords »).
+///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
 /// # use pyrucast::aggregate::Aggregate;
@@ -265,19 +270,29 @@ impl Default for SolveOptions {
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
 /// // A floor: T(0) ≥ 100 °C, nothing else.
-/// let plancher = model::dirichlet(&impose, &barre, "T", RelationSense::GreaterEqual)?;
-/// let modele = barre.union(&plancher)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// let floor = model::dirichlet(&impose, &bar, "T", RelationSense::GreaterEqual)?;
+/// let system = bar.union(&floor)?;
+/// # let materials = element_field::material_field(&system, &[("k", 1.0)])?;
+/// let k = matrix::stiffness(&system, &materials)?;
+/// # let charge = NodeField::from_submesh(&system.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// // The matrix knows the relation is an inequality: the active set finds it
 /// // saturated, and the bar sits on its floor.
 /// let u = solver::solve(&k, &charge)?;
 /// assert!((u.value(n[2].id(), "T")? - 100.0).abs() < 1e-9);
+/// // A right-hand side on another `Coords` shares no node number: refused.
+/// # let other = Handle::new(Coords::new(1).unwrap());
+/// # let p = Node::create_in(other.clone(), &[0.0]).unwrap();
+/// # let sm_b = {
+/// #     let mut s = SubMesh::new(other, ElementType::POI1);
+/// #     s.add_cell(&[p.id()])?;
+/// #     Handle::new(s)
+/// # };
+/// # let charge_b = NodeField::from_submesh(&sm_b, vec!["imposed".into()])?;
+/// assert!(solver::solve(&k, &charge_b).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn solve(matrix: &Matrix, rhs: &NodeField) -> Result<NodeField> {
@@ -307,11 +322,11 @@ pub fn solve(matrix: &Matrix, rhs: &NodeField) -> Result<NodeField> {
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// # let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let system = bar.union(&model::dirichlet(&impose, &bar, "T", RelationSense::Equality)?)?;
+/// # let materials = element_field::material_field(&system, &[("k", 1.0)])?;
+/// # let k = matrix::stiffness(&system, &materials)?;
+/// # let charge = NodeField::from_submesh(&system.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// // A Lagrange saddle-point is symmetric but indefinite: Cholesky refuses it,
@@ -358,11 +373,11 @@ pub fn solve_with_options(
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// # let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let system = bar.union(&model::dirichlet(&impose, &bar, "T", RelationSense::Equality)?)?;
+/// # let materials = element_field::material_field(&system, &[("k", 1.0)])?;
+/// # let k = matrix::stiffness(&system, &materials)?;
+/// # let charge = NodeField::from_submesh(&system.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// let stop = AtomicBool::new(false);
 /// assert!(solver::solve_cancellable(&k, &charge, &stop).is_ok());
@@ -404,11 +419,11 @@ pub fn solve_cancellable(
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
 /// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::GreaterEqual)?)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// # let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let system = bar.union(&model::dirichlet(&impose, &bar, "T", RelationSense::GreaterEqual)?)?;
+/// # let materials = element_field::material_field(&system, &[("k", 1.0)])?;
+/// # let k = matrix::stiffness(&system, &materials)?;
+/// # let charge = NodeField::from_submesh(&system.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// let stop = AtomicBool::new(false);
@@ -423,6 +438,15 @@ pub fn solve_cancellable_with_options(
     options: &SolveOptions,
     cancel: &dyn Cancel,
 ) -> Result<NodeField> {
+    // A node number only means something inside one `Coords`: the right-hand
+    // side is read at the matrix's row DOFs — node numbers — so the two must
+    // stand on one. An empty operand carries no numbering: nothing is mixed,
+    // and the call goes on as it did.
+    if !matrix.is_empty() && !rhs.is_empty() {
+        if let Some(coords) = matrix.iter().next().map(|h| h.read().coords()) {
+            crate::coords::ensure_same_coords(&coords, &rhs.coords()?)?;
+        }
+    }
     cancel.check()?;
     match options.relations {
         // The path is decided by `relations` and by the blocks, before any
@@ -433,5 +457,55 @@ pub fn solve_cancellable_with_options(
         }
         RelationMethod::Lagrange => lu::solve(matrix, rhs, options, cancel),
         RelationMethod::Eliminate => eliminate::solve(matrix, rhs, options, cancel),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::atoms::{ElementType, Node};
+    use crate::containers::finite_element_space::FiniteElementSpace;
+    use crate::containers::mesh::{Mesh, SubMesh};
+    use crate::coords::Coords;
+    use crate::handle::Handle;
+    use crate::models::symmetry::MaterialSymmetry;
+    use crate::models::RelationSense;
+    use crate::ops::{element_field, matrix, mesh, model};
+
+    /// The right-hand side is read at the matrix's row DOFs — node numbers: a
+    /// rhs on another `Coords` shares those numbers, not the nodes.
+    #[test]
+    fn solve_refuses_a_rhs_on_another_coords() {
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        mesh.add_cell(&[a.id(), b.id()]).unwrap();
+        let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+        let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+        let imposed = mesh::poi1_from_nodes(&[a]).unwrap();
+        let dirichlet = model::dirichlet(&imposed, &bar, "T", RelationSense::Equality).unwrap();
+        let system = bar.union(&dirichlet).unwrap();
+        let materials = element_field::material_field(&system, &[("k", 1.0)]).unwrap();
+        let k = matrix::stiffness(&system, &materials).unwrap();
+        let charge = NodeField::from_submesh(
+            &system.multiplier_mesh().get(0).unwrap(),
+            vec!["imposed".into()],
+        )
+        .unwrap();
+        // The matrix's own right-hand side: nothing refused.
+        assert!(solve(&k, &charge).is_ok());
+
+        // Another `Coords`: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(1).unwrap());
+        let p = Node::create_in(other.clone(), &[0.0]).unwrap();
+        let support = {
+            let mut s = SubMesh::new(other, ElementType::POI1);
+            s.add_cell(&[p.id()]).unwrap();
+            Handle::new(s)
+        };
+        let charge_b = NodeField::from_submesh(&support, vec!["imposed".into()]).unwrap();
+        let err = solve(&k, &charge_b).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 }

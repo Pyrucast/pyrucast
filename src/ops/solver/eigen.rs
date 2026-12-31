@@ -1428,7 +1428,8 @@ mod tests {
             .collect();
         let cross = a
             .shape
-            .dot_field(&m.mul_field(&b.shape).unwrap(), Some(&pairs));
+            .dot_field(&m.mul_field(&b.shape).unwrap(), Some(&pairs))
+            .unwrap();
         assert!(cross.abs() < 1e-12, "φ₁ᵀMφ₂ = {cross}");
     }
 

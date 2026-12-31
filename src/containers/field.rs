@@ -42,6 +42,7 @@ use crate::atoms::NodeId;
 use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeField, SubNodeField};
+use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuard, ReadGuards};
 use crate::parallel::*;
@@ -77,9 +78,8 @@ pub(crate) fn check_components(kind: &str, components: &[String]) -> Result<()> 
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::atoms::Node;
 /// # use pyrucast::containers::field::{Field, SubField};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::containers::node_field::NodeField;
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
@@ -87,9 +87,6 @@ pub(crate) fn check_components(kind: &str, components: &[String]) -> Result<()> 
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -158,9 +155,8 @@ impl<const N: usize> IntoComponentNames for [&str; N] {
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::atoms::Node;
 /// # use pyrucast::containers::field::{Field, SubField};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::containers::node_field::NodeField;
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
@@ -168,9 +164,6 @@ impl<const N: usize> IntoComponentNames for [&str; N] {
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -191,9 +184,8 @@ impl<S: Any + Send + Sync> FieldView<S> {
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::atoms::Node;
     /// # use pyrucast::containers::field::{Field, SubField};
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
     /// # use pyrucast::containers::node_field::NodeField;
     /// # use pyrucast::coords::Coords;
     /// # use pyrucast::handle::Handle;
@@ -201,9 +193,6 @@ impl<S: Any + Send + Sync> FieldView<S> {
     /// # let coords = Handle::new(Coords::new(2).unwrap());
     /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-    /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
     /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
     /// #                                    vec!["T".into()]).unwrap();
@@ -424,9 +413,8 @@ pub const ABSENT_COMPONENT: usize = usize::MAX;
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::atoms::Node;
 /// # use pyrucast::containers::field::{Field, SubField};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::containers::node_field::NodeField;
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
@@ -434,9 +422,6 @@ pub const ABSENT_COMPONENT: usize = usize::MAX;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -459,6 +444,13 @@ pub trait SubField {
 
     /// Handle to the support backing this sub-field.
     fn support(&self) -> Handle<Self::Support>;
+
+    /// Handle to the `Coords` the support's nodes live in — the POI1 `SubMesh`
+    /// of a nodal field, the `SubFiniteElementSpace` of a field at the Gauss
+    /// points. A node number only means something inside one `Coords`, so an
+    /// operator reading two fields' nodes under one numbering compares these
+    /// handles first.
+    fn coords(&self) -> Handle<Coords>;
 
     /// Whether `self` and `other` are backed by the **same** support object
     /// ([`Handle::same_object`]) — the precondition for combining them.
@@ -524,7 +516,7 @@ pub trait SubField {
     /// // A material laid out "the other way round" from the convention.
     /// let mat = SubElementField::from_uniform_per_component(
     ///     fes.get(0)?, vec!["nu".into(), "E".into()], &[0.3, 210_000.0])?;
-    /// // La table absorbe l'écart d'ordre : la lecture reste juste.
+    /// // The table absorbs the order difference: the reads stay correct.
     /// let table = mat.resolve_components(&["E", "nu"], "material")?;
     /// assert_eq!(table, vec![1, 0]);
     /// let row = mat.point_values(0, 0)?;
@@ -1202,24 +1194,27 @@ fn fold_component<S: SubField + ?Sized>(
 /// # Usage
 /// ```
 /// # use pyrucast::containers::field::SubField;
+/// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
 /// # struct Points;
 /// # #[derive(Clone, Debug)]
-/// # struct Temps { support: Handle<Points>, components: Vec<String>, values: Vec<f64> }
+/// # struct Temps { support: Handle<Points>, components: Vec<String>, values: Vec<f64>, coords: Handle<Coords> }
 /// # impl SubField for Temps {
 /// #     type Support = Points;
 /// #     fn support(&self) -> Handle<Points> { self.support.clone() }
+/// #     fn coords(&self) -> Handle<Coords> { self.coords.clone() }
 /// #     fn components(&self) -> &[String] { &self.components }
 /// #     fn values(&self) -> &[f64] { &self.values }
 /// #     fn values_mut(&mut self) -> &mut [f64] { &mut self.values }
 /// #     fn same_support_with(&self, components: Vec<String>) -> pyrucast::Result<Self> {
 /// #         let rows = self.values.len() / self.components.len();
-/// #         Ok(Self { support: self.support.clone(),
+/// #         Ok(Self { support: self.support.clone(), coords: self.coords.clone(),
 /// #                   values: vec![0.0; rows * components.len()], components })
 /// #     }
 /// # }
+/// # let c = Handle::new(Coords::new(1).unwrap());
 /// # let t = Temps { support: Handle::new(Points), components: vec!["T".into()],
-/// #                 values: vec![1.0, 2.0] };
+/// #                 values: vec![1.0, 2.0], coords: c };
 /// // `Temps`: a one-component sub-field holding `[1.0, 2.0]`.
 /// pyrucast::impl_subfield_scalar_ops!(Temps);
 ///
@@ -1291,24 +1286,27 @@ macro_rules! __subfield_scalar_op {
 /// # Usage
 /// ```
 /// # use pyrucast::containers::field::SubField;
+/// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
 /// # struct Points;
 /// # #[derive(Clone, Debug)]
-/// # struct Temps { support: Handle<Points>, components: Vec<String>, values: Vec<f64> }
+/// # struct Temps { support: Handle<Points>, components: Vec<String>, values: Vec<f64>, coords: Handle<Coords> }
 /// # impl SubField for Temps {
 /// #     type Support = Points;
 /// #     fn support(&self) -> Handle<Points> { self.support.clone() }
+/// #     fn coords(&self) -> Handle<Coords> { self.coords.clone() }
 /// #     fn components(&self) -> &[String] { &self.components }
 /// #     fn values(&self) -> &[f64] { &self.values }
 /// #     fn values_mut(&mut self) -> &mut [f64] { &mut self.values }
 /// #     fn same_support_with(&self, components: Vec<String>) -> pyrucast::Result<Self> {
 /// #         let rows = self.values.len() / self.components.len();
-/// #         Ok(Self { support: self.support.clone(),
+/// #         Ok(Self { support: self.support.clone(), coords: self.coords.clone(),
 /// #                   values: vec![0.0; rows * components.len()], components })
 /// #     }
 /// # }
+/// # let c = Handle::new(Coords::new(1).unwrap());
 /// # let t = Temps { support: Handle::new(Points), components: vec!["T".into()],
-/// #                 values: vec![1.0, 2.0] };
+/// #                 values: vec![1.0, 2.0], coords: c };
 /// // `Temps`: a one-component sub-field holding `[1.0, 2.0]`.
 /// pyrucast::impl_subfield_field_ops!(Temps);
 ///
@@ -1357,24 +1355,27 @@ macro_rules! __subfield_field_op {
 /// # Usage
 /// ```
 /// # use pyrucast::containers::field::SubField;
+/// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
 /// # struct Points;
 /// # #[derive(Clone, Debug)]
-/// # struct Temps { support: Handle<Points>, components: Vec<String>, values: Vec<f64> }
+/// # struct Temps { support: Handle<Points>, components: Vec<String>, values: Vec<f64>, coords: Handle<Coords> }
 /// # impl SubField for Temps {
 /// #     type Support = Points;
 /// #     fn support(&self) -> Handle<Points> { self.support.clone() }
+/// #     fn coords(&self) -> Handle<Coords> { self.coords.clone() }
 /// #     fn components(&self) -> &[String] { &self.components }
 /// #     fn values(&self) -> &[f64] { &self.values }
 /// #     fn values_mut(&mut self) -> &mut [f64] { &mut self.values }
 /// #     fn same_support_with(&self, components: Vec<String>) -> pyrucast::Result<Self> {
 /// #         let rows = self.values.len() / self.components.len();
-/// #         Ok(Self { support: self.support.clone(),
+/// #         Ok(Self { support: self.support.clone(), coords: self.coords.clone(),
 /// #                   values: vec![0.0; rows * components.len()], components })
 /// #     }
 /// # }
+/// # let c = Handle::new(Coords::new(1).unwrap());
 /// # let t = Temps { support: Handle::new(Points), components: vec!["T".into()],
-/// #                 values: vec![1.0, 2.0] };
+/// #                 values: vec![1.0, 2.0], coords: c };
 /// // `Temps`: a one-component sub-field holding `[1.0, 2.0]`; its aggregate
 /// // gets `Field` from the blanket impl once it is an `Aggregate`.
 /// #[derive(Default)]
@@ -1456,9 +1457,8 @@ macro_rules! __field_op {
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::atoms::Node;
 /// # use pyrucast::containers::field::{Field, SubField};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::containers::node_field::NodeField;
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
@@ -1466,9 +1466,6 @@ macro_rules! __field_op {
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -1833,6 +1830,10 @@ where
     /// of `self` by component `b` of `other`; `None` multiplies each component
     /// by its namesake.
     ///
+    /// **Errors**: operands on two `Coords` (« mismatched Coords ») — a node
+    /// number only means something inside one `Coords`, and pairing fields of
+    /// another would find no shared support and answer `0.0` without a word.
+    ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::Node;
@@ -1854,15 +1855,30 @@ where
     /// f.set_value(n[1].id(), "f_y", -1.0)?;
     /// let (du, f) = (NodeField::from_sub(du), NodeField::from_sub(f));
     /// // The work of the force along the displacement: 2·10 + 3·(−1).
-    /// assert_eq!(du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_y", "f_y")])), 17.0);
+    /// assert_eq!(du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_y", "f_y")])).unwrap(), 17.0);
     /// // By name, nothing pairs.
-    /// assert_eq!(du.dot_field(&f, None), 0.0);
+    /// assert_eq!(du.dot_field(&f, None).unwrap(), 0.0);
+    /// // Two `Coords` share no node number: the product refuses.
+    /// # let other = Handle::new(Coords::new(1).unwrap());
+    /// # let p = Node::create_in(other.clone(), &[0.0])?;
+    /// # let support_b = Handle::new(SubMesh::poi1_from_nodes(&[p.clone()])?);
+    /// # let mut g = SubNodeField::from_poi1(&support_b, vec!["u_x".into()])?;
+    /// # g.set_value(p.id(), "u_x", 1.0)?;
+    /// assert!(du.dot_field(&NodeField::from_sub(g), None).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> f64 {
+    fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> Result<f64> {
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());
+        // A node number only means something inside one `Coords`: an operand
+        // on another carries its values under numbers this field reads as
+        // other nodes. Pairing would find no shared support and answer `0.0`
+        // without a word — refuse instead. An empty operand has no zone, hence
+        // no numbering: there is nothing to mix, and the product goes on.
+        if let (Some(l), Some(r)) = (zones.first(), rights.first()) {
+            crate::coords::ensure_same_coords(&l.coords(), &r.coords())?;
+        }
         // For each column of each zone, the right columns it multiplies on the
         // same support — (right zone, its column): its namesake for `pairs`
         // `None`, otherwise the right component of each pair naming it.
@@ -1893,15 +1909,15 @@ where
             })
             .collect();
         if let [zone] = zones[..] {
-            return links[0]
+            return Ok(links[0]
                 .iter()
                 .enumerate()
                 .flat_map(|(ci, partners)| partners.iter().map(move |&(j, rc)| (ci, j, rc)))
                 .map(|(ci, j, rc)| column_dot(zone, ci, rights[j], rc))
                 // From 0, not the -0 of an empty `sum`: no product, no work.
-                .fold(0.0, |acc, v| acc + v);
+                .fold(0.0, |acc, v| acc + v));
         }
-        sum_once(
+        Ok(sum_once(
             zones,
             |z, c| !links[z][c].is_empty(),
             |z, cols| {
@@ -1920,7 +1936,7 @@ where
                         .sum()
                 }
             },
-        )
+        ))
     }
 
     /// Per-node/-point scalar product of two fields — Cast3M's `PSCA`. On each
@@ -2099,9 +2115,8 @@ impl<A: Aggregate> Field for A where A::Sub: SubField {}
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::atoms::Node;
 /// # use pyrucast::containers::field::{Field, SubField};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::containers::node_field::NodeField;
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
@@ -2109,9 +2124,6 @@ impl<A: Aggregate> Field for A where A::Sub: SubField {}
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -2164,9 +2176,8 @@ impl MapValues for ElementField {
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
-/// # use pyrucast::atoms::{ElementType, Node};
+/// # use pyrucast::atoms::Node;
 /// # use pyrucast::containers::field::{Field, SubField};
-/// # use pyrucast::containers::mesh::{Mesh, SubMesh};
 /// # use pyrucast::containers::node_field::NodeField;
 /// # use pyrucast::coords::Coords;
 /// # use pyrucast::handle::Handle;
@@ -2174,9 +2185,6 @@ impl MapValues for ElementField {
 /// # let coords = Handle::new(Coords::new(2).unwrap());
 /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-/// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
-/// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -3052,8 +3060,8 @@ mod tests {
         f.set(0, 1, -10.0).unwrap();
         f.set(1, 0, 20.0).unwrap();
         f.set(1, 1, -20.0).unwrap();
-        assert_eq!(SubField::min(&f, None).unwrap(), -20.0); // dans V
-        assert_eq!(SubField::max(&f, None).unwrap(), 20.0); // dans U
+        assert_eq!(SubField::min(&f, None).unwrap(), -20.0); // in V
+        assert_eq!(SubField::max(&f, None).unwrap(), 20.0); // in U
     }
 
     #[test]
@@ -3155,7 +3163,7 @@ mod tests {
             s.set_uniform("k", -2.0).unwrap();
             s.set_uniform("E", 210e9).unwrap();
         }
-        // Toutes zones et toutes composantes confondues.
+        // All zones and all components together.
         assert_eq!(Field::min(&ef, None).unwrap(), -2.0);
         assert_eq!(Field::max(&ef, None).unwrap(), 210e9);
     }
@@ -3539,7 +3547,7 @@ mod tests {
         let mut nf = NodeField::from_sub(za);
         nf.add_sub(Handle::new(zb)).unwrap();
         // Dot with itself = Σ value²: 2² + 3² (zone A) + 5² (zone B) = 38.
-        assert_eq!(nf.dot_field(&nf, None), 38.0);
+        assert_eq!(nf.dot_field(&nf, None).unwrap(), 38.0);
     }
 
     #[test]
@@ -3580,16 +3588,17 @@ mod tests {
             .unwrap();
         // b counts once: Σ u·f = (10 + 40) + (90 + 160) + (250 + 360).
         let pairs = [("u_x", "f_x"), ("u_y", "f_y")];
-        assert_eq!(du.dot_field(&f, Some(&pairs)), 910.0);
+        assert_eq!(du.dot_field(&f, Some(&pairs)).unwrap(), 910.0);
         // A component in two products counts in each; one in none, in none:
         // u_x·f_x + u_x·f_y = 1·30 + 3·70 + 5·110.
         assert_eq!(
-            du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_x", "f_y")])),
+            du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_x", "f_y")]))
+                .unwrap(),
             790.0
         );
         // A pair one side does not carry adds nothing; by name, nothing pairs.
-        assert_eq!(du.dot_field(&f, Some(&[("u_x", "T")])), 0.0);
-        assert_eq!(du.dot_field(&f, None), 0.0);
+        assert_eq!(du.dot_field(&f, Some(&[("u_x", "T")])).unwrap(), 0.0);
+        assert_eq!(du.dot_field(&f, None).unwrap(), 0.0);
         // A zone alone: a, b.
         let (z, g) = (du.get(0).unwrap(), f.get(0).unwrap());
         assert_eq!(
@@ -3601,12 +3610,37 @@ mod tests {
     #[test]
     fn field_dot_disjoint_supports_is_zero() {
         use crate::containers::node_field::NodeField;
+        // One `Coords`, two supports sharing no node: the pairing finds no
+        // counterpart for either side, and the product is zero.
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let nodes: Vec<Node> = (0..2)
+            .map(|i| Node::create_in(coords.clone(), &[i as f64]).unwrap())
+            .collect();
+        let support = |ns: &[Node]| Handle::new(SubMesh::poi1_from_nodes(ns).unwrap());
+        let a = NodeField::from_sub(
+            SubNodeField::from_poi1(&support(&nodes[..1]), vec!["T".into()]).unwrap(),
+        );
+        let b = NodeField::from_sub(
+            SubNodeField::from_poi1(&support(&nodes[1..]), vec!["T".into()]).unwrap(),
+        );
+        // No zone of `a` shares a support with `b`: nothing to pair ⇒ 0.
+        assert_eq!(a.dot_field(&b, None).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn field_dot_refuses_two_coords() {
+        use crate::containers::node_field::NodeField;
+        // `poi1_support` builds its own `Coords`: the two fields share node
+        // numbers, not nodes. Pairing them would find no shared support and
+        // answer 0.0 without a word — the product refuses instead.
         let (sm_a, _) = poi1_support(1);
         let (sm_b, _) = poi1_support(1);
         let a = NodeField::from_sub(SubNodeField::from_poi1(&sm_a, vec!["T".into()]).unwrap());
         let b = NodeField::from_sub(SubNodeField::from_poi1(&sm_b, vec!["T".into()]).unwrap());
-        // No zone of `a` shares a support with `b`: nothing to pair ⇒ 0.
-        assert_eq!(a.dot_field(&b, None), 0.0);
+        let err = a.dot_field(&b, None).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+        // The same field on both sides stands on one `Coords`: nothing refused.
+        assert!(a.dot_field(&a, None).is_ok());
     }
 
     // ─── SubField::pscal (per-node scalar product) ───────────────────────────
@@ -3845,7 +3879,7 @@ mod tests {
             move || {
                 ef.merge_field(&ef, |a, b| a + b).unwrap();
                 ef.merge_subfield(&zone, |a, b| a + b).unwrap();
-                ef.dot_field(&ef, None);
+                ef.dot_field(&ef, None).unwrap();
                 ef.pscal_field(&ef).unwrap();
             }
         };
@@ -3884,7 +3918,7 @@ mod tests {
                     view.view();
                 }),
                 Box::new(move || {
-                    ef.dot_field(&ef, None);
+                    ef.dot_field(&ef, None).unwrap();
                 }),
             ],
         );
@@ -4093,7 +4127,7 @@ mod tests {
         assert_eq!(Field::sum(&u, "T").unwrap(), 4.0);
         assert_eq!(Field::xtx(&u, None), 4.0);
         assert_eq!(Field::xtx(&u, Some(&["T"])), 4.0);
-        assert_eq!(u.dot_field(&u, None), 4.0);
+        assert_eq!(u.dot_field(&u, None).unwrap(), 4.0);
         // The same values in a single zone give the same numbers.
         let one = NodeField::new(
             &crate::ops::mesh::poi1_from_nodes(&square_in_two().3).unwrap(),
@@ -4149,7 +4183,7 @@ mod tests {
         assert_eq!(Field::sum(&u, "T").unwrap(), distinct);
         assert_eq!(Field::xtx(&u, None), squares);
         assert_eq!(Field::xtx(&u, Some(&["T"])), squares);
-        assert_eq!(u.dot_field(&u, None), squares);
+        assert_eq!(u.dot_field(&u, None).unwrap(), squares);
     }
 
     #[test]
@@ -4257,7 +4291,7 @@ mod tests {
                 [
                     Field::sum(&u, "T").unwrap(),
                     Field::xtx(&u, None),
-                    u.dot_field(&u, None),
+                    u.dot_field(&u, None).unwrap(),
                 ]
             })
         };
@@ -4332,8 +4366,8 @@ mod tests {
         drop(z);
         // Paired the same way from both ends: the product is symmetric.
         let points = left.get(0).unwrap().read().gauss_count() as f64;
-        assert_eq!(left.dot_field(&right, None), 50.0 * points);
-        assert_eq!(right.dot_field(&left, None), 50.0 * points);
+        assert_eq!(left.dot_field(&right, None).unwrap(), 50.0 * points);
+        assert_eq!(right.dot_field(&left, None).unwrap(), 50.0 * points);
         // One product per subspace, over every component both carry.
         let p = left.pscal_field(&right).unwrap();
         assert_eq!(p.len(), 1);

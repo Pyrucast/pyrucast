@@ -24,6 +24,10 @@ use crate::models::kernel;
 /// the input, one value per `(cell, Gauss point)`. Runs on the shared parallel
 /// driver `models::kernel::nodal_pointwise`.
 ///
+/// Errors: a `field` on another `Coords` than `fespace`'s — the cells read the
+/// field at their own node numbers, which only mean something inside one
+/// `Coords` (« mismatched Coords »).
+///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{Band, ElementType, Node};
@@ -59,9 +63,23 @@ use crate::models::kernel;
 /// assert_eq!(g.get(0)?.read().components(), &["T".to_string()]);
 /// // At the TRI3's edge midpoints, the mean of the two nodes involved.
 /// assert!((g.get(0)?.read().value(0, 0, "T")? - 30.0).abs() < 1e-9);
+/// // A field on another `Coords` shares no node number: refused.
+/// # let other = Handle::new(Coords::new(2).unwrap());
+/// # let q = Node::create_in(other.clone(), &[0.0, 0.0]).unwrap();
+/// # let support_b = mesh::poi1_from_nodes(&[q]).unwrap();
+/// # let field_b =
+/// #     NodeField::from_submesh(&support_b.get(0).unwrap(), vec!["T".into()]).unwrap();
+/// assert!(element_field::interp_to_gauss(&field_b, &fes).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn interp_to_gauss(field: &NodeField, fespace: &FiniteElementSpace) -> Result<ElementField> {
+    // A node number only means something inside one `Coords`: the cells read
+    // the field at their own node numbers, so the two must stand on one. An
+    // empty operand carries no numbering: nothing is mixed, and the call goes
+    // on as it did.
+    if !field.is_empty() && !fespace.is_empty() {
+        crate::coords::ensure_same_coords(&field.coords()?, &fespace.get(0)?.read().coords())?;
+    }
     let components = Field::components(field);
     let view = field.view();
     let mut out = ElementField::empty();
@@ -215,5 +233,36 @@ mod tests {
                 assert!((s.value(0, g, "b").unwrap() + 2.0).abs() < 1e-12);
             }
         }
+    }
+
+    /// The cells read the field at their own node numbers: a field on another
+    /// `Coords` shares those numbers, not the nodes — refused.
+    #[test]
+    fn interp_to_gauss_refuses_a_field_on_another_coords() {
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[2.0]).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        mesh.add_cell(&[a.id(), b.id()]).unwrap();
+        let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+
+        let support = Handle::new(SubMesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap());
+        let t = NodeField::from_sub(SubNodeField::from_poi1(&support, vec!["T".into()]).unwrap());
+        // The field's own Coords: nothing refused.
+        assert!(interp_to_gauss(&t, &fes).is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(1).unwrap());
+        let support_b = Handle::new(
+            SubMesh::poi1_from_nodes(&[
+                Node::create_in(other.clone(), &[0.0]).unwrap(),
+                Node::create_in(other, &[2.0]).unwrap(),
+            ])
+            .unwrap(),
+        );
+        let t_b =
+            NodeField::from_sub(SubNodeField::from_poi1(&support_b, vec!["T".into()]).unwrap());
+        let err = interp_to_gauss(&t_b, &fes).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 }

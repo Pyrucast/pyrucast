@@ -98,7 +98,7 @@ pub fn project_on_basis(field: &NodeField, modes: &[Mode]) -> Result<NodeField> 
             .iter()
             .map(|(p, d)| (p.as_str(), d.as_str()))
             .collect();
-        let value = mode.shape.dot_field(field, Some(&pairs));
+        let value = mode.shape.dot_field(field, Some(&pairs))?;
         projected.set_value(mode.node.id(), MODAL_FORCE, value)?;
     }
     Ok(NodeField::from_sub(projected))

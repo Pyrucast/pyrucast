@@ -702,7 +702,8 @@ waiver, recorded in `tests/python/test_mirror_completeness.py`.
   Gauss points — shared, not copied. It mirrors Rust's `SubField::support()`.
 - `coords()` is reserved for the **return to the container**: it returns the
   `Coords` carried. In Rust it is on `Node`, `Mesh`, `SubMesh`,
-  `SubFiniteElementSpace`, `NodeField`, `SubNodeField` and `SubMatrix`; in Python,
+  `SubFiniteElementSpace`, `NodeField`, `SubNodeField`, `SubElementField` and
+  `SubMatrix` — the two sub-fields through the `SubField` trait; in Python,
   on `Node` and `Mesh`. The *values* are therefore called **position** everywhere:
   `position()` / `set_position(…)` on `Node` as on `Coords`, and `node_field::positions(mesh)`
   for the field that reads them all. Never `coordinates`: `mesh.coords()` facing

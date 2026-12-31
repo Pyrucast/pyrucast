@@ -476,7 +476,8 @@ impl PyMatrix {
 #[pymethods]
 impl PyMatrix {
     /// `matrix * x` — either a matrix-vector product against a `NodeField` (`x`
-    /// read at the matrix's column DOFs, result a fresh `NodeField` over its row
+    /// read at the matrix's column DOFs — on the matrix's own `Coords`, a node
+    /// number only meaning something inside one — the result a fresh `NodeField` over its row
     /// DOFs; an empty field for a matrix without any block) or, for a `float`, a scalar scale: a fresh `Matrix` whose blocks
     /// carry the scaled `factor` (lazy — no value is rewritten). The scaled
     /// result is assembled if the matrix was.
@@ -526,7 +527,8 @@ impl PyMatrix {
     /// again, so a matrix built on one configuration and one built on another
     /// add as they are. Unlike `|`, a block handed over twice counts twice:
     /// `k + k` is `2k` where `k | k` is `k`. Raises if an operand carries a
-    /// computed block that was never assembled.
+    /// computed block that was never assembled, or stands on another `Coords`
+    /// — a node number only means something inside one.
     fn __add__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyMatrix> {
         let inner = match SumOperand::extract(rhs, "matrix + x")? {
             SumOperand::Aggregate(m) => (&self.inner + &m.inner)?,
@@ -593,7 +595,8 @@ class PyMatrix:
     @overload
     def __mul__(self, rhs: pyo3_stub_gen.RustType["PyNodeField"]) -> pyo3_stub_gen.RustType["PyNodeField"]:
         """`matrix * x` → the matrix-vector product: `x` is read at the column
-        DOFs, the result is a fresh `NodeField` over the row DOFs."""
+        DOFs of the matrix's own `Coords`, the result is a fresh `NodeField`
+        over the row DOFs."""
     @overload
     def __mul__(self, rhs: float) -> pyo3_stub_gen.RustType["PyMatrix"]:
         """`matrix * scalar` → a fresh `Matrix`, its assembled values scaled
@@ -611,7 +614,8 @@ class PyMatrix:
         evaluated again, so a matrix built on one configuration and one built
         on another add as they are. A block handed over twice counts twice:
         `k + k` is `2k` where `k | k` is `k`. Raises if an operand carries a
-        computed block that was never assembled."""
+        computed block that was never assembled, or stands on another
+        `Coords` — a node number only means something inside one."""
     def __sub__(self, rhs: pyo3_stub_gen.RustType["PyMatrix"] | pyo3_stub_gen.RustType["PySubMatrix"]) -> pyo3_stub_gen.RustType["PyMatrix"]:
         """`matrix - other` → as `+`, with the right-hand side negated."""
     "# }

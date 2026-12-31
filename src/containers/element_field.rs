@@ -93,6 +93,7 @@ use crate::aggregate::Aggregate;
 use crate::containers::field::{Overlaps, SubField, ABSENT_COMPONENT};
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::mesh::SubMesh;
+use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use serde::{Deserialize, Serialize};
@@ -634,6 +635,9 @@ impl crate::containers::field::SubField for SubElementField {
     type Support = SubFiniteElementSpace;
     fn support(&self) -> Handle<SubFiniteElementSpace> {
         self.support.clone()
+    }
+    fn coords(&self) -> Handle<Coords> {
+        self.support.read().coords()
     }
     fn components(&self) -> &[String] {
         &self.components

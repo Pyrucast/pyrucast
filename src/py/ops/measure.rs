@@ -139,7 +139,10 @@ pub fn xtx(x: &Bound<'_, PyAny>, components: Option<Vec<String>>) -> PyResult<f6
 /// # Raises
 ///
 /// - `TypeError` if `y` is not of the type of `x`, or `x` none of the four.
-/// - `RuntimeError` if two sub-fields sit on different supports.
+/// - `RuntimeError` if two sub-fields sit on different supports, or the two
+///   fields stand on two `Coords` — a node number only means something inside
+///   one `Coords`, so fields on another share node numbers without sharing
+///   nodes.
 ///
 /// # Notes
 ///
@@ -167,13 +170,13 @@ pub fn xty(
         let b = y
             .extract::<PyRef<PyNodeField>>()
             .map_err(|_| PyTypeError::new_err("xty: both operands must be NodeFields"))?;
-        return Ok(a.inner.dot_field(&b.inner, pairs));
+        return Ok(a.inner.dot_field(&b.inner, pairs)?);
     }
     if let Ok(a) = x.extract::<PyRef<PyElementField>>() {
         let b = y
             .extract::<PyRef<PyElementField>>()
             .map_err(|_| PyTypeError::new_err("xty: both operands must be ElementFields"))?;
-        return Ok(a.inner.dot_field(&b.inner, pairs));
+        return Ok(a.inner.dot_field(&b.inner, pairs)?);
     }
     if let Ok(a) = x.extract::<PyRef<PySubNodeField>>() {
         let b = y

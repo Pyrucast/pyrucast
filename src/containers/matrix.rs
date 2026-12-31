@@ -588,7 +588,7 @@ pub struct SubMatrix {
     /// The set of [`Physics`] natures of the sub-model that produced this block,
     /// set by the assembler ([`crate::ops::matrix`]) for **both** the computed
     /// and the literal path (so a Dirichlet C/Cᵀ pair is tagged too). **Empty**
-    /// for a block built directly, outside assembly (the « rien » case), or
+    /// for a block built directly, outside assembly — nothing tags it — or
     /// carrying several natures for a coupled physics. Consumed by
     /// [`Matrix::filter`](Matrix::filter).
     physics: Vec<Physics>,
@@ -741,15 +741,15 @@ impl SubMatrix {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-    /// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// # let mat = element_field::material_field(&modele, &[("k", 1.0)]).unwrap();
+    /// # let system = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let mat = element_field::material_field(&system, &[("k", 1.0)]).unwrap();
     /// // The same seen from the constructor: a sized, empty template,
     /// // whose values will come from the sub-model's kernel.
     /// let z = SubMatrix::computed(
     ///     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     ///     DofOrdering::NodesThenVars, Symmetry::Full,
     ///     ComputedRecipe {
-    ///         submodel: modele.get(0)?,
+    ///         submodel: system.get(0)?,
     ///         fespaces: vec![zone.clone()],
     ///         material: Some(mat.get(0)?),
     ///         kind: MatrixKind::Stiffness,
@@ -931,7 +931,7 @@ impl SubMatrix {
     }
 
     /// The set of [`Physics`] natures of the sub-model that produced this block —
-    /// **empty** for a block built outside assembly (the « rien » case), one entry
+    /// **empty** for a block built outside assembly — nothing tags it — one entry
     /// for a plain physics, several for a coupled one. Set by the assembler on
     /// every block it emits (see [`crate::ops::matrix`]).
     ///
@@ -1027,12 +1027,12 @@ impl SubMatrix {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let appui = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let plancher = model::dirichlet(&appui, &barre, "T", RelationSense::GreaterEqual)?;
-    /// let modele = barre.union(&plancher)?;
-    /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-    /// let k = matrix::stiffness(&modele, &materiaux)?;
+    /// # let clamp = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+    /// let floor = model::dirichlet(&clamp, &bar, "T", RelationSense::GreaterEqual)?;
+    /// let system = bar.union(&floor)?;
+    /// # let materials = element_field::material_field(&system, &[("k", 1.0)])?;
+    /// let k = matrix::stiffness(&system, &materials)?;
     /// // The block of the relation row carries the sense of the constraint that
     /// // built it; the conduction's block keeps the default.
     /// let senses: Vec<RelationSense> = k.iter().map(|b| b.read().row_sense()).collect();
@@ -1477,9 +1477,9 @@ impl SubMatrix {
     /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
     /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
     /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// let lignes = bloc.row_dofs();
-    /// assert_eq!(lignes.len(), bloc.n_rows());
-    /// assert_eq!(lignes[0], (a.id(), "q".to_string()));
+    /// let rows = bloc.row_dofs();
+    /// assert_eq!(rows.len(), bloc.n_rows());
+    /// assert_eq!(rows[0], (a.id(), "q".to_string()));
     /// ```
     pub fn row_dofs(&self) -> Vec<(NodeId, String)> {
         self.row_dofs_with(&self.row_support.read())
@@ -1652,7 +1652,7 @@ impl SubMatrix {
     ///     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     ///     DofOrdering::NodesThenVars, Symmetry::Full)?;
     /// // Two calls at the same place **accumulate** — that is what lets the
-    /// // assembly pour cell by cell without reading anything back.
+    /// // assembly add cell by cell without reading anything back.
     /// z.add_entry(a.id(), "q", a.id(), "T", 1.0)?;
     /// z.add_entry(a.id(), "q", a.id(), "T", 1.0)?;
     /// assert_eq!(z.get(a.id(), "q", a.id(), "T").unwrap(), 2.0);
@@ -1812,8 +1812,8 @@ impl SubMatrix {
     /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// // The three COO arrays **local** to the block, as the assembler
     /// // scatters into the global pattern.
-    /// let (lignes, colonnes, valeurs) = bloc.local_coo_arrays();
-    /// assert_eq!((lignes.len(), colonnes.len(), valeurs.len()), (4, 4, 4));
+    /// let (rows, cols, values) = bloc.local_coo_arrays();
+    /// assert_eq!((rows.len(), cols.len(), values.len()), (4, 4, 4));
     /// ```
     pub fn local_coo_arrays(&self) -> (&[usize], &[usize], &[f64]) {
         (
@@ -1878,7 +1878,7 @@ impl SubMatrix {
     /// assert_eq!(bloc.get(a.id(), "q", b.id(), "T")?, -1.0);
     /// // An absent coordinate returns **zero**, not an error: reading
     /// // a sparse block does not tell "zero" from "outside the pattern".
-    /// assert_eq!(bloc.get(a.id(), "q", a.id(), "absente")?, 0.0);
+    /// assert_eq!(bloc.get(a.id(), "q", a.id(), "absent")?, 0.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn get(
@@ -2826,11 +2826,11 @@ pub type DofKey = u64;
 /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
 /// # let k = matrix::stiffness(&model, &materials).unwrap();
 /// // It numbers the rows: one entry per row of the assembled CSR.
-/// let lignes: DofOrder = k.row_dof_keys()?;
-/// assert_eq!(lignes.len(), k.n_rows()?);
+/// let rows: DofOrder = k.row_dof_keys()?;
+/// assert_eq!(rows.len(), k.n_rows()?);
 /// // And it is **shared**, not rebuilt: two callers asking an assembled matrix
 /// // for its numbering get the very same allocation, not a copy of it.
-/// assert!(std::sync::Arc::ptr_eq(&lignes, &k.row_dof_keys()?));
+/// assert!(std::sync::Arc::ptr_eq(&rows, &k.row_dof_keys()?));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub type DofOrder = std::sync::Arc<Vec<DofKey>>;
@@ -3510,7 +3510,7 @@ impl Matrix {
     /// let mut k = Matrix::empty();
     /// k.add_sub(Handle::new(bloc()))?;
     /// k.assemble()?;
-    /// assert!(k.cached_factorization::<usize>().is_none()); // rien encore
+    /// assert!(k.cached_factorization::<usize>().is_none()); // nothing yet
     /// k.store_factorization(Arc::new(42usize));
     /// // The downcast is checked: another type yields nothing.
     /// assert!(k.cached_factorization::<String>().is_none());
@@ -3994,30 +3994,30 @@ impl Matrix {
     /// # let coords = Handle::new(Coords::new(1).unwrap());
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
-    /// # let mut maillage = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
-    /// # maillage.add_cell(&[a.id(), b.id()]).unwrap();
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let appui = mesh::poi1_from_nodes(&[a.clone()]).unwrap();
+    /// # let mut sm = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+    /// # sm.add_cell(&[a.id(), b.id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&sm).unwrap();
+    /// # let clamp = mesh::poi1_from_nodes(&[a.clone()]).unwrap();
     /// # let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// # let modele = conduction.union(&model::dirichlet(&appui, &conduction, "T", RelationSense::Equality)?)?;
-    /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-    /// # let k = matrix::stiffness(&modele, &materiaux)?;
+    /// # let system = conduction.union(&model::dirichlet(&clamp, &conduction, "T", RelationSense::Equality)?)?;
+    /// # let materials = element_field::material_field(&system, &[("k", 1.0)])?;
+    /// # let k = matrix::stiffness(&system, &materials)?;
     /// // Without a filter: the largest |v| read on the dense matrix.
     /// let m = k.to_dmatrix()?;
     /// let max_abs = m.iter().map(|v| v.abs()).fold(0.0, f64::max);
     /// assert_eq!(k.norm(0, None, None)?, max_abs);
     /// // With a filter: the same maximum over the rows the name selects.
     /// let entries = k.iter_entries()?;
-    /// let sur_lignes = |nom: &str| {
+    /// let max_on_rows = |name: &str| {
     ///     entries
     ///         .iter()
-    ///         .filter(|(_, row_var, _, _, _)| row_var == nom)
+    ///         .filter(|(_, row_var, _, _, _)| row_var == name)
     ///         .map(|(_, _, _, _, v)| v.abs())
     ///         .fold(0.0, f64::max)
     /// };
-    /// assert_eq!(k.norm(0, Some(&["imposed"]), None)?, sur_lignes("imposed"));
+    /// assert_eq!(k.norm(0, Some(&["imposed"]), None)?, max_on_rows("imposed"));
     /// // A name the matrix does not carry is ignored; an empty list keeps nothing.
-    /// assert_eq!(k.norm(0, Some(&["q", "absent"]), None)?, sur_lignes("q"));
+    /// assert_eq!(k.norm(0, Some(&["q", "absent"]), None)?, max_on_rows("q"));
     /// assert_eq!(k.norm(0, Some(&[]), None)?, 0.0);
     /// // A matrix without blocks has no value either.
     /// assert_eq!(Matrix::empty().norm(0, None, None)?, 0.0);
@@ -4133,10 +4133,10 @@ impl Matrix {
     /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
-    /// // Un DDL de ligne : (nœud, variable **duale**).
-    /// let lignes = k.row_dofs().unwrap();
-    /// assert_eq!(lignes.len(), k.n_rows().unwrap());
-    /// assert_eq!(lignes[0].1, "q");
+    /// // A row DOF: (node, **dual** variable).
+    /// let rows = k.row_dofs().unwrap();
+    /// assert_eq!(rows.len(), k.n_rows().unwrap());
+    /// assert_eq!(rows[0].1, "q");
     /// ```
     pub fn row_dofs(&self) -> Result<Vec<NamedDof>> {
         let vars = self.dof_vars();
@@ -4167,7 +4167,7 @@ impl Matrix {
     /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
-    /// // Un DDL de colonne : (nœud, variable **primale**).
+    /// // A column DOF: (node, **primal** variable).
     /// assert_eq!(k.col_dofs().unwrap()[0].1, "T");
     /// ```
     pub fn col_dofs(&self) -> Result<Vec<NamedDof>> {
@@ -4201,11 +4201,11 @@ impl Matrix {
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // The compact form and the named form say the same thing: names are
     /// // live in the table, the key carries only their index.
-    /// let noms = k.dof_vars();
-    /// let cles = k.row_dof_keys()?;
-    /// let nommes = k.row_dofs()?;
-    /// assert_eq!(dof_node(cles[0]), nommes[0].0);
-    /// assert_eq!(noms[dof_var(cles[0]) as usize], nommes[0].1);
+    /// let names = k.dof_vars();
+    /// let keys = k.row_dof_keys()?;
+    /// let named = k.row_dofs()?;
+    /// assert_eq!(dof_node(keys[0]), named[0].0);
+    /// assert_eq!(names[dof_var(keys[0]) as usize], named[0].1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn dof_vars(&self) -> std::sync::Arc<Vec<String>> {
@@ -4241,9 +4241,9 @@ impl Matrix {
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // The compact form of a row DOF: the node, and the index of the
     /// // dual name in the table — not the name itself.
-    /// let cles = k.row_dof_keys()?;
-    /// assert_eq!(dof_node(cles[0]), a.id());
-    /// assert_eq!(k.dof_vars()[dof_var(cles[0]) as usize], "q");
+    /// let keys = k.row_dof_keys()?;
+    /// assert_eq!(dof_node(keys[0]), a.id());
+    /// assert_eq!(k.dof_vars()[dof_var(keys[0]) as usize], "q");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn row_dof_keys(&self) -> Result<DofOrder> {
@@ -4291,9 +4291,9 @@ impl Matrix {
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // Same shape on the column side, over the **primal** variables.
-    /// let cles = k.col_dof_keys()?;
-    /// assert_eq!(dof_node(cles[0]), a.id());
-    /// assert_eq!(k.dof_vars()[dof_var(cles[0]) as usize], "T");
+    /// let keys = k.col_dof_keys()?;
+    /// assert_eq!(dof_node(keys[0]), a.id());
+    /// assert_eq!(k.dof_vars()[dof_var(keys[0]) as usize], "T");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn col_dof_keys(&self) -> Result<DofOrder> {
@@ -4327,8 +4327,8 @@ impl Matrix {
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // interned once only, rows and columns together.
-    /// let noms = k.field_names();
-    /// assert!(noms.contains(&"T".to_string()) && noms.contains(&"q".to_string()));
+    /// let names = k.field_names();
+    /// assert!(names.contains(&"T".to_string()) && names.contains(&"q".to_string()));
     /// ```
     ///
     /// ```
@@ -4353,8 +4353,8 @@ impl Matrix {
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // interned once only, rows and columns together.
-    /// let noms = k.field_names();
-    /// assert!(noms.contains(&"T".to_string()) && noms.contains(&"q".to_string()));
+    /// let names = k.field_names();
+    /// assert!(names.contains(&"T".to_string()) && names.contains(&"q".to_string()));
     /// ```
     pub fn field_names(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
@@ -4543,7 +4543,7 @@ impl Matrix {
     /// assert_eq!(k.get(a.id(), "q", a.id(), "T")?, 1.0);
     /// assert_eq!(k.get(a.id(), "q", b.id(), "T")?, -1.0);
     /// // A coordinate absent from the pattern is zero: reading does not raise.
-    /// assert_eq!(k.get(a.id(), "q", a.id(), "absente")?, 0.0);
+    /// assert_eq!(k.get(a.id(), "q", a.id(), "absent")?, 0.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn get(
@@ -4875,7 +4875,7 @@ impl Matrix {
     /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
-    /// // Le support **ligne** : la cible de projection d'un second membre.
+    /// // The **row** support: the projection target of a right-hand side.
     /// assert_eq!(k.row_mesh().unwrap().cell_count(), 2);
     /// ```
     pub fn row_mesh(&self) -> Result<Mesh> {
@@ -4922,7 +4922,7 @@ impl Matrix {
     ///
     /// Block order is preserved and handles are **shared** (refcount bump) via
     /// [`Aggregate::subset`]. Blocks with an **empty** nature set (built outside
-    /// assembly — the « rien » case) are never selected by a concrete nature; tag
+    /// assembly — nothing tags them) are never selected by a concrete nature; tag
     /// them [`Physics::Other`] to reach them with `filter(Physics::Other)`. The
     /// result is **not assembled** — like any matrix with freshly added blocks,
     /// call [`Matrix::assemble`] before handing it to a solver.
@@ -4979,14 +4979,14 @@ impl Matrix {
     /// # let coords = Handle::new(Coords::new(1).unwrap());
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
-    /// # let mut maillage = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
-    /// # maillage.add_cell(&[a.id(), b.id()]).unwrap();
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let appui = mesh::poi1_from_nodes(&[a.clone()]).unwrap();
+    /// # let mut sm = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+    /// # sm.add_cell(&[a.id(), b.id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&sm).unwrap();
+    /// # let clamp = mesh::poi1_from_nodes(&[a.clone()]).unwrap();
     /// let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let m = conduction.union(&model::dirichlet(&appui, &conduction, "T", RelationSense::Equality)?)?;
-    /// let materiaux = element_field::material_field(&m, &[("k", 1.0)])?;
-    /// let k = matrix::stiffness(&m, &materiaux)?;
+    /// let m = conduction.union(&model::dirichlet(&clamp, &conduction, "T", RelationSense::Equality)?)?;
+    /// let materials = element_field::material_field(&m, &[("k", 1.0)])?;
+    /// let k = matrix::stiffness(&m, &materials)?;
     /// // The conduction block plus the Dirichlet's C / Cᵀ pair, all thermal…
     /// assert_eq!(k.filter(Physics::Thermal).len(), 3);
     /// // …and the conduction block alone once the constraint is excluded.
@@ -5014,7 +5014,7 @@ impl Matrix {
     }
 
     /// The set of [`Physics`] natures present across this matrix's blocks —
-    /// first-seen order, deduplicated. Empty if no block is tagged (« rien »).
+    /// first-seen order, deduplicated. Empty if no block is tagged.
     /// A matrix aggregating several physics reports **several** tags here (e.g.
     /// a heat model with a Dirichlet → `[Thermal, Constraint]`).
     ///
@@ -5272,6 +5272,11 @@ impl Matrix {
     /// zero everywhere. The `*` operator (`&matrix * &field`) is sugar for
     /// this method.
     ///
+    /// **Errors**: `x_field` on another `Coords` than the matrix's — a node
+    /// number only means something inside one `Coords`, and the column DOFs
+    /// are node numbers (« mismatched Coords »). An empty `x_field` defines
+    /// no node number: it reads zero, as a DOF no zone defines does.
+    ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
@@ -5312,11 +5317,25 @@ impl Matrix {
     /// assert_eq!(y.get(0)?.read().value(a.id(), "q")?, 1.0);
     /// // A matrix without any block: nothing, zero everywhere.
     /// assert!(Matrix::empty().mul_field(&x)?.is_empty());
+    /// // A field on another `Coords` shares no node number: refused.
+    /// # let other = Handle::new(Coords::new(1).unwrap());
+    /// # let p = Node::create_in(other.clone(), &[0.0])?;
+    /// # let sm_b = { let mut s = SubMesh::new(other, ElementType::POI1); s.add_cell(&[p.id()])?; Handle::new(s) };
+    /// let x_b = NodeField::from_submesh(&sm_b, vec!["T".into()])?;
+    /// assert!(k.mul_field(&x_b).is_err());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn mul_field(&self, x_field: &NodeField) -> Result<NodeField> {
         if self.is_empty() {
             return Ok(NodeField::default());
+        }
+        // A node number only means something inside one `Coords`: the column
+        // DOFs are the matrix's, and the field must stand on them. An empty
+        // field defines no node number and reads zero, as everywhere.
+        if !x_field.is_empty() {
+            if let Some(coords) = self.iter().next().map(|h| h.read().coords()) {
+                crate::coords::ensure_same_coords(&coords, &x_field.coords()?)?;
+            }
         }
         let x = x_field.gather(&self.col_dofs()?);
         let y = self.mul_values(&x)?;
@@ -5422,7 +5441,10 @@ impl Matrix {
     ///
     /// **Errors**: an operand that carries a computed block and was never
     /// assembled — its values do not exist yet. An operand of written blocks
-    /// only is assembled on the way.
+    /// only is assembled on the way. Two operands on two `Coords` are refused
+    /// (« mismatched Coords »): a node number only means something inside one,
+    /// and a sum would read the second operand's values under the first's
+    /// numbering.
     fn added(&self, other: &Matrix) -> Result<Matrix> {
         let (own_a, own_b);
         let a = match &self.assembled {
@@ -5441,9 +5463,12 @@ impl Matrix {
         };
         let mut out = Matrix::empty();
         for h in self.iter().chain(other.iter()) {
-            out.push(h.clone());
+            // `add_sub`, not `push`: its `check_push` refuses a block on
+            // another `Coords` than the first one's — the sum of two bars
+            // would otherwise read one body's values under the other's node
+            // numbers, and panic once a permutation sorts them.
+            out.add_sub(h.clone())?;
         }
-        out.post_push();
         let coords = out.iter().next().map(|h| h.read().coords());
         let coords = coords.as_ref().map(|c| c.read());
         let perm = coords.as_ref().and_then(|c| c.permutation());
@@ -6322,7 +6347,7 @@ mod tests {
             .unwrap()
         };
 
-        // A fresh block is untagged — the "rien" case.
+        // A fresh block is untagged: nothing tags it.
         let bare = make();
         assert!(bare.physics().is_empty());
 
@@ -6760,6 +6785,30 @@ mod tests {
         assert_eq!(d.get(a, "q", a, "T").unwrap(), 0.0);
     }
 
+    /// Two matrices on two `Coords` share node numbers, not nodes: a sum
+    /// would read the second body's values under the first's numbering — and
+    /// panic once a permutation sorts them out of range. It refuses instead.
+    #[test]
+    fn sum_refuses_two_coords() {
+        let (cfg_a, nodes_a, sup_a) = make_poi1(1);
+        let (_cfg_b, nodes_b, sup_b) = make_poi1(2);
+        let k_a = diag(&sup_a, &[nodes_a[0].id()], 2.0);
+        let k_b = diag(&sup_b, &[nodes_b[0].id(), nodes_b[1].id()], 5.0);
+        // The numbers overlap: `nodes_b[0].id()` names a node of each Coords.
+        assert_eq!(nodes_a[0].id(), nodes_b[0].id());
+
+        let err = (&k_a + &k_b).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+        let err = (&k_a - &k_b).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+
+        // A permutation on the first Coords: the refusal stands where the sum
+        // would have indexed the permutation out of bounds.
+        cfg_a.write().set_permutation(vec![NodeId(0)]).unwrap();
+        let err = (&k_a + &k_b).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+    }
+
     /// A divisor no matrix survives is refused at the operator, not left to
     /// surface as a `NaN` inside the solver.
     #[test]
@@ -7073,6 +7122,31 @@ mod tests {
         let y2 = k.mul_field(&x2).unwrap();
         assert_eq!(y2.value(a, "q").unwrap(), 6.0);
         assert_eq!(y2.value(b, "q").unwrap(), -3.0);
+    }
+
+    /// `K · x` reads `x` at the matrix's column DOFs — node numbers. A field
+    /// on another `Coords` shares those numbers, not the nodes: refused.
+    #[test]
+    fn mul_field_refuses_a_field_on_another_coords() {
+        let (_cfg, nodes, sup) = make_poi1(2);
+        let a = nodes[0].id();
+        let mut k = diag(&sup, &[a], 2.0);
+        k.assemble().unwrap();
+
+        let (_cfg_b, nodes_b, sup_b) = make_poi1(2);
+        let mut x_b_sub = SubNodeField::from_poi1(&sup_b, vec!["T".into()]).unwrap();
+        x_b_sub.set_value(nodes_b[0].id(), "T", 1.0).unwrap();
+        let x_b = NodeField::from_sub(x_b_sub);
+        assert_eq!(nodes_b[0].id(), a, "the numbers overlap");
+
+        let err = k.mul_field(&x_b).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+
+        // The matrix's own field stands on its Coords: nothing refused.
+        let mut x_sub = SubNodeField::from_poi1(&sup, vec!["T".into()]).unwrap();
+        x_sub.set_value(a, "T", 1.0).unwrap();
+        let y = k.mul_field(&NodeField::from_sub(x_sub)).unwrap();
+        assert_eq!(y.value(a, "q").unwrap(), 2.0);
     }
 
     #[test]
