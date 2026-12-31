@@ -1685,7 +1685,8 @@ class Matrix:
     def __mul__(self, rhs: NodeField) -> NodeField:
         r"""
         `matrix * x` → the matrix-vector product: `x` is read at the column
-        DOFs, the result is a fresh `NodeField` over the row DOFs.
+        DOFs of the matrix's own `Coords`, the result is a fresh `NodeField`
+        over the row DOFs.
         """
     @typing.overload
     def __mul__(self, rhs: float) -> Matrix:
@@ -1700,7 +1701,8 @@ class Matrix:
         evaluated again, so a matrix built on one configuration and one built
         on another add as they are. A block handed over twice counts twice:
         `k + k` is `2k` where `k | k` is `k`. Raises if an operand carries a
-        computed block that was never assembled.
+        computed block that was never assembled, or stands on another
+        `Coords` — a node number only means something inside one.
         """
     def __sub__(self, rhs: Matrix  |  SubMatrix) -> Matrix:
         r"""
@@ -1867,8 +1869,11 @@ class Matrix:
         `"cholesky"` meets a matrix not declared symmetric, if `"ldmt"` meets a matrix
         whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that is
         not positive definite, if there is not enough memory for the factors, if a
-        relation is out of the scope of `"eliminate"`, or if the active-set loop has not
-        converged after `max_iter` status changes. `ValueError` for an unknown `method`,
+        relation is out of the scope of `"eliminate"`, if the active-set loop has not
+        converged after `max_iter` status changes, or if `rhs` stands on another
+        `Coords` than `matrix` — a node number only means something inside one
+        `Coords`, and the rows of `matrix` would read `rhs` under the wrong
+        numbering. `ValueError` for an unknown `method`,
         `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
         
         # Notes
@@ -4414,7 +4419,9 @@ class NodeField:
         # Raises
         
         `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-        value per node does not interpolate, or on a degenerate cell.
+        value per node does not interpolate, on a degenerate cell, or if `field`
+        stands on another `Coords` than `fespace` — a node number only means
+        something inside one `Coords`.
         """
     def interp_to_gauss(self, fespace: FiniteElementSpace) -> ElementField:
         r"""
@@ -4438,7 +4445,9 @@ class NodeField:
         # Raises
         
         `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-        value per node does not interpolate.
+        value per node does not interpolate, or if `field` stands on another
+        `Coords` than `fespace` — a node number only means something inside one
+        `Coords`.
         """
     def along(self, line: Mesh, components: typing.Optional[typing.Sequence[builtins.str]] = None) -> Evolution:
         r"""
@@ -8197,7 +8206,9 @@ def gradient(field: NodeField, fespace: FiniteElementSpace) -> ElementField:
     # Raises
     
     `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-    value per node does not interpolate, or on a degenerate cell.
+    value per node does not interpolate, on a degenerate cell, or if `field`
+    stands on another `Coords` than `fespace` — a node number only means
+    something inside one `Coords`.
     """
 
 def grid_surface(contour: Mesh, element_type: builtins.str, size: typing.Optional[builtins.float] = None, band: builtins.int = 0, prefer_quads: builtins.bool = False, relax: typing.Optional[builtins.str] = None) -> Mesh:
@@ -8584,7 +8595,9 @@ def interp_to_gauss(field: NodeField, fespace: FiniteElementSpace) -> ElementFie
     # Raises
     
     `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-    value per node does not interpolate.
+    value per node does not interpolate, or if `field` stands on another
+    `Coords` than `fespace` — a node number only means something inside one
+    `Coords`.
     """
 
 def intersection(a: Mesh, b: Mesh) -> Mesh:
@@ -10690,8 +10703,11 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     `"cholesky"` meets a matrix not declared symmetric, if `"ldmt"` meets a matrix
     whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that is
     not positive definite, if there is not enough memory for the factors, if a
-    relation is out of the scope of `"eliminate"`, or if the active-set loop has not
-    converged after `max_iter` status changes. `ValueError` for an unknown `method`,
+    relation is out of the scope of `"eliminate"`, if the active-set loop has not
+    converged after `max_iter` status changes, or if `rhs` stands on another
+    `Coords` than `matrix` — a node number only means something inside one
+    `Coords`, and the rows of `matrix` would read `rhs` under the wrong
+    numbering. `ValueError` for an unknown `method`,
     `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
     
     # Notes
@@ -11658,7 +11674,10 @@ def xty(x: typing.Any, y: typing.Any, pairs: typing.Optional[typing.Sequence[tup
     # Raises
     
     - `TypeError` if `y` is not of the type of `x`, or `x` none of the four.
-    - `RuntimeError` if two sub-fields sit on different supports.
+    - `RuntimeError` if two sub-fields sit on different supports, or the two
+      fields stand on two `Coords` — a node number only means something inside
+      one `Coords`, so fields on another share node numbers without sharing
+      nodes.
     
     # Notes
     
