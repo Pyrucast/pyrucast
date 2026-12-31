@@ -61,15 +61,15 @@ const MIN_ANGLE_DEG: f64 = 20.0;
 /// # use pyrucast::handle::Handle;
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let cote = |a: &[f64], b: &[f64]| mesh::line(
+/// # let side = |a: &[f64], b: &[f64]| mesh::line(
 /// #     &Node::create_in(coords.clone(), a).unwrap(),
 /// #     &Node::create_in(coords.clone(), b).unwrap(), 2, ElementType::SEG2).unwrap();
-/// # let quatre = cote(&[0.0, 0.0], &[2.0, 0.0])
-/// #     .union(&cote(&[2.0, 0.0], &[2.0, 2.0])).unwrap()
-/// #     .union(&cote(&[2.0, 2.0], &[0.0, 2.0])).unwrap()
-/// #     .union(&cote(&[0.0, 2.0], &[0.0, 0.0])).unwrap();
-/// # mesh::merge_nodes(&quatre, 1e-6, true).unwrap();
-/// # let contour = mesh::consolidate(&quatre);
+/// # let sides = side(&[0.0, 0.0], &[2.0, 0.0])
+/// #     .union(&side(&[2.0, 0.0], &[2.0, 2.0])).unwrap()
+/// #     .union(&side(&[2.0, 2.0], &[0.0, 2.0])).unwrap()
+/// #     .union(&side(&[0.0, 2.0], &[0.0, 0.0])).unwrap();
+/// # mesh::merge_nodes(&sides, 1e-6, true).unwrap();
+/// # let contour = mesh::consolidate(&sides);
 /// // The constrained triangulation mesher: the contour is **respected
 /// // edge for edge**, and the target size drives the refinement.
 /// let m = mesh::triangulate_surface(&contour, ElementType::TRI3, Some(0.5))?;
@@ -96,15 +96,15 @@ pub fn triangulate_surface(
 /// # use pyrucast::handle::Handle;
 /// # use pyrucast::ops::mesh;
 /// # let coords = Handle::new(Coords::new(2).unwrap());
-/// # let cote = |a: &[f64], b: &[f64]| mesh::line(
+/// # let side = |a: &[f64], b: &[f64]| mesh::line(
 /// #     &Node::create_in(coords.clone(), a).unwrap(),
 /// #     &Node::create_in(coords.clone(), b).unwrap(), 2, ElementType::SEG2).unwrap();
-/// # let quatre = cote(&[0.0, 0.0], &[2.0, 0.0])
-/// #     .union(&cote(&[2.0, 0.0], &[2.0, 2.0])).unwrap()
-/// #     .union(&cote(&[2.0, 2.0], &[0.0, 2.0])).unwrap()
-/// #     .union(&cote(&[0.0, 2.0], &[0.0, 0.0])).unwrap();
-/// # mesh::merge_nodes(&quatre, 1e-6, true).unwrap();
-/// # let contour = mesh::consolidate(&quatre);
+/// # let sides = side(&[0.0, 0.0], &[2.0, 0.0])
+/// #     .union(&side(&[2.0, 0.0], &[2.0, 2.0])).unwrap()
+/// #     .union(&side(&[2.0, 2.0], &[0.0, 2.0])).unwrap()
+/// #     .union(&side(&[0.0, 2.0], &[0.0, 0.0])).unwrap();
+/// # mesh::merge_nodes(&sides, 1e-6, true).unwrap();
+/// # let contour = mesh::consolidate(&sides);
 /// # use std::sync::atomic::{AtomicBool, Ordering};
 /// // The token is polled at the mesher's checkpoints: armed in advance, the
 /// // call stops at the first of them.
@@ -209,7 +209,7 @@ fn jitter2(i: usize) -> Vector2 {
 }
 
 /// Minimum interior angle (radians) of triangle `(a, b, c)`; `0` if
-/// degenerate. Used by the angle-improvement flip pass.
+/// degenerate. Used by the refinement and by the angle-improvement flips.
 fn tri_min_angle(a: Point2, b: Point2, c: Point2) -> f64 {
     let ab = (b - a).norm();
     let bc = (c - b).norm();
@@ -973,25 +973,6 @@ impl Cdt {
         Ok(())
     }
 
-    fn quality(&self, ti: usize) -> (f64, f64, f64) {
-        let t = &self.tris[ti];
-        let p = [
-            self.pts[t.v[0] as usize],
-            self.pts[t.v[1] as usize],
-            self.pts[t.v[2] as usize],
-        ];
-        let ab = (p[1] - p[0]).norm();
-        let bc = (p[2] - p[1]).norm();
-        let ca = (p[0] - p[2]).norm();
-        let max_edge = ab.max(bc).max(ca);
-        let min_edge = ab.min(bc).min(ca);
-        let cos_a = ((ab * ab + ca * ca - bc * bc) / (2.0 * ab * ca)).clamp(-1.0, 1.0);
-        let cos_b = ((ab * ab + bc * bc - ca * ca) / (2.0 * ab * bc)).clamp(-1.0, 1.0);
-        let cos_c = ((bc * bc + ca * ca - ab * ab) / (2.0 * bc * ca)).clamp(-1.0, 1.0);
-        let min_angle = cos_a.max(cos_b).max(cos_c).acos();
-        (min_angle, max_edge, min_edge)
-    }
-
     /// Does point `p` **encroach** a constrained edge (lie strictly inside its
     /// diametral circle, i.e. see it under an obtuse angle)? Looks at the
     /// constrained edges of `seed_a`, `seed_b` and their immediate neighbors.
@@ -1081,9 +1062,14 @@ impl Cdt {
     /// encroaches a contour edge, or falls outside the domain, is dropped —
     /// trading a slightly worse triangle near that edge for an untouched
     /// contour.
+    ///
+    /// The refinement ends without a floor on the edge length. The circumcenter
+    /// of a triangle of smallest angle `a` and shortest edge `d` is at
+    /// `d / (2 sin a)` from its nearest nodes, which is more than `d` below 30°:
+    /// a point added for a bad angle never makes a shorter edge than those
+    /// already there. A point added for the size is at more than `h / 2`.
     fn refine(&mut self, h: f64, cancel: &dyn Cancel) -> Result<()> {
         let min_angle_rad = MIN_ANGLE_DEG.to_radians();
-        let edge_floor = h * 1e-2;
         let mut worklist: VecDeque<usize> = VecDeque::new();
         let mut queued: Vec<bool> = vec![false; self.tris.len()];
         for i in 0..self.tris.len() {
@@ -1102,14 +1088,15 @@ impl Cdt {
             if self.tris[ti].dead || !self.inside[ti] {
                 continue;
             }
-            let (min_ang, max_edge, shortest_edge) = self.quality(ti);
-            let bad_size = max_edge > h;
-            let bad_angle = min_ang < min_angle_rad;
-            if !bad_size && !bad_angle {
+            let t = self.tris[ti];
+            let (pa, pb, pc) = (
+                self.pts[t.v[0] as usize],
+                self.pts[t.v[1] as usize],
+                self.pts[t.v[2] as usize],
+            );
+            let max_edge = (pb - pa).norm().max((pc - pb).norm()).max((pa - pc).norm());
+            if max_edge <= h && tri_min_angle(pa, pb, pc) >= min_angle_rad {
                 continue;
-            }
-            if bad_angle && !bad_size && shortest_edge < edge_floor {
-                continue; // can't safely shrink this any further
             }
             if created > max_new_points {
                 return Err(PyrucastError::Message(
@@ -1117,12 +1104,6 @@ impl Cdt {
                         .into(),
                 ));
             }
-            let t = self.tris[ti];
-            let (pa, pb, pc) = (
-                self.pts[t.v[0] as usize],
-                self.pts[t.v[1] as usize],
-                self.pts[t.v[2] as usize],
-            );
             if orient(pa, pb, pc).abs() < 1e-24 {
                 continue; // degenerate triangle: no usable circumcenter
             }
@@ -1591,10 +1572,9 @@ mod tests {
         loop_mesh(coords, &[(0.0, 0.0), (s, 0.0), (s, s), (0.0, s)])
     }
 
-    /// A square with `n` segments per side. Since the contour is now frozen
-    /// (never subdivided by refinement), a mesh denser than the input contour
-    /// requires the boundary to be pre-discretized — exactly as real usage
-    /// does (`mesher::line(p1, p2, 15)`).
+    /// A square with `n` segments per side. The contour is frozen (never
+    /// subdivided by refinement): a mesh finer than the sides of the square
+    /// needs them cut beforehand.
     fn discretized_square(coords: Handle<Coords>, s: f64, n: usize) -> Mesh {
         let mut pts = Vec::new();
         let corners = [(0.0, 0.0), (s, 0.0), (s, s), (0.0, s)];
@@ -1687,6 +1667,37 @@ mod tests {
             "area drift: {}",
             mesh_area(&mesh)
         );
+    }
+
+    #[test]
+    fn a_contour_much_finer_than_the_size_gives_no_flat_triangle() {
+        // A round hole whose sides are 2546 times shorter than the size.
+        let (radius, sides, size) = (0.005, 800, 0.1);
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let mut contour = discretized_square(coords.clone(), 1.0, 10);
+        let hole: Vec<(f64, f64)> = (0..sides)
+            .map(|k| {
+                let a = -std::f64::consts::TAU * k as f64 / sides as f64;
+                (0.5 + radius * a.cos(), 0.5 + radius * a.sin())
+            })
+            .collect();
+        contour
+            .add_sub(loop_mesh(coords, &hole).get(0).unwrap())
+            .unwrap();
+        let mesh = triangulate_surface(&contour, ElementType::TRI3, Some(size)).unwrap();
+
+        let mut smallest = f64::INFINITY;
+        for cell in 0..mesh.cell_count() {
+            let p = [0, 1, 2].map(|node| {
+                let position = mesh.node(0, cell, node).unwrap().position().unwrap();
+                Point2::new(position[0], position[1])
+            });
+            for i in 0..3 {
+                let (next, last) = (p[(i + 1) % 3], p[(i + 2) % 3]);
+                smallest = smallest.min((next - p[i]).angle(&(last - p[i])).to_degrees());
+            }
+        }
+        assert!(smallest > 15.0, "smallest angle: {smallest} degrees");
     }
 
     #[test]
