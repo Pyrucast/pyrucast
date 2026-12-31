@@ -1838,7 +1838,9 @@ class Matrix:
           nor fills it.
         - `max_iter`: the bound of the active-set loop, in status changes.
         - `tol`: the sign tolerance of the active-set loop, on the multiplier and on
-          the gap.
+          the gap. It has no unit: before the loop, `solve` scales the system so that
+          its unknowns, its multipliers and its gaps compare, and `tol` is a fraction of
+          the largest of them. Rounding stays far below the default.
         - `verbosity`: how much the solve reports on stdout: `"silent"`, `"brief"` or
           `"detailed"`.
         - `check_singular`: refuse a matrix that is singular to rounding, the
@@ -10661,7 +10663,9 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
       nor fills it.
     - `max_iter`: the bound of the active-set loop, in status changes.
     - `tol`: the sign tolerance of the active-set loop, on the multiplier and on
-      the gap.
+      the gap. It has no unit: before the loop, `solve` scales the system so that
+      its unknowns, its multipliers and its gaps compare, and `tol` is a fraction of
+      the largest of them. Rounding stays far below the default.
     - `verbosity`: how much the solve reports on stdout: `"silent"`, `"brief"` or
       `"detailed"`.
     - `check_singular`: refuse a matrix that is singular to rounding, the

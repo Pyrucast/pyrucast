@@ -210,8 +210,10 @@ valeur de la matrice. Un facteur par relation, et non un seul pour toutes : une
 relation posée sur une pièce souple, à côté d'une pièce mille fois plus raide,
 est ramenée à l'échelle de sa pièce, non de l'autre. La solution est ensuite
 remise à l'échelle : c'est la même, ses petites inconnues et ses relations
-tenant à l'arrondi près. La boucle de l'ensemble actif garde ses tolérances
-dans les unités d'origine (un multiplicateur en newtons, un jeu en mètres).
+tenant à l'arrondi près. La boucle de l'ensemble actif travaille elle aussi sur
+le système mis à l'échelle, qu'il vienne des multiplicateurs ou de
+l'élimination : sa tolérance n'a pas d'unité (voir
+[plus bas](#conditions-kkt-et-boucle-de-statut)).
 Cela coûte une copie des valeurs de la matrice et un vecteur par inconnue :
 sur une conduction de 70 602 inconnues, +0,58 Mo pour un pic de 3,30 Go, et un
 temps de résolution inchangé (35,37 contre 35,03 s).
@@ -362,7 +364,19 @@ actives ; la méthode du statut itère dessus :
 La **convention de signe** vient du système point-selle assemblé `K·u + Cᵀ·λ =
 f`, `C·u = g` : contre le multiplicateur KKT `μ ≥ 0` d'une contrainte `≥` on a
 `λ = −μ`. Donc, dans le champ solution : `≥` active a `λ ≤ 0` (relâchée si `λ >
-tol`) ; `≤` active a `λ ≥ 0` (relâchée si `λ < −tol`).
+ε`) ; `≤` active a `λ ≥ 0` (relâchée si `λ < −ε`).
+
+**La tolérance n'a pas d'unité.** Les signes sont lus sur le système mis à
+l'échelle, où les inconnues, les multiplicateurs et les jeux sont comparables :
+`ε` vaut `tol` fois la plus grande valeur de la solution de ce système. Le même
+`tol = 1e-10` convient donc à une pièce en acier comme à une pièce très souple.
+
+Cette échelle compte surtout quand rien n'appuie sur le contact. Le `λ` exact est
+alors nul, et le `λ` calculé est une erreur d'arrondi, positive ou négative, de la
+taille des efforts qui circulent dans la pièce. Si la tolérance était plus petite
+que cette erreur, la relation serait relâchée sur un signe dû au hasard. Quand
+elle est seule à tenir la pièce, celle-ci retomberait, toutes les relations se
+réactiveraient, et la boucle ne finirait pas.
 
 Les relations d'**égalité** sont imposées inconditionnellement, comme sans
 inégalité.
