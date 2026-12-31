@@ -118,7 +118,8 @@ variable Python, ni maillage, ni espace éléments finis, ni champ. Un
 
 Un espace éléments finis, un champ ou une matrice **indexent** les mailles ou
 les nœuds de la zone sur laquelle ils sont posés. Ajouter une maille ensuite
-les laisserait sur une numérotation qui n'est plus la bonne. La zone est donc
+les laisserait sur une numérotation qui n'est plus la bonne ; un contact, lui,
+suivrait une autre surface que celle qu'on lui a donnée. La zone est donc
 **scellée** dès qu'un tel objet la prend : sa connectivité est figée pour de
 bon, `add_cell` lève une `RuntimeError` (« submesh is sealed »), et
 `zone.is_sealed` vaut `True`. Ce qui scelle :
@@ -129,8 +130,9 @@ bon, `add_cell` lève une `RuntimeError` (« submesh is sealed »), et
 - un **champ aux nœuds** scelle sa zone **support**, une zone POI1 ;
 - une **contrainte** scelle ses propres zones dès sa construction, celle de
   ses nœuds multiplicateurs (`multiplier_mesh()`) et celles qui portent les
-  colonnes de ses blocs. Elle ne scelle aucune des zones qu'on lui donne : elle
-  en copie les numéros de nœuds.
+  colonnes de ses blocs. Elle ne scelle aucune des zones qu'on lui donne, dont
+  elle copie les numéros de nœuds, sauf une : la surface **maître** d'un
+  [contact](contraintes/contact.md), qu'`update_contact` relit à chaque appel.
 
 Contenir une zone ne la scelle pas : un maillage, une union `|`, une tranche
 la partagent sans la figer, et la zone peut grossir tant qu'aucun de ces objets

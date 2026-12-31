@@ -946,9 +946,9 @@ Depart from them and nothing is guaranteed: the program may freeze, or return a
 wrong result without a word. The code refuses some mistakes and lets others
 through. The main protections are:
 
-- a mesh zone on which a finite-element space, a node field or a matrix is built
-  is **sealed**: its cells no longer change. So is a block of an assembled
-  matrix;
+- a mesh zone on which a finite-element space, a node field or a matrix is built,
+  or which is the master of a contact, is **sealed**: its cells no longer change.
+  So is a block of an assembled matrix;
 - Python has no method that writes a field (rule 1);
 - `read()` and `write()` keep a reader from seeing an object half written.
 

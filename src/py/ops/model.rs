@@ -254,7 +254,9 @@ pub fn embedded(
 ///
 /// - `slave`: the nodes that must not penetrate.
 /// - `master`: the surface mesh, consistently oriented, its normal pointing
-///   toward the slave body.
+///   toward the slave body. It is sealed, since each
+///   `pyrucast.model.update_contact` reads it again: `add_cell` on it fails
+///   afterwards.
 /// - `target`: the mechanical model being constrained. The normal couples its
 ///   displacements `u_x`, `u_y` (and `u_z` in 3-D); the dual rows are read
 ///   from it.

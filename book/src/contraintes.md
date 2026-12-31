@@ -15,7 +15,8 @@ sous-modèle à part, parce qu'il apparie de nouveau ses nœuds à chaque mise �
 jour et garde ses jeux ; il tient lui aussi un `Relations`, refait à chaque
 appariement. Une contrainte copie les numéros des nœuds qu'on lui donne : les
 maillages donnés restent libres de changer, et les changer ne change rien au
-modèle.
+modèle. Seule exception, la surface maître d'un contact : il la relit à chaque
+mise à jour, elle est donc [scellée](mesh.md#scellement).
 
 ## Ce qu'elles ont en commun
 

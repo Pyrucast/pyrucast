@@ -2777,7 +2777,7 @@ class Mesh:
         
         Both modes keep the submesh order, element types, cell order and face colours,
         and hand back a mesh that is **never sealed** — editable even when the source
-        has been frozen by a finite-element space, a field or a matrix.
+        has been frozen by a finite-element space, a field, a matrix or a contact.
         
         # Parameters
         
@@ -3287,8 +3287,8 @@ class Mesh:
           that union in place welds `mesh_a` and `mesh_b` themselves: afterwards they
           share their interface nodes. The structure is kept (same submeshes, same
           cells in the same order), so a cell that would collapse is an error, as is a
-          submesh already sealed by a finite-element space, a field or a matrix; both
-          are checked before anything is written.
+          submesh already sealed by a finite-element space, a field, a matrix or a
+          contact; both are checked before anything is written.
         
         # Returns
         
@@ -5760,7 +5760,8 @@ class SubMesh:
     def is_sealed(self) -> builtins.bool:
         r"""
         Whether this submesh is sealed: `True` once it is used by a
-        finite-element space, field or matrix, after which `add_cell` fails.
+        finite-element space, field, matrix or contact (as its master), after
+        which `add_cell` fails.
         """
     @property
     def face_color(self) -> tuple[builtins.int, builtins.int, builtins.int]:
@@ -6951,7 +6952,9 @@ def contact(slave: Mesh, master: Mesh, target: Model, smooth_normals: builtins.b
     
     - `slave`: the nodes that must not penetrate.
     - `master`: the surface mesh, consistently oriented, its normal pointing
-      toward the slave body.
+      toward the slave body. It is sealed, since each
+      `pyrucast.model.update_contact` reads it again: `add_cell` on it fails
+      afterwards.
     - `target`: the mechanical model being constrained. The normal couples its
       displacements `u_x`, `u_y` (and `u_z` in 3-D); the dual rows are read
       from it.
@@ -7017,7 +7020,7 @@ def copy(mesh: Mesh, new_nodes: builtins.bool = True) -> Mesh:
     
     Both modes keep the submesh order, element types, cell order and face colours,
     and hand back a mesh that is **never sealed** — editable even when the source
-    has been frozen by a finite-element space, a field or a matrix.
+    has been frozen by a finite-element space, a field, a matrix or a contact.
     
     # Parameters
     
@@ -9014,8 +9017,8 @@ def merge_nodes(mesh: Mesh, tol: builtins.float, in_place: builtins.bool = False
       that union in place welds `mesh_a` and `mesh_b` themselves: afterwards they
       share their interface nodes. The structure is kept (same submeshes, same
       cells in the same order), so a cell that would collapse is an error, as is a
-      submesh already sealed by a finite-element space, a field or a matrix; both
-      are checked before anything is written.
+      submesh already sealed by a finite-element space, a field, a matrix or a
+      contact; both are checked before anything is written.
     
     # Returns
     

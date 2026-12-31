@@ -15,7 +15,9 @@ contre un appui.
 
 La cible est mécanique : le contact relie ses déplacements `u_x`, `u_y`, et
 `u_z` en 3-D, que toute physique mécanique déclare en premier. Les deux
-maillages partagent un même `Coords`. La surface maître doit être **orientée** vers le corps esclave : en
+maillages partagent un même `Coords`. La construction [scelle](../mesh.md#scellement)
+la surface maître, qu'`update_contact` relit à chaque appel : on y met toutes
+ses mailles avant. La surface maître doit être **orientée** vers le corps esclave : en
 2-D, la normale d'un segment est sa tangente tournée de −90°,
 \\(n = (t_y, -t_x)\\) ; en 3-D, elle suit la règle de la main droite sur
 l'ordre des nœuds.

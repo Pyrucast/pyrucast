@@ -57,8 +57,8 @@ use crate::parallel::*;
 /// - a cell that would **collapse** is an error here instead of being dropped
 ///   — dropping would change the cell count, which is exactly the invariant
 ///   in-place callers rely on. Lower `tol`, or weld by copy;
-/// - a **sealed** submesh is an error: a finite-element space, field or matrix
-///   has captured it and reads its node numbering.
+/// - a **sealed** submesh is an error: a finite-element space, field, matrix or
+///   contact has captured it and reads its node numbering.
 ///
 /// # Tally
 ///
