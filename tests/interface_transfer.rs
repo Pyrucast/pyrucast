@@ -48,7 +48,7 @@ const C_RIGHT: f64 = 1.0; // concentration imposed at x = 2
 #[test]
 fn an_interface_law_makes_the_field_jump() -> Result<()> {
     const H: f64 = 5.0; // transfer coefficient
-    let (geom, solution) = solve_two_squares(H)?;
+    let (geom, _, _, solution) = solve_two_squares(H)?;
 
     let c = |n: &Node| solution.value(n.id(), &format!("c_{SPECIES}"));
     let far_left = c(&geom.left[0])?; // (0, 0)
@@ -95,12 +95,11 @@ fn an_interface_law_makes_the_field_jump() -> Result<()> {
 /// its part, survives an error shared by both sides — both contributions are
 /// born of the same jump, up to the sign. That is what it took to see that the
 /// jump was read by position in an interpolated field that carries **every**
-/// composantes de la solution, multiplicateur de Dirichlet compris.
+/// component of the solution, the Dirichlet multiplier included.
 #[test]
 fn the_interface_residual_is_its_matrix_applied_to_the_solution() -> Result<()> {
     const H: f64 = 5.0;
-    let (geom, model, materials) = two_square_model(H)?;
-    let (_, solution) = solve_two_squares(H)?;
+    let (geom, model, materials, solution) = solve_two_squares(H)?;
 
     let interface = {
         let mut m = Model::empty();
@@ -123,7 +122,7 @@ fn the_interface_residual_is_its_matrix_applied_to_the_solution() -> Result<()> 
         let want = ku.value(n.id(), &dual)?;
         assert!(
             (got - want).abs() < 1e-9 * want.abs().max(1.0),
-            "r ≠ K·u en {:?} : {got} vs {want}",
+            "r ≠ K·u at {:?}: {got} vs {want}",
             n.id()
         );
         vus += 1;
@@ -135,10 +134,9 @@ fn the_interface_residual_is_its_matrix_applied_to_the_solution() -> Result<()> 
 #[test]
 fn the_interface_renders_equal_and_opposite_fluxes() -> Result<()> {
     const H: f64 = 5.0;
-    let (geom, model, materials) = two_square_model(H)?;
-    let (_, solution) = solve_two_squares(H)?;
+    let (geom, model, materials, solution) = solve_two_squares(H)?;
 
-    // Le résidu de l'interface seule : on pointe le sous-modèle qu'on veut.
+    // The residual of the interface alone: point at the sub-model wanted.
     let interface = {
         let mut m = Model::empty();
         for h in &model {
@@ -162,10 +160,10 @@ fn the_interface_renders_equal_and_opposite_fluxes() -> Result<()> {
         .map(|n| f.value(n.id(), &dual).unwrap_or(0.0))
         .sum();
 
-    assert!(cote_a.abs() > 1e-9, "l'interface doit transporter un flux");
+    assert!(cote_a.abs() > 1e-9, "the interface must carry a flux");
     assert!(
         (cote_a + cote_b).abs() < 1e-9 * cote_a.abs().max(1.0),
-        "les deux côtés doivent s'annuler : {cote_a} et {cote_b}"
+        "the two sides must cancel: {cote_a} and {cote_b}"
     );
     Ok(())
 }
@@ -174,7 +172,7 @@ fn the_interface_renders_equal_and_opposite_fluxes() -> Result<()> {
 fn a_stiff_interface_recovers_a_continuous_body() -> Result<()> {
     let mut previous = f64::INFINITY;
     for h in [1e2, 1e4, 1e6] {
-        let (geom, solution) = solve_two_squares(h)?;
+        let (geom, _, _, solution) = solve_two_squares(h)?;
         let jump = solution.value(geom.left[1].id(), &format!("c_{SPECIES}"))?
             - solution.value(geom.right[0].id(), &format!("c_{SPECIES}"))?;
         assert!(
@@ -400,8 +398,11 @@ fn two_square_model(h: f64) -> Result<(Geometry, Model, ElementField)> {
     Ok((Geometry { left, right }, model, materials))
 }
 
-/// Build, load and solve the two-square problem for a given transfer coefficient.
-fn solve_two_squares(h: f64) -> Result<(Geometry, NodeField)> {
+/// Build, load and solve the two-square problem for a given transfer
+/// coefficient, and hand back the problem it solved: model, materials and
+/// solution on one `Coords`. A second `two_square_model` call would build
+/// another `Coords`, whose node numbers only look like these.
+fn solve_two_squares(h: f64) -> Result<(Geometry, Model, ElementField, NodeField)> {
     let (geom, model, materials) = two_square_model(h)?;
     let coords = geom.left[0].coords();
 
@@ -430,5 +431,5 @@ fn solve_two_squares(h: f64) -> Result<(Geometry, NodeField)> {
     let rhs = influx.union(&NodeField::from_sub(imposed))?;
     let stiffness = pyrucast::ops::matrix::stiffness(&model, &materials)?;
     let solution = solve(&stiffness, &rhs)?;
-    Ok((geom, solution))
+    Ok((geom, model, materials, solution))
 }
