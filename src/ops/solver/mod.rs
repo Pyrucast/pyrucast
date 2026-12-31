@@ -200,8 +200,9 @@ pub struct SolveOptions {
     /// Maximum number of status iterations of the active-set loop.
     pub max_iter: usize,
     /// Sign tolerance of the active-set loop, on the multiplier (release) and
-    /// on the gap (activation), in the units of the reaction and of the
-    /// relation.
+    /// on the gap (activation). It has no unit: it is a fraction of the largest
+    /// unknown of the balanced system, in which unknowns, multipliers and gaps
+    /// compare.
     pub tol: f64,
     /// Refuse a matrix that is singular to rounding — a part nothing holds —
     /// instead of returning the finite and absurdly large solution such a matrix

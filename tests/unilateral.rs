@@ -15,7 +15,7 @@
 use pyrucast::aggregate::Aggregate;
 use pyrucast::atoms::{ElementType, Node, NodeId};
 use pyrucast::containers::element_field::{ElementField, SubElementField};
-use pyrucast::containers::field::SubField;
+use pyrucast::containers::field::{Field, SubField};
 use pyrucast::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use pyrucast::containers::mesh::{Mesh, SubMesh};
 use pyrucast::containers::model::{Model, SubModel};
@@ -458,6 +458,87 @@ fn schur_falls_back_when_base_is_singular() -> Result<()> {
                 let t = solution.value(node.id(), "T")?;
                 assert!((t - 2.0).abs() < TOL, "active ≤ bound ⇒ T ≡ 2, got {t}");
             }
+        }
+    }
+    Ok(())
+}
+
+/// A bar that its bound alone holds and nothing presses against it: two opposite
+/// fluxes stretch it by some 1e9, so rounding leaves about 1e-7 on a multiplier that
+/// is zero. Its sign is that of the rounding, and one of the two senses reads it as a
+/// pull: releasing the bound would leave the bar free. The bound holds, the fluxes give
+/// the profile, whichever way the system is solved.
+#[test]
+fn a_bound_nothing_presses_still_holds_the_bar() -> Result<()> {
+    let conductivity = 1e9 / 3.0;
+    let flux = 0.7 * conductivity;
+    for sense in [RelationSense::GreaterEqual, RelationSense::LessEqual] {
+        let (nodes, coords, mut model, materials) = heat_bar()?;
+        let bound = SubModel::dirichlet(&poi1(&nodes[N_ELEMS])?, &model, "T", sense)?;
+        let bound_mult = bound.multiplier_nodes()[0];
+        model.add_sub(Handle::new(bound))?;
+        let mut rhs_sm = SubMesh::new(coords, ElementType::POI1);
+        for n in [nodes[0].id(), nodes[N_ELEMS - 1].id(), bound_mult] {
+            rhs_sm.add_cell(&[n])?;
+        }
+        let mut rhs =
+            SubNodeField::from_poi1(&Handle::new(rhs_sm), vec!["q".into(), "imposed".into()])?;
+        rhs.set_value(nodes[0].id(), "q", -flux)?;
+        rhs.set_value(nodes[N_ELEMS - 1].id(), "q", flux)?;
+        rhs.set_value(bound_mult, "imposed", 2.0)?;
+        let rhs = NodeField::from_sub(rhs);
+        let k = stiffness(&model, &materials.mul_to_component("k", conductivity)?)?;
+
+        for relations in [RelationMethod::Lagrange, RelationMethod::Eliminate] {
+            for active_set in [
+                ActiveSetMethod::SchurComplement,
+                ActiveSetMethod::Refactorize,
+            ] {
+                let options = SolveOptions {
+                    relations,
+                    active_set,
+                    ..Default::default()
+                };
+                let solution = solver::solve_with_options(&k, &rhs, &options)?;
+                // T = 2 past the second flux, and the slope 0.7 before it.
+                for (i, node) in nodes.iter().enumerate() {
+                    let expected = 2.0 - 0.7 * H * N_ELEMS.saturating_sub(i + 1) as f64;
+                    let got = solution.value(node.id(), "T")?;
+                    assert!(
+                        (got - expected).abs() < TOL,
+                        "{sense:?}, {relations:?}, {active_set:?}, node {i}: {got} vs {expected}"
+                    );
+                }
+                assert!(solution.value(bound_mult, "lambda")?.abs() < 1e-14 * flux);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The tolerance has no unit: a bar 1e12 times less conducting, under a flux as much
+/// smaller, keeps its temperatures and takes the same statuses, its multiplier 1e12
+/// times smaller. A bound that must release does, however small its pull.
+#[test]
+fn the_statuses_do_not_depend_on_the_units() -> Result<()> {
+    let small = 1e-12;
+    for (q, slope, lambda) in [(5.0, 5.0, 0.0), (1.0, 2.0, -1.0)] {
+        let setup = bounded_bar(q, 2.0, RelationSense::GreaterEqual)?;
+        let materials = setup.materials.mul_to_component("k", small)?;
+        let rhs = setup.rhs.mul_to_component("q", small)?;
+        let k = stiffness(&setup.model, &materials)?;
+        for relations in [RelationMethod::Lagrange, RelationMethod::Eliminate] {
+            let options = SolveOptions {
+                relations,
+                ..Default::default()
+            };
+            let solution = solver::solve_with_options(&k, &rhs, &options)?;
+            check(&setup, &solution, slope, lambda * small)?;
+            let got = solution.value(setup.uni_mult, "lambda")? / small;
+            assert!(
+                (got - lambda).abs() < TOL,
+                "{relations:?}: {got} vs {lambda}"
+            );
         }
     }
     Ok(())

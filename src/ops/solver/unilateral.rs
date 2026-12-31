@@ -27,8 +27,20 @@
 //! of a `≥` constraint (`K·u − Cᵀ·μ = f`) this gives `λ = −μ`. Hence, in the
 //! solution field (same convention as the Lagrange path):
 //!
-//! - `GreaterEqual` — an active relation has `λ ≤ 0`; released when `λ > tol`;
-//! - `LessEqual` — an active relation has `λ ≥ 0`; released when `λ < −tol`.
+//! - `GreaterEqual` — an active relation has `λ ≤ 0`; released when `λ > ε`;
+//! - `LessEqual` — an active relation has `λ ≥ 0`; released when `λ < −ε`.
+//!
+//! # Tolerance
+//!
+//! The loop runs on the balanced system (see [`super::scaling`]), whose unknowns,
+//! multipliers and gaps all compare: `ε = tol · max|x|`, with `x` the solution of
+//! the status, on the multipliers and on the gaps alike. Rounding leaves on a
+//! multiplier an error of the size of the forces inside the structure, whatever
+//! the reaction itself: where nothing presses, an active relation has `λ = 0` up to
+//! that error, of either sign. A tolerance below it releases the relation on the
+//! sign of the rounding; if nothing else holds the part, it falls back, every
+//! relation is activated, and the loop cycles. The largest multiplier would not do
+//! as the scale: when every reaction is zero, it is rounding too.
 //!
 //! An inactive relation reports `λ = 0` exactly: nothing couples `λ_r` to the
 //! rest of the system, so no round-off reaches it, and none passes from it to the
@@ -43,7 +55,7 @@
 //! matrix carries an inequality.
 
 use crate::atoms::NodeId;
-use crate::containers::matrix::Matrix;
+use crate::containers::matrix::{DofKey, Matrix};
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::interrupt::Cancel;
@@ -55,7 +67,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::lu::{factorize_csr, Factored, SolveMethod};
-use super::relations::relation_rows;
+use super::relations::{relation_rows, RelationRow};
 use super::scaling::SystemScaling;
 use super::singular::Unknowns;
 use super::SolveOptions;
@@ -138,31 +150,23 @@ impl crate::named::Named for ActiveSetMethod {
     }
 }
 
-/// One inequality relation, resolved against the numbering of the system the
-/// loop runs on — the assembled saddle-point, or the system an elimination
-/// reduced it to.
-pub(super) struct Inequality {
+/// One inequality relation of the balanced system the loop runs on.
+struct Inequality {
     /// Row index of the relation.
-    pub(super) row: usize,
+    row: usize,
     /// Column index of its multiplier.
-    pub(super) lambda_col: usize,
+    lambda_col: usize,
     /// `(column, coefficient)` of every term — evaluates the gap `C·u − g`.
-    pub(super) term_cols: Vec<(usize, f64)>,
+    term_cols: Vec<(usize, f64)>,
     /// `(row, coefficient)` of every entry of the multiplier's column: what `λ`
     /// pushes on.
-    pub(super) term_rows: Vec<(usize, f64)>,
+    term_rows: Vec<(usize, f64)>,
     /// `GreaterEqual` or `LessEqual` (equalities are not collected).
-    pub(super) sense: RelationSense,
-    /// The factors the system scaled this relation by (see
-    /// [`super::scaling`]): its multiplier column's and its row's, `1` when the
-    /// system is unscaled. The sign tests read them to keep their tolerance in
-    /// the original units — a reaction in newtons, a gap in metres.
-    pub(super) lambda_scale: f64,
-    pub(super) row_scale: f64,
+    sense: RelationSense,
 }
 
-/// The square system the loop runs on, every relation in place: CSR arrays,
-/// borrowed.
+/// A square system with every relation in place — the assembled saddle-point, or
+/// the one an elimination reduced it to: CSR arrays, borrowed.
 #[derive(Clone, Copy)]
 pub(super) struct System<'a> {
     pub(super) offsets: &'a [usize],
@@ -214,7 +218,11 @@ struct Converged {
 /// matrix — the Lagrange state below, or the elimination's condensation — so
 /// that a re-solve warm-starts.
 pub(super) struct ActiveSet {
-    /// The resolved inequality relations, in row order (deterministic).
+    /// The unknowns balanced and the relations brought to their scale (see
+    /// [`super::scaling`]); `None` when nothing is scaled.
+    scaling: Option<SystemScaling>,
+    /// The inequality relations of the balanced system, in row order
+    /// (deterministic).
     inequalities: Vec<Inequality>,
     /// How its systems are factorized: the cached factors serve no other method.
     pub(super) method: SolveMethod,
@@ -226,10 +234,60 @@ pub(super) struct ActiveSet {
 }
 
 impl ActiveSet {
-    /// The loop over the `inequalities`, factorizing by `method`, nothing cached
-    /// yet.
-    pub(super) fn new(inequalities: Vec<Inequality>, method: SolveMethod) -> Self {
+    /// The loop over the inequalities among the `relations` of `system`, whose rows
+    /// `row_keys` name, factorizing by `method`; nothing cached yet.
+    pub(super) fn new(
+        system: System,
+        row_keys: &[DofKey],
+        relations: Vec<RelationRow>,
+        method: SolveMethod,
+    ) -> Self {
+        let System {
+            offsets,
+            cols,
+            vals,
+            unknowns,
+            ..
+        } = system;
+        let scaling =
+            SystemScaling::of(unknowns.vars, row_keys, unknowns.keys, offsets, cols, vals);
+        let balanced = |row: usize, col: usize, a: f64| match &scaling {
+            Some(scale) => scale.row(row) * a * scale.col(col),
+            None => a,
+        };
+        let mut inequalities: Vec<Inequality> = relations
+            .into_iter()
+            .filter(|r| r.sense != RelationSense::Equality)
+            .map(|r| Inequality {
+                row: r.row,
+                lambda_col: r.lambda_col,
+                term_cols: r
+                    .terms
+                    .into_iter()
+                    .map(|(c, a)| (c, balanced(r.row, c, a)))
+                    .collect(),
+                term_rows: Vec::new(),
+                sense: r.sense,
+            })
+            .collect();
+        // The multipliers' columns, without their entries on the inequality rows, in
+        // one pass over the rows.
+        let mut of_col = vec![None; unknowns.keys.len()];
+        let mut is_inequality = vec![false; row_keys.len()];
+        for (i, ineq) in inequalities.iter().enumerate() {
+            of_col[ineq.lambda_col] = Some(i);
+            is_inequality[ineq.row] = true;
+        }
+        for row in (0..row_keys.len()).filter(|&row| !is_inequality[row]) {
+            for k in offsets[row]..offsets[row + 1] {
+                if let Some(i) = of_col[cols[k]] {
+                    let a = balanced(row, cols[k], vals[k]);
+                    inequalities[i].term_rows.push((row, a));
+                }
+            }
+        }
         Self {
+            scaling,
             inequalities,
             method,
             last: Mutex::new(None),
@@ -237,10 +295,33 @@ impl ActiveSet {
         }
     }
 
-    /// Run the loop on `system` with the right-hand side `b_full` (the
-    /// imposed values at the relation rows): the solution, in the system's
+    /// Run the loop on `system`, the one it was made for, with the right-hand side
+    /// `b` (the imposed values at the relation rows): the solution, in the system's
     /// column numbering, inactive relations reporting a zero multiplier.
     pub(super) fn run(
+        &self,
+        system: System,
+        mut b: Vec<f64>,
+        options: &SolveOptions,
+        cancel: &dyn Cancel,
+    ) -> Result<Vec<f64>> {
+        let Some(scale) = &self.scaling else {
+            return self.run_balanced(system, &b, options, cancel);
+        };
+        scale.scale_rhs(&mut b);
+        let balanced = System {
+            vals: &scale.scale_csr(system.offsets, system.cols, system.vals),
+            symmetric: system.symmetric && scale.is_symmetric(),
+            ..system
+        };
+        let mut x = self.run_balanced(balanced, &b, options, cancel)?;
+        scale.unscale_solution(&mut x);
+        Ok(x)
+    }
+
+    /// [`run`](Self::run) on the balanced system, its right-hand side `b_full` and
+    /// its solution balanced too.
+    fn run_balanced(
         &self,
         system: System,
         b_full: &[f64],
@@ -266,12 +347,8 @@ struct ActiveSetState {
     /// [`Matrix::field_from_col_values`], which reads the column layout from
     /// the assembled matrix itself).
     row_dofs: Vec<NamedDof>,
-    /// The loop over the matrix's inequality relations — their coefficients
-    /// already scaled when `scaling` is set.
+    /// The loop over the matrix's inequality relations.
     set: ActiveSet,
-    /// The unknowns balanced and the relations brought to their scale (see
-    /// [`super::scaling`]); `None` when nothing is scaled.
-    scaling: Option<SystemScaling>,
 }
 
 /// The active-set path of [`super::solve`], for a matrix that carries
@@ -284,57 +361,43 @@ pub(super) fn solve(
 ) -> Result<NodeField> {
     cancel.check()?;
 
-    // ── Step 1 — obtain the active-set state (cached or fresh) ─────────
-    let state: Arc<ActiveSetState> = if options.cache {
-        match matrix.cached_factorization::<ActiveSetState>() {
-            Some(s) if s.set.method == options.method => s,
-            _ => {
-                let s = Arc::new(build_state(matrix, options.method)?);
-                matrix.store_factorization(s.clone());
-                s
-            }
-        }
-    } else {
-        Arc::new(build_state(matrix, options.method)?)
-    };
-
-    cancel.check()?;
-
-    // ── Step 2 — full rhs (g at the constraint rows) + the assembled CSR,
-    //    borrowed; both balanced when the system is scaled ──────────────
-    let mut b_full = rhs.gather(&state.row_dofs);
     let (offsets, cols, vals) = matrix.csr_arrays()?;
-    let scaled = state.scaling.as_ref().map(|scale| {
-        scale.scale_rhs(&mut b_full);
-        scale.scale_csr(offsets, cols, vals)
-    });
     let system = System {
         offsets,
         cols,
-        vals: scaled.as_deref().unwrap_or(vals),
-        symmetric: matrix.symmetric()
-            && state
-                .scaling
-                .as_ref()
-                .is_none_or(SystemScaling::is_symmetric),
+        vals,
+        symmetric: matrix.symmetric(),
         unknowns: Unknowns {
             vars: &matrix.dof_vars(),
             keys: &matrix.col_dof_keys()?,
         },
     };
 
-    // ── Step 3 — the loop; the solution wrapped on the blocks' own column
-    //    supports (`x` is in the assembled column order) ────────────────
-    let mut x = state.set.run(system, &b_full, options, cancel)?;
-    if let Some(scale) = &state.scaling {
-        scale.unscale_solution(&mut x);
-    }
+    // ── Step 1 — obtain the active-set state (cached or fresh) ─────────
+    let state: Arc<ActiveSetState> = match matrix.cached_factorization::<ActiveSetState>() {
+        Some(s) if options.cache && s.set.method == options.method => s,
+        _ => {
+            let s = Arc::new(build_state(matrix, system, options.method)?);
+            if options.cache {
+                matrix.store_factorization(s.clone());
+            }
+            s
+        }
+    };
+    cancel.check()?;
+
+    // ── Step 2 — the loop, on the full rhs (g at the constraint rows); the
+    //    solution wrapped on the blocks' own column supports (`x` is in the
+    //    assembled column order) ────────────────────────────────────────
+    let b = rhs.gather(&state.row_dofs);
+    let x = state.set.run(system, b, options, cancel)?;
     matrix.field_from_col_values(&x)
 }
 
 /// The KKT sign test on one status's solution `x`: release every active relation
 /// whose multiplier `λ` would make its reaction `−λ` pull, activate every
-/// inactive one whose gap penetrates.
+/// inactive one whose gap penetrates, each beyond `tol · max|x|` (see the module
+/// documentation).
 /// Returns whether the status changed. Shared by both active-set methods.
 fn update_status(
     inequalities: &[Inequality],
@@ -343,40 +406,37 @@ fn update_status(
     b_full: &[f64],
     tol: f64,
 ) -> bool {
+    let tol = tol * x.iter().fold(0.0_f64, |largest, v| largest.max(v.abs()));
     let mut changed = false;
     for (ineq, active) in inequalities.iter().zip(status.iter_mut()) {
-        if *active {
-            // Active: the reaction −λ must not pull. λ = −μ (see module doc). On a
-            // scaled system `x` holds λ / lambda_scale: the tolerance follows.
-            let lambda = x[ineq.lambda_col];
-            let tol_lambda = tol / ineq.lambda_scale;
-            let release = match ineq.sense {
-                RelationSense::GreaterEqual => lambda > tol_lambda,
-                RelationSense::LessEqual => lambda < -tol_lambda,
-                RelationSense::Equality => unreachable!("equalities are not collected"),
-            };
-            if release {
-                *active = false;
-                changed = true;
-            }
+        // What must not go below zero: the push λ = −μ of an active relation (see
+        // the module documentation), the gap C·u − g of an inactive one, both
+        // counted for a `≥`.
+        let margin = if *active {
+            -x[ineq.lambda_col]
         } else {
-            // Inactive: the gap C·u − g must stay on the feasible side.
-            // On a scaled system the row, hence the gap, carries row_scale.
             let cu: f64 = ineq.term_cols.iter().map(|&(c, a)| a * x[c]).sum();
-            let gap = cu - b_full[ineq.row];
-            let tol_gap = tol * ineq.row_scale;
-            let violated = match ineq.sense {
-                RelationSense::GreaterEqual => gap < -tol_gap,
-                RelationSense::LessEqual => gap > tol_gap,
-                RelationSense::Equality => unreachable!("equalities are not collected"),
-            };
-            if violated {
-                *active = true;
-                changed = true;
-            }
+            cu - b_full[ineq.row]
+        };
+        let violated = match ineq.sense {
+            RelationSense::GreaterEqual => margin < -tol,
+            RelationSense::LessEqual => margin > tol,
+            RelationSense::Equality => unreachable!("equalities are not collected"),
+        };
+        if violated {
+            *active = !*active;
+            changed = true;
         }
     }
     changed
+}
+
+/// The error of a loop still changing its status after `max_iter` iterations.
+fn not_converged(max_iter: usize) -> PyrucastError {
+    PyrucastError::Message(format!(
+        "solve: the active set did not converge in {max_iter} iterations \
+         (cycling — check the model)"
+    ))
 }
 
 /// The original method: refactorize the full sparse saddle-point at each status
@@ -440,11 +500,7 @@ fn solve_refactorize(
         }
     }
 
-    Err(PyrucastError::Message(format!(
-        "solve: the active set did not converge in {} iterations \
-         (cycling — try a looser tol, or check the model)",
-        options.max_iter
-    )))
+    Err(not_converged(options.max_iter))
 }
 
 /// The Schur/Delassus method: factorize the inequality-free base `A` once, then
@@ -540,11 +596,7 @@ fn solve_schur(
         }
     }
 
-    Err(PyrucastError::Message(format!(
-        "solve: the active set did not converge in {} iterations \
-         (cycling — try a looser tol, or check the model)",
-        options.max_iter
-    )))
+    Err(not_converged(options.max_iter))
 }
 
 /// Whether `a` is non-singular, by a round-trip solve: `A⁻¹·(A·1)` must recover
@@ -644,11 +696,11 @@ fn schur_status_solve(
     Some(x)
 }
 
-/// The inequality relations of the matrix, resolved against its DOF layout.
+/// The state of the loop over `matrix`, whose assembled values are `system`.
 /// Equality relations are skipped (their rows are always enforced as-is).
-fn build_state(matrix: &Matrix, method: SolveMethod) -> Result<ActiveSetState> {
+fn build_state(matrix: &Matrix, system: System, method: SolveMethod) -> Result<ActiveSetState> {
     let row_dofs = matrix.row_dofs()?;
-    let n_cols = matrix.col_dof_keys()?.len();
+    let n_cols = system.unknowns.keys.len();
     if row_dofs.len() != n_cols {
         return Err(PyrucastError::Message(format!(
             "solve: matrix must be square; got {}×{}",
@@ -656,55 +708,14 @@ fn build_state(matrix: &Matrix, method: SolveMethod) -> Result<ActiveSetState> {
             n_cols
         )));
     }
-    let vars = matrix.dof_vars();
-    let (row_keys, col_keys) = matrix.dof_key_orders()?;
-    let (offsets, cols, vals) = matrix.csr_arrays()?;
-    let scaling = SystemScaling::of(&vars, &row_keys, &col_keys, offsets, cols, vals);
-    // The coefficients of a relation follow the system they are read against:
-    // scaled with it, each test keeping its two factors.
-    let row_of = |r: usize| scaling.as_ref().map_or(1.0, |s| s.row(r));
-    let col_of = |c: usize| scaling.as_ref().map_or(1.0, |s| s.col(c));
-    let mut inequalities: Vec<Inequality> = relation_rows(matrix)?
-        .into_iter()
-        .filter(|r| r.sense != RelationSense::Equality)
-        .map(|r| {
-            let row_scale = row_of(r.row);
-            let term_cols: Vec<(usize, f64)> = r
-                .terms
-                .into_iter()
-                .map(|(c, a)| (c, row_scale * a * col_of(c)))
-                .collect();
-            Inequality {
-                row: r.row,
-                lambda_col: r.lambda_col,
-                term_cols,
-                term_rows: Vec::new(),
-                sense: r.sense,
-                lambda_scale: col_of(r.lambda_col),
-                row_scale,
-            }
-        })
-        .collect();
-    // The multipliers' columns, without their entries on the inequality rows, in
-    // one pass over the rows.
-    let mut of_col = vec![None; n_cols];
-    let mut is_inequality = vec![false; row_dofs.len()];
-    for (i, ineq) in inequalities.iter().enumerate() {
-        of_col[ineq.lambda_col] = Some(i);
-        is_inequality[ineq.row] = true;
-    }
-    for row in (0..row_dofs.len()).filter(|&row| !is_inequality[row]) {
-        for k in offsets[row]..offsets[row + 1] {
-            if let Some(i) = of_col[cols[k]] {
-                let a = row_of(row) * vals[k] * col_of(cols[k]);
-                inequalities[i].term_rows.push((row, a));
-            }
-        }
-    }
     Ok(ActiveSetState {
         row_dofs,
-        set: ActiveSet::new(inequalities, method),
-        scaling,
+        set: ActiveSet::new(
+            system,
+            &matrix.row_dof_keys()?,
+            relation_rows(matrix)?,
+            method,
+        ),
     })
 }
 
@@ -787,7 +798,7 @@ mod tests {
     use crate::containers::element_field::{ElementField, SubElementField};
     use crate::containers::field::SubField;
     use crate::containers::finite_element_space::FiniteElementSpace;
-    use crate::containers::matrix::{dof_key, Matrix};
+    use crate::containers::matrix::{dof_key, dof_node, Matrix};
     use crate::containers::mesh::{Mesh, SubMesh};
     use crate::containers::model::{Model, SubModel};
     use crate::containers::node_field::SubNodeField;
@@ -998,25 +1009,24 @@ mod tests {
         };
         let run = |check_singular| {
             let bounds = [(2, vec![(0, 1.0)]), (3, vec![(0, 1.0), (1, small)])];
-            let inequalities = bounds.map(|(row, terms)| Inequality {
+            let relations = bounds.map(|(row, terms)| RelationRow {
                 row,
+                multiplier: dof_node(system.unknowns.keys[row]),
                 lambda_col: row,
-                term_rows: terms.clone(),
-                term_cols: terms,
+                terms,
                 sense: RelationSense::LessEqual,
-                lambda_scale: 1.0,
-                row_scale: 1.0,
             });
             let options = SolveOptions {
                 check_singular,
                 ..opts(ActiveSetMethod::SchurComplement)
             };
-            ActiveSet::new(inequalities.into(), options.method).run(
+            ActiveSet::new(
                 system,
-                &[2.0, 0.0, 0.0, 0.0],
-                &options,
-                &NoCancel,
+                system.unknowns.keys,
+                relations.into(),
+                options.method,
             )
+            .run(system, vec![2.0, 0.0, 0.0, 0.0], &options, &NoCancel)
         };
         assert_eq!(run(false).unwrap(), [0.0, 0.0, 2.0, 0.0]);
         let refusal = run(true).unwrap_err().to_string();
@@ -1064,23 +1074,21 @@ mod tests {
             ActiveSetMethod::SchurComplement,
             ActiveSetMethod::Refactorize,
         ] {
-            let inequalities = stops.map(|(row, unknown)| Inequality {
+            let relations = stops.map(|(row, unknown)| RelationRow {
                 row,
+                multiplier: dof_node(keys[row]),
                 lambda_col: row,
-                term_cols: vec![(unknown, 1.0)],
-                term_rows: vec![(unknown, 1.0)],
+                terms: vec![(unknown, 1.0)],
                 sense: RelationSense::LessEqual,
-                lambda_scale: 1.0,
-                row_scale: 1.0,
             });
-            let set = ActiveSet::new(inequalities.into(), SolveMethod::Ldmt);
+            let set = ActiveSet::new(system, &keys, relations.into(), SolveMethod::Ldmt);
             let options = SolveOptions {
                 method: SolveMethod::Ldmt,
                 check_singular: true,
                 ..opts(active_set)
             };
             let x = set
-                .run(system, &b, &options, &crate::interrupt::NoCancel)
+                .run(system, b.to_vec(), &options, &crate::interrupt::NoCancel)
                 .unwrap();
             assert_eq!(x[7], 0.0, "the far stop pushes nothing");
             assert!(x[8] > 0.1, "the near stop holds: {}", x[8]);

@@ -76,7 +76,7 @@ use std::sync::Arc;
 use super::lu::{self, factorize_csr, Factored};
 use super::relations::{relation_rows, RelationRow};
 use super::singular::Unknowns;
-use super::unilateral::{ActiveSet, Inequality, System};
+use super::unilateral::{ActiveSet, System};
 use super::SolveOptions;
 
 /// One eliminated slave DOF and the data needed to build `u₀` and recover its
@@ -244,7 +244,7 @@ pub(super) fn solve(
                     keys: &kept.keys,
                 },
             };
-            let mut x = kept.set.run(system, &b_full, options, cancel)?;
+            let mut x = kept.set.run(system, b_full, options, cancel)?;
             let lambdas = x.split_off(n_free);
             (x, lambdas)
         }
@@ -555,25 +555,21 @@ fn build_condensation(
         let mut kept = Vec::with_capacity(n_kept);
         for (i, rel) in inequalities.iter().enumerate() {
             let row = b.row(i);
-            let term_cols: Vec<(usize, f64)> = row
-                .col_indices()
-                .iter()
-                .copied()
-                .zip(row.values().iter().copied())
-                .collect();
-            for &(j, v) in &term_cols {
+            let terms: Vec<(usize, f64)> = std::iter::zip(
+                row.col_indices().iter().copied(),
+                row.values().iter().copied(),
+            )
+            .collect();
+            for &(j, v) in &terms {
                 saddle.push(n_free + i, j, v);
                 saddle.push(j, n_free + i, v);
             }
-            kept.push(Inequality {
+            kept.push(RelationRow {
                 row: n_free + i,
+                multiplier: rel.multiplier,
                 lambda_col: n_free + i,
-                term_rows: term_cols.clone(),
-                term_cols,
+                terms,
                 sense: rel.sense,
-                // The reduced system is built here, unscaled.
-                lambda_scale: 1.0,
-                row_scale: 1.0,
             });
         }
         let lambda_cols: Vec<usize> = inequalities
@@ -581,14 +577,32 @@ fn build_condensation(
             .map(|r| lambda_col(r.multiplier))
             .collect::<Result<_>>()?;
         free_keys.extend(lambda_cols.iter().map(|&c| full_col[c]));
+        let row_keys: Vec<DofKey> = (0..n_phys)
+            .filter(|&p| phys_to_free[p].is_some())
+            .map(|p| phys_row_keys[p])
+            .chain(inequalities.iter().map(|r| full_row[r.row]))
+            .collect();
+        let saddle = CsrMatrix::from(&saddle);
+        let (offsets, cols, vals) = saddle.csr_data();
+        let system = System {
+            offsets,
+            cols,
+            vals,
+            symmetric: matrix.symmetric(),
+            unknowns: Unknowns {
+                vars: &vars,
+                keys: &free_keys,
+            },
+        };
+        let set = ActiveSet::new(system, &row_keys, kept, options.method);
         Reduced::Unilateral(ReducedInequalities {
-            saddle: CsrMatrix::from(&saddle),
             symmetric: matrix.symmetric(),
             rows,
             multipliers: inequalities.iter().map(|r| r.multiplier).collect(),
             lambda_cols,
             keys: free_keys,
-            set: ActiveSet::new(kept, options.method),
+            set,
+            saddle,
         })
     };
 
