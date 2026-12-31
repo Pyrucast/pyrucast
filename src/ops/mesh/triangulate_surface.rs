@@ -12,8 +12,8 @@
 //!    loop, never crossing a constrained edge, to separate domain interior
 //!    from holes and from convex-hull pockets outside a concave boundary.
 //! 5. Ruppert refinement: split skinny/oversized inside triangles by
-//!    circumcenter insertion, or split an encroached constrained edge at its
-//!    midpoint instead (the standard boundary-robustness rule).
+//!    circumcenter insertion. The contour is never split: a circumcenter that
+//!    encroaches a contour edge, or falls outside the domain, is dropped.
 //! 6. Light Laplacian smoothing, then (for QUA4) greedy triangle-pair
 //!    recombination.
 //!
@@ -365,11 +365,12 @@ impl Cdt {
         }
     }
 
-    fn add_point(&mut self, p: Point2, is_bnd: bool) -> usize {
+    /// Append an interior point.
+    fn add_point(&mut self, p: Point2) -> usize {
         let idx = self.pts.len();
         self.pts.push(p);
         self.jpts.push(p + jitter2(idx) * self.jitter_amp);
-        self.is_boundary.push(is_bnd);
+        self.is_boundary.push(false);
         idx
     }
 
@@ -991,43 +992,29 @@ impl Cdt {
         (min_angle, max_edge, min_edge)
     }
 
-    /// Find a constrained subsegment that point `p` **encroaches** (lies
-    /// strictly inside its diametral circle, i.e. subtends an obtuse angle at
-    /// `p`), scanning the constrained edges of `seed_a`, `seed_b` and their
-    /// immediate neighbors. Returns the most deeply encroached one. Local by
-    /// design — a circumcenter only ever encroaches a subsegment bordering the
-    /// triangle it falls in or an adjacent one — so the scan stays O(1).
-    fn find_encroached(&self, p: Point2, seed_a: usize, seed_b: usize) -> Option<(usize, usize)> {
-        let mut best: Option<(usize, usize, f64)> = None;
-        let visit = |cti: usize, best: &mut Option<(usize, usize, f64)>| {
-            let t = self.tris[cti];
-            if t.dead {
-                return;
-            }
-            for e in 0..3 {
-                if !t.cons[e] {
-                    continue;
-                }
-                let pu = self.pts[t.v[e] as usize];
-                let pv = self.pts[t.v[(e + 1) % 3] as usize];
-                let dot = (p - pu).dot(&(p - pv));
-                if dot < 0.0 && best.is_none_or(|(_, _, d)| -dot > d) {
-                    *best = Some((cti, e, -dot));
-                }
-            }
+    /// Does point `p` **encroach** a constrained edge (lie strictly inside its
+    /// diametral circle, i.e. see it under an obtuse angle)? Looks at the
+    /// constrained edges of `seed_a`, `seed_b` and their immediate neighbors.
+    /// Local by design — a circumcenter only ever encroaches an edge bordering
+    /// the triangle it falls in or an adjacent one — so the scan stays O(1).
+    fn is_encroaching(&self, p: Point2, seed_a: usize, seed_b: usize) -> bool {
+        let encroached = |ti: usize| {
+            let t = &self.tris[ti];
+            !t.dead
+                && (0..3).any(|e| {
+                    let pu = self.pts[t.v[e] as usize];
+                    let pv = self.pts[t.v[(e + 1) % 3] as usize];
+                    t.cons[e] && (p - pu).dot(&(p - pv)) < 0.0
+                })
         };
-        for &s in &[seed_a, seed_b] {
-            if self.tris[s].dead {
-                continue;
-            }
-            visit(s, &mut best);
-            for nb in self.tris[s].nbr {
-                if nb >= 0 {
-                    visit(nb as usize, &mut best);
-                }
-            }
-        }
-        best.map(|(a, b, _)| (a, b))
+        [seed_a, seed_b].into_iter().any(|s| {
+            !self.tris[s].dead
+                && (encroached(s)
+                    || self.tris[s]
+                        .nbr
+                        .iter()
+                        .any(|&nb| nb >= 0 && encroached(nb as usize)))
+        })
     }
 
     /// Min-angle optimization: flip a non-constrained interior edge whenever
@@ -1088,102 +1075,13 @@ impl Cdt {
         }
     }
 
-    /// Split constrained edge `ti`'s local edge `e` at new point `m`,
-    /// fanning both adjacent triangles into two. Returns the four new
-    /// triangle indices `(a,m,p)`, `(m,b,p)`, `(b,m,q)`, `(m,a,q)`.
-    /// The `q`-side (across the constrained edge) may not exist at all — a
-    /// domain edge that lies on the convex hull of the whole point set (e.g.
-    /// every edge of a plain square) has no outside triangle — in which case
-    /// only `(i1, i2)` are created and the third return value is `None`.
-    fn split_constrained_edge(
-        &mut self,
-        ti: usize,
-        e: usize,
-        m: u32,
-    ) -> (usize, usize, Option<(usize, usize)>) {
-        let t = self.tris[ti];
-        let a = t.v[e];
-        let b = t.v[(e + 1) % 3];
-        let p = t.v[(e + 2) % 3];
-        let tj_raw = t.nbr[e];
-
-        let out_bp = t.nbr[(e + 1) % 3];
-        let cons_bp = t.cons[(e + 1) % 3];
-        let out_pa = t.nbr[(e + 2) % 3];
-        let cons_pa = t.cons[(e + 2) % 3];
-
-        self.tris[ti].dead = true;
-        self.free.push(ti);
-
-        let i1 = self.alloc_tri();
-        let i2 = self.alloc_tri();
-        self.tris[i1] = Tri {
-            v: [a, m, p],
-            nbr: [-1, i2 as i32, out_pa],
-            cons: [true, false, cons_pa],
-            dead: false,
-        };
-        self.tris[i2] = Tri {
-            v: [m, b, p],
-            nbr: [-1, out_bp, i1 as i32],
-            cons: [true, cons_bp, false],
-            dead: false,
-        };
-        self.restitch(out_pa, p, a, i1);
-        self.restitch(out_bp, b, p, i2);
-
-        let tj_raw = if tj_raw < 0 {
-            return (i1, i2, None);
-        } else {
-            tj_raw
-        };
-        let tj = tj_raw as usize;
-        let ej = self
-            .local_edge_index(tj, b, a)
-            .expect("split_constrained_edge: inconsistent adjacency");
-        let tj_ = self.tris[tj];
-        let q = tj_.v[(ej + 2) % 3];
-        let out_aq = tj_.nbr[(ej + 1) % 3];
-        let cons_aq = tj_.cons[(ej + 1) % 3];
-        let out_qb = tj_.nbr[(ej + 2) % 3];
-        let cons_qb = tj_.cons[(ej + 2) % 3];
-
-        self.tris[tj].dead = true;
-        self.free.push(tj);
-
-        let i3 = self.alloc_tri();
-        let i4 = self.alloc_tri();
-        self.tris[i3] = Tri {
-            v: [b, m, q],
-            nbr: [i2 as i32, i4 as i32, out_qb],
-            cons: [true, false, cons_qb],
-            dead: false,
-        };
-        self.tris[i4] = Tri {
-            v: [m, a, q],
-            nbr: [i1 as i32, out_aq, i3 as i32],
-            cons: [true, cons_aq, false],
-            dead: false,
-        };
-        self.tris[i1].nbr[0] = i4 as i32;
-        self.tris[i2].nbr[0] = i3 as i32;
-
-        self.restitch(out_qb, q, b, i3);
-        self.restitch(out_aq, a, q, i4);
-
-        (i1, i2, Some((i3, i4)))
-    }
-
-    /// Ruppert refinement of every `inside` triangle: split by circumcenter
-    /// insertion, or split an encroached constrained edge at its midpoint
-    /// instead (never inserting a point that would violate a boundary).
-    /// Ruppert refinement. When `freeze_boundary` is set, no constrained
-    /// (contour) edge is ever split: the boundary keeps exactly the input
-    /// nodes. Any refinement step that would have bisected a boundary
-    /// subsegment (a circumcenter encroaching it, or landing outside the
-    /// domain) is skipped instead — trading a slightly worse triangle near
-    /// that edge for an untouched contour.
-    fn refine(&mut self, h: f64, freeze_boundary: bool, cancel: &dyn Cancel) -> Result<()> {
+    /// Ruppert refinement of every `inside` triangle too large for `h` or too
+    /// flat: insert its circumcenter. No constrained (contour) edge is ever
+    /// split, the boundary keeps exactly the input nodes: a circumcenter that
+    /// encroaches a contour edge, or falls outside the domain, is dropped —
+    /// trading a slightly worse triangle near that edge for an untouched
+    /// contour.
+    fn refine(&mut self, h: f64, cancel: &dyn Cancel) -> Result<()> {
         let min_angle_rad = MIN_ANGLE_DEG.to_radians();
         let edge_floor = h * 1e-2;
         let mut worklist: VecDeque<usize> = VecDeque::new();
@@ -1248,228 +1146,58 @@ impl Cdt {
                 orient(a, b, cc) >= 0.0 && orient(b, c, cc) >= 0.0 && orient(c, a, cc) >= 0.0
             };
 
-            // Ruppert's rule: a circumcenter that **encroaches** a boundary
-            // subsegment (lies in its diametral circle) splits that subsegment
-            // rather than being inserted — even when it lands inside the
-            // domain. This is what refines the boundary itself (a long boundary
-            // edge whose circumcenter sits in its diametral circle gets
-            // bisected). Scanned locally around `ti` and `land`.
-            if let Some((cti, ce)) = self.find_encroached(cc, ti, land) {
-                if freeze_boundary {
-                    // Contour is frozen: never bisect the boundary. Drop this
-                    // circumcenter rather than splitting the subsegment it
-                    // encroaches.
-                    continue;
-                }
-                let ct = self.tris[cti];
-                let (u, v) = (ct.v[ce], ct.v[(ce + 1) % 3]);
-                let mid =
-                    Point2::from((self.pts[u as usize].coords + self.pts[v as usize].coords) * 0.5);
-                let was_inside = self.inside[cti];
-                let m_idx = self.add_point(mid, true);
-                let (i1, i2, other) = self.split_constrained_edge(cti, ce, m_idx as u32);
-                self.inside[i1] = was_inside;
-                self.inside[i2] = was_inside;
-                let mut touched = vec![i1, i2];
-                if let Some((i3, i4)) = other {
-                    self.inside[i3] = !was_inside;
-                    self.inside[i4] = !was_inside;
-                    touched.push(i3);
-                    touched.push(i4);
-                }
-                // The triangle we were refining may still be bad — requeue it.
-                if !self.tris[ti].dead && self.inside[ti] {
-                    touched.push(ti);
-                }
-                created += 1;
-                for idx in touched {
-                    if self.inside[idx] {
-                        if idx >= queued.len() {
-                            queued.resize(idx + 1, false);
-                        }
-                        if !queued[idx] {
-                            worklist.push_back(idx);
-                            queued[idx] = true;
-                        }
-                    }
-                }
-            } else if land_ok {
-                // Circumcenter is inside the domain — insert it, unless it would
-                // sit too close to an existing vertex (Ruppert "concentric
-                // shell": near a small input angle this cascades into slivers).
-                let r = (cc - pa).norm();
-                let lt = self.tris[land];
-                let mut dmin = f64::INFINITY;
-                for ct in std::iter::once(land).chain(
-                    lt.nbr
-                        .iter()
-                        .copied()
-                        .filter(|&n| n >= 0)
-                        .map(|n| n as usize),
-                ) {
-                    if self.tris[ct].dead {
-                        continue;
-                    }
-                    for &vv in &self.tris[ct].v {
-                        let d = (cc - self.pts[vv as usize]).norm();
-                        if d < dmin {
-                            dmin = d;
-                        }
-                    }
-                }
-                if dmin < 0.5 * r {
-                    continue;
-                }
-                let p_idx = self.add_point(cc, false);
-                let new_tris = self.insert_point(p_idx, land, cancel)?;
-                created += 1;
-                for idx in new_tris {
-                    if self.tris[idx].dead {
-                        continue;
-                    }
-                    self.inside[idx] = true;
-                    if idx >= queued.len() {
-                        queued.resize(idx + 1, false);
-                    }
-                    if !queued[idx] {
-                        worklist.push_back(idx);
-                        queued[idx] = true;
-                    }
-                }
-            } else if freeze_boundary {
-                // Contour is frozen: a circumcenter outside the domain would
-                // normally split the boundary it hides behind. Skip it.
+            // A circumcenter outside the domain, or in the diametral circle of a
+            // contour edge, asks for that edge to be split: the contour is
+            // frozen, so the point is dropped. Scanned locally around `ti` and
+            // `land`.
+            if !land_ok || self.is_encroaching(cc, ti, land) {
                 continue;
-            } else {
-                // Circumcenter is outside the domain (a hole, the exterior, or
-                // beyond a concave boundary): it encroaches a boundary
-                // subsegment. Split the constrained edge the straight path
-                // `ti -> cc` crosses; if the walk finds none, split `ti`'s
-                // longest constrained edge; if `ti` has none, skip.
-                let split = match self.walk_toward(ti, cc) {
-                    WalkEnd::Blocked(cti, ce) => Some((cti, ce)),
-                    WalkEnd::Inside => {
-                        let t = self.tris[ti];
-                        let elen = |e: usize| {
-                            (self.pts[t.v[e] as usize] - self.pts[t.v[(e + 1) % 3] as usize]).norm()
-                        };
-                        (0..3)
-                            .filter(|&e| t.cons[e])
-                            .max_by(|&a, &b| elen(a).total_cmp(&elen(b)))
-                            .map(|e| (ti, e))
-                    }
-                };
-                let (cti, ce) = match split {
-                    Some(x) => x,
-                    None => continue,
-                };
-                let ct = self.tris[cti];
-                let (u, v) = (ct.v[ce], ct.v[(ce + 1) % 3]);
-                let mid =
-                    Point2::from((self.pts[u as usize].coords + self.pts[v as usize].coords) * 0.5);
-                let was_inside = self.inside[cti];
-                let m_idx = self.add_point(mid, true);
-                let (i1, i2, other) = self.split_constrained_edge(cti, ce, m_idx as u32);
-                self.inside[i1] = was_inside;
-                self.inside[i2] = was_inside;
-                let mut touched = vec![i1, i2];
-                if let Some((i3, i4)) = other {
-                    self.inside[i3] = !was_inside;
-                    self.inside[i4] = !was_inside;
-                    touched.push(i3);
-                    touched.push(i4);
+            }
+            // Circumcenter is inside the domain — insert it, unless it would
+            // sit too close to an existing vertex (Ruppert "concentric
+            // shell": near a small input angle this cascades into slivers).
+            let r = (cc - pa).norm();
+            let lt = self.tris[land];
+            let mut dmin = f64::INFINITY;
+            for ct in std::iter::once(land).chain(
+                lt.nbr
+                    .iter()
+                    .copied()
+                    .filter(|&n| n >= 0)
+                    .map(|n| n as usize),
+            ) {
+                if self.tris[ct].dead {
+                    continue;
                 }
-                created += 1;
-                for idx in touched {
-                    if self.inside[idx] {
-                        if idx >= queued.len() {
-                            queued.resize(idx + 1, false);
-                        }
-                        if !queued[idx] {
-                            worklist.push_back(idx);
-                            queued[idx] = true;
-                        }
+                for &vv in &self.tris[ct].v {
+                    let d = (cc - self.pts[vv as usize]).norm();
+                    if d < dmin {
+                        dmin = d;
                     }
+                }
+            }
+            if dmin < 0.5 * r {
+                continue;
+            }
+            let p_idx = self.add_point(cc);
+            let new_tris = self.insert_point(p_idx, land, cancel)?;
+            created += 1;
+            for idx in new_tris {
+                if self.tris[idx].dead {
+                    continue;
+                }
+                self.inside[idx] = true;
+                if idx >= queued.len() {
+                    queued.resize(idx + 1, false);
+                }
+                if !queued[idx] {
+                    worklist.push_back(idx);
+                    queued[idx] = true;
                 }
             }
         }
         Ok(())
     }
-
-    /// Walk from triangle `start` toward point `target` (real coordinates),
-    /// crossing shared edges. Returns the triangle containing `target`, or
-    /// the first constrained edge the straight path would cross (meaning
-    /// `target` is occluded behind a domain boundary).
-    fn walk_toward(&self, start: usize, target: Point2) -> WalkEnd {
-        let mut cur = start;
-        let ctr = |t: &Tri, pts: &[Point2]| {
-            Point2::from(
-                (pts[t.v[0] as usize].coords
-                    + pts[t.v[1] as usize].coords
-                    + pts[t.v[2] as usize].coords)
-                    / 3.0,
-            )
-        };
-        let cap = self.tris.len() * 4 + 64;
-        for _ in 0..cap {
-            let t = self.tris[cur];
-            let (a, b, c) = (
-                self.pts[t.v[0] as usize],
-                self.pts[t.v[1] as usize],
-                self.pts[t.v[2] as usize],
-            );
-            if orient(a, b, target) >= 0.0
-                && orient(b, c, target) >= 0.0
-                && orient(c, a, target) >= 0.0
-            {
-                return WalkEnd::Inside;
-            }
-            // Cross the edge whose far side the target lies on, stepping from
-            // the triangle centroid toward the target.
-            let src = ctr(&t, &self.pts);
-            let mut stepped = false;
-            for e in 0..3 {
-                let u = self.pts[t.v[e] as usize];
-                let v = self.pts[t.v[(e + 1) % 3] as usize];
-                // Target is outside this edge, and the segment (src,target)
-                // crosses the edge line on the outward side.
-                if orient(u, v, target) < 0.0 && segments_straddle(src, target, u, v) {
-                    if t.cons[e] {
-                        return WalkEnd::Blocked(cur, e);
-                    }
-                    let nb = t.nbr[e];
-                    if nb < 0 {
-                        return WalkEnd::Inside;
-                    }
-                    cur = nb as usize;
-                    stepped = true;
-                    break;
-                }
-            }
-            if !stepped {
-                return WalkEnd::Inside;
-            }
-        }
-        WalkEnd::Inside
-    }
-}
-
-enum WalkEnd {
-    /// The straight path reached `target` without crossing a constraint (the
-    /// landing triangle is found separately via [`Cdt::locate`]).
-    Inside,
-    /// The path crosses the constrained edge `e` of triangle `ti`.
-    Blocked(usize, usize),
-}
-
-/// Do open segments `(p1,p2)` and `(q1,q2)` properly straddle each other's
-/// supporting lines? Used to pick the crossed edge in the visibility walk.
-fn segments_straddle(p1: Point2, p2: Point2, q1: Point2, q2: Point2) -> bool {
-    let d1 = orient(q1, q2, p1);
-    let d2 = orient(q1, q2, p2);
-    let d3 = orient(p1, p2, q1);
-    let d4 = orient(p1, p2, q2);
-    ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0))
 }
 
 // ─── Per-domain driver ─────────────────────────────────────────────────────
@@ -1574,7 +1302,7 @@ fn mesh_domain(
 
     // Freeze the contour: the returned mesh reuses exactly the input boundary
     // nodes (same NodeId, same position) and never subdivides a contour edge.
-    cdt.refine(h, true, cancel)?;
+    cdt.refine(h, cancel)?;
 
     // Quality post-processing: alternate min-angle flips (dissolve slivers the
     // Delaunay mesh leaves near curved boundaries) with inversion-safe
