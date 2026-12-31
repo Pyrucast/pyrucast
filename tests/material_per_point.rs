@@ -217,7 +217,7 @@ fn check_transport(
 
     let grad = gradient(&t, fes)?.get(0)?.read().clone();
     let (gx, gy) = (format!("grad_{primal}_x"), format!("grad_{primal}_y"));
-    let density = per_point(&fes, "w", |g| {
+    let density = per_point(fes, "w", |g| {
         let (k1, k2, angle) = at(g);
         let (c, s) = (angle.cos(), angle.sin());
         let (dx, dy) = (grad.value(0, g, &gx)?, grad.value(0, g, &gy)?);
@@ -233,7 +233,7 @@ fn check_transport(
     );
 
     let values = interp_to_gauss(&t, fes)?.get(0)?.read().clone();
-    let stored = per_point(&fes, "w", |g| {
+    let stored = per_point(fes, "w", |g| {
         let v = values.value(0, g, primal)?;
         Ok((3.0 + g as f64) * v * v)
     })?;
