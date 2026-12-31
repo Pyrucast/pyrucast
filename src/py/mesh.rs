@@ -102,7 +102,8 @@ impl PySubMesh {
     }
 
     /// Whether this submesh is sealed: `True` once it is used by a
-    /// finite-element space, field or matrix, after which `add_cell` fails.
+    /// finite-element space, field, matrix or contact (as its master), after
+    /// which `add_cell` fails.
     #[getter]
     fn is_sealed(&self) -> bool {
         self.handle.read().is_sealed()

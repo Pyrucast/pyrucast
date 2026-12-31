@@ -125,8 +125,8 @@ pub struct Contact {
     /// POI1 zone of their ids, its own and sealed, paired again at each
     /// update.
     slaves: Handle<SubMesh>,
-    /// The zones of the oriented master surface, kept to pair the slaves again
-    /// ([`update_contact`](crate::ops::model::update_contact())).
+    /// The zones of the oriented master surface, sealed: they are read again at
+    /// each [`update_contact`](crate::ops::model::update_contact()).
     masters: Vec<Handle<SubMesh>>,
     /// Whether the normal is smoothed at the master nodes rather than the
     /// facet's own — kept to pair the slaves again the same way.
@@ -151,6 +151,10 @@ impl Contact {
     /// along the normal smoothed at the master nodes rather than the facet's
     /// own (see the module documentation); the Python face defaults it to
     /// `False`.
+    ///
+    /// The zones of `master` are sealed: each
+    /// [`update_contact`](crate::ops::model::update_contact()) reads them
+    /// again. `slave` stays free to change, its node ids are copied.
     ///
     /// # Errors
     ///
@@ -253,7 +257,7 @@ impl Contact {
         let multipliers = barycenter(&Mesh::from_zone(slaves.clone()))?.unit()?;
         Ok(Self {
             slaves,
-            masters: master.items().to_vec(),
+            masters: master.items().iter().map(SubMesh::seal).collect(),
             smooth_normals,
             gaps,
             relations: Relations::new(
@@ -573,5 +577,40 @@ mod tests {
         let master_y: f64 = on("u_y").into_iter().filter(|&c| c > 0.0).sum();
         assert!((master_y - 1.0).abs() < 1e-12);
         assert!((contact.gaps()[0] + 0.25).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_contact_seals_every_zone_of_its_master() {
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let node = |x: f64, y: f64| Node::create_in(coords.clone(), &[x, y]).unwrap();
+        let (a, b, c, s) = (
+            node(0.0, 0.0),
+            node(1.0, 0.0),
+            node(2.0, 0.0),
+            node(0.5, 1.0),
+        );
+        let segment = |from: &Node, to: &Node| {
+            let mut zone = SubMesh::new(coords.clone(), ElementType::SEG2);
+            zone.add_cell(&[from.id(), to.id()]).unwrap();
+            Handle::new(zone)
+        };
+        let master = Mesh::from_zones(vec![segment(&b, &a), segment(&c, &b)]);
+        let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(&[s.clone()]).unwrap());
+        // The target lies on a zone of its own: the space it is built on seals
+        // that one, and leaves the master alone.
+        let bar = FiniteElementSpace::lagrange1(&Mesh::from_zone(segment(&a, &s))).unwrap();
+        let target = crate::ops::model::truss(&bar, StrainMeasure::Linear).unwrap();
+        assert!(master.items().iter().all(|zone| !zone.read().is_sealed()));
+
+        Contact::new(&slave, &master, &target, false).unwrap();
+
+        for zone in master.items() {
+            assert!(matches!(
+                zone.write().add_cell(&[c.id(), a.id()]),
+                Err(PyrucastError::MeshSealed)
+            ));
+        }
+        // The slave nodes are copied: their mesh may still grow.
+        slave.items()[0].write().add_cell(&[a.id()]).unwrap();
     }
 }

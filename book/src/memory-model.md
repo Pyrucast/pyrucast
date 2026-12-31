@@ -28,10 +28,10 @@ sont deux noms du même champ. `T + 1.0` rend un champ neuf ; ranger ce champ
 sous le nom `T` ne change rien pour `U`.
 
 Une zone partagée ne change pas sous les objets qui l'indexent : dès qu'un
-espace éléments finis, un champ ou une matrice s'y pose, elle est **scellée** et
-sa connectivité ne bouge plus (voir [Scellement](mesh.md#scellement)). Pour repartir d'une zone
-sans la partager, on la copie avec `mesh.duplicate()` ou
-`pyrucast.mesh.copy`.
+espace éléments finis, un champ ou une matrice s'y pose, ou qu'un contact la prend
+pour surface maître, elle est **scellée** et sa connectivité ne bouge plus (voir
+[Scellement](mesh.md#scellement)). Pour repartir d'une zone sans la partager, on
+la copie avec `mesh.duplicate()` ou `pyrucast.mesh.copy`.
 
 ## Ce qu'on peut modifier
 
