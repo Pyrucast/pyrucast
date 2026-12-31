@@ -104,8 +104,9 @@ Côté Rust, `ops::mesh::skin(&mesh, angle_deg)`.
 {{#pyalgo mesh.orient mesh.invert}}
 
 `orient(mesh)` **harmonise** l'orientation des cellules d'un maillage, et
-`invert(mesh)` l'**inverse**. Les deux travaillent en **toute dimension** — segments `SEG*` (1D), faces `TRI*`/`QUA*` (2D),
-volumes `TET*`/`PENTA*`/`HEX*` (3D), variantes linéaires **et quadratiques** — et
+`invert(mesh)` l'**inverse**. Les deux travaillent en **toute dimension** —
+segments `SEG*` (1D), faces `TRI*`/`QUA*` (2D), volumes `TET*`/`PENTA*`/`HEX*`
+(3D), variantes linéaires **et quadratiques** — et
 renvoient un **maillage neuf** qui reflète l'entrée sous-maillage par
 sous-maillage (mêmes types, mêmes couleurs, mêmes nœuds partagés) ; l'entrée est
 laissée intacte.
