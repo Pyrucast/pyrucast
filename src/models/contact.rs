@@ -69,7 +69,7 @@ use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::model::SubModel;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::{PyrucastError, Result};
-use crate::handle::Handle;
+use crate::handle::{Handle, ReadGuards};
 use crate::models::relations::{Relations, Term};
 use crate::models::tensor::primal_name;
 use crate::models::transfer::component_of;
@@ -298,7 +298,7 @@ impl Contact {
         let mut displaced: HashMap<NodeId, Vec<f64>> = HashMap::new();
         {
             let displacement = displacement.view();
-            let masters: Vec<_> = self.masters.iter().map(Handle::read).collect();
+            let masters = ReadGuards::read(&self.masters);
             let master_nodes = masters.iter().flat_map(|zone| zone.connectivity());
             for &node in slave_ids.iter().chain(master_nodes) {
                 if displaced.contains_key(&node) {
