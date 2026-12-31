@@ -190,9 +190,9 @@ fn weld_in_place(mesh: &Mesh, representative: &[u32]) -> Result<Mesh> {
         if s.is_sealed() {
             return Err(PyrucastError::Message(format!(
                 "merge_nodes(in_place): submesh {si} is sealed — a finite-element \
-                 space, a matrix, or a node field supported on this POI1 zone \
-                 already reads its nodes; weld before building them, or weld by \
-                 copy (in_place = false)"
+                 space, a matrix, a contact whose master it is, or a node field \
+                 supported on this POI1 zone already reads its nodes; weld before \
+                 building them, or weld by copy (in_place = false)"
             )));
         }
         let npc = s.element_type().nodes_per_cell();
