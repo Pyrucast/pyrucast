@@ -5,9 +5,8 @@
 `triangulate_surface(contour, element_type, size=None)` remplit l'intérieur
 d'un contour par **triangulation de Delaunay contrainte (CDT)** puis
 **raffinement de Ruppert** à taille de maille cible, en créant les nœuds
-internes nécessaires. C'est l'équivalent de l'opérateur Cast3M `SURF`. Le
-mailleur est rapide (≈ 3·10⁵ mailles/s) et gère nativement les **trous** et
-**plusieurs domaines disjoints** en une passe.
+internes nécessaires. Le mailleur est rapide (≈ 3·10⁵ mailles/s) et gère
+nativement les **trous** et **plusieurs domaines disjoints** en une passe.
 
 Le **contour est figé** : le maillage produit réutilise exactement les nœuds
 d'entrée (mêmes identifiants, mêmes positions) et **n'ajoute aucun nœud sur une
@@ -20,6 +19,10 @@ la configuration peut être en dimension **2** (cas direct) ou une boucle
 **plane en 3D** (voir *Contrôle de planéité* plus bas). `element_type` vaut
 `"TRI3"` ou `"QUA4"` ; `size` fixe la longueur d'arête visée (par défaut :
 longueur moyenne des segments de bord de chaque domaine).
+
+Le contour peut être **beaucoup plus fin que `size`** par endroits, au fond d'une
+entaille par exemple : les mailles y ont la taille des segments du contour, puis
+grandissent peu à peu en s'en éloignant, jusqu'à `size`.
 
 Les fondements mathématiques (aire signée, Newell, Delaunay / Bowyer-Watson,
 CDT, Ruppert) sont rassemblés dans
@@ -111,8 +114,7 @@ jeton d'interruption (timeout, drapeau partagé…) — voir
 
 ## Limitations actuelles
 
-- **Taille uniforme** : pas encore de champ de densité variable par nœud
-  (un `size` façon `CHPO1`).
+- **Taille uniforme** : `size` est un nombre, pas un champ de valeurs aux nœuds.
 - L'orientation est à fournir par l'appelant ; une boucle mal orientée mène à
   une erreur (aucune boucle extérieure) ou à un domaine inattendu.
 - Les boucles doivent être deux à deux disjointes (pas de trous emboîtés, pas
