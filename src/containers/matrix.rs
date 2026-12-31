@@ -5332,10 +5332,10 @@ impl Matrix {
         // A node number only means something inside one `Coords`: the column
         // DOFs are the matrix's, and the field must stand on them. An empty
         // field defines no node number and reads zero, as everywhere.
-        if !x_field.is_empty() {
-            if let Some(coords) = self.iter().next().map(|h| h.read().coords()) {
-                crate::coords::ensure_same_coords(&coords, &x_field.coords()?)?;
-            }
+        if !x_field.is_empty()
+            && let Some(coords) = self.iter().next().map(|h| h.read().coords())
+        {
+            crate::coords::ensure_same_coords(&coords, &x_field.coords()?)?;
         }
         let x = x_field.gather(&self.col_dofs()?);
         let y = self.mul_values(&x)?;

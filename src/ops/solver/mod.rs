@@ -442,10 +442,11 @@ pub fn solve_cancellable_with_options(
     // side is read at the matrix's row DOFs — node numbers — so the two must
     // stand on one. An empty operand carries no numbering: nothing is mixed,
     // and the call goes on as it did.
-    if !matrix.is_empty() && !rhs.is_empty() {
-        if let Some(coords) = matrix.iter().next().map(|h| h.read().coords()) {
-            crate::coords::ensure_same_coords(&coords, &rhs.coords()?)?;
-        }
+    if !matrix.is_empty()
+        && !rhs.is_empty()
+        && let Some(coords) = matrix.iter().next().map(|h| h.read().coords())
+    {
+        crate::coords::ensure_same_coords(&coords, &rhs.coords()?)?;
     }
     cancel.check()?;
     match options.relations {
