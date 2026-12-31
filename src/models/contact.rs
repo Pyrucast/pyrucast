@@ -292,24 +292,25 @@ impl Contact {
             (slaves.coords(), slaves.connectivity().to_vec())
         };
         // `u` at every node a pairing may reach — the slaves and every master
-        // node — read once, before the projection.
+        // node — read once, in place. The guards are released before the pairing,
+        // which takes its own.
         let components = self.relations.components();
         let mut displaced: HashMap<NodeId, Vec<f64>> = HashMap::new();
-        let master_nodes: Vec<NodeId> = self
-            .masters
-            .iter()
-            .flat_map(|sm| sm.read().connectivity().to_vec())
-            .collect();
-        for &node in slave_ids.iter().chain(&master_nodes) {
-            if displaced.contains_key(&node) {
-                continue;
-            }
-            let u: Vec<f64> = components
-                .iter()
-                .map(|(primal, _)| displacement.value_opt(node, primal).unwrap_or(0.0))
-                .collect();
-            if u.iter().any(|&v| v != 0.0) {
-                displaced.insert(node, u);
+        {
+            let displacement = displacement.view();
+            let masters: Vec<_> = self.masters.iter().map(Handle::read).collect();
+            let master_nodes = masters.iter().flat_map(|zone| zone.connectivity());
+            for &node in slave_ids.iter().chain(master_nodes) {
+                if displaced.contains_key(&node) {
+                    continue;
+                }
+                let u: Vec<f64> = components
+                    .iter()
+                    .map(|(primal, _)| displacement.value_opt(node, primal).unwrap_or(0.0))
+                    .collect();
+                if u.iter().any(|&v| v != 0.0) {
+                    displaced.insert(node, u);
+                }
             }
         }
         let (offsets, terms, gaps) = pair(
@@ -595,7 +596,7 @@ mod tests {
             Handle::new(zone)
         };
         let master = Mesh::from_zones(vec![segment(&b, &a), segment(&c, &b)]);
-        let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(&[s.clone()]).unwrap());
+        let slave = Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&s)).unwrap());
         // The target lies on a zone of its own: the space it is built on seals
         // that one, and leaves the master alone.
         let bar = FiniteElementSpace::lagrange1(&Mesh::from_zone(segment(&a, &s))).unwrap();
