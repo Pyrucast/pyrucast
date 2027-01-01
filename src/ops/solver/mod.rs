@@ -66,7 +66,7 @@
 //! # Ok::<(), pyrucast::PyrucastError>(())
 //! ```
 
-use crate::containers::matrix::Matrix;
+use crate::containers::matrix::{Matrix, SubMatrix};
 use crate::containers::node_field::NodeField;
 use crate::error::Result;
 use crate::interrupt::{Cancel, NoCancel};
@@ -245,6 +245,9 @@ impl Default for SolveOptions {
 ///
 /// The solution has one zone per distinct column support of the matrix's
 /// blocks, each sharing that block's POI1 support — the multipliers included.
+///
+/// Errors: `matrix` and `rhs` on different `Coords`; a matrix that is not
+/// assembled, not square or singular; an active set that has not converged.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -425,6 +428,7 @@ pub fn solve_cancellable_with_options(
     cancel: &dyn Cancel,
 ) -> Result<NodeField> {
     cancel.check()?;
+    rhs.ensure_coords_of(matrix, SubMatrix::coords)?;
     match options.relations {
         // The path is decided by `relations` and by the blocks, before any
         // cache is looked at. Each path keeps its own artefact in the matrix's

@@ -466,8 +466,9 @@ pub fn to_nodes(field: PyRef<PyElementField>, reduction: Reduction) -> PyResult<
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `state` or `materials` has no zone on the FE subspace of a
-/// sub-model that reads it, or lacks a component it reads.
+/// `RuntimeError` if `model` and `solution` stand on different `Coords`, or if
+/// `state` or `materials` has no zone on the FE subspace of a sub-model that
+/// reads it, or lacks a component it reads.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -669,10 +670,11 @@ pub fn mask_sub_node_field(
 /// `ValueError` if a mode lacks a key. `RuntimeError` if the modes do not share
 /// one support whose nodes are exactly theirs — a slice or a union of lists needs
 /// its own: `s = pyrucast.mesh.poi1_from_nodes([m["node"] for m in modes])`, then
-/// `[{**m, "support": s} for m in modes]` — or if a mode is complex, or if
-/// `field` carries none of the modes' duals on the supports of their shapes (a
-/// displacement given for a force, or a field on other supports:
-/// `pyrucast.node_field.restrict_like` brings it onto theirs).
+/// `[{**m, "support": s} for m in modes]` — or if a mode is complex, if `field`
+/// and the shapes stand on different `Coords`, or if `field` carries none of the
+/// modes' duals on the supports of their shapes (a displacement given for a
+/// force, or a field on other supports: `pyrucast.node_field.restrict_like`
+/// brings it onto theirs).
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(name = "project_on_basis_node")]
@@ -709,6 +711,7 @@ pub fn project_on_basis(
 /// one support whose nodes are exactly theirs — a slice or a union of lists needs
 /// its own: `s = pyrucast.mesh.poi1_from_nodes([m["node"] for m in modes])`, then
 /// `[{**m, "support": s} for m in modes]` — or if a mode is complex, if
+/// `coordinates` and the modes' support stand on different `Coords`, if
 /// `coordinates` carries no `alpha`, or if two shapes lie on supports their sum
 /// cannot combine.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]

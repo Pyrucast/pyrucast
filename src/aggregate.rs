@@ -371,9 +371,7 @@ pub trait Aggregate: Default {
     /// handle identity** ([`Handle::same_object`]): a sub already present is
     /// skipped. This is the union semantics of `|`.
     fn try_extend_from(&mut self, other: &Self) -> crate::error::Result<()> {
-        if let Some(h) = other.items().first() {
-            self.check_push(h)?;
-        }
+        check_joinable(self, other)?;
         // Scanning the whole list per handle makes a chain of unions quadratic
         // in the zone count. Past a handful of zones, index the identities once.
         const SCAN_BELOW: usize = 16;
@@ -397,6 +395,17 @@ pub trait Aggregate: Default {
             self.post_push();
         }
         Ok(())
+    }
+}
+
+/// Refuse `other` when its subs could not join those of `agg`
+/// ([`Aggregate::check_push`]). The subs of `other` already meet that check
+/// among themselves, so the first one answers for all; without any, nothing is
+/// refused.
+pub(crate) fn check_joinable<A: Aggregate>(agg: &A, other: &A) -> Result<()> {
+    match other.items().first() {
+        Some(h) => agg.check_push(h),
+        None => Ok(()),
     }
 }
 

@@ -6,6 +6,7 @@
 use crate::aggregate::Aggregate;
 use crate::containers::field::{Field, SubField};
 use crate::containers::matrix::dof_key;
+use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::{PyrucastError, Result};
 use crate::ops::solver::{real_support_zone, Mode, MODAL_COORDINATE, MODAL_FORCE};
@@ -23,6 +24,7 @@ use crate::ops::solver::{real_support_zone, Mode, MODAL_COORDINATE, MODAL_FORCE}
 ///
 /// # Errors
 ///
+/// - `field` and the shapes stand on different `Coords`;
 /// - `field` carries none of the modes' duals on the supports of their shapes
 ///   (a displacement given for a force, or a field on other supports:
 ///   `restrict_like` brings it onto theirs);
@@ -68,6 +70,9 @@ pub fn project_on_basis(field: &NodeField, modes: &[Mode]) -> Result<NodeField> 
         return Ok(NodeField::default());
     }
     let (zone, _) = real_support_zone(modes, "project_on_basis")?;
+    for mode in modes {
+        field.ensure_coords_of(&mode.shape, SubNodeField::coords)?;
+    }
     // A zone of `field` that carries a dual on the support of a shape's zone.
     let meets = |mode: &Mode| {
         field.iter().any(|f| {
@@ -98,7 +103,7 @@ pub fn project_on_basis(field: &NodeField, modes: &[Mode]) -> Result<NodeField> 
             .iter()
             .map(|(p, d)| (p.as_str(), d.as_str()))
             .collect();
-        let value = mode.shape.dot_field(field, Some(&pairs));
+        let value = mode.shape.dot_field(field, Some(&pairs))?;
         projected.set_value(mode.node.id(), MODAL_FORCE, value)?;
     }
     Ok(NodeField::from_sub(projected))
@@ -117,6 +122,7 @@ pub fn project_on_basis(field: &NodeField, modes: &[Mode]) -> Result<NodeField> 
 ///
 /// # Errors
 ///
+/// - `coordinates` and the modes' support stand on different `Coords`;
 /// - `coordinates` does not carry [`MODAL_COORDINATE`];
 /// - the modes do not share one support whose nodes are exactly theirs, or
 ///   one is complex ([`Mode`]);
@@ -161,6 +167,7 @@ pub fn recombine(coordinates: &NodeField, modes: &[Mode]) -> Result<NodeField> {
         return Ok(NodeField::default());
     }
     real_support_zone(modes, "recombine")?;
+    coordinates.ensure_coords_of(&modes[0].support, SubMesh::coords)?;
     if !coordinates
         .components()
         .iter()

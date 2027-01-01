@@ -32,10 +32,10 @@ use pyo3::prelude::*;
 ///
 /// - `TypeError` if `field` is a `NodeField` without `fespace`, or neither a
 ///   `NodeField` nor an `ElementField`.
-/// - `RuntimeError` if a `NodeField` does not define `component` at every node
-///   of `fespace`, if no zone of an `ElementField` carries it, or for a
-///   `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per node
-///   does not interpolate it.
+/// - `RuntimeError` if a `NodeField` and `fespace` stand on different `Coords`,
+///   if the field does not define `component` at every node of `fespace`, if no
+///   zone of an `ElementField` carries it, or for a `NodeField` on a `HERMITE3`
+///   or `MODEL_EMBEDDED` subspace: one value per node does not interpolate it.
 ///
 /// # Notes
 ///
@@ -139,7 +139,8 @@ pub fn xtx(x: &Bound<'_, PyAny>, components: Option<Vec<String>>) -> PyResult<f6
 /// # Raises
 ///
 /// - `TypeError` if `y` is not of the type of `x`, or `x` none of the four.
-/// - `RuntimeError` if two sub-fields sit on different supports.
+/// - `RuntimeError` if the two fields stand on different `Coords`, or two
+///   sub-fields on different supports.
 ///
 /// # Notes
 ///
@@ -167,13 +168,13 @@ pub fn xty(
         let b = y
             .extract::<PyRef<PyNodeField>>()
             .map_err(|_| PyTypeError::new_err("xty: both operands must be NodeFields"))?;
-        return Ok(a.inner.dot_field(&b.inner, pairs));
+        return Ok(a.inner.dot_field(&b.inner, pairs)?);
     }
     if let Ok(a) = x.extract::<PyRef<PyElementField>>() {
         let b = y
             .extract::<PyRef<PyElementField>>()
             .map_err(|_| PyTypeError::new_err("xty: both operands must be ElementFields"))?;
-        return Ok(a.inner.dot_field(&b.inner, pairs));
+        return Ok(a.inner.dot_field(&b.inner, pairs)?);
     }
     if let Ok(a) = x.extract::<PyRef<PySubNodeField>>() {
         let b = y

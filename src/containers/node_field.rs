@@ -934,8 +934,44 @@ impl NodeField {
     /// `NodeId → index` map in O(1). Shadows the generic
     /// [`crate::containers::field::Field::view`] to return the node-specific
     /// [`NodeFieldView`].
+    ///
+    /// The view finds a node by its id and compares no `Coords`: an operator
+    /// reading at the nodes of another object takes [`view_at`](Self::view_at).
     pub(crate) fn view(&self) -> NodeFieldView {
         NodeFieldView::new(self)
+    }
+
+    /// The [`view`](Self::view) of an operator that reads this field at the
+    /// nodes of `other`, once [`ensure_coords_of`](Self::ensure_coords_of)
+    /// has checked that their ids name the same nodes.
+    pub(crate) fn view_at<A: Aggregate>(
+        &self,
+        other: &A,
+        coords: fn(&A::Sub) -> Handle<Coords>,
+    ) -> Result<NodeFieldView> {
+        self.ensure_coords_of(other, coords)?;
+        Ok(self.view())
+    }
+
+    /// Refuse ("mismatched Coords") to match the nodes of this field with those
+    /// of `other` when the two stand on different `Coords`: a node id only
+    /// names a node inside its own.
+    ///
+    /// The zones of an aggregate share one `Coords` ([`Aggregate::check_push`]),
+    /// so the first of each answers for all; `coords` reads it on a zone of
+    /// `other`. An aggregate without zones names no node and is never refused.
+    pub(crate) fn ensure_coords_of<A: Aggregate>(
+        &self,
+        other: &A,
+        coords: fn(&A::Sub) -> Handle<Coords>,
+    ) -> Result<()> {
+        let (Some(own), Some(theirs)) = (self.items().first(), other.items().first()) else {
+            return Ok(());
+        };
+        // One guard after the other: the two zones may be one object.
+        let own = own.read().coords();
+        let theirs = coords(&theirs.read());
+        crate::coords::ensure_same_coords(&own, &theirs)
     }
 
     /// One zero-initialized [`SubNodeField`] per submesh of `mesh`, all

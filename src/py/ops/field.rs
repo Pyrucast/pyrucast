@@ -106,7 +106,8 @@ impl InitialComponent {
 /// # Raises
 ///
 /// - `TypeError` if `y` is not of the type of `x`, or `x` none of the four.
-/// - `RuntimeError` if two sub-fields sit on different supports.
+/// - `RuntimeError` if the two fields stand on different `Coords`, or two
+///   sub-fields on different supports.
 ///
 /// # See also
 ///

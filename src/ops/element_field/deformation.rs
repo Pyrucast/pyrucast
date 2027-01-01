@@ -242,6 +242,10 @@ fn euler_almansi(h: &Matrix3<f64>) -> Matrix3<f64> {
 /// Runs on the shared parallel driver `models::kernel::nodal_pointwise`,
 /// like [`crate::ops::element_field::gradient`](fn@crate::ops::element_field::gradient).
 ///
+/// Errors: `u` and `fespace` on different `Coords`; a `u` that does not carry
+/// one component per axis; a `HERMITE3` or `MODEL_EMBEDDED` subspace; a
+/// degenerate cell.
+///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{ElementType, Node};
@@ -292,7 +296,7 @@ pub fn deformation(
     measure: StrainMeasure,
 ) -> Result<ElementField> {
     let components = Field::components(u);
-    let view = u.view();
+    let view = u.view_at(fespace, SubFiniteElementSpace::coords)?;
     let mut out = ElementField::empty();
     for sub in fespace {
         out.add_sub(Handle::new(deformation_zone(

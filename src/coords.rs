@@ -172,11 +172,12 @@ pub struct Coords {
     permutation: Option<Vec<NodeId>>,
 }
 
-/// Refuse two `Coords` that are not the same object (« mismatched Coords »).
+/// Refuse two `Coords` that are not the same object ("mismatched Coords").
 ///
 /// A node id only names a node inside its own `Coords`, so every zone of an
 /// aggregate — mesh, FE space, field, matrix, model — must share one: this is
-/// the check their `Aggregate::check_push` runs on each new zone.
+/// the check their `Aggregate::check_push` runs on each new zone. An operator
+/// that matches the nodes of two objects by id runs it once, when it starts.
 pub(crate) fn ensure_same_coords(a: &Handle<Coords>, b: &Handle<Coords>) -> Result<()> {
     if a.same_object(b) {
         Ok(())

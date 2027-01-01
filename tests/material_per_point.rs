@@ -165,18 +165,18 @@ fn scalar(mesh: &Mesh, nodes: &[Node], name: &str) -> Result<NodeField> {
     Ok(f)
 }
 
-/// An orthotropic transport law (`k_1`, `k_2`, axes `V1`) whose constants and
-/// axes all change from one Gauss point to the next, checked against
-/// `∫ ∇T · K(x) ∇T` with `K = R diag(k₁, k₂) Rᵀ` written out here; then its
-/// storage term `prefix_storage` against `∫ c(x) T²`.
+/// An orthotropic transport law (`k_1`, `k_2`, axes `V1`) on the cell of
+/// [`quad`], whose constants and axes all change from one Gauss point to the
+/// next, checked against `∫ ∇T · K(x) ∇T` with `K = R diag(k₁, k₂) Rᵀ` written
+/// out here; then its storage term `prefix_storage` against `∫ c(x) T²`.
 fn check_transport(
+    (mesh, fes, nodes): &(Mesh, FiniteElementSpace, Vec<Node>),
     law: &Model,
     primal: &str,
     dual: &str,
     names: (&str, &str, &str),
     constants: &[(&str, f64)],
 ) -> Result<()> {
-    let (mesh, fes, nodes) = quad()?;
     let (k1_name, k2_name, storage) = names;
     let at = |g: usize| (2.0 + g as f64, 0.5 + 0.25 * g as f64, 0.4 * g as f64);
     let mut defaults: Vec<(String, f64)> = Vec::new();
@@ -200,19 +200,19 @@ fn check_transport(
             zone.set_value(0, g, storage, 3.0 + g as f64)?;
         }
     }
-    let t = scalar(&mesh, &nodes, primal)?;
+    let t = scalar(mesh, nodes, primal)?;
     let work = |m: &pyrucast::containers::matrix::Matrix| -> Result<f64> {
         let mt = (m * &t)?;
         let mut total = 0.0;
-        for n in &nodes {
+        for n in nodes {
             total += mt.value(n.id(), dual)? * t.value(n.id(), primal)?;
         }
         Ok(total)
     };
 
-    let grad = gradient(&t, &fes)?.get(0)?.read().clone();
+    let grad = gradient(&t, fes)?.get(0)?.read().clone();
     let (gx, gy) = (format!("grad_{primal}_x"), format!("grad_{primal}_y"));
-    let density = per_point(&fes, "w", |g| {
+    let density = per_point(fes, "w", |g| {
         let (k1, k2, angle) = at(g);
         let (c, s) = (angle.cos(), angle.sin());
         let (dx, dy) = (grad.value(0, g, &gx)?, grad.value(0, g, &gy)?);
@@ -227,8 +227,8 @@ fn check_transport(
         "Tᵀ K T = {assembled}, ∫ ∇T·K(x)∇T = {expected}"
     );
 
-    let values = interp_to_gauss(&t, &fes)?.get(0)?.read().clone();
-    let stored = per_point(&fes, "w", |g| {
+    let values = interp_to_gauss(&t, fes)?.get(0)?.read().clone();
+    let stored = per_point(fes, "w", |g| {
         let v = values.value(0, g, primal)?;
         Ok((3.0 + g as f64) * v * v)
     })?;
@@ -243,15 +243,22 @@ fn check_transport(
 
 #[test]
 fn heat_conduction_integrates_its_conductivity_and_axes_at_every_gauss_point() -> Result<()> {
-    let (_, fes, _) = quad()?;
-    let law = model::heat_conduction(&fes, MaterialSymmetry::Orthotropic)?;
+    let body = quad()?;
+    let law = model::heat_conduction(&body.1, MaterialSymmetry::Orthotropic)?;
     // The capacity ρ·cp, with ρ = 1: cp carries the variation.
-    check_transport(&law, "T", "q", ("k_1", "k_2", "cp"), &[("rho", 1.0)])
+    check_transport(&body, &law, "T", "q", ("k_1", "k_2", "cp"), &[("rho", 1.0)])
 }
 
 #[test]
 fn fick_integrates_its_diffusivity_axes_and_storage_at_every_gauss_point() -> Result<()> {
-    let (_, fes, _) = quad()?;
-    let law = model::fick(&fes, "H2", MaterialSymmetry::Orthotropic)?;
-    check_transport(&law, "c_H2", "j_H2", ("D_H2_1", "D_H2_2", "poro"), &[])
+    let body = quad()?;
+    let law = model::fick(&body.1, "H2", MaterialSymmetry::Orthotropic)?;
+    check_transport(
+        &body,
+        &law,
+        "c_H2",
+        "j_H2",
+        ("D_H2_1", "D_H2_2", "poro"),
+        &[],
+    )
 }

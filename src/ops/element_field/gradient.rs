@@ -47,8 +47,9 @@ pub(crate) const AXES: [&str; 3] = ["x", "y", "z"];
 /// `∇f = Σ_i f_i ∇N_i` evaluated cell-by-cell, Gauss point by Gauss point, via
 /// the shared parallel driver `models::kernel::nodal_pointwise`.
 ///
-/// Errors: a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one value per
-/// node does not interpolate
+/// Errors: `field` and `fespace` on different `Coords`; a `HERMITE3` or
+/// `MODEL_EMBEDDED` subspace, whose field one value per node does not
+/// interpolate
 /// ([`require_nodal_basis`](crate::models::kernel::require_nodal_basis)).
 ///
 /// ```
@@ -101,7 +102,7 @@ pub(crate) const AXES: [&str; 3] = ["x", "y", "z"];
 /// ```
 pub fn gradient(field: &NodeField, fespace: &FiniteElementSpace) -> Result<ElementField> {
     let components = Field::components(field);
-    let view = field.view();
+    let view = field.view_at(fespace, SubFiniteElementSpace::coords)?;
     let mut out = ElementField::empty();
     for sub in fespace {
         out.add_sub(Handle::new(gradient_zone(sub, &view, &components)?))?;

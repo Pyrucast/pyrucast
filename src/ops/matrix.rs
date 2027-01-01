@@ -880,6 +880,7 @@ impl Matrix {
 ///
 /// # Errors
 ///
+/// - `matrix` and the shapes of the modes stand on different `Coords`;
 /// - `matrix` has no assembled values, or carries none of the modes' unknowns;
 /// - the modes do not share one support whose nodes are exactly theirs, or
 ///   one is complex ([`crate::ops::solver::Mode`]).
@@ -924,6 +925,9 @@ pub fn project_on_basis(matrix: &Matrix, modes: &[Mode]) -> Result<Matrix> {
         return Ok(Matrix::default());
     }
     let (zone, ranks) = real_support_zone(modes, "project_on_basis")?;
+    for mode in modes {
+        mode.shape.ensure_coords_of(matrix, SubMatrix::coords)?;
+    }
     let (rows, cols) = matrix.dof_key_orders()?;
     let vars = matrix.dof_vars();
     if !modes

@@ -57,6 +57,10 @@ use crate::models::{kernel, owned_components};
 /// oriented `SEG2` in that same configuration (as required by the frame
 /// physics).
 ///
+/// Errors: `field` and `fespace` on different `Coords`; a missing unknown; a
+/// zone of `material` that is missing or lacks a component; a cell that is not
+/// a `SEG2` of positive length; a shear stiffness `G·A_s` that is not positive.
+///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{ElementType, Interpolation, Node};
@@ -99,7 +103,7 @@ pub fn beam_deformation(
     material: &ElementField,
 ) -> Result<ElementField> {
     let components = Field::components(field);
-    let view = field.view();
+    let view = field.view_at(fespace, SubFiniteElementSpace::coords)?;
     let mut out = ElementField::empty();
     for sub in fespace {
         let mat = material.sub_for_fespace(sub)?;

@@ -5272,6 +5272,9 @@ impl Matrix {
     /// zero everywhere. The `*` operator (`&matrix * &field`) is sugar for
     /// this method.
     ///
+    /// Errors: a matrix that is not assembled; `x_field` on another `Coords`
+    /// than the matrix ("mismatched Coords").
+    ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
@@ -5318,6 +5321,7 @@ impl Matrix {
         if self.is_empty() {
             return Ok(NodeField::default());
         }
+        x_field.ensure_coords_of(self, SubMatrix::coords)?;
         let x = x_field.gather(&self.col_dofs()?);
         let y = self.mul_values(&x)?;
         self.field_from_row_values(&y)
@@ -5420,10 +5424,14 @@ impl Matrix {
     /// slot it already holds, so `k | k` is `k`, whereas a sum counts a
     /// contribution as many times as it is handed over — `k + k` is `2k`.
     ///
-    /// **Errors**: an operand that carries a computed block and was never
-    /// assembled — its values do not exist yet. An operand of written blocks
-    /// only is assembled on the way.
+    /// **Errors**: operands on two `Coords` ("mismatched Coords"); an operand
+    /// that carries a computed block and was never assembled — its values do
+    /// not exist yet. An operand of written blocks only is assembled on the
+    /// way.
     fn added(&self, other: &Matrix) -> Result<Matrix> {
+        let mut out = Matrix::empty();
+        out.add_subs(self)?;
+        out.add_subs(other)?;
         let (own_a, own_b);
         let a = match &self.assembled {
             Some(a) => a,
@@ -5439,11 +5447,6 @@ impl Matrix {
                 &own_b
             }
         };
-        let mut out = Matrix::empty();
-        for h in self.iter().chain(other.iter()) {
-            out.push(h.clone());
-        }
-        out.post_push();
         let coords = out.iter().next().map(|h| h.read().coords());
         let coords = coords.as_ref().map(|c| c.read());
         let perm = coords.as_ref().and_then(|c| c.permutation());

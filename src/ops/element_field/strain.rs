@@ -21,7 +21,7 @@
 
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::ElementField;
-use crate::containers::model::Model;
+use crate::containers::model::{Model, SubModel};
 use crate::containers::node_field::NodeField;
 use crate::error::Result;
 use crate::handle::Handle;
@@ -55,6 +55,10 @@ use crate::ops::element_field::shell_deformation::shell_deformation_zone;
 ///
 /// The result feeds [`behavior::integrate`](fn@crate::ops::element_field::behavior::integrate)
 /// (`integrate_behavior` in Python) as is.
+///
+/// Errors: `model` and `solution` on different `Coords`; a degenerate cell, for
+/// a law that differentiates the solution; a beam whose shear stiffness
+/// `G·A_s` is not positive, or that misses a component of `materials`.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
@@ -100,7 +104,7 @@ pub fn strain(
     materials: &ElementField,
 ) -> Result<ElementField> {
     // One view of the solution for every law: building it indexes every node.
-    let view = solution.view();
+    let view = solution.view_at(model, SubModel::coords)?;
     let mut out = ElementField::empty();
     for h in model {
         let sub = h.read();

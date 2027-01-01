@@ -18,7 +18,7 @@
 //! what `Contribution::Coupling` exists for. A stiff interface (`h → ∞`)
 //! recovers the continuous solution, which the second test checks.
 //!
-//! Single source for the « transfert d'interface » example of the diffusion book
+//! Single source for the "transfert d'interface" example of the diffusion book
 //! chapter; runs under `cargo test`.
 
 // ANCHOR: example
@@ -78,98 +78,74 @@ fn an_interface_law_makes_the_field_jump() -> Result<()> {
 }
 // ANCHOR_END: example
 
-/// A stiff interface (`h → ∞`) must recover the single continuous body: the jump
-/// vanishes as `q/h`, so the two facing values converge to each other.
-/// The interface returns its residual term **on both sides**, equal and opposite.
-///
-/// `∫h(a₁−a₂)N` on A and its opposite on B: the integral of a difference is the
-/// difference of the integrals, and each scatters onto its own space. What is
-/// coupled is the matrix — rows on A, columns on B — not the vector, which
-/// produces only one number per node. The interface therefore no longer has a
-/// law: its `h·(a₁−a₂)` is its own operator's coefficient applied to the jump,
-/// not a behaviour.
 /// The interface's residual **is** its matrix applied to the solution.
 ///
 /// The operator is linear: `r = K·u` is not an approximation but an identity,
 /// and it is the only test that pins the *values* down. The antisymmetry, for
 /// its part, survives an error shared by both sides — both contributions are
-/// born of the same jump, up to the sign. That is what it took to see that the
-/// jump was read by position in an interpolated field that carries **every**
-/// composantes de la solution, multiplicateur de Dirichlet compris.
+/// born of the same jump, up to the sign. It catches a jump read by position in
+/// an interpolated field that carries **every** component of the solution, the
+/// Dirichlet multiplier included.
 #[test]
 fn the_interface_residual_is_its_matrix_applied_to_the_solution() -> Result<()> {
-    const H: f64 = 5.0;
-    let (geom, model, materials) = two_square_model(H)?;
-    let (_, solution) = solve_two_squares(H)?;
+    let (geom, model, materials) = two_square_model(5.0)?;
+    let solution = solve_model(&model, &materials)?;
 
-    let interface = {
-        let mut m = Model::empty();
-        for h in &model {
-            if h.read().as_kind().label() == "InterfaceTransfer" {
-                m.add_sub(h.clone())?;
-            }
-        }
-        m
-    };
+    let interface = interface_alone(&model)?;
     let state = ElementField::empty();
     let r = pyrucast::ops::node_field::internal_forces(&interface, &state, &solution, &materials)?;
     let k = pyrucast::ops::matrix::stiffness(&interface, &materials)?;
     let ku = (&k * &solution)?;
 
     let dual = format!("j_{SPECIES}");
-    let mut vus = 0;
     for n in [&geom.left[1], &geom.left[2], &geom.right[0], &geom.right[3]] {
         let got = r.value(n.id(), &dual)?;
         let want = ku.value(n.id(), &dual)?;
         assert!(
             (got - want).abs() < 1e-9 * want.abs().max(1.0),
-            "r ≠ K·u en {:?} : {got} vs {want}",
+            "r ≠ K·u at {:?}: {got} vs {want}",
             n.id()
         );
-        vus += 1;
     }
-    assert_eq!(vus, 4);
     Ok(())
 }
 
+/// The interface returns its residual term **on both sides**, equal and opposite.
+///
+/// `∫h(a₁−a₂)N` on A and its opposite on B: the integral of a difference is the
+/// difference of the integrals, and each scatters onto its own space. What is
+/// coupled is the matrix — rows on A, columns on B — not the vector, which
+/// produces only one number per node.
 #[test]
 fn the_interface_renders_equal_and_opposite_fluxes() -> Result<()> {
-    const H: f64 = 5.0;
-    let (geom, model, materials) = two_square_model(H)?;
-    let (_, solution) = solve_two_squares(H)?;
+    let (geom, model, materials) = two_square_model(5.0)?;
+    let solution = solve_model(&model, &materials)?;
 
-    // Le résidu de l'interface seule : on pointe le sous-modèle qu'on veut.
-    let interface = {
-        let mut m = Model::empty();
-        for h in &model {
-            if h.read().as_kind().label() == "InterfaceTransfer" {
-                m.add_sub(h.clone())?;
-            }
-        }
-        m
-    };
-    let state = pyrucast::containers::element_field::ElementField::empty();
+    let interface = interface_alone(&model)?;
+    let state = ElementField::empty();
     let f = pyrucast::ops::node_field::internal_forces(&interface, &state, &solution, &materials)?;
 
     let dual = format!("j_{SPECIES}");
     // Sum on each side of the interface: the two faces looking at each other.
-    let cote_a: f64 = [&geom.left[1], &geom.left[2]]
+    let side_a: f64 = [&geom.left[1], &geom.left[2]]
         .iter()
         .map(|n| f.value(n.id(), &dual).unwrap_or(0.0))
         .sum();
-    let cote_b: f64 = [&geom.right[0], &geom.right[3]]
+    let side_b: f64 = [&geom.right[0], &geom.right[3]]
         .iter()
         .map(|n| f.value(n.id(), &dual).unwrap_or(0.0))
         .sum();
 
-    assert!(cote_a.abs() > 1e-9, "l'interface doit transporter un flux");
+    assert!(side_a.abs() > 1e-9, "the interface must carry a flux");
     assert!(
-        (cote_a + cote_b).abs() < 1e-9 * cote_a.abs().max(1.0),
-        "les deux côtés doivent s'annuler : {cote_a} et {cote_b}"
+        (side_a + side_b).abs() < 1e-9 * side_a.abs().max(1.0),
+        "the two sides must cancel out: {side_a} and {side_b}"
     );
     Ok(())
 }
 
+/// A stiff interface (`h → ∞`) must recover the single continuous body: the jump
+/// vanishes as `q/h`, so the two facing values converge to each other.
 #[test]
 fn a_stiff_interface_recovers_a_continuous_body() -> Result<()> {
     let mut previous = f64::INFINITY;
@@ -248,7 +224,7 @@ fn a_non_conforming_interface_is_rejected() -> Result<()> {
 }
 
 /// The interface is built **against** the model it ties, and takes its nature
-/// from it: nothing in `"c_H2"` says « diffusion », the Fick models declaring
+/// from it: nothing in `"c_H2"` says "diffusion", the Fick models declaring
 /// that unknown do.
 #[test]
 fn the_interface_takes_its_nature_from_its_target() -> Result<()> {
@@ -400,18 +376,32 @@ fn two_square_model(h: f64) -> Result<(Geometry, Model, ElementField)> {
     Ok((Geometry { left, right }, model, materials))
 }
 
+/// The interface sub-model of `model`, on its own.
+fn interface_alone(model: &Model) -> Result<Model> {
+    let mut out = Model::empty();
+    for h in model {
+        if h.read().as_kind().label() == "InterfaceTransfer" {
+            out.add_sub(h.clone())?;
+        }
+    }
+    Ok(out)
+}
+
 /// Build, load and solve the two-square problem for a given transfer coefficient.
 fn solve_two_squares(h: f64) -> Result<(Geometry, NodeField)> {
     let (geom, model, materials) = two_square_model(h)?;
-    let coords = geom.left[0].coords();
+    Ok((geom, solve_model(&model, &materials)?))
+}
 
+/// Load and solve the model of [`two_square_model`].
+fn solve_model(model: &Model, materials: &ElementField) -> Result<NodeField> {
     // The inlet's consistent nodal loads: the model carries the term, we ask
     // it for its value.
-    let influx = pyrucast::ops::node_field::external_forces(&model, &materials)?;
+    let influx = pyrucast::ops::node_field::external_forces(model, materials)?;
 
     // The imposed concentration, on the Dirichlet multiplier nodes.
     let mult_mesh = model.multiplier_mesh();
-    let mut imposed_sm = SubMesh::new(coords, ElementType::POI1);
+    let mut imposed_sm = SubMesh::new(mult_mesh.coords()?, ElementType::POI1);
     let mut mults = Vec::new();
     for i in 0..mult_mesh.len() {
         let cells = mult_mesh.get(i)?.read().cell_count();
@@ -428,7 +418,6 @@ fn solve_two_squares(h: f64) -> Result<(Geometry, NodeField)> {
     }
 
     let rhs = influx.union(&NodeField::from_sub(imposed))?;
-    let stiffness = pyrucast::ops::matrix::stiffness(&model, &materials)?;
-    let solution = solve(&stiffness, &rhs)?;
-    Ok((geom, solution))
+    let stiffness = pyrucast::ops::matrix::stiffness(model, materials)?;
+    solve(&stiffness, &rhs)
 }

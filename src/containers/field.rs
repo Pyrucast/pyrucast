@@ -37,7 +37,7 @@
 //! assert_eq!(SubField::min(&f, None).unwrap(), -3.0);
 //! ```
 
-use crate::aggregate::Aggregate;
+use crate::aggregate::{check_joinable, Aggregate};
 use crate::atoms::NodeId;
 use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::mesh::SubMesh;
@@ -1833,6 +1833,9 @@ where
     /// of `self` by component `b` of `other`; `None` multiplies each component
     /// by its namesake.
     ///
+    /// Errors when the two fields stand on different `Coords` ("mismatched
+    /// Coords").
+    ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::Node;
@@ -1854,12 +1857,13 @@ where
     /// f.set_value(n[1].id(), "f_y", -1.0)?;
     /// let (du, f) = (NodeField::from_sub(du), NodeField::from_sub(f));
     /// // The work of the force along the displacement: 2·10 + 3·(−1).
-    /// assert_eq!(du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_y", "f_y")])), 17.0);
+    /// assert_eq!(du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_y", "f_y")]))?, 17.0);
     /// // By name, nothing pairs.
-    /// assert_eq!(du.dot_field(&f, None), 0.0);
+    /// assert_eq!(du.dot_field(&f, None)?, 0.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> f64 {
+    fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> Result<f64> {
+        check_joinable(self, other)?;
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());
@@ -1893,15 +1897,15 @@ where
             })
             .collect();
         if let [zone] = zones[..] {
-            return links[0]
+            return Ok(links[0]
                 .iter()
                 .enumerate()
                 .flat_map(|(ci, partners)| partners.iter().map(move |&(j, rc)| (ci, j, rc)))
                 .map(|(ci, j, rc)| column_dot(zone, ci, rights[j], rc))
                 // From 0, not the -0 of an empty `sum`: no product, no work.
-                .fold(0.0, |acc, v| acc + v);
+                .fold(0.0, |acc, v| acc + v));
         }
-        sum_once(
+        Ok(sum_once(
             zones,
             |z, c| !links[z][c].is_empty(),
             |z, cols| {
@@ -1920,19 +1924,23 @@ where
                         .sum()
                 }
             },
-        )
+        ))
     }
 
-    /// Per-node/-point scalar product of two fields — Cast3M's `PSCA`. On each
+    /// Per-node/-point scalar product of two fields. On each
     /// support both sides carry, one `"psca"` zone holding `Σ x·y` over the
     /// components both carry there (paired as in [`Field::merge_field`]); a
     /// support — or component — present on only one side has no counterpart
     /// and yields no contribution. On a nodal field, two supports summing
     /// different components may not disagree at a node they share.
+    ///
+    /// Errors when the two fields stand on different `Coords` ("mismatched
+    /// Coords"), or when two such supports disagree at a shared node.
     fn pscal_field(&self, other: &Self) -> Result<Self>
     where
         Self: Sized,
     {
+        check_joinable(self, other)?;
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());
@@ -3539,7 +3547,7 @@ mod tests {
         let mut nf = NodeField::from_sub(za);
         nf.add_sub(Handle::new(zb)).unwrap();
         // Dot with itself = Σ value²: 2² + 3² (zone A) + 5² (zone B) = 38.
-        assert_eq!(nf.dot_field(&nf, None), 38.0);
+        assert_eq!(nf.dot_field(&nf, None).unwrap(), 38.0);
     }
 
     #[test]
@@ -3580,16 +3588,17 @@ mod tests {
             .unwrap();
         // b counts once: Σ u·f = (10 + 40) + (90 + 160) + (250 + 360).
         let pairs = [("u_x", "f_x"), ("u_y", "f_y")];
-        assert_eq!(du.dot_field(&f, Some(&pairs)), 910.0);
+        assert_eq!(du.dot_field(&f, Some(&pairs)).unwrap(), 910.0);
         // A component in two products counts in each; one in none, in none:
         // u_x·f_x + u_x·f_y = 1·30 + 3·70 + 5·110.
         assert_eq!(
-            du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_x", "f_y")])),
+            du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_x", "f_y")]))
+                .unwrap(),
             790.0
         );
         // A pair one side does not carry adds nothing; by name, nothing pairs.
-        assert_eq!(du.dot_field(&f, Some(&[("u_x", "T")])), 0.0);
-        assert_eq!(du.dot_field(&f, None), 0.0);
+        assert_eq!(du.dot_field(&f, Some(&[("u_x", "T")])).unwrap(), 0.0);
+        assert_eq!(du.dot_field(&f, None).unwrap(), 0.0);
         // A zone alone: a, b.
         let (z, g) = (du.get(0).unwrap(), f.get(0).unwrap());
         assert_eq!(
@@ -3601,12 +3610,13 @@ mod tests {
     #[test]
     fn field_dot_disjoint_supports_is_zero() {
         use crate::containers::node_field::NodeField;
-        let (sm_a, _) = poi1_support(1);
-        let (sm_b, _) = poi1_support(1);
+        // Two supports on the nodes of one `Coords`.
+        let (sm_a, nodes) = poi1_support(1);
+        let sm_b = Handle::new(SubMesh::poi1_from_nodes(&nodes).unwrap());
         let a = NodeField::from_sub(SubNodeField::from_poi1(&sm_a, vec!["T".into()]).unwrap());
         let b = NodeField::from_sub(SubNodeField::from_poi1(&sm_b, vec!["T".into()]).unwrap());
         // No zone of `a` shares a support with `b`: nothing to pair ⇒ 0.
-        assert_eq!(a.dot_field(&b, None), 0.0);
+        assert_eq!(a.dot_field(&b, None).unwrap(), 0.0);
     }
 
     // ─── SubField::pscal (per-node scalar product) ───────────────────────────
@@ -3845,7 +3855,7 @@ mod tests {
             move || {
                 ef.merge_field(&ef, |a, b| a + b).unwrap();
                 ef.merge_subfield(&zone, |a, b| a + b).unwrap();
-                ef.dot_field(&ef, None);
+                ef.dot_field(&ef, None).unwrap();
                 ef.pscal_field(&ef).unwrap();
             }
         };
@@ -3884,7 +3894,7 @@ mod tests {
                     view.view();
                 }),
                 Box::new(move || {
-                    ef.dot_field(&ef, None);
+                    ef.dot_field(&ef, None).unwrap();
                 }),
             ],
         );
@@ -4093,7 +4103,7 @@ mod tests {
         assert_eq!(Field::sum(&u, "T").unwrap(), 4.0);
         assert_eq!(Field::xtx(&u, None), 4.0);
         assert_eq!(Field::xtx(&u, Some(&["T"])), 4.0);
-        assert_eq!(u.dot_field(&u, None), 4.0);
+        assert_eq!(u.dot_field(&u, None).unwrap(), 4.0);
         // The same values in a single zone give the same numbers.
         let one = NodeField::new(
             &crate::ops::mesh::poi1_from_nodes(&square_in_two().3).unwrap(),
@@ -4149,7 +4159,7 @@ mod tests {
         assert_eq!(Field::sum(&u, "T").unwrap(), distinct);
         assert_eq!(Field::xtx(&u, None), squares);
         assert_eq!(Field::xtx(&u, Some(&["T"])), squares);
-        assert_eq!(u.dot_field(&u, None), squares);
+        assert_eq!(u.dot_field(&u, None).unwrap(), squares);
     }
 
     #[test]
@@ -4257,7 +4267,7 @@ mod tests {
                 [
                     Field::sum(&u, "T").unwrap(),
                     Field::xtx(&u, None),
-                    u.dot_field(&u, None),
+                    u.dot_field(&u, None).unwrap(),
                 ]
             })
         };
@@ -4332,8 +4342,8 @@ mod tests {
         drop(z);
         // Paired the same way from both ends: the product is symmetric.
         let points = left.get(0).unwrap().read().gauss_count() as f64;
-        assert_eq!(left.dot_field(&right, None), 50.0 * points);
-        assert_eq!(right.dot_field(&left, None), 50.0 * points);
+        assert_eq!(left.dot_field(&right, None).unwrap(), 50.0 * points);
+        assert_eq!(right.dot_field(&left, None).unwrap(), 50.0 * points);
         // One product per subspace, over every component both carry.
         let p = left.pscal_field(&right).unwrap();
         assert_eq!(p.len(), 1);
