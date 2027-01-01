@@ -50,6 +50,10 @@ use crate::models::{MatrixLayout, ResidualContribution};
 /// zones meeting at a seam, a support and the body it holds — their values are
 /// **added**, in a single zone over every loaded node.
 ///
+/// Errors: a `solution` on another `Coords` than `model`'s — the sub-models
+/// read the solution at their own node numbers, which only mean something
+/// inside one `Coords` (« mismatched Coords »).
+///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
 /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -86,6 +90,13 @@ use crate::models::{MatrixLayout, ResidualContribution};
 /// let f = node_field::internal_forces(&model, &s, &u, &mat)?;
 /// assert_eq!(f.get(0)?.read().components(),
 ///            &["f_x".to_string(), "f_y".to_string()]);
+/// // A solution on another `Coords` shares node numbers, not nodes: refused.
+/// # let other = Handle::new(Coords::new(2).unwrap());
+/// # let q = Node::create_in(other.clone(), &[0.0, 0.0]).unwrap();
+/// # let support_b = mesh::poi1_from_nodes(&[q])?;
+/// # let u_b = NodeField::from_submesh(&support_b.get(0)?,
+/// #     vec!["u_x".into(), "u_y".into()])?;
+/// assert!(node_field::internal_forces(&model, &s, &u_b, &mat).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn internal_forces(
@@ -94,6 +105,7 @@ pub fn internal_forces(
     solution: &NodeField,
     materials: &ElementField,
 ) -> Result<NodeField> {
+    crate::coords::ensure_solution_on_model(solution, model)?;
     let mut out = NodeField::empty();
     for sub_h in model {
         // Bound first: the sub-model's guard ends here, and neither the support
@@ -384,6 +396,58 @@ mod tests {
                 assert!((m.value(nid, force).unwrap() - d.value(nid, div).unwrap()).abs() < tol);
             }
         }
+    }
+
+    /// The sub-models read the solution at their own node numbers: a solution
+    /// on another `Coords` shares those numbers, not the nodes — refused.
+    #[test]
+    fn internal_forces_refuse_a_solution_on_another_coords() {
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[1.0, 0.0]).unwrap();
+        let c = Node::create_in(coords.clone(), &[0.0, 1.0]).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::TRI3));
+        mesh.add_cell(&[a.id(), b.id(), c.id()]).unwrap();
+        let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+
+        let mut model = Model::empty();
+        model
+            .add_sub(Handle::new(
+                SubModel::elasticity(
+                    fes.get(0).unwrap(),
+                    Kinematics::PlaneStrain,
+                    MaterialSymmetry::Isotropic,
+                    StrainMeasure::Linear,
+                )
+                .unwrap(),
+            ))
+            .unwrap();
+        let materials = material_field(&model, &[("E", 70.0), ("nu", 0.25)]).unwrap();
+        let state = initial_state(&model, &materials).unwrap();
+
+        let support =
+            Handle::new(SubMesh::poi1_from_nodes(&[a.clone(), b.clone(), c.clone()]).unwrap());
+        let u = NodeField::from_sub(
+            SubNodeField::from_poi1(&support, vec!["u_x".into(), "u_y".into()]).unwrap(),
+        );
+        // The solution's own Coords: nothing refused.
+        assert!(internal_forces(&model, &state, &u, &materials).is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(2).unwrap());
+        let support_b = Handle::new(
+            SubMesh::poi1_from_nodes(&[
+                Node::create_in(other.clone(), &[0.0, 0.0]).unwrap(),
+                Node::create_in(other.clone(), &[1.0, 0.0]).unwrap(),
+                Node::create_in(other, &[0.0, 1.0]).unwrap(),
+            ])
+            .unwrap(),
+        );
+        let u_b = NodeField::from_sub(
+            SubNodeField::from_poi1(&support_b, vec!["u_x".into(), "u_y".into()]).unwrap(),
+        );
+        let err = internal_forces(&model, &state, &u_b, &materials).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 
     /// Bar (truss): a pure axial stretch gives the equilibrating end forces

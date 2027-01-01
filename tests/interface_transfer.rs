@@ -401,7 +401,7 @@ fn two_square_model(h: f64) -> Result<(Geometry, Model, ElementField)> {
 /// Build, load and solve the two-square problem for a given transfer
 /// coefficient, and hand back the problem it solved: model, materials and
 /// solution on one `Coords`. A second `two_square_model` call would build
-/// another `Coords`, whose node numbers only look like these.
+/// another `Coords`: the same node numbers, other nodes.
 fn solve_two_squares(h: f64) -> Result<(Geometry, Model, ElementField, NodeField)> {
     let (geom, model, materials) = two_square_model(h)?;
     let coords = geom.left[0].coords();

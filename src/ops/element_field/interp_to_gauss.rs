@@ -63,7 +63,7 @@ use crate::models::kernel;
 /// assert_eq!(g.get(0)?.read().components(), &["T".to_string()]);
 /// // At the TRI3's edge midpoints, the mean of the two nodes involved.
 /// assert!((g.get(0)?.read().value(0, 0, "T")? - 30.0).abs() < 1e-9);
-/// // A field on another `Coords` shares no node number: refused.
+/// // A field on another `Coords` shares node numbers, not nodes: refused.
 /// # let other = Handle::new(Coords::new(2).unwrap());
 /// # let q = Node::create_in(other.clone(), &[0.0, 0.0]).unwrap();
 /// # let support_b = mesh::poi1_from_nodes(&[q]).unwrap();
@@ -73,13 +73,7 @@ use crate::models::kernel;
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn interp_to_gauss(field: &NodeField, fespace: &FiniteElementSpace) -> Result<ElementField> {
-    // A node number only means something inside one `Coords`: the cells read
-    // the field at their own node numbers, so the two must stand on one. An
-    // empty operand carries no numbering: nothing is mixed, and the call goes
-    // on as it did.
-    if !field.is_empty() && !fespace.is_empty() {
-        crate::coords::ensure_same_coords(&field.coords()?, &fespace.get(0)?.read().coords())?;
-    }
+    crate::coords::ensure_field_on_fespace(field, fespace)?;
     let components = Field::components(field);
     let view = field.view();
     let mut out = ElementField::empty();

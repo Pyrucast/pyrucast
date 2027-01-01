@@ -5317,7 +5317,7 @@ impl Matrix {
     /// assert_eq!(y.get(0)?.read().value(a.id(), "q")?, 1.0);
     /// // A matrix without any block: nothing, zero everywhere.
     /// assert!(Matrix::empty().mul_field(&x)?.is_empty());
-    /// // A field on another `Coords` shares no node number: refused.
+    /// // A field on another `Coords` shares node numbers, not nodes: refused.
     /// # let other = Handle::new(Coords::new(1).unwrap());
     /// # let p = Node::create_in(other.clone(), &[0.0])?;
     /// # let sm_b = { let mut s = SubMesh::new(other, ElementType::POI1); s.add_cell(&[p.id()])?; Handle::new(s) };

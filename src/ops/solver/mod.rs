@@ -283,7 +283,8 @@ impl Default for SolveOptions {
 /// // saturated, and the bar sits on its floor.
 /// let u = solver::solve(&k, &charge)?;
 /// assert!((u.value(n[2].id(), "T")? - 100.0).abs() < 1e-9);
-/// // A right-hand side on another `Coords` shares no node number: refused.
+/// // A right-hand side on another `Coords` shares node numbers, not nodes:
+/// // refused.
 /// # let other = Handle::new(Coords::new(1).unwrap());
 /// # let p = Node::create_in(other.clone(), &[0.0]).unwrap();
 /// # let sm_b = {
@@ -440,8 +441,8 @@ pub fn solve_cancellable_with_options(
 ) -> Result<NodeField> {
     // A node number only means something inside one `Coords`: the right-hand
     // side is read at the matrix's row DOFs — node numbers — so the two must
-    // stand on one. An empty operand carries no numbering: nothing is mixed,
-    // and the call goes on as it did.
+    // stand on one. An empty operand carries no numbering: nothing can be
+    // mixed, so it is not checked.
     if !matrix.is_empty()
         && !rhs.is_empty()
         && let Some(coords) = matrix.iter().next().map(|h| h.read().coords())

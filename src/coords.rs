@@ -185,6 +185,40 @@ pub(crate) fn ensure_same_coords(a: &Handle<Coords>, b: &Handle<Coords>) -> Resu
     }
 }
 
+/// An operator reading a nodal field at the nodes of a space compares the
+/// field's `Coords` with the space's and refuses the other: a node number
+/// only means something inside one `Coords`, and the numbers of another
+/// `Coords` name other nodes. An empty operand carries no numbering: nothing
+/// can be mixed, so it is not checked.
+pub(crate) fn ensure_field_on_fespace(
+    field: &crate::containers::node_field::NodeField,
+    fespace: &crate::containers::finite_element_space::FiniteElementSpace,
+) -> Result<()> {
+    use crate::aggregate::Aggregate;
+    if !field.is_empty() && !fespace.is_empty() {
+        ensure_same_coords(&field.coords()?, &fespace.get(0)?.read().coords())?;
+    }
+    Ok(())
+}
+
+/// The same refusal for a model: its sub-models all stand on one `Coords`
+/// (their `Aggregate::check_push`), and an operator reading a nodal solution
+/// at their nodes compares the solution's `Coords` with the model's and
+/// refuses the other. An empty solution carries no numbering: nothing can be
+/// mixed, so it is not checked.
+pub(crate) fn ensure_solution_on_model(
+    solution: &crate::containers::node_field::NodeField,
+    model: &crate::containers::model::Model,
+) -> Result<()> {
+    use crate::aggregate::Aggregate;
+    if !solution.is_empty()
+        && let Some(coords) = model.iter().next().map(|h| h.read().coords())
+    {
+        ensure_same_coords(&solution.coords()?, &coords)?;
+    }
+    Ok(())
+}
+
 impl Coords {
     /// Create an empty **Cartesian** `Coords` in dimension `dim` (≥ 1). A first
     /// configuration named `"default"` is created automatically. For a body of

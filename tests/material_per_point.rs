@@ -170,7 +170,7 @@ fn scalar(mesh: &Mesh, nodes: &[Node], name: &str) -> Result<NodeField> {
 /// `∫ ∇T · K(x) ∇T` with `K = R diag(k₁, k₂) Rᵀ` written out here; then its
 /// storage term `prefix_storage` against `∫ c(x) T²`. The mesh, space and
 /// nodes are the ones `law` was built on — a second `quad` call would stand
-/// on another `Coords`, whose node numbers only look like these.
+/// on another `Coords`: the same node numbers, other nodes.
 #[allow(clippy::too_many_arguments)]
 fn check_transport(
     mesh: &Mesh,

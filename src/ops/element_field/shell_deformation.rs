@@ -59,6 +59,10 @@ const DOFS: [&str; 6] = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"];
 /// The field must carry the six shell DOFs; each subspace must be a `TRI3` or
 /// `QUA4` surface in a 3-D configuration, as the shell physics requires.
 ///
+/// Errors: a `field` on another `Coords` than `fespace`'s — the cells read the
+/// field at their own node numbers, which only mean something inside one
+/// `Coords` (« mismatched Coords »).
+///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{ElementType, Node};
@@ -89,6 +93,15 @@ const DOFS: [&str; 6] = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"];
 /// assert!((s.value(0, 0, "eps_xx")? - 0.05).abs() < 1e-12);
 /// assert!(s.value(0, 0, "kappa_xx")?.abs() < 1e-12);
 /// assert!(s.value(0, 0, "drill")?.abs() < 1e-12);
+/// // A field on another `Coords` shares node numbers, not nodes: refused.
+/// # let other = Handle::new(Coords::new(3).unwrap());
+/// # let q: Vec<Node> = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]]
+/// #     .iter().map(|p| Node::create_in(other.clone(), p).unwrap()).collect();
+/// # let support_b = Handle::new(SubMesh::poi1_from_nodes(&q)?);
+/// # let names_b: Vec<String> = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"]
+/// #     .iter().map(|s| s.to_string()).collect();
+/// # let u_b = SubNodeField::from_poi1(&support_b, names_b)?;
+/// assert!(shell_deformation(&NodeField::from_sub(u_b), &fes, ShellFormulation::Thick).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn shell_deformation(
@@ -96,6 +109,7 @@ pub fn shell_deformation(
     fespace: &FiniteElementSpace,
     formulation: ShellFormulation,
 ) -> Result<ElementField> {
+    crate::coords::ensure_field_on_fespace(field, fespace)?;
     let components = Field::components(field);
     let view = field.view();
     let mut out = ElementField::empty();
@@ -253,6 +267,27 @@ mod tests {
             let v = s.value(0, 0, c).unwrap();
             assert!(v.abs() < 1e-12, "{c} = {v} under a rigid motion");
         }
+    }
+
+    /// The cells read the field at their own node numbers: a field on another
+    /// `Coords` shares those numbers, not the nodes — refused.
+    #[test]
+    fn shell_deformation_refuses_a_field_on_another_coords() {
+        let (fes, _n, u) = facet();
+        // The field's own Coords: nothing refused.
+        assert!(shell_deformation(&NodeField::from_sub(u), &fes, ShellFormulation::Thick).is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(3).unwrap());
+        let n_b: Vec<Node> = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]]
+            .iter()
+            .map(|p| Node::create_in(other.clone(), p).unwrap())
+            .collect();
+        let support_b = Handle::new(SubMesh::poi1_from_nodes(&n_b).unwrap());
+        let u_b = SubNodeField::from_poi1(&support_b, owned_components(&DOFS)).unwrap();
+        let err = shell_deformation(&NodeField::from_sub(u_b), &fes, ShellFormulation::Thick)
+            .unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 
     /// The transverse shear is **element-constant**: sampled at the reduced

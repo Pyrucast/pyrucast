@@ -3643,8 +3643,10 @@ class Model:
         # Raises
         
         `RuntimeError` on a degenerate cell, for any law that differentiates the
-        solution, if a beam's shear stiffness `G·A_s` is not positive, or if
-        `materials` lacks a component a beam reads.
+        solution, if a beam's shear stiffness `G·A_s` is not positive, if
+        `materials` lacks a component a beam reads, or if `solution` stands on
+        another `Coords` than `model` — a node number only means something inside
+        one `Coords`.
         """
     def material_field(self, components_and_values: typing.Sequence[tuple[builtins.str, builtins.float]]) -> ElementField:
         r"""
@@ -3980,7 +3982,9 @@ class Model:
         # Raises
         
         `RuntimeError` if `state` or `materials` has no zone on the FE subspace of a
-        sub-model that reads it, or lacks a component it reads.
+        sub-model that reads it, or lacks a component it reads, or if `solution`
+        stands on another `Coords` than `model` — a node number only means
+        something inside one `Coords`.
         """
     def external_forces(self, materials: ElementField) -> NodeField:
         r"""
@@ -6652,8 +6656,9 @@ def beam_deformation(field: NodeField, fespace: FiniteElementSpace, material: El
     `RuntimeError` if the cells of `fespace` are not SEG2, if `field` does not
     carry every unknown of the configuration, if `material` has no zone on
     `fespace` or its zone lacks `E` or the inertia (`I`, or `I_y` and `I_z` in
-    3-D), if a cell has zero length, or if a shear stiffness `G·A_s` is not
-    positive.
+    3-D), if a cell has zero length, if a shear stiffness `G·A_s` is not
+    positive, or if `field` stands on another `Coords` than `fespace` — a node
+    number only means something inside one `Coords`.
     """
 
 def bernoulli(fespace: FiniteElementSpace) -> Model:
@@ -7311,7 +7316,9 @@ def deformation(u: NodeField, fespace: FiniteElementSpace, measure: builtins.str
     # Raises
     
     - `RuntimeError` if `u` does not carry one component per spatial axis, on
-      a `HERMITE3` or `MODEL_EMBEDDED` subspace, or on a degenerate cell.
+      a `HERMITE3` or `MODEL_EMBEDDED` subspace, on a degenerate cell, or if
+      `u` stands on another `Coords` than `fespace` — a node number only means
+      something inside one `Coords`.
     - `ValueError` for an unknown `measure`.
     
     # Notes
@@ -8445,9 +8452,11 @@ def integral(field: typing.Any, component: builtins.str, fespace: typing.Optiona
     - `TypeError` if `field` is a `NodeField` without `fespace`, or neither a
       `NodeField` nor an `ElementField`.
     - `RuntimeError` if a `NodeField` does not define `component` at every node
-      of `fespace`, if no zone of an `ElementField` carries it, or for a
-      `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per node
-      does not interpolate it.
+      of `fespace`, if no zone of an `ElementField` carries it, for a
+      `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per
+      node does not interpolate it, or if a `NodeField` stands on another
+      `Coords` than `fespace` — a node number only means something inside one
+      `Coords`.
     
     # Notes
     
@@ -8570,7 +8579,9 @@ def internal_forces(model: Model, state: ElementField, solution: NodeField, mate
     # Raises
     
     `RuntimeError` if `state` or `materials` has no zone on the FE subspace of a
-    sub-model that reads it, or lacks a component it reads.
+    sub-model that reads it, or lacks a component it reads, or if `solution`
+    stands on another `Coords` than `model` — a node number only means
+    something inside one `Coords`.
     """
 
 def interp_to_gauss(field: NodeField, fespace: FiniteElementSpace) -> ElementField:
@@ -10548,8 +10559,9 @@ def shell_deformation(field: NodeField, fespace: FiniteElementSpace, formulation
     - `ValueError` for an unknown `formulation`.
     - `RuntimeError` if `field` does not carry the six shell DOFs, on a
       `HERMITE3` or `MODEL_EMBEDDED` subspace, if a subspace of `fespace` is
-      not a TRI3 or QUA4 surface in a 3-D configuration, or if a cell is
-      degenerate.
+      not a TRI3 or QUA4 surface in a 3-D configuration, if a cell is
+      degenerate, or if `field` stands on another `Coords` than `fespace` — a
+      node number only means something inside one `Coords`.
     """
 
 def sin(field: typing.Any) -> typing.Any:
@@ -10823,8 +10835,10 @@ def strain(model: Model, solution: NodeField, materials: ElementField) -> Elemen
     # Raises
     
     `RuntimeError` on a degenerate cell, for any law that differentiates the
-    solution, if a beam's shear stiffness `G·A_s` is not positive, or if
-    `materials` lacks a component a beam reads.
+    solution, if a beam's shear stiffness `G·A_s` is not positive, if
+    `materials` lacks a component a beam reads, or if `solution` stands on
+    another `Coords` than `model` — a node number only means something inside
+    one `Coords`.
     """
 
 def stress_measure(stress: ElementField, gradient: ElementField, target: builtins.str) -> ElementField:
@@ -11676,8 +11690,8 @@ def xty(x: typing.Any, y: typing.Any, pairs: typing.Optional[typing.Sequence[tup
     - `TypeError` if `y` is not of the type of `x`, or `x` none of the four.
     - `RuntimeError` if two sub-fields sit on different supports, or the two
       fields stand on two `Coords` — a node number only means something inside
-      one `Coords`, so fields on another share node numbers without sharing
-      nodes.
+      one `Coords`, so two fields on two `Coords` share node numbers without
+      sharing nodes.
     
     # Notes
     

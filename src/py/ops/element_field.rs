@@ -196,7 +196,9 @@ pub fn gradient(
 /// # Raises
 ///
 /// - `RuntimeError` if `u` does not carry one component per spatial axis, on
-///   a `HERMITE3` or `MODEL_EMBEDDED` subspace, or on a degenerate cell.
+///   a `HERMITE3` or `MODEL_EMBEDDED` subspace, on a degenerate cell, or if
+///   `u` stands on another `Coords` than `fespace` — a node number only means
+///   something inside one `Coords`.
 /// - `ValueError` for an unknown `measure`.
 ///
 /// # Notes
@@ -672,8 +674,10 @@ pub fn principal_stress(
 /// # Raises
 ///
 /// `RuntimeError` on a degenerate cell, for any law that differentiates the
-/// solution, if a beam's shear stiffness `G·A_s` is not positive, or if
-/// `materials` lacks a component a beam reads.
+/// solution, if a beam's shear stiffness `G·A_s` is not positive, if
+/// `materials` lacks a component a beam reads, or if `solution` stands on
+/// another `Coords` than `model` — a node number only means something inside
+/// one `Coords`.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -754,8 +758,9 @@ pub fn cell_integral(
 /// `RuntimeError` if the cells of `fespace` are not SEG2, if `field` does not
 /// carry every unknown of the configuration, if `material` has no zone on
 /// `fespace` or its zone lacks `E` or the inertia (`I`, or `I_y` and `I_z` in
-/// 3-D), if a cell has zero length, or if a shear stiffness `G·A_s` is not
-/// positive.
+/// 3-D), if a cell has zero length, if a shear stiffness `G·A_s` is not
+/// positive, or if `field` stands on another `Coords` than `fespace` — a node
+/// number only means something inside one `Coords`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn beam_deformation(
@@ -799,8 +804,9 @@ pub fn beam_deformation(
 /// - `ValueError` for an unknown `formulation`.
 /// - `RuntimeError` if `field` does not carry the six shell DOFs, on a
 ///   `HERMITE3` or `MODEL_EMBEDDED` subspace, if a subspace of `fespace` is
-///   not a TRI3 or QUA4 surface in a 3-D configuration, or if a cell is
-///   degenerate.
+///   not a TRI3 or QUA4 surface in a 3-D configuration, if a cell is
+///   degenerate, or if `field` stands on another `Coords` than `fespace` — a
+///   node number only means something inside one `Coords`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn shell_deformation(

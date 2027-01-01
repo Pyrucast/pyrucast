@@ -34,6 +34,10 @@ use std::collections::HashMap;
 /// `field` must define `component` at every node of `fespace` (else an error).
 /// Returns the total; see the module docs for the per-element counterpart.
 ///
+/// Errors: a `field` on another `Coords` than `fespace`'s — the cells read the
+/// field at their own node numbers, which only mean something inside one
+/// `Coords` (« mismatched Coords »).
+///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{Band, ElementType, Node};
@@ -68,9 +72,17 @@ use std::collections::HashMap;
 /// assert!((measure::integral(&temp, &fes, "T")? - 100.0).abs() < 1e-9);
 /// // A missing component is an error.
 /// assert!(measure::integral(&temp, &fes, "q").is_err());
+/// // A field on another `Coords` shares node numbers, not nodes: refused.
+/// # let other = Handle::new(Coords::new(2).unwrap());
+/// # let q = Node::create_in(other.clone(), &[0.0, 0.0]).unwrap();
+/// # let support_b = mesh::poi1_from_nodes(&[q]).unwrap();
+/// # let temp_b =
+/// #     NodeField::from_submesh(&support_b.get(0).unwrap(), vec!["T".into()]).unwrap();
+/// assert!(measure::integral(&temp_b, &fes, "T").is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn integral(field: &NodeField, fespace: &FiniteElementSpace, component: &str) -> Result<f64> {
+    crate::coords::ensure_field_on_fespace(field, fespace)?;
     let view = field.view();
     let mut total = 0.0;
     for sub_h in fespace {
@@ -220,6 +232,37 @@ mod tests {
 
         let got = integral(&f, &fes, "f").unwrap();
         assert!((got - 0.5).abs() < 1e-12, "got {got}");
+    }
+
+    /// The cells read the field at their own node numbers: a field on another
+    /// `Coords` shares those numbers, not the nodes — refused.
+    #[test]
+    fn integral_refuses_a_field_on_another_coords() {
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+        mesh.add_cell(&[a.id(), b.id()]).unwrap();
+        let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+
+        let support = Handle::new(SubMesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap());
+        let f = NodeField::from_sub(SubNodeField::from_poi1(&support, vec!["f".into()]).unwrap());
+        // The field's own Coords: nothing refused.
+        assert!(integral(&f, &fes, "f").is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(1).unwrap());
+        let support_b = Handle::new(
+            SubMesh::poi1_from_nodes(&[
+                Node::create_in(other.clone(), &[0.0]).unwrap(),
+                Node::create_in(other, &[1.0]).unwrap(),
+            ])
+            .unwrap(),
+        );
+        let f_b =
+            NodeField::from_sub(SubNodeField::from_poi1(&support_b, vec!["f".into()]).unwrap());
+        let err = integral(&f_b, &fes, "f").unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 
     /// Nodal integral of a **constant** field equals `constant × measure`: on a

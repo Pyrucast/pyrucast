@@ -33,9 +33,11 @@ use pyo3::prelude::*;
 /// - `TypeError` if `field` is a `NodeField` without `fespace`, or neither a
 ///   `NodeField` nor an `ElementField`.
 /// - `RuntimeError` if a `NodeField` does not define `component` at every node
-///   of `fespace`, if no zone of an `ElementField` carries it, or for a
-///   `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per node
-///   does not interpolate it.
+///   of `fespace`, if no zone of an `ElementField` carries it, for a
+///   `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per
+///   node does not interpolate it, or if a `NodeField` stands on another
+///   `Coords` than `fespace` — a node number only means something inside one
+///   `Coords`.
 ///
 /// # Notes
 ///
@@ -141,8 +143,8 @@ pub fn xtx(x: &Bound<'_, PyAny>, components: Option<Vec<String>>) -> PyResult<f6
 /// - `TypeError` if `y` is not of the type of `x`, or `x` none of the four.
 /// - `RuntimeError` if two sub-fields sit on different supports, or the two
 ///   fields stand on two `Coords` — a node number only means something inside
-///   one `Coords`, so fields on another share node numbers without sharing
-///   nodes.
+///   one `Coords`, so two fields on two `Coords` share node numbers without
+///   sharing nodes.
 ///
 /// # Notes
 ///

@@ -56,6 +56,10 @@ use crate::ops::element_field::shell_deformation::shell_deformation_zone;
 /// The result feeds [`behavior::integrate`](fn@crate::ops::element_field::behavior::integrate)
 /// (`integrate_behavior` in Python) as is.
 ///
+/// Errors: a `solution` on another `Coords` than `model`'s — the laws read the
+/// solution at their own node numbers, which only mean something inside one
+/// `Coords` (« mismatched Coords »).
+///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
 /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -92,6 +96,13 @@ use crate::ops::element_field::shell_deformation::shell_deformation_zone;
 /// assert_eq!(eps.len(), 2);
 /// assert!((eps.get(0)?.read().value(0, 0, "eps_xx")? - 0.1).abs() < 1e-12);
 /// assert!((eps.get(1)?.read().value(0, 0, "grad_T_y")? - 5.0).abs() < 1e-12);
+/// // A solution on another `Coords` shares node numbers, not nodes: refused.
+/// # let other = Handle::new(Coords::new(2).unwrap());
+/// # let q = Node::create_in(other.clone(), &[0.0, 0.0]).unwrap();
+/// # let support_b = mesh::poi1_from_nodes(&[q]).unwrap();
+/// # let sol_b = NodeField::from_submesh(&support_b.get(0).unwrap(),
+/// #     vec!["u_x".into(), "u_y".into(), "T".into()]).unwrap();
+/// assert!(element_field::strain(&couple, &sol_b, &mat).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn strain(
@@ -99,6 +110,7 @@ pub fn strain(
     solution: &NodeField,
     materials: &ElementField,
 ) -> Result<ElementField> {
+    crate::coords::ensure_solution_on_model(solution, model)?;
     // One view of the solution for every law: building it indexes every node.
     let view = solution.view();
     let mut out = ElementField::empty();
@@ -213,6 +225,33 @@ mod tests {
         assert_eq!(g.components(), w.components());
         assert_eq!(g.values(), w.values());
         assert!((g.value(1, 0, "eps_xy").unwrap() - 0.15).abs() < 1e-12);
+    }
+
+    /// The laws read the solution at their own node numbers: a solution on
+    /// another `Coords` shares those numbers, not the nodes — refused.
+    #[test]
+    fn strain_refuses_a_solution_on_another_coords() {
+        let (fes, n) = square();
+        let solid = model::elasticity(
+            &fes,
+            Kinematics::PlaneStrain,
+            MaterialSymmetry::Isotropic,
+            StrainMeasure::Linear,
+        )
+        .unwrap();
+        let sol = solution(&n);
+        // The solution's own Coords: nothing refused.
+        assert!(strain(&solid, &sol, &unit_material(&fes)).is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(2).unwrap());
+        let n_b: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+            .iter()
+            .map(|p| Node::create_in(other.clone(), p).unwrap())
+            .collect();
+        let sol_b = solution(&n_b);
+        let err = strain(&solid, &sol_b, &unit_material(&fes)).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 
     /// Conduction reads the gradient of `T`.

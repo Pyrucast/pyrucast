@@ -57,6 +57,10 @@ use crate::models::{kernel, owned_components};
 /// oriented `SEG2` in that same configuration (as required by the frame
 /// physics).
 ///
+/// Errors: a `field` on another `Coords` than `fespace`'s — the cells read the
+/// field at their own node numbers, which only mean something inside one
+/// `Coords` (« mismatched Coords »).
+///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{ElementType, Interpolation, Node};
@@ -73,8 +77,8 @@ use crate::models::{kernel, owned_components};
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::new(&maillage, Interpolation::ModelEmbedded)?;
+/// # let bar = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::new(&bar, Interpolation::ModelEmbedded)?;
 /// # let support = mesh::poi1_from_nodes(&n)?;
 /// # let u = NodeField::from_submesh(&support.get(0)?,
 /// #     vec!["u_x".into(), "u_y".into(), "r_z".into()])?;
@@ -82,8 +86,7 @@ use crate::models::{kernel, owned_components};
 /// #     vec!["E".into(), "A".into(), "I".into(), "G".into(), "A_s".into()])?;
 /// # for c in ["E", "A", "I", "G", "A_s"] { mat.get(0)?.write().set_uniform(c, 1.0)?; }
 /// // A beam's **generalized** strains: elongation, curvature, distortion —
-/// // not a tensor, the section being reduced to
-/// // trois nombres.
+/// // not a tensor, the section being reduced to three numbers.
 /// u.get(0)?.write().set_value(n[1].id(), "u_x", 1.0)?;
 /// let d = element_field::beam_deformation(&u, &fes, &mat)?;
 /// assert_eq!(d.get(0)?.read().components(),
@@ -91,6 +94,13 @@ use crate::models::{kernel, owned_components};
 /// // An elongation of 1 over a span of 2: ε = 0.5, and nothing else.
 /// assert!((d.get(0)?.read().value(0, 0, "eps")? - 0.5).abs() < 1e-12);
 /// assert!(d.get(0)?.read().value(0, 0, "kappa")?.abs() < 1e-12);
+/// // A field on another `Coords` shares node numbers, not nodes: refused.
+/// # let other = Handle::new(Coords::new(2).unwrap());
+/// # let q = Node::create_in(other.clone(), &[0.0, 0.0]).unwrap();
+/// # let support_b = mesh::poi1_from_nodes(&[q])?;
+/// # let u_b = NodeField::from_submesh(&support_b.get(0)?,
+/// #     vec!["u_x".into(), "u_y".into(), "r_z".into()])?;
+/// assert!(element_field::beam_deformation(&u_b, &fes, &mat).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn beam_deformation(
@@ -98,6 +108,7 @@ pub fn beam_deformation(
     fespace: &FiniteElementSpace,
     material: &ElementField,
 ) -> Result<ElementField> {
+    crate::coords::ensure_field_on_fespace(field, fespace)?;
     let components = Field::components(field);
     let view = field.view();
     let mut out = ElementField::empty();
@@ -345,6 +356,39 @@ mod tests {
         for g in 1..s.gauss_count() {
             assert!((s.value(0, g, "gamma").unwrap() - g0).abs() < 1e-12);
         }
+    }
+
+    /// The cells read the field at their own node numbers: a field on another
+    /// `Coords` shares those numbers, not the nodes — refused.
+    #[test]
+    fn beam_deformation_refuses_a_field_on_another_coords() {
+        let (fes, _a, _b, support) = one_element(2, &[0.0, 0.0], &[2.0, 0.0]);
+        let f = NodeField::from_sub(
+            SubNodeField::from_poi1(&support, vec!["u_x".into(), "u_y".into(), "r_z".into()])
+                .unwrap(),
+        );
+        let mat = material(
+            &fes,
+            &[("E", 1.0), ("A", 1.0), ("I", 1.0), ("G", 1.0), ("A_s", 1.0)],
+        );
+        // The field's own Coords: nothing refused.
+        assert!(beam_deformation(&f, &fes, &mat).is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(2).unwrap());
+        let support_b = Handle::new(
+            SubMesh::poi1_from_nodes(&[
+                Node::create_in(other.clone(), &[0.0, 0.0]).unwrap(),
+                Node::create_in(other, &[2.0, 0.0]).unwrap(),
+            ])
+            .unwrap(),
+        );
+        let f_b = NodeField::from_sub(
+            SubNodeField::from_poi1(&support_b, vec!["u_x".into(), "u_y".into(), "r_z".into()])
+                .unwrap(),
+        );
+        let err = beam_deformation(&f_b, &fes, &mat).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 
     /// The same element stood on end: the strains are read in the **local**

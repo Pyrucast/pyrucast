@@ -1832,7 +1832,8 @@ where
     ///
     /// **Errors**: operands on two `Coords` (« mismatched Coords ») — a node
     /// number only means something inside one `Coords`, and pairing fields of
-    /// another would find no shared support and answer `0.0` without a word.
+    /// two `Coords` would find no shared support and answer `0.0` without a
+    /// word.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -1858,7 +1859,8 @@ where
     /// assert_eq!(du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_y", "f_y")])).unwrap(), 17.0);
     /// // By name, nothing pairs.
     /// assert_eq!(du.dot_field(&f, None).unwrap(), 0.0);
-    /// // Two `Coords` share no node number: the product refuses.
+    /// // A field on another `Coords` shares node numbers, not nodes: the
+    /// // product refuses.
     /// # let other = Handle::new(Coords::new(1).unwrap());
     /// # let p = Node::create_in(other.clone(), &[0.0])?;
     /// # let support_b = Handle::new(SubMesh::poi1_from_nodes(&[p.clone()])?);

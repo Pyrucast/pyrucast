@@ -467,7 +467,9 @@ pub fn to_nodes(field: PyRef<PyElementField>, reduction: Reduction) -> PyResult<
 /// # Raises
 ///
 /// `RuntimeError` if `state` or `materials` has no zone on the FE subspace of a
-/// sub-model that reads it, or lacks a component it reads.
+/// sub-model that reads it, or lacks a component it reads, or if `solution`
+/// stands on another `Coords` than `model` — a node number only means
+/// something inside one `Coords`.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]

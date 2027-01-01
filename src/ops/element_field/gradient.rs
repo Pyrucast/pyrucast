@@ -100,7 +100,7 @@ pub(crate) const AXES: [&str; 3] = ["x", "y", "z"];
 /// );
 /// assert!((z.value(0, 0, "grad_u_xy")? - 0.5).abs() < 1e-9); // ∂u_x/∂y
 /// assert!((z.value(0, 0, "grad_u_yx")? - 0.1).abs() < 1e-9); // ∂u_y/∂x
-/// // A field on another `Coords` shares no node number: refused.
+/// // A field on another `Coords` shares node numbers, not nodes: refused.
 /// # let other = Handle::new(Coords::new(2).unwrap());
 /// # let q = Node::create_in(other.clone(), &[0.0, 0.0]).unwrap();
 /// # let support_b = mesh::poi1_from_nodes(&[q]).unwrap();
@@ -110,13 +110,7 @@ pub(crate) const AXES: [&str; 3] = ["x", "y", "z"];
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn gradient(field: &NodeField, fespace: &FiniteElementSpace) -> Result<ElementField> {
-    // A node number only means something inside one `Coords`: the cells read
-    // the field at their own node numbers, so the two must stand on one. An
-    // empty operand carries no numbering: nothing is mixed, and the call goes
-    // on as it did.
-    if !field.is_empty() && !fespace.is_empty() {
-        crate::coords::ensure_same_coords(&field.coords()?, &fespace.get(0)?.read().coords())?;
-    }
+    crate::coords::ensure_field_on_fespace(field, fespace)?;
     let components = Field::components(field);
     let view = field.view();
     let mut out = ElementField::empty();

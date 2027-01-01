@@ -189,7 +189,7 @@ fn warm_start_survives_a_status_flip() -> Result<()> {
 
     // …then push hard (q = 5): the relation must release from the warm start.
     // The stronger load stands on the same model — a second `bounded_bar`
-    // would build another `Coords`, whose node numbers only look like these.
+    // would build another `Coords`: the same node numbers, other nodes.
     let mut pushed = setup.rhs.get(0)?.read().clone();
     pushed.set_value(setup.nodes[N_ELEMS].id(), "q", 5.0)?;
     let flipped = solver::solve(&k, &NodeField::from_sub(pushed))?;

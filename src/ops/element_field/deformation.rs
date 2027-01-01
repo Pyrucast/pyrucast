@@ -239,6 +239,10 @@ fn euler_almansi(h: &Matrix3<f64>) -> Matrix3<f64> {
 /// A degenerate deformation (`det F = 0`) gives non-finite Hencky and
 /// Almansi values: nothing is checked at the Gauss point.
 ///
+/// Errors: a `u` on another `Coords` than `fespace`'s — the cells read the
+/// displacement at their own node numbers, which only mean something inside
+/// one `Coords` (« mismatched Coords »).
+///
 /// Runs on the shared parallel driver `models::kernel::nodal_pointwise`,
 /// like [`crate::ops::element_field::gradient`](fn@crate::ops::element_field::gradient).
 ///
@@ -284,6 +288,16 @@ fn euler_almansi(h: &Matrix3<f64>) -> Matrix3<f64> {
 /// assert!((lu(StrainMeasure::GreenLagrange, "E_xx")? - 0.105).abs() < 1e-12);
 /// assert!((lu(StrainMeasure::Hencky, "H_xx")? - 1.1_f64.ln()).abs() < 1e-12);
 /// assert!((lu(StrainMeasure::EulerAlmansi, "e_xx")? - 0.5 * (1.0 - 1.0 / 1.21)).abs() < 1e-12);
+/// // A displacement on another `Coords` shares node numbers, not nodes: refused.
+/// # let other = Handle::new(Coords::new(2).unwrap());
+/// # let q = Node::create_in(other.clone(), &[0.0, 0.0]).unwrap();
+/// # let support_b = mesh::poi1_from_nodes(&[q]).unwrap();
+/// # let u_b = NodeField::from_submesh(
+/// #     &support_b.get(0).unwrap(),
+/// #     vec!["u_x".into(), "u_y".into()],
+/// # )
+/// # .unwrap();
+/// assert!(element_field::deformation(&u_b, &fes, StrainMeasure::Linear).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn deformation(
@@ -291,6 +305,7 @@ pub fn deformation(
     fespace: &FiniteElementSpace,
     measure: StrainMeasure,
 ) -> Result<ElementField> {
+    crate::coords::ensure_field_on_fespace(u, fespace)?;
     let components = Field::components(u);
     let view = u.view();
     let mut out = ElementField::empty();
@@ -511,6 +526,44 @@ mod tests {
                 assert_eq!(f.value(0, g, "F_zz").unwrap(), 1.0);
             }
         }
+    }
+
+    /// The cells read the displacement at their own node numbers: a
+    /// displacement on another `Coords` shares those numbers, not the nodes —
+    /// refused.
+    #[test]
+    fn deformation_refuses_a_field_on_another_coords() {
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
+        let b = Node::create_in(coords.clone(), &[1.0, 0.0]).unwrap();
+        let c = Node::create_in(coords.clone(), &[0.0, 1.0]).unwrap();
+        let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::TRI3));
+        mesh.add_cell(&[a.id(), b.id(), c.id()]).unwrap();
+        let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+
+        let support =
+            Handle::new(SubMesh::poi1_from_nodes(&[a.clone(), b.clone(), c.clone()]).unwrap());
+        let u = NodeField::from_sub(
+            SubNodeField::from_poi1(&support, vec!["u_x".into(), "u_y".into()]).unwrap(),
+        );
+        // The displacement's own Coords: nothing refused.
+        assert!(deformation(&u, &fes, StrainMeasure::Linear).is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(2).unwrap());
+        let support_b = Handle::new(
+            SubMesh::poi1_from_nodes(&[
+                Node::create_in(other.clone(), &[0.0, 0.0]).unwrap(),
+                Node::create_in(other.clone(), &[1.0, 0.0]).unwrap(),
+                Node::create_in(other, &[0.0, 1.0]).unwrap(),
+            ])
+            .unwrap(),
+        );
+        let u_b = NodeField::from_sub(
+            SubNodeField::from_poi1(&support_b, vec!["u_x".into(), "u_y".into()]).unwrap(),
+        );
+        let err = deformation(&u_b, &fes, StrainMeasure::Linear).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 
     #[test]
