@@ -874,6 +874,14 @@ fn pin_implicit_stroke_widths(markup: &str) -> String {
 mod tests {
     use super::*;
 
+    /// A fresh folder under the system's temporary directory, for the plots
+    /// that write a file; removed at the end of the test.
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("pyrucast_viz_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
     #[test]
     fn node_field_points_draws_each_node_holding_the_component_once() {
         use crate::aggregate::Aggregate;
@@ -1092,41 +1100,38 @@ mod tests {
         .unwrap_err();
         assert!(err.to_string().contains("mismatched Coords"), "{err}");
 
-        // The mesh's own field: the check passes, the call goes on — without
-        // `viz-interactive`, the window path refuses with its own message.
-        let err = render_mesh_with_field(
+        // The mesh's own field: drawn to a file.
+        let dir = scratch("mesh_entry");
+        let own_file = dir.join("own.svg");
+        render_mesh_with_field(
             &mesh,
             FieldArg::Node(&own),
             None,
             ColorScale::default(),
             0,
             View::default(),
-            None,
+            Some(&own_file),
             None,
         )
-        .unwrap_err();
-        assert!(
-            err.to_string().contains("interactive viz disabled"),
-            "{err}"
-        );
+        .unwrap();
+        assert!(own_file.exists());
 
-        // An empty mesh has no Coords to compare against: whatever the
-        // field's, the check stands aside.
-        let err = render_mesh_with_field(
+        // An empty mesh has no Coords to compare against: the check is
+        // skipped, whatever the field's Coords — the plot goes on.
+        let empty_file = dir.join("empty.svg");
+        render_mesh_with_field(
             &Mesh::empty(),
             FieldArg::Node(&foreign),
             None,
             ColorScale::default(),
             0,
             View::default(),
-            None,
+            Some(&empty_file),
             None,
         )
-        .unwrap_err();
-        assert!(
-            err.to_string().contains("interactive viz disabled"),
-            "{err}"
-        );
+        .unwrap();
+        assert!(empty_file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The interactive path of an evolution plot draws the frames itself,
@@ -1177,9 +1182,11 @@ mod tests {
         .unwrap_err();
         assert!(err.to_string().contains("mismatched Coords"), "{err}");
 
-        // The mesh's own frames: the check passes, the call goes on.
+        // The mesh's own frames: drawn to a file.
+        let dir = scratch("evolution_entry");
+        let file = dir.join("frame.svg");
         let frames = [FrameField::Node(own)];
-        let err = render_evolution_field(
+        render_evolution_field(
             Some(&mesh),
             &frames,
             &[0.0],
@@ -1189,13 +1196,11 @@ mod tests {
             0,
             None,
             View::default(),
-            None,
+            Some(&file),
             None,
         )
-        .unwrap_err();
-        assert!(
-            err.to_string().contains("interactive viz disabled"),
-            "{err}"
-        );
+        .unwrap();
+        assert!(file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

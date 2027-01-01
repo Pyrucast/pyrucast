@@ -571,7 +571,7 @@ pub(crate) fn stem(path: &Path) -> &str {
 /// assert!(vtm::write(
 ///     &[("plaque".into(), &plaque)],
 ///     &[VtkField::Node(&u_b)],
-///     &dir.join("refus.vtm"),
+///     &dir.join("refused.vtm"),
 ///     VtkEncoding::Ascii
 /// )
 /// .is_err());
@@ -637,9 +637,10 @@ pub fn write(
                 VtkField::Element(_) => {}
                 VtkField::Evolution(e) => {
                     if e.kind()? == ValueKind::Node {
-                        for k in 0..times.len().max(1) {
-                            crate::coords::ensure_field_on_coords(&e.node_frame(k)?, coords)?;
-                        }
+                        // The frames of a zone share one support
+                        // (`check_same_layout`): frame 0 carries the Coords
+                        // of all of them.
+                        crate::coords::ensure_field_on_coords(&e.node_frame(0)?, coords)?;
                     }
                 }
             }
