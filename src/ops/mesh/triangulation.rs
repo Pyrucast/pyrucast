@@ -219,6 +219,20 @@ pub(crate) fn cross2(a: Point2, b: Point2, c: Point2) -> f64 {
     (b - a).perp(&(c - a))
 }
 
+/// Sign of the in-circle predicate: `> 0` means `d` lies **inside** the
+/// circumcircle of `(a, b, c)`, assuming `(a, b, c)` is CCW.
+#[inline]
+pub(crate) fn in_circle(a: Point2, b: Point2, c: Point2, d: Point2) -> f64 {
+    let va = a - d;
+    let vb = b - d;
+    let vc = c - d;
+    let am = va.norm_squared();
+    let bm = vb.norm_squared();
+    let cm = vc.norm_squared();
+    va.x * (vb.y * cm - bm * vc.y) - va.y * (vb.x * cm - bm * vc.x)
+        + am * (vb.x * vc.y - vb.y * vc.x)
+}
+
 /// Center of the circle through `a`, `b` and `c`, or `None` if they are
 /// aligned. Computed relative to `a`: on absolute coordinates, the rounding
 /// error far from the origin exceeds the sides of a small triangle.
