@@ -31,6 +31,7 @@
 
 use super::contour::{self, Domain, Frame};
 use super::rank::{resolve_ranked, RANK};
+use super::triangulation::circumcenter;
 use crate::aggregate::Aggregate;
 use crate::atoms::{ElementType, NodeId, Point2, Vector2};
 use crate::containers::mesh::{Mesh, SubMesh};
@@ -171,15 +172,6 @@ fn in_circle(a: Point2, b: Point2, c: Point2, d: Point2) -> f64 {
     let bd = bx * bx + by * by;
     let cd = cx * cx + cy * cy;
     ax * (by * cd - bd * cy) - ay * (bx * cd - bd * cx) + ad * (bx * cy - by * cx)
-}
-
-/// Center of the circle through `a`, `b` and `c`, computed relative to `a`: on
-/// absolute coordinates, the rounding error far from the origin exceeds the
-/// sides of a small triangle.
-fn circumcenter(a: Point2, b: Point2, c: Point2) -> Point2 {
-    let (u, v) = (b - a, c - a);
-    let (uu, vv) = (u.norm_squared(), v.norm_squared());
-    a + Vector2::new(v.y * uu - u.y * vv, u.x * vv - v.x * uu) / (2.0 * orient(a, b, c))
 }
 
 fn bbox(pts: &[Point2]) -> (Point2, Point2) {
@@ -1100,13 +1092,9 @@ impl Cdt {
                         .into(),
                 ));
             }
-            if orient(pa, pb, pc).abs() < 1e-24 {
-                continue; // degenerate triangle: no usable circumcenter
-            }
-            let cc = circumcenter(pa, pb, pc);
-            if !cc.x.is_finite() || !cc.y.is_finite() {
-                continue;
-            }
+            let Some(cc) = circumcenter(pa, pb, pc) else {
+                continue; // aligned nodes: no circumcenter
+            };
 
             // Where does the circumcenter land? `locate` is robust (edge walk
             // plus a linear-scan fallback) and always returns a triangle of the

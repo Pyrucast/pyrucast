@@ -17,17 +17,14 @@
 //!      the new point.
 //! 3. Drop every triangle that still references a super-triangle vertex.
 //!
-//! For simplicity (cast3m philosophy: clear over clever), the
-//! neighbour topology is rebuilt globally after each insertion. This
-//! gives O(N²) total complexity which is fine for the contour sizes
-//! we expect (a few hundred to a few thousand points). A future
-//! optimisation can swap this for local neighbour patching without
-//! changing the public API.
+//! For simplicity, the neighbour topology is rebuilt globally after each
+//! insertion. This gives O(N²) total complexity, which is fine for the contour
+//! sizes we expect (a few hundred to a few thousand points).
 //!
-//! Constraint enforcement (edges that must appear in the final mesh)
-//! and hole removal will be layered on top in subsequent commits.
+//! Constraint enforcement (edges that must appear in the final mesh), hole
+//! removal and refinement are layered on top.
 
-use super::{cross2, point_in_triangle};
+use super::{circumcenter, cross2, point_in_triangle};
 use crate::atoms::{Point2, Vector2};
 use crate::error::{PyrucastError, Result};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -1375,21 +1372,6 @@ fn edge_in_triangle(t: &Triangle, a: usize, b: usize) -> bool {
     t.v.contains(&a) && t.v.contains(&b)
 }
 
-/// Circumcenter of the triangle `(a, b, c)`. Returns `None` if the
-/// three vertices are (nearly) collinear.
-fn circumcenter(a: Point2, b: Point2, c: Point2) -> Option<Point2> {
-    let d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
-    if d.abs() < 1e-15 {
-        return None;
-    }
-    let am = a.x * a.x + a.y * a.y;
-    let bm = b.x * b.x + b.y * b.y;
-    let cm = c.x * c.x + c.y * c.y;
-    let ux = (am * (b.y - c.y) + bm * (c.y - a.y) + cm * (a.y - b.y)) / d;
-    let uy = (am * (c.x - b.x) + bm * (a.x - c.x) + cm * (b.x - a.x)) / d;
-    Some(Point2::new(ux, uy))
-}
-
 /// True iff the two open segments `(a, b)` and `(c, d)` cross strictly
 /// (i.e. their interiors intersect; shared endpoints do not count).
 fn segments_cross_strict(a: Point2, b: Point2, c: Point2, d: Point2) -> bool {
@@ -1449,14 +1431,15 @@ fn in_circle(a: Point2, b: Point2, c: Point2, d: Point2) -> f64 {
 /// insertions trying to fix them up one at a time. Treating "borderline" as
 /// "inside" instead makes Bowyer-Watson grow the full cavity across a
 /// cocircular cluster in one step, the well-conditioned choice.
+///
+/// The tolerance follows the distances between the points: if it followed
+/// their coordinates, every point would count as inside far from the origin.
 #[inline]
 fn in_circle_tolerant(a: Point2, b: Point2, c: Point2, d: Point2) -> bool {
-    let scale = a
-        .coords
+    let scale = (a - d)
         .norm_squared()
-        .max(b.coords.norm_squared())
-        .max(c.coords.norm_squared())
-        .max(d.coords.norm_squared())
+        .max((b - d).norm_squared())
+        .max((c - d).norm_squared())
         .max(1.0);
     in_circle(a, b, c, d) > -1e-9 * scale * scale
 }
@@ -1493,11 +1476,11 @@ fn in_circle_tolerant(a: Point2, b: Point2, c: Point2, d: Point2) -> bool {
 /// # use pyrucast::ops::mesh::triangulation;
 /// // A square's convex hull: two triangles, whatever the split the Delaunay
 /// // condition picks.
-/// let carre = [Point2::new(0.0, 0.0), Point2::new(1.0, 0.0),
+/// let square = [Point2::new(0.0, 0.0), Point2::new(1.0, 0.0),
 ///              Point2::new(1.0, 1.0), Point2::new(0.0, 1.0)];
-/// assert_eq!(triangulation::delaunay_2d(&carre)?.len(), 2);
+/// assert_eq!(triangulation::delaunay_2d(&square)?.len(), 2);
 /// // Fewer than three points: nothing to triangulate.
-/// assert!(triangulation::delaunay_2d(&carre[..2]).is_err());
+/// assert!(triangulation::delaunay_2d(&square[..2]).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn delaunay_2d(points: &[Point2]) -> Result<Vec<[usize; 3]>> {
@@ -1554,9 +1537,9 @@ pub fn delaunay_2d(points: &[Point2]) -> Result<Vec<[usize; 3]>> {
 /// # use pyrucast::ops::mesh::triangulation;
 /// // A constraint forces an edge to survive the triangulation, even
 /// // si Delaunay seul aurait choisi l'autre diagonale.
-/// let carre = [Point2::new(0.0, 0.0), Point2::new(1.0, 0.0),
+/// let square = [Point2::new(0.0, 0.0), Point2::new(1.0, 0.0),
 ///              Point2::new(1.0, 1.0), Point2::new(0.0, 1.0)];
-/// let cells = triangulation::constrained_delaunay_2d(&carre, &[(1, 3)])?;
+/// let cells = triangulation::constrained_delaunay_2d(&square, &[(1, 3)])?;
 /// assert_eq!(cells.len(), 2);
 /// // The diagonal (1,3) is indeed an edge of one of the two triangles.
 /// assert!(cells.iter().any(|t| t.contains(&1) && t.contains(&3)));
@@ -1746,7 +1729,7 @@ pub fn triangulate_polygon_with_holes(
 /// let (pts, cells) = triangulation::triangulate_polygon_with_holes_refined(
 ///     &outer, &[], RefinementOptions { max_edge_length: Some(0.5),
 ///                                      min_angle_deg: Some(20.0) })?;
-/// assert!(pts.len() > outer.len()); // des points de Steiner ont été posés
+/// assert!(pts.len() > outer.len()); // Steiner points were added
 /// assert!(cells.len() > 2);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -2216,13 +2199,36 @@ mod tests {
     }
 
     #[test]
+    fn refine_gives_the_same_triangles_far_from_the_origin() {
+        let mesh_at = |offset: f64| {
+            let square = |low: f64, high: f64| {
+                [(low, low), (high, low), (high, high), (low, high)]
+                    .map(|(x, y)| p2(offset + x, offset + y))
+                    .to_vec()
+            };
+            let opts = RefinementOptions {
+                max_edge_length: Some(1.0),
+                min_angle_deg: Some(20.0),
+            };
+            triangulate_polygon_with_holes_refined(&square(0.0, 4.0), &[square(1.0, 3.0)], opts)
+                .unwrap()
+        };
+        let (near, triangles) = mesh_at(0.0);
+        let (far, far_triangles) = mesh_at(1e6);
+        assert_eq!(triangles, far_triangles);
+        for (p, q) in near.iter().zip(&far) {
+            assert!((q - p - Vector2::repeat(1e6)).norm() < 1e-8);
+        }
+    }
+
+    #[test]
     fn refine_cocircular_boundary_converges() {
         // Every point of a regular polygon lies on the same circle by
         // construction — exactly what `circle`/`arc`-built contours hand the
         // mesher. Any three of them share that circle as their circumcircle,
         // so `in_circle` is mathematically borderline for a fourth: without
-        // tolerance for that, the initial Delaunay triangulation used to
-        // come out arbitrarily skinny and drive `refine` into thousands of
+        // tolerance for that, the initial Delaunay triangulation comes out
+        // arbitrarily skinny and drives `refine` into thousands of
         // near-useless single-triangle insertions instead of converging.
         let n = 20;
         let r = 1.0;

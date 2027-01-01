@@ -16,7 +16,7 @@ avec la convention d'indices modulo \\(n\\). Le signe de \\(A\\) encode l'orient
 - \\( A < 0 \\) : sens **horaire** (CW) ;
 - \\( A \approx 0 \\) : polygone dégénéré (sommets colinéaires).
 
-Implémentation : `signed_area` dans `src/ops/mesh/triangulation.rs`.
+Implémentation : `signed_area` dans `src/ops/mesh/triangulation.rs`. Les coordonnées y sont prises par rapport à \\( P_0 \\), ce qui ne change pas la somme : l'aire d'un petit polygone reste ainsi juste même très loin de l'origine.
 
 ```rust,ignore
 {{#include ../../tests/doc_triangulation.rs:aire_signee}}
@@ -259,7 +259,7 @@ boucle:
 
 L'insertion **contrainte** (Bowyer-Watson modifié) propage la cavité en BFS depuis le triangle contenant \\(C\\), **sans jamais franchir d'arête contrainte**. Cela préserve toutes les contraintes initiales et les nouvelles (milieux d'arêtes).
 
-> **Contour figé dans pyrucast.** L'algorithme de Ruppert ci-dessus coupe une arête de bord encroachée en son milieu (les deux étapes « couper AB en son milieu »). `triangulate_surface` **ne le fait pas** : le contour d'entrée doit être conservé à l'identique (mêmes `NodeId`, mêmes positions). Un point ou un circoncentre qui encroache une arête contrainte est donc simplement **abandonné** au lieu de la bissecter. Le raffinement ne pose que des Steiner **intérieurs** ; un bord finement maillé se prépare en amont (`mesher.line/arc/circle`).
+> **Contour figé dans pyrucast.** L'algorithme de Ruppert ci-dessus coupe une arête de bord encroachée en son milieu (les deux étapes « couper AB en son milieu »). `triangulate_surface` **ne le fait pas** : le contour d'entrée doit être conservé à l'identique (mêmes `NodeId`, mêmes positions). Un point ou un circoncentre qui encroache une arête contrainte est donc simplement **abandonné** au lieu de la bissecter. Le raffinement ne pose que des Steiner **intérieurs** ; un bord finement maillé se prépare en amont (`mesh.line`, `mesh.arc`, `mesh.circle`).
 
 ### Convergence
 

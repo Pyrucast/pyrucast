@@ -26,7 +26,7 @@ pub use cdt::{
     triangulate_polygon_with_holes_refined, RefinementOptions,
 };
 
-use crate::atoms::{Point2, Point3, Vector3};
+use crate::atoms::{Point2, Point3, Vector2, Vector3};
 
 /// Unit normal of a 3-D polygon by **Newell's method**.
 ///
@@ -115,32 +115,27 @@ pub fn in_plane_basis(normal: Vector3) -> (Vector3, Vector3) {
 ///
 /// Returns a **positive** value for a counter-clockwise polygon, a
 /// negative value for clockwise, and a value close to zero for a
-/// degenerate (collinear) one. Uses the shoelace formula.
+/// degenerate (collinear) one. Uses the shoelace formula, relative to
+/// `points[0]`: on absolute coordinates, the rounding error far from the
+/// origin exceeds the area of a small polygon.
 ///
 /// ```
 /// # use pyrucast::atoms::Point2;
 /// # use pyrucast::ops::mesh::triangulation;
 /// // Positive counter-clockwise, negative the other way — that is what
 /// // distinguishes an outer contour from a hole.
-/// let carre = [Point2::new(0.0, 0.0), Point2::new(1.0, 0.0),
+/// let square = [Point2::new(0.0, 0.0), Point2::new(1.0, 0.0),
 ///              Point2::new(1.0, 1.0), Point2::new(0.0, 1.0)];
-/// assert!((triangulation::signed_area(&carre) - 1.0).abs() < 1e-12);
-/// let inverse: Vec<_> = carre.iter().rev().copied().collect();
-/// assert!((triangulation::signed_area(&inverse) + 1.0).abs() < 1e-12);
+/// assert!((triangulation::signed_area(&square) - 1.0).abs() < 1e-12);
+/// let reversed: Vec<_> = square.iter().rev().copied().collect();
+/// assert!((triangulation::signed_area(&reversed) + 1.0).abs() < 1e-12);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn signed_area(points: &[Point2]) -> f64 {
-    let n = points.len();
-    if n < 3 {
-        return 0.0;
-    }
-    let mut s = 0.0;
-    for i in 0..n {
-        let p = &points[i];
-        let q = &points[(i + 1) % n];
-        s += p.x * q.y - q.x * p.y;
-    }
-    0.5 * s
+    0.5 * points
+        .windows(2)
+        .map(|side| cross2(points[0], side[0], side[1]))
+        .sum::<f64>()
 }
 
 /// Refuse a set of planar cells if any one of them is not strictly the right
@@ -163,12 +158,12 @@ pub fn signed_area(points: &[Point2]) -> f64 {
 /// // A shared guard: a flipped cell is a named error, not a negative Jacobian
 /// // discovered at assembly.
 /// let pts = [Point2::new(0.0, 0.0), Point2::new(1.0, 0.0), Point2::new(0.0, 1.0)];
-/// let bonnes = [[0u32, 1, 2]];
+/// let good = [[0u32, 1, 2]];
 /// assert!(triangulation::reject_cells_turned_the_wrong_way(
-///     &pts, || bonnes.iter().map(|c| &c[..]), "exemple").is_ok());
-/// let retournee = [[0u32, 2, 1]];
+///     &pts, || good.iter().map(|c| &c[..]), "example").is_ok());
+/// let flipped = [[0u32, 2, 1]];
 /// assert!(triangulation::reject_cells_turned_the_wrong_way(
-///     &pts, || retournee.iter().map(|c| &c[..]), "exemple").is_err());
+///     &pts, || flipped.iter().map(|c| &c[..]), "example").is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn reject_cells_turned_the_wrong_way<'a, I, F>(pts: &[Point2], cells: F, op: &str) -> Result<()>
@@ -222,6 +217,16 @@ where
 #[inline]
 pub(crate) fn cross2(a: Point2, b: Point2, c: Point2) -> f64 {
     (b - a).perp(&(c - a))
+}
+
+/// Center of the circle through `a`, `b` and `c`, or `None` if they are
+/// aligned. Computed relative to `a`: on absolute coordinates, the rounding
+/// error far from the origin exceeds the sides of a small triangle.
+pub(crate) fn circumcenter(a: Point2, b: Point2, c: Point2) -> Option<Point2> {
+    let (u, v) = (b - a, c - a);
+    let (uu, vv) = (u.norm_squared(), v.norm_squared());
+    let center = a + Vector2::new(v.y * uu - u.y * vv, u.x * vv - v.x * uu) / (2.0 * u.perp(&v));
+    (center.x.is_finite() && center.y.is_finite()).then_some(center)
 }
 
 /// True if `p` lies in the closed triangle `(a, b, c)`. Robust to the
@@ -358,6 +363,20 @@ mod tests {
     fn signed_area_unit_square_cw() {
         let pts = vec![p2(0.0, 0.0), p2(0.0, 1.0), p2(1.0, 1.0), p2(1.0, 0.0)];
         assert_close(signed_area(&pts), -1.0, 1e-12);
+    }
+
+    #[test]
+    fn signed_area_of_a_small_polygon_far_from_the_origin() {
+        let (radius, sides, offset) = (0.005, 200, 1e7);
+        let angle = std::f64::consts::TAU / sides as f64;
+        let pts: Vec<Point2> = (0..sides)
+            .map(|k| {
+                let a = angle * k as f64;
+                p2(offset + radius * a.cos(), offset + radius * a.sin())
+            })
+            .collect();
+        let exact = 0.5 * sides as f64 * radius * radius * angle.sin();
+        assert_close(signed_area(&pts), exact, 1e-4 * exact);
     }
 
     #[test]
