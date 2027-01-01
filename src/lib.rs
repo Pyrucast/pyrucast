@@ -53,8 +53,8 @@ mod splitmix;
 
 // The helpers the integration tests share, compiled into the crate under
 // `cfg(test)` so the unit tests beside the operators can use them too
-// (`crate::common::TempDir`). Gated on the features whose tests use them:
-// without any of them, nothing in the crate would construct a `TempDir`.
+// (`crate::common::TempDir`). Gated on `viz`, the only feature whose tests
+// use them: without it, nothing in the crate would construct a `TempDir`.
 #[cfg(all(test, feature = "viz"))]
 #[path = "../tests/common/mod.rs"]
 mod common;
