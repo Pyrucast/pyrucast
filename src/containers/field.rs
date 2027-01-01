@@ -1947,6 +1947,11 @@ where
     /// support — or component — present on only one side has no counterpart
     /// and yields no contribution. On a nodal field, two supports summing
     /// different components may not disagree at a node they share.
+    ///
+    /// Errors: operands on two `Coords` (« mismatched Coords ») — a node
+    /// number only means something inside one `Coords`, and pairing fields of
+    /// two `Coords` would find no shared support and answer an empty field
+    /// without a word.
     fn pscal_field(&self, other: &Self) -> Result<Self>
     where
         Self: Sized,
@@ -1954,6 +1959,15 @@ where
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());
+        // A node number only means something inside one `Coords`: an operand
+        // on another carries its values under numbers this field reads as
+        // other nodes. The product pairs values on shared supports — two
+        // `Coords` find none, and the answer would be an empty field without
+        // a word: refuse instead. An empty operand has no zone, hence no
+        // numbering: there is nothing to mix, and the product goes on.
+        if let (Some(l), Some(r)) = (zones.first(), rights.first()) {
+            crate::coords::ensure_same_coords(&l.coords(), &r.coords())?;
+        }
         let pairs = partners(zones, rights);
         let mut out = Self::default();
         // Per output zone, the components its product sums.
@@ -3643,6 +3657,22 @@ mod tests {
         assert!(err.to_string().contains("mismatched Coords"), "{err}");
         // The same field on both sides stands on one `Coords`: nothing refused.
         assert!(a.dot_field(&a, None).is_ok());
+    }
+
+    #[test]
+    fn pscal_field_refuses_two_coords() {
+        use crate::containers::node_field::NodeField;
+        // The two fields share node numbers, not nodes: the product pairs
+        // values on shared supports, and two `Coords` find none — it would
+        // answer an empty field without a word, and refuses instead.
+        let (sm_a, _) = poi1_support(1);
+        let (sm_b, _) = poi1_support(1);
+        let a = NodeField::from_sub(SubNodeField::from_poi1(&sm_a, vec!["T".into()]).unwrap());
+        let b = NodeField::from_sub(SubNodeField::from_poi1(&sm_b, vec!["T".into()]).unwrap());
+        let err = a.pscal_field(&b).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+        // The same field on both sides stands on one `Coords`: nothing refused.
+        assert!(a.pscal_field(&a).is_ok());
     }
 
     // ─── SubField::pscal (per-node scalar product) ───────────────────────────

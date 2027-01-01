@@ -106,7 +106,9 @@ impl InitialComponent {
 /// # Raises
 ///
 /// - `TypeError` if `y` is not of the type of `x`, or `x` none of the four.
-/// - `RuntimeError` if two sub-fields sit on different supports.
+/// - `RuntimeError` if two sub-fields sit on different supports, or if `x` and
+///   `y` stand on two `Coords` — a node number only means something inside one
+///   `Coords`.
 ///
 /// # See also
 ///

@@ -336,11 +336,8 @@ impl FieldArg<'_> {
         &self,
         coords: &crate::handle::Handle<crate::coords::Coords>,
     ) -> Result<()> {
-        use crate::aggregate::Aggregate;
-        if let FieldArg::Node(f) = self
-            && !f.is_empty()
-        {
-            crate::coords::ensure_same_coords(&f.coords()?, coords)?;
+        if let FieldArg::Node(f) = self {
+            crate::coords::ensure_field_on_coords(f, coords)?;
         }
         Ok(())
     }
@@ -365,8 +362,13 @@ pub(crate) fn render_mesh_with_field(
     save: Option<&Path>,
     title: Option<&str>,
 ) -> Result<()> {
+    use crate::aggregate::Aggregate;
     check_revolve(mesh, &view)?;
-    field.ensure_on_coords(&mesh.coords()?)?;
+    // An empty mesh has no Coords to compare against, and draws nothing on
+    // its cells: a field there needs no check.
+    if !mesh.is_empty() {
+        field.ensure_on_coords(&mesh.coords()?)?;
+    }
     let data = field.data();
     let resolved = field_color::resolve_component(&data, component)?;
     match save {
@@ -555,6 +557,9 @@ pub enum FrameField {
 ///
 /// `mesh` supplies the surface geometry; when `None`, node frames are drawn as
 /// a coloured point cloud (element frames require a `mesh`).
+///
+/// Errors when a node frame stands on another `Coords` than the mesh's
+/// (« mismatched Coords »): its values are looked up by node number.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_evolution_field(
     mesh: Option<&crate::containers::mesh::Mesh>,
@@ -569,10 +574,25 @@ pub(crate) fn render_evolution_field(
     save: Option<&Path>,
     title: Option<&str>,
 ) -> Result<()> {
+    use crate::aggregate::Aggregate;
     if frames.is_empty() {
         return Err(PyrucastError::Message(
             "evolution plot: no tabulated frame".into(),
         ));
+    }
+    // A mesh supplies the geometry the node frames are looked up on: their
+    // values are read at the mesh's node numbers, so the frames must stand on
+    // its Coords — on the file path and the interactive one alike. An empty
+    // mesh draws nothing, and has no Coords to compare against.
+    if let Some(m) = mesh
+        && !m.is_empty()
+    {
+        let coords = m.coords()?;
+        for fr in frames {
+            if let FrameField::Node(f) = fr {
+                crate::coords::ensure_field_on_coords(f, &coords)?;
+            }
+        }
     }
     match save {
         Some(path) => {
@@ -1031,5 +1051,151 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("mismatched Coords"), "{err}");
+    }
+
+    /// `Mesh::plot` goes through `render_mesh_with_field`: the check stands at
+    /// its entry, before anything is drawn — and an empty mesh, which has no
+    /// `Coords` to compare against, is not checked.
+    #[test]
+    fn render_mesh_with_field_checks_at_its_entry() {
+        use crate::aggregate::Aggregate;
+        use crate::atoms::Node;
+        use crate::containers::mesh::{Mesh, SubMesh};
+        use crate::containers::node_field::NodeField;
+        use crate::coords::Coords;
+        use crate::handle::Handle;
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let n: Vec<Node> = (0..3)
+            .map(|i| Node::create_in(coords.clone(), &[i as f64]).unwrap())
+            .collect();
+        let mesh = Mesh::from_submesh(SubMesh::poi1_from_nodes(&n).unwrap());
+
+        let other = Handle::new(Coords::new(1).unwrap());
+        let n_b: Vec<Node> = (0..3)
+            .map(|i| Node::create_in(other.clone(), &[i as f64]).unwrap())
+            .collect();
+        let mesh_b = Mesh::from_submesh(SubMesh::poi1_from_nodes(&n_b).unwrap());
+        let foreign = NodeField::from_submesh(&mesh_b.get(0).unwrap(), vec!["T".into()]).unwrap();
+        let own = NodeField::from_submesh(&mesh.get(0).unwrap(), vec!["T".into()]).unwrap();
+
+        // A foreign field: refused before anything is drawn.
+        let err = render_mesh_with_field(
+            &mesh,
+            FieldArg::Node(&foreign),
+            None,
+            ColorScale::default(),
+            0,
+            View::default(),
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+
+        // The mesh's own field: the check passes, the call goes on — without
+        // `viz-interactive`, the window path refuses with its own message.
+        let err = render_mesh_with_field(
+            &mesh,
+            FieldArg::Node(&own),
+            None,
+            ColorScale::default(),
+            0,
+            View::default(),
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("interactive viz disabled"),
+            "{err}"
+        );
+
+        // An empty mesh has no Coords to compare against: whatever the
+        // field's, the check stands aside.
+        let err = render_mesh_with_field(
+            &Mesh::empty(),
+            FieldArg::Node(&foreign),
+            None,
+            ColorScale::default(),
+            0,
+            View::default(),
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("interactive viz disabled"),
+            "{err}"
+        );
+    }
+
+    /// The interactive path of an evolution plot draws the frames itself,
+    /// without going through `render_mesh_with_field`: the check stands at the
+    /// entry of `render_evolution_field`, so both paths refuse.
+    #[test]
+    fn render_evolution_field_checks_at_its_entry() {
+        use crate::aggregate::Aggregate;
+        use crate::atoms::Node;
+        use crate::containers::mesh::{Mesh, SubMesh};
+        use crate::containers::node_field::NodeField;
+        use crate::coords::Coords;
+        use crate::handle::Handle;
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let n: Vec<Node> = (0..3)
+            .map(|i| Node::create_in(coords.clone(), &[i as f64]).unwrap())
+            .collect();
+        let mesh = Mesh::from_submesh(SubMesh::poi1_from_nodes(&n).unwrap());
+
+        let other = Handle::new(Coords::new(1).unwrap());
+        let n_b: Vec<Node> = (0..3)
+            .map(|i| Node::create_in(other.clone(), &[i as f64]).unwrap())
+            .collect();
+        let foreign = NodeField::from_submesh(
+            &Mesh::from_submesh(SubMesh::poi1_from_nodes(&n_b).unwrap())
+                .get(0)
+                .unwrap(),
+            vec!["T".into()],
+        )
+        .unwrap();
+        let own = NodeField::from_submesh(&mesh.get(0).unwrap(), vec!["T".into()]).unwrap();
+
+        // A foreign frame: refused before either path draws.
+        let frames = [FrameField::Node(foreign)];
+        let err = render_evolution_field(
+            Some(&mesh),
+            &frames,
+            &[0.0],
+            "t",
+            None,
+            ColorScale::default(),
+            0,
+            None,
+            View::default(),
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+
+        // The mesh's own frames: the check passes, the call goes on.
+        let frames = [FrameField::Node(own)];
+        let err = render_evolution_field(
+            Some(&mesh),
+            &frames,
+            &[0.0],
+            "t",
+            None,
+            ColorScale::default(),
+            0,
+            None,
+            View::default(),
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("interactive viz disabled"),
+            "{err}"
+        );
     }
 }

@@ -304,9 +304,7 @@ pub fn to_arrays(
     // The node fields are read at the nodes' numbers: they must stand on the
     // meshes' Coords, as the meshes do.
     for field in node_fields {
-        if !field.is_empty() {
-            crate::coords::ensure_same_coords(&field.coords()?, &coords)?;
-        }
+        crate::coords::ensure_field_on_coords(field, &coords)?;
     }
     let c = coords.read();
     let dim = c.dim() as usize;

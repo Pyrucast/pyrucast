@@ -218,8 +218,9 @@ mod tests {
 
     /// A chain of three unit springs (heat conduction, k = 1) held at its
     /// first node by a relation, a unit mass on each other node, and its three
-    /// modes normalized by the mass — on `coords`.
-    fn chain_on(coords: Handle<Coords>) -> (Matrix, Matrix, Vec<Node>, Vec<Mode>) {
+    /// modes normalized by the mass.
+    fn chain() -> (Matrix, Matrix, Vec<Node>, Vec<Mode>) {
+        let coords = Handle::new(Coords::new(1).unwrap());
         let n: Vec<Node> = (0..4)
             .map(|i| Node::create_in(coords.clone(), &[i as f64]).unwrap())
             .collect();
@@ -252,10 +253,6 @@ mod tests {
         m.assemble().unwrap();
         let modes = eigen(&k, &m, 3, 0.0, Normalization::Mass).unwrap();
         (k, m, n, modes)
-    }
-
-    fn chain() -> (Matrix, Matrix, Vec<Node>, Vec<Mode>) {
-        chain_on(Handle::new(Coords::new(1).unwrap()))
     }
 
     /// `mode` again, on the support `zone`: its handles shared.
@@ -430,7 +427,7 @@ mod tests {
         assert!(recombine(&NodeField::from_sub(q), &modes).is_ok());
 
         // Another Coords: the same node numbers name other nodes.
-        let (_, _, n_b, _) = chain_on(Handle::new(Coords::new(1).unwrap()));
+        let (_, _, n_b, _) = chain();
         let mut q_b = SubNodeField::from_poi1(
             &mesh::poi1_from_nodes(&n_b[1..]).unwrap().unit().unwrap(),
             vec![MODAL_COORDINATE.into()],
@@ -451,7 +448,7 @@ mod tests {
 
         // The same chain on another Coords: the same node numbers, other
         // nodes.
-        let (_, _, _, modes_b) = chain_on(Handle::new(Coords::new(1).unwrap()));
+        let (_, _, _, modes_b) = chain();
         let err = matrix::project_on_basis(&k, &modes_b).unwrap_err();
         assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }

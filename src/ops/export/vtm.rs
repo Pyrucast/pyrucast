@@ -509,8 +509,9 @@ pub(crate) fn stem(path: &Path) -> &str {
 /// Everything refused is refused before the first file is written: an
 /// evolution of scalars, in another variable than `t`, or at other times
 /// than another one; a component carried twice on one support; meshes on
-/// different `Coords`; two meshes writing one file. Returns the files
-/// written: the `.vtu`, then the `.vtm`, then the index of a series.
+/// different `Coords`; a node field — or an evolution of node fields — on
+/// another `Coords` than the meshes'; two meshes writing one file. Returns
+/// the files written: the `.vtu`, then the `.vtm`, then the index of a series.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -557,6 +558,23 @@ pub(crate) fn stem(path: &Path) -> &str {
 /// assert!(plate.contains(r#"Name="sigma" NumberOfComponents="6""#)); // a tensor
 /// // The bottom edge carries neither: no zone stands on its submesh.
 /// assert!(!std::fs::read_to_string(&written[1])?.contains(r#"Name="u""#));
+/// // A node field on another `Coords` shares the nodes' numbers, not the
+/// // nodes: refused before the first file.
+/// # let other = Handle::new(Coords::new(2).unwrap());
+/// # let n_b: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(other.clone(), p).unwrap()).collect();
+/// # let mut tri_b = SubMesh::new(other, ElementType::TRI3);
+/// # tri_b.add_cell(&[n_b[0].id(), n_b[1].id(), n_b[2].id()])?;
+/// # tri_b.add_cell(&[n_b[0].id(), n_b[2].id(), n_b[3].id()])?;
+/// # let plaque_b = Mesh::from_submesh(tri_b);
+/// # let u_b = NodeField::new(&plaque_b, vec!["u_x".into(), "u_y".into()])?;
+/// assert!(vtm::write(
+///     &[("plaque".into(), &plaque)],
+///     &[VtkField::Node(&u_b)],
+///     &dir.join("refus.vtm"),
+///     VtkEncoding::Ascii
+/// )
+/// .is_err());
 /// # std::fs::remove_dir_all(&dir)?;
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -607,6 +625,25 @@ pub fn write(
         .collect::<Result<Vec<_>>>()?;
     for pair in coords.windows(2) {
         crate::coords::ensure_same_coords(&pair[0], &pair[1])?;
+    }
+    // A node field is written through the meshes' node table: it must stand on
+    // their Coords, or its values land on other nodes — or nowhere. The check
+    // above puts all the meshes on one Coords; an all-empty group set has
+    // none, and writes no node data either way.
+    if let Some(coords) = coords.first() {
+        for field in fields {
+            match field {
+                VtkField::Node(f) => crate::coords::ensure_field_on_coords(f, coords)?,
+                VtkField::Element(_) => {}
+                VtkField::Evolution(e) => {
+                    if e.kind()? == ValueKind::Node {
+                        for k in 0..times.len().max(1) {
+                            crate::coords::ensure_field_on_coords(&e.node_frame(k)?, coords)?;
+                        }
+                    }
+                }
+            }
+        }
     }
     // Each mesh's `.vtu` takes its name, every character outside
     // `[A-Za-z0-9._-]` turned to `_`.
@@ -1138,6 +1175,28 @@ mod tests {
         assert!(
             refused(&[("a b".into(), &plaque), ("a_b".into(), &bas)], &[])
                 .contains("both write a_b.vtu")
+        );
+        // A node field on another Coords: the same node numbers, other nodes.
+        let other_coords = Handle::new(Coords::new(2).unwrap());
+        let n_b: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+            .iter()
+            .map(|p| Node::create_in(other_coords.clone(), p).unwrap())
+            .collect();
+        let mut tri_b = SubMesh::new(other_coords, ElementType::TRI3);
+        tri_b
+            .add_cell(&[n_b[0].id(), n_b[1].id(), n_b[2].id()])
+            .unwrap();
+        tri_b
+            .add_cell(&[n_b[0].id(), n_b[2].id(), n_b[3].id()])
+            .unwrap();
+        let plaque_b = Mesh::from_submesh(tri_b);
+        let u_b = NodeField::new(&plaque_b, names(&["u_x", "u_y"])).unwrap();
+        assert!(refused(&plate, &[VtkField::Node(&u_b)]).contains("mismatched Coords"));
+        // An evolution of such fields, frame by frame.
+        let foreign = Evolution::from_node_fields(&[(0.0, &u_b)], OutOfRange::Error).unwrap();
+        assert!(
+            refused(&plate, &[VtkField::Evolution(&in_time(foreign, "t"))])
+                .contains("mismatched Coords")
         );
         // Nothing was written.
         assert!(!dir.join("x").exists() && !path.exists());

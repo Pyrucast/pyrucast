@@ -136,7 +136,7 @@ fn the_interface_renders_equal_and_opposite_fluxes() -> Result<()> {
     const H: f64 = 5.0;
     let (geom, model, materials, solution) = solve_two_squares(H)?;
 
-    // The residual of the interface alone: point at the sub-model wanted.
+    // The residual of the interface alone: pick the sub-model we want.
     let interface = {
         let mut m = Model::empty();
         for h in &model {

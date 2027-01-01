@@ -86,7 +86,7 @@ use std::fmt;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # use pyrucast::coords::CoordinateFrame;
 /// // The frame belongs to the **geometry**, not to a physics: it is what
 /// // changes the integration measure dΩ, hence stiffness, mass, distributed
@@ -185,37 +185,44 @@ pub(crate) fn ensure_same_coords(a: &Handle<Coords>, b: &Handle<Coords>) -> Resu
     }
 }
 
+/// A node number only means something inside one `Coords`, and the numbers
+/// of another `Coords` name other nodes: an operator reading a nodal field
+/// at those numbers refuses a field on another `Coords`. An empty operand
+/// carries no numbering: nothing can be mixed, so it is not checked.
+pub(crate) fn ensure_field_on_coords(
+    field: &crate::containers::node_field::NodeField,
+    coords: &Handle<Coords>,
+) -> Result<()> {
+    use crate::aggregate::Aggregate;
+    if !field.is_empty() {
+        ensure_same_coords(&field.coords()?, coords)?;
+    }
+    Ok(())
+}
+
 /// An operator reading a nodal field at the nodes of a space compares the
-/// field's `Coords` with the space's and refuses the other: a node number
-/// only means something inside one `Coords`, and the numbers of another
-/// `Coords` name other nodes. An empty operand carries no numbering: nothing
-/// can be mixed, so it is not checked.
+/// field's `Coords` with the space's and refuses a field on another one.
 pub(crate) fn ensure_field_on_fespace(
     field: &crate::containers::node_field::NodeField,
     fespace: &crate::containers::finite_element_space::FiniteElementSpace,
 ) -> Result<()> {
     use crate::aggregate::Aggregate;
-    if !field.is_empty() && !fespace.is_empty() {
-        ensure_same_coords(&field.coords()?, &fespace.get(0)?.read().coords())?;
+    if !fespace.is_empty() {
+        ensure_field_on_coords(field, &fespace.get(0)?.read().coords())?;
     }
     Ok(())
 }
 
 /// An operator reading a nodal field at the matrix's node numbers — rows and
 /// columns are node numbers — compares the field's `Coords` with the matrix's
-/// and refuses the other: a node number only means something inside one
-/// `Coords`, and the numbers of another `Coords` name other nodes. An empty
-/// operand carries no numbering: nothing can be mixed, so it is not checked.
+/// and refuses a field on another one.
 pub(crate) fn ensure_field_on_matrix(
     field: &crate::containers::node_field::NodeField,
     matrix: &crate::containers::matrix::Matrix,
 ) -> Result<()> {
     use crate::aggregate::Aggregate;
-    if !field.is_empty()
-        && !matrix.is_empty()
-        && let Some(coords) = matrix.iter().next().map(|h| h.read().coords())
-    {
-        ensure_same_coords(&coords, &field.coords()?)?;
+    if let Some(coords) = matrix.iter().next().map(|h| h.read().coords()) {
+        ensure_field_on_coords(field, &coords)?;
     }
     Ok(())
 }
@@ -223,17 +230,14 @@ pub(crate) fn ensure_field_on_matrix(
 /// The same refusal for a model: its sub-models all stand on one `Coords`
 /// (their `Aggregate::check_push`), and an operator reading a nodal solution
 /// at their nodes compares the solution's `Coords` with the model's and
-/// refuses the other. An empty solution carries no numbering: nothing can be
-/// mixed, so it is not checked.
+/// refuses a solution on another one.
 pub(crate) fn ensure_solution_on_model(
     solution: &crate::containers::node_field::NodeField,
     model: &crate::containers::model::Model,
 ) -> Result<()> {
     use crate::aggregate::Aggregate;
-    if !solution.is_empty()
-        && let Some(coords) = model.iter().next().map(|h| h.read().coords())
-    {
-        ensure_same_coords(&solution.coords()?, &coords)?;
+    if let Some(coords) = model.iter().next().map(|h| h.read().coords()) {
+        ensure_field_on_coords(solution, &coords)?;
     }
     Ok(())
 }
