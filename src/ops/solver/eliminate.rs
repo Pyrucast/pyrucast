@@ -29,7 +29,7 @@
 //! # Input
 //!
 //! Everything is read from the assembled saddle-point [`Matrix`]: the relations
-//! are its rows named `imposed` ([`relation_rows`]), and the physics stiffness
+//! are its rows named `imposed` ([`read_relations`]), and the physics stiffness
 //! `K` is its physics×physics sub-block (the multiplier nodes are minted fresh,
 //! so they never coincide with a physics node — the DOF partition is exact).
 //! The solution is laid out on the matrix columns, as by multipliers.
@@ -53,12 +53,12 @@
 //! relation's `λ` is its slave's own share, the inequalities' `C_Iᵀλ` taken
 //! out.
 //!
-//! # v1 scope: non-chained, disjoint slaves
+//! # Scope: non-chained, disjoint slaves
 //!
 //! Each relation eliminates exactly one slave DOF, and a slave DOF may not appear
 //! in any other relation (neither as another slave nor as a master). This covers
 //! periodicity and is validated with a clear error. Chained relations (a master
-//! that is itself a slave elsewhere) are out of scope for v1. An inequality
+//! that is itself a slave elsewhere) are out of scope. An inequality
 //! may reach a slave: it goes through `T` like any other row.
 
 use crate::atoms::NodeId;
@@ -74,7 +74,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::lu::{self, factorize_csr, Factored};
-use super::relations::{relation_rows, RelationRow};
+use super::relations::{read_relations, RelationRow};
 use super::singular::Unknowns;
 use super::unilateral::{ActiveSet, System};
 use super::SolveOptions;
@@ -184,7 +184,7 @@ pub(super) fn solve(
     let cond: Arc<Condensation> = match matrix.cached_factorization::<Condensation>() {
         Some(c) if options.cache && c.answers(options) => c,
         _ => {
-            let relations = relation_rows(matrix)?;
+            let relations = read_relations(matrix)?;
             // No relation ⇒ elimination is a no-op; solve the matrix as-is.
             if relations.is_empty() {
                 return lu::solve(matrix, rhs, options, cancel);
@@ -427,7 +427,7 @@ fn build_condensation(
         // another relation) with the largest |coefficient| — the numerically
         // safest denominator that also keeps shared masters as masters. If no
         // term is available, every DOF of this relation is already constrained:
-        // that is a chained/over-constrained system, out of v1 scope.
+        // that is a chained/over-constrained system, out of scope.
         let (slave_pos, &(s_idx, a_s)) = resolved
             .iter()
             .enumerate()
@@ -437,7 +437,7 @@ fn build_condensation(
                 PyrucastError::Message(format!(
                     "elimination: relation at multiplier node {:?} has no eliminable \
                      DOF — all its terms are already constrained (chaining is out of \
-                     scope, v1)",
+                     scope)",
                     rel.multiplier
                 ))
             })?;
@@ -457,7 +457,7 @@ fn build_condensation(
                 let key = phys_col_keys[m_idx];
                 return Err(PyrucastError::Message(format!(
                     "elimination: master DOF ({:?}, '{}') is a slave of another \
-                     relation — chaining is out of scope (v1)",
+                     relation — chaining is out of scope",
                     dof_node(key),
                     vars[dof_var(key) as usize]
                 )));
@@ -555,11 +555,12 @@ fn build_condensation(
         let mut kept = Vec::with_capacity(n_kept);
         for (i, rel) in inequalities.iter().enumerate() {
             let row = b.row(i);
-            let terms: Vec<(usize, f64)> = std::iter::zip(
-                row.col_indices().iter().copied(),
-                row.values().iter().copied(),
-            )
-            .collect();
+            let terms: Vec<(usize, f64)> = row
+                .col_indices()
+                .iter()
+                .copied()
+                .zip(row.values().iter().copied())
+                .collect();
             for &(j, v) in &terms {
                 saddle.push(n_free + i, j, v);
                 saddle.push(j, n_free + i, v);
@@ -695,12 +696,12 @@ mod tests {
             method: crate::ops::solver::lu::SolveMethod::Cholesky,
             ..Default::default()
         };
-        let cond = build_condensation(&m, relation_rows(&m).unwrap(), &ask_cholesky).unwrap();
+        let cond = build_condensation(&m, read_relations(&m).unwrap(), &ask_cholesky).unwrap();
         assert_eq!(cond.method(), "cholesky");
 
         // And the default takes the LU, on the very same reduced system.
         let cond =
-            build_condensation(&m, relation_rows(&m).unwrap(), &SolveOptions::default()).unwrap();
+            build_condensation(&m, read_relations(&m).unwrap(), &SolveOptions::default()).unwrap();
         assert_eq!(cond.method(), "lu");
     }
 

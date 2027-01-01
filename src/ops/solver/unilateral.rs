@@ -48,7 +48,7 @@
 //!
 //! # Input
 //!
-//! Everything is read from the matrix ([`relation_rows`]): an inequality is a
+//! Everything is read from the matrix ([`read_relations`]): an inequality is a
 //! relation row whose block declares a sense, its coefficients are the row, its
 //! multiplier the column of the same node. Equality relations are left untouched
 //! (their rows are always enforced). [`super::solve`] only comes here when the
@@ -67,7 +67,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::lu::{factorize_csr, Factored, SolveMethod};
-use super::relations::{relation_rows, RelationRow};
+use super::relations::{read_relations, RelationRow};
 use super::scaling::SystemScaling;
 use super::singular::Unknowns;
 use super::SolveOptions;
@@ -101,22 +101,22 @@ type NamedDof = (NodeId, String);
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::GreaterEqual)?)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let model = bar.union(&model::dirichlet(&imposed, &bar, "T", RelationSense::GreaterEqual)?)?;
+/// # let materials = element_field::material_field(&model, &[("k", 1.0)])?;
+/// # let k = matrix::stiffness(&model, &materials)?;
+/// # let load = NodeField::from_submesh(&model.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
+/// # load.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// assert_eq!(ActiveSetMethod::parse("refactorize")?, ActiveSetMethod::Refactorize);
 /// // Both variants walk the **same** status trajectory and converge to the
 /// // same result; only the way of factorizing differs.
-/// let lire = |active_set| -> f64 {
+/// let read_end = |active_set| -> f64 {
 ///     let o = SolveOptions { active_set, cache: false, ..Default::default() };
-///     solver::solve_with_options(&k, &charge, &o).unwrap().value(n[2].id(), "T").unwrap()
+///     solver::solve_with_options(&k, &load, &o).unwrap().value(n[2].id(), "T").unwrap()
 /// };
-/// assert!((lire(ActiveSetMethod::SchurComplement) - lire(ActiveSetMethod::Refactorize)).abs() < 1e-9);
+/// assert!((read_end(ActiveSetMethod::SchurComplement) - read_end(ActiveSetMethod::Refactorize)).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -129,9 +129,9 @@ pub enum ActiveSetMethod {
     /// does not hold without contact, e.g. a body merely resting on a support).
     #[default]
     SchurComplement,
-    /// Refactorize the full sparse saddle-point at each status change. The
-    /// original method: robust to a singular base, but pays one sparse
-    /// factorization per iteration.
+    /// Refactorize the full sparse saddle-point at each status change:
+    /// robust to a singular base, but pays one sparse factorization per
+    /// iteration.
     Refactorize,
 }
 
@@ -305,37 +305,33 @@ impl ActiveSet {
         options: &SolveOptions,
         cancel: &dyn Cancel,
     ) -> Result<Vec<f64>> {
-        let Some(scale) = &self.scaling else {
-            return self.run_balanced(system, &b, options, cancel);
-        };
-        scale.scale_rhs(&mut b);
+        let scaled = self.scaling.as_ref().map(|scale| {
+            scale.scale_rhs(&mut b);
+            scale.scale_csr(system.offsets, system.cols, system.vals)
+        });
         let balanced = System {
-            vals: &scale.scale_csr(system.offsets, system.cols, system.vals),
-            symmetric: system.symmetric && scale.is_symmetric(),
+            vals: scaled.as_deref().unwrap_or(system.vals),
+            symmetric: system.symmetric
+                && self
+                    .scaling
+                    .as_ref()
+                    .is_none_or(SystemScaling::is_symmetric),
             ..system
         };
-        let mut x = self.run_balanced(balanced, &b, options, cancel)?;
-        scale.unscale_solution(&mut x);
-        Ok(x)
-    }
-
-    /// [`run`](Self::run) on the balanced system, its right-hand side `b_full` and
-    /// its solution balanced too.
-    fn run_balanced(
-        &self,
-        system: System,
-        b_full: &[f64],
-        options: &SolveOptions,
-        cancel: &dyn Cancel,
-    ) -> Result<Vec<f64>> {
-        // The Schur path reuses one base factorization; it falls back to the
-        // refactorizing path (Ok(None)) when the base is singular.
-        if options.active_set == ActiveSetMethod::SchurComplement
-            && let Some(x) = solve_schur(self, system, b_full, options, cancel)?
-        {
-            return Ok(x);
+        // The Schur path reuses one base factorization; it gives no solution when
+        // the base is singular, and the system is then refactorized.
+        let by_schur = match options.active_set {
+            ActiveSetMethod::SchurComplement => solve_schur(self, balanced, &b, options, cancel)?,
+            ActiveSetMethod::Refactorize => None,
+        };
+        let mut x = match by_schur {
+            Some(x) => x,
+            None => solve_refactorize(self, balanced, &b, options, cancel)?,
+        };
+        if let Some(scale) = &self.scaling {
+            scale.unscale_solution(&mut x);
         }
-        solve_refactorize(self, system, b_full, options, cancel)
+        Ok(x)
     }
 }
 
@@ -439,7 +435,7 @@ fn not_converged(max_iter: usize) -> PyrucastError {
     ))
 }
 
-/// The original method: refactorize the full sparse saddle-point at each status
+/// [`ActiveSetMethod::Refactorize`]: refactorize the full sparse saddle-point at each status
 /// change, warm-started from the cached converged status + its factors.
 fn solve_refactorize(
     state: &ActiveSet,
@@ -713,7 +709,7 @@ fn build_state(matrix: &Matrix, system: System, method: SolveMethod) -> Result<A
         set: ActiveSet::new(
             system,
             &matrix.row_dof_keys()?,
-            relation_rows(matrix)?,
+            read_relations(matrix)?,
             method,
         ),
     })
