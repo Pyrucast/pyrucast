@@ -8,8 +8,9 @@ than silently use whichever node carries that number there.
 
 The same refusal covers whole objects: two operands built on two different
 `Coords` — a matrix sum, `k * x`, `gradient`, `interp_to_gauss`, `solve`,
-`measure.xty` — are refused once per call with "mismatched Coords", instead
-of mixing node numbers silently.
+`measure.xty` — and every operator reading a field at the node numbers of
+another object — `deformation`, `strain`, `integral` — are refused once per
+call with "mismatched Coords", instead of mixing node numbers silently.
 """
 
 import pyrucast
@@ -155,3 +156,66 @@ def test_measure_xty_refuses_two_coords(bars):
     (_, _, _, xa), (_, _, _, xb) = bars
     _refused(lambda: pyrucast.measure.xty(xa, xb))
     assert pyrucast.measure.xty(xa, xa) > 0.0
+
+
+def test_integral_refuses_two_coords(bars):
+    (_, fes_a, _, xa), (_, _, _, xb) = bars
+    # The bar's own field integrates over its own cells.
+    assert pyrucast.measure.integral(xa, "T", fes_a) > 0.0
+    # A field on another Coords shares the node numbers, not the nodes: the
+    # quadrature would read the wrong temperatures.
+    _refused(lambda: pyrucast.measure.integral(xb, "T", fes_a))
+
+
+def test_deformation_refuses_two_coords():
+    c = pyrucast.Coords(2)
+    a, b, d = c.add_node([0.0, 0.0]), c.add_node([1.0, 0.0]), c.add_node([0.0, 1.0])
+    mesh = pyrucast.Mesh(c, "TRI3")
+    mesh.unit().add_cell([a, b, d])
+    fes = pyrucast.FiniteElementSpace(mesh)
+    support = pyrucast.mesh.poi1_from_nodes([a, b, d])
+    u = pyrucast.NodeField(
+        support, ["u_x", "u_y"], values=[[0.0, 0.0], [1.0, 0.0], [0.0, 0.5]]
+    )
+    # The field's own Coords: eps_xx = du_x/dx = 1.
+    eps = pyrucast.element_field.deformation(u, fes)
+    assert abs(eps[0].value(0, 0, "eps_xx") - 1.0) < 1e-12
+    # A field on another Coords shares the node numbers, not the nodes: the
+    # cells would read the wrong displacements.
+    other = pyrucast.Coords(2)
+    x, y, z = (
+        other.add_node([0.0, 0.0]),
+        other.add_node([1.0, 0.0]),
+        other.add_node([0.0, 1.0]),
+    )
+    u_b = pyrucast.NodeField(
+        pyrucast.mesh.poi1_from_nodes([x, y, z]),
+        ["u_x", "u_y"],
+        values=[[0.0, 0.0], [1.0, 0.0], [0.0, 0.5]],
+    )
+    _refused(lambda: pyrucast.element_field.deformation(u_b, fes))
+
+
+def test_strain_refuses_a_solution_on_another_coords():
+    c = pyrucast.Coords(1)
+    n0, n1 = c.add_node([0.0]), c.add_node([2.0])
+    mesh = pyrucast.Mesh(c, "SEG2")
+    mesh.unit().add_cell([n0, n1])
+    fes = pyrucast.FiniteElementSpace(mesh)
+    heat = pyrucast.model.heat_conduction(fes)
+    material = pyrucast.element_field.material_field(heat, [("k", 2.0)])
+    sol = pyrucast.NodeField(
+        pyrucast.mesh.poi1_from_nodes([n0, n1]), ["T"], values=[[0.0], [4.0]]
+    )
+    # The solution's own Coords: the strain reads its gradient, 4 over 2.
+    strain = pyrucast.element_field.strain(heat, sol, material)
+    assert abs(strain[0].value(0, 0, "grad_T_x") - 2.0) < 1e-12
+    # A solution on another Coords shares the node numbers, not the nodes:
+    # the laws would read the wrong temperatures.
+    other = pyrucast.Coords(1)
+    sol_b = pyrucast.NodeField(
+        pyrucast.mesh.poi1_from_nodes([other.add_node([0.0]), other.add_node([2.0])]),
+        ["T"],
+        values=[[0.0], [4.0]],
+    )
+    _refused(lambda: pyrucast.element_field.strain(heat, sol_b, material))
