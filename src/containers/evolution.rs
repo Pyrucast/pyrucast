@@ -2381,6 +2381,9 @@ impl Evolution {
     /// window title, as for [`crate::containers::mesh::Mesh::plot`]. The axes
     /// are labelled with the variable's and the ordinate's names unless the
     /// caller gives others.
+    ///
+    /// Errors when node fields stand on another `Coords` than `mesh`
+    /// ("mismatched Coords"), before any window opens.
     #[cfg(feature = "viz")]
     #[allow(clippy::too_many_arguments)]
     pub fn plot(
