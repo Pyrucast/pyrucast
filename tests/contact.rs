@@ -645,7 +645,7 @@ fn update_contact_refuses_a_displacement_on_another_coords() -> Result<()> {
     let other = Handle::new(Coords::new(2)?);
     let x = Node::create_in(other, &[0.6, 0.8])?;
     let u_b = NodeField::new(
-        &Mesh::from_submesh(SubMesh::poi1_from_nodes(&[x.clone()])?),
+        &Mesh::from_submesh(SubMesh::poi1_from_nodes(std::slice::from_ref(&x))?),
         vec!["u_x".into(), "u_y".into()],
     )?;
     u_b.get(0)?.write().set_value(x.id(), "u_y", 0.02)?;
