@@ -566,8 +566,8 @@ pub(crate) fn stem(path: &Path) -> &str {
 /// # let mut tri_b = SubMesh::new(other, ElementType::TRI3);
 /// # tri_b.add_cell(&[n_b[0].id(), n_b[1].id(), n_b[2].id()])?;
 /// # tri_b.add_cell(&[n_b[0].id(), n_b[2].id(), n_b[3].id()])?;
-/// # let plaque_b = Mesh::from_submesh(tri_b);
-/// # let u_b = NodeField::new(&plaque_b, vec!["u_x".into(), "u_y".into()])?;
+/// # let plate_b = Mesh::from_submesh(tri_b);
+/// # let u_b = NodeField::new(&plate_b, vec!["u_x".into(), "u_y".into()])?;
 /// assert!(vtm::write(
 ///     &[("plaque".into(), &plaque)],
 ///     &[VtkField::Node(&u_b)],
@@ -1190,10 +1190,10 @@ mod tests {
         tri_b
             .add_cell(&[n_b[0].id(), n_b[2].id(), n_b[3].id()])
             .unwrap();
-        let plaque_b = Mesh::from_submesh(tri_b);
-        let u_b = NodeField::new(&plaque_b, names(&["u_x", "u_y"])).unwrap();
+        let plate_b = Mesh::from_submesh(tri_b);
+        let u_b = NodeField::new(&plate_b, names(&["u_x", "u_y"])).unwrap();
         assert!(refused(&plate, &[VtkField::Node(&u_b)]).contains("mismatched Coords"));
-        // An evolution of such fields, frame by frame.
+        // An evolution of such fields.
         let foreign = Evolution::from_node_fields(&[(0.0, &u_b)], OutOfRange::Error).unwrap();
         assert!(
             refused(&plate, &[VtkField::Evolution(&in_time(foreign, "t"))])

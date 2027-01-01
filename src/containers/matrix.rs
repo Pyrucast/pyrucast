@@ -588,7 +588,7 @@ pub struct SubMatrix {
     /// The set of [`Physics`] natures of the sub-model that produced this block,
     /// set by the assembler ([`crate::ops::matrix`]) for **both** the computed
     /// and the literal path (so a Dirichlet C/Cᵀ pair is tagged too). **Empty**
-    /// for a block built directly, outside assembly — nothing tags it — or
+    /// for a block built directly, outside assembly (nothing tags it), or
     /// carrying several natures for a coupled physics. Consumed by
     /// [`Matrix::filter`](Matrix::filter).
     physics: Vec<Physics>,
@@ -931,7 +931,7 @@ impl SubMatrix {
     }
 
     /// The set of [`Physics`] natures of the sub-model that produced this block —
-    /// **empty** for a block built outside assembly — nothing tags it — one entry
+    /// **empty** for a block built outside assembly (nothing tags it), one entry
     /// for a plain physics, several for a coupled one. Set by the assembler on
     /// every block it emits (see [`crate::ops::matrix`]).
     ///

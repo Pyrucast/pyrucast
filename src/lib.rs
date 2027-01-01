@@ -51,6 +51,14 @@ pub mod parallel;
 pub mod spill;
 mod splitmix;
 
+// The helpers the integration tests share, compiled into the crate under
+// `cfg(test)` so the unit tests beside the operators can use them too
+// (`crate::common::TempDir`). Gated on the features whose tests use them:
+// without any of them, nothing in the crate would construct a `TempDir`.
+#[cfg(all(test, feature = "viz"))]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
 // Large allocations spill into file-backed mappings the kernel can evict
 // without swap — see `spill`. Opt-in at run time through `PYRUCAST_SPILL_DIR`.
 #[cfg(all(unix, feature = "spill"))]

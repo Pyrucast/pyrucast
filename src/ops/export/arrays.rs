@@ -254,8 +254,8 @@ struct SubOut {
 /// # let mut sm_b = SubMesh::new(other, ElementType::TRI3);
 /// # sm_b.add_cell(&[n_b[0].id(), n_b[1].id(), n_b[2].id()])?;
 /// # sm_b.add_cell(&[n_b[1].id(), n_b[3].id(), n_b[2].id()])?;
-/// # let plaque_b = Mesh::from_submesh(sm_b);
-/// # let f_b = NodeField::from_submesh(&plaque_b.get(0)?, vec!["T".into()])?;
+/// # let plate_b = Mesh::from_submesh(sm_b);
+/// # let f_b = NodeField::from_submesh(&plate_b.get(0)?, vec!["T".into()])?;
 /// assert!(to_arrays(
 ///     &[("plaque".into(), &plaque)],
 ///     &[&f_b],
