@@ -387,8 +387,8 @@ Les deux stratégies parcourent **exactement la même** trajectoire de statuts
 (mêmes tests KKT, même résultat convergé) — elles ne diffèrent que par la façon
 de factoriser le système d'un statut donné.
 
-**`"refactorize"` — refactorisation par itération.** La méthode d'origine :
-à chaque changement de statut, on refactorise le point-selle creux complet.
+**`"refactorize"` — refactorisation par itération.**
+À chaque changement de statut, on refactorise le point-selle creux complet.
 Robuste (aucune hypothèse sur la structure), mais paie
 une factorisation creuse à chaque pas.
 

@@ -48,21 +48,21 @@
 //! # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 //! # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 //! # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-//! # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-//! let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-//! let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
-//! # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-//! let k = matrix::stiffness(&modele, &materiaux)?;
-//! # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+//! # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+//! let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+//! let model = bar.union(&model::dirichlet(&imposed, &bar, "T", RelationSense::Equality)?)?;
+//! # let materials = element_field::material_field(&model, &[("k", 1.0)])?;
+//! let k = matrix::stiffness(&model, &materials)?;
+//! # let load = NodeField::from_submesh(&model.multiplier_mesh().get(0)?,
 //! #                                      vec!["imposed".into()])?;
-//! # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
+//! # load.get(0)?.write().set_uniform("imposed", 100.0)?;
 //! // A bar held at 100 °C on its left end, with no other load: 100 °C
 //! // everywhere — by multipliers or by elimination alike.
-//! let u = solver::solve(&k, &charge)?;
+//! let u = solver::solve(&k, &load)?;
 //! assert!((u.value(n[2].id(), "T")? - 100.0).abs() < 1e-9);
-//! let par_elimination = solver::solve_with_options(&k, &charge, &solver::SolveOptions {
+//! let by_elimination = solver::solve_with_options(&k, &load, &solver::SolveOptions {
 //!     relations: solver::RelationMethod::Eliminate, ..Default::default() })?;
-//! assert!((par_elimination.value(n[2].id(), "T")? - 100.0).abs() < 1e-9);
+//! assert!((by_elimination.value(n[2].id(), "T")? - 100.0).abs() < 1e-9);
 //! # Ok::<(), pyrucast::PyrucastError>(())
 //! ```
 
@@ -113,23 +113,23 @@ pub use unilateral::ActiveSetMethod;
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let model = bar.union(&model::dirichlet(&imposed, &bar, "T", RelationSense::Equality)?)?;
+/// # let materials = element_field::material_field(&model, &[("k", 1.0)])?;
+/// # let k = matrix::stiffness(&model, &materials)?;
+/// # let load = NodeField::from_submesh(&model.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
+/// # load.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// assert_eq!(RelationMethod::default(), RelationMethod::Lagrange);
 /// assert_eq!(RelationMethod::parse("eliminate")?, RelationMethod::Eliminate);
 /// // Either way, the same solution: the unknowns, and each relation's
 /// // multiplier at its node.
-/// let lagrange = solver::solve(&k, &charge)?;
-/// let elimine = solver::solve_with_options(&k, &charge, &SolveOptions {
+/// let lagrange = solver::solve(&k, &load)?;
+/// let eliminated = solver::solve_with_options(&k, &load, &SolveOptions {
 ///     relations: RelationMethod::Eliminate, ..Default::default() })?;
-/// let m = modele.multiplier_mesh().get(0)?.read().connectivity()[0];
-/// assert!((elimine.value(m, "lambda")? - lagrange.value(m, "lambda")?).abs() < 1e-9);
+/// let m = model.multiplier_mesh().get(0)?.read().connectivity()[0];
+/// assert!((eliminated.value(m, "lambda")? - lagrange.value(m, "lambda")?).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -265,19 +265,19 @@ impl Default for SolveOptions {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
 /// // A floor: T(0) ≥ 100 °C, nothing else.
-/// let plancher = model::dirichlet(&impose, &barre, "T", RelationSense::GreaterEqual)?;
-/// let modele = barre.union(&plancher)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// let floor = model::dirichlet(&imposed, &bar, "T", RelationSense::GreaterEqual)?;
+/// let model = bar.union(&floor)?;
+/// # let materials = element_field::material_field(&model, &[("k", 1.0)])?;
+/// let k = matrix::stiffness(&model, &materials)?;
+/// # let load = NodeField::from_submesh(&model.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
+/// # load.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// // The matrix knows the relation is an inequality: the active set finds it
 /// // saturated, and the bar sits on its floor.
-/// let u = solver::solve(&k, &charge)?;
+/// let u = solver::solve(&k, &load)?;
 /// assert!((u.value(n[2].id(), "T")? - 100.0).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -307,18 +307,18 @@ pub fn solve(matrix: &Matrix, rhs: &NodeField) -> Result<NodeField> {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let model = bar.union(&model::dirichlet(&imposed, &bar, "T", RelationSense::Equality)?)?;
+/// # let materials = element_field::material_field(&model, &[("k", 1.0)])?;
+/// # let k = matrix::stiffness(&model, &materials)?;
+/// # let load = NodeField::from_submesh(&model.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
+/// # load.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// // A Lagrange saddle-point is symmetric but indefinite: Cholesky refuses it,
 /// // and says so.
 /// let cholesky = SolveOptions { method: SolveMethod::Cholesky, cache: false, ..Default::default() };
-/// let err = solver::solve_with_options(&k, &charge, &cholesky).unwrap_err().to_string();
+/// let err = solver::solve_with_options(&k, &load, &cholesky).unwrap_err().to_string();
 /// assert!(err.contains("positive definite"), "{err}");
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
@@ -358,18 +358,18 @@ pub fn solve_with_options(
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::Equality)?)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let model = bar.union(&model::dirichlet(&imposed, &bar, "T", RelationSense::Equality)?)?;
+/// # let materials = element_field::material_field(&model, &[("k", 1.0)])?;
+/// # let k = matrix::stiffness(&model, &materials)?;
+/// # let load = NodeField::from_submesh(&model.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
 /// let stop = AtomicBool::new(false);
-/// assert!(solver::solve_cancellable(&k, &charge, &stop).is_ok());
+/// assert!(solver::solve_cancellable(&k, &load, &stop).is_ok());
 /// // A token armed in advance: the stop lands at the first phase boundary.
 /// stop.store(true, Ordering::Relaxed);
-/// assert!(solver::solve_cancellable(&k, &charge, &stop).is_err());
+/// assert!(solver::solve_cancellable(&k, &load, &stop).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn solve_cancellable(
@@ -404,17 +404,17 @@ pub fn solve_cancellable(
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # for i in 0..2 { sm.add_cell(&[n[i].id(), n[i + 1].id()]).unwrap(); }
 /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-/// # let impose = mesh::poi1_from_nodes(&n[..1]).unwrap();
-/// # let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-/// # let modele = barre.union(&model::dirichlet(&impose, &barre, "T", RelationSense::GreaterEqual)?)?;
-/// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-/// # let k = matrix::stiffness(&modele, &materiaux)?;
-/// # let charge = NodeField::from_submesh(&modele.multiplier_mesh().get(0)?,
+/// # let imposed = mesh::poi1_from_nodes(&n[..1]).unwrap();
+/// # let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+/// # let model = bar.union(&model::dirichlet(&imposed, &bar, "T", RelationSense::GreaterEqual)?)?;
+/// # let materials = element_field::material_field(&model, &[("k", 1.0)])?;
+/// # let k = matrix::stiffness(&model, &materials)?;
+/// # let load = NodeField::from_submesh(&model.multiplier_mesh().get(0)?,
 /// #                                      vec!["imposed".into()])?;
-/// # charge.get(0)?.write().set_uniform("imposed", 100.0)?;
+/// # load.get(0)?.write().set_uniform("imposed", 100.0)?;
 /// let stop = AtomicBool::new(false);
-/// let refacto = SolveOptions { active_set: ActiveSetMethod::Refactorize, ..Default::default() };
-/// let u = solver::solve_cancellable_with_options(&k, &charge, &refacto, &stop)?;
+/// let refactorized = SolveOptions { active_set: ActiveSetMethod::Refactorize, ..Default::default() };
+/// let u = solver::solve_cancellable_with_options(&k, &load, &refactorized, &stop)?;
 /// assert!((u.value(n[2].id(), "T")? - 100.0).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```

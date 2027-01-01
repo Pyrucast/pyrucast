@@ -13,7 +13,8 @@ use crate::error::{PyrucastError, Result};
 use crate::models::{RelationSense, IMPOSED, MULTIPLIER};
 use std::collections::HashMap;
 
-/// One constraint relation, as the assembled matrix holds it.
+/// One constraint relation of a system: a row of the assembled matrix, or of the
+/// system an elimination reduced it to.
 pub(super) struct RelationRow {
     /// Index of the row `(multiplier, imposed)` — the relation itself.
     pub(super) row: usize,
@@ -44,7 +45,7 @@ pub(super) fn dofs_named(name: &str, vars: &[String], keys: &[DofKey]) -> Vec<us
 ///
 /// A relation row whose multiplier column is missing: the matrix was not
 /// assembled from a constraint (each one writes both).
-pub(super) fn relation_rows(matrix: &Matrix) -> Result<Vec<RelationRow>> {
+pub(super) fn read_relations(matrix: &Matrix) -> Result<Vec<RelationRow>> {
     let vars = matrix.dof_vars();
     let row_keys = matrix.row_dof_keys()?;
     let indices = dofs_named(IMPOSED, &vars, &row_keys);

@@ -517,8 +517,9 @@ fn a_bound_nothing_presses_still_holds_the_bar() -> Result<()> {
 }
 
 /// The tolerance has no unit: a bar 1e12 times less conductive, under a flux smaller
-/// by the same factor, keeps its temperatures and takes the same statuses, its multiplier 1e12
-/// times smaller. A bound that must release does, however small its pull.
+/// by the same factor, keeps its temperatures and takes the same statuses, its
+/// multiplier 1e12 times smaller. A bound that must release does, however small its
+/// pull.
 #[test]
 fn the_statuses_do_not_depend_on_the_units() -> Result<()> {
     let small = 1e-12;

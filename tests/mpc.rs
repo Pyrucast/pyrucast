@@ -499,7 +499,7 @@ fn elimination_periodicity_constant_field() -> Result<()> {
     Ok(())
 }
 
-/// Chaining is out of v1 scope: two relations that would eliminate the **same**
+/// Chaining is out of scope: two relations that would eliminate the **same**
 /// DOF (a Dirichlet and a single-term MPC both on node0) must be rejected.
 #[test]
 fn elimination_rejects_chaining() -> Result<()> {
