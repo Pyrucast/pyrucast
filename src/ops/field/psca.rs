@@ -21,6 +21,10 @@ use crate::error::Result;
 /// components, aligned by name. For the **global** scalar product (one float
 /// over the whole field), see `xty`.
 ///
+/// Errors when the two operands stand on two `Coords` (« mismatched Coords »):
+/// the product would find no shared support and answer an empty field without
+/// a word.
+///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{Band, ElementType, Node};
@@ -37,13 +41,13 @@ use crate::error::Result;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let plate = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&plate).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-/// # let champ = |noms: Vec<String>| {
-/// #     NodeField::from_submesh(&support.get(0).unwrap(), noms).unwrap()
+/// # let make_field = |names: Vec<String>| {
+/// #     NodeField::from_submesh(&support.get(0).unwrap(), names).unwrap()
 /// # };
-/// # let temp = champ(vec!["T".into()]);
+/// # let temp = make_field(vec!["T".into()]);
 /// # {
 /// #     let mut z = temp.get(0).unwrap().write();
 /// #     z.set_value(n[0].id(), "T", 10.0).unwrap();
@@ -52,7 +56,7 @@ use crate::error::Result;
 /// # }
 /// // The scalar product **component by component**, summed: a field with one
 /// // component, named `psca`.
-/// let a = champ(vec!["u_x".into(), "u_y".into()]);
+/// let a = make_field(vec!["u_x".into(), "u_y".into()]);
 /// a.get(0)?.write().set_uniform("u_x", 3.0)?;
 /// a.get(0)?.write().set_uniform("u_y", 4.0)?;
 /// let p = field::psca(&a, &a)?;

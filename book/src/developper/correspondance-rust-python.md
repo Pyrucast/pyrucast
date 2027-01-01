@@ -134,9 +134,9 @@ zone avec `|` (cf. [Évolution](../evolution.md)).
 
 Les fonctions `ops` prennent leurs conteneurs **par référence** et renvoient
 `Result<T>` (converti en exception Python `RuntimeError`, ou `KeyboardInterrupt`
-pour une interruption), sauf `mask_sub`, qui ne peut pas échouer. Les
-signatures ci-dessous omettent souvent le `&` et le `Result` pour la
-lisibilité.
+pour une interruption), sauf celles qui ne peuvent pas échouer (`mask_sub`,
+`mesh::difference`…). Les signatures ci-dessous omettent souvent le `&` et le
+`Result` pour la lisibilité.
 
 ### `ops::mesh` — construction et transformation de maillages
 

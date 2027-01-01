@@ -8,9 +8,9 @@ than silently use whichever node carries that number there.
 
 The same refusal covers whole objects: two operands built on two different
 `Coords` — a matrix sum, `k * x`, `gradient`, `interp_to_gauss`, `solve`,
-`measure.xty` — and every operator reading a field at the node numbers of
-another object — `deformation`, `strain`, `integral` — are refused once per
-call with "mismatched Coords", instead of mixing node numbers silently.
+`measure.xty` — and a field read at the node numbers of an object on another
+`Coords` — by `deformation`, `strain`, `integral` — are refused once per call
+with "mismatched Coords", instead of mixing node numbers silently.
 """
 
 import pyrucast
