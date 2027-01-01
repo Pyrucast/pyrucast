@@ -49,7 +49,8 @@ def _bar(n, k):
 
 @pytest.fixture
 def bars():
-    """Two heat bars on two distinct `Coords`; node numbers overlap, points do not.
+    """Two heat bars on two distinct `Coords`; node numbers overlap, nodes are
+    not shared.
 
     Bar A spans [0, 2], bar B spans [0, 4]: node 1 sits at x = 2 in A and at
     x = 4 in B — the same number, two worlds.
