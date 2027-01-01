@@ -1319,7 +1319,8 @@ class Evolution:
         
         `save` writes a PNG/SVG (a single `frame`, default = last for fields);
         omit it for the interactive window. `mesh` supplies the surface for
-        field evolutions (node frames default to a point cloud). `x_label` /
+        field evolutions (node frames default to a point cloud); it must stand on
+        the `Coords` of the fields, or `RuntimeError` is raised. `x_label` /
         `y_label` label the curve's axes, by default the variable's and the
         ordinate's names; `title` names the figure — above a curve, below a
         field frame (or as the window title), as for `Mesh.plot`.
@@ -1863,16 +1864,18 @@ class Matrix:
         
         # Raises
         
-        `RuntimeError` if `matrix` has no assembled values or is not square, if a
-        method other than `"cholesky"` meets an exactly zero pivot (an unknown nothing
-        holds at all), if `check_singular` finds the matrix singular to rounding, if
-        `"ldlt"` or `"ldmt"` misses the known solution it is checked on, if `"ldlt"` or
+        `RuntimeError` if `matrix` and `rhs` stand on different `Coords`, if `matrix`
+        has no assembled values or is not square, if a method other than `"cholesky"`
+        meets an exactly zero pivot (an unknown nothing holds at all), if
+        `check_singular` finds the matrix singular to rounding, if `"ldlt"` or
+        `"ldmt"` misses the known solution it is checked on, if `"ldlt"` or
         `"cholesky"` meets a matrix not declared symmetric, if `"ldmt"` meets a matrix
-        whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that is
-        not positive definite, if there is not enough memory for the factors, if a
-        relation is out of the scope of `"eliminate"`, or if the active-set loop has not
-        converged after `max_iter` status changes. `ValueError` for an unknown `method`,
-        `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
+        whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that
+        is not positive definite, if there is not enough memory for the factors, if a
+        relation is out of the scope of `"eliminate"`, or if the active-set loop has
+        not converged after `max_iter` status changes. `ValueError` for an unknown
+        `method`, `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on
+        `Ctrl+C`.
         
         # Notes
         
@@ -3640,9 +3643,10 @@ class Model:
         
         # Raises
         
-        `RuntimeError` on a degenerate cell, for any law that differentiates the
-        solution, if a beam's shear stiffness `G·A_s` is not positive, or if
-        `materials` lacks a component a beam reads.
+        `RuntimeError` if `model` and `solution` stand on different `Coords`, on a
+        degenerate cell, for any law that differentiates the solution, if a beam's
+        shear stiffness `G·A_s` is not positive, or if `materials` lacks a component a
+        beam reads.
         """
     def material_field(self, components_and_values: typing.Sequence[tuple[builtins.str, builtins.float]]) -> ElementField:
         r"""
@@ -3933,6 +3937,10 @@ class Model:
         
         A new `Model`.
         
+        # Raises
+        
+        `RuntimeError` if `model` and `displacement` stand on different `Coords`.
+        
         # Notes
         
         A master facet collapsed by the displacement is not detected.
@@ -3977,8 +3985,9 @@ class Model:
         
         # Raises
         
-        `RuntimeError` if `state` or `materials` has no zone on the FE subspace of a
-        sub-model that reads it, or lacks a component it reads.
+        `RuntimeError` if `model` and `solution` stand on different `Coords`, or if
+        `state` or `materials` has no zone on the FE subspace of a sub-model that
+        reads it, or lacks a component it reads.
         """
     def external_forces(self, materials: ElementField) -> NodeField:
         r"""
@@ -4416,8 +4425,9 @@ class NodeField:
         
         # Raises
         
-        `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-        value per node does not interpolate, or on a degenerate cell.
+        `RuntimeError` if `field` and `fespace` stand on different `Coords`, on a
+        `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one value per node does
+        not interpolate, or on a degenerate cell.
         """
     def interp_to_gauss(self, fespace: FiniteElementSpace) -> ElementField:
         r"""
@@ -4440,8 +4450,9 @@ class NodeField:
         
         # Raises
         
-        `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-        value per node does not interpolate.
+        `RuntimeError` if `field` and `fespace` stand on different `Coords`, or on a
+        `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one value per node does
+        not interpolate.
         """
     def along(self, line: Mesh, components: typing.Optional[typing.Sequence[builtins.str]] = None) -> Evolution:
         r"""
@@ -5812,7 +5823,8 @@ class SubMesh:
           the Gauss values (least squares local to the cell — the
           discontinuities between elements stay visible; with a single
           Gauss point the colour is constant per element).
-          Default `None` ⇒ uniform face colour.
+          Default `None` ⇒ uniform face colour. `RuntimeError` for a field on
+          another `Coords` than the submesh.
         - `component`: component name to display when `field` is set
           (defaults to the field's first component). In the
           interactive window, click the top button or press `Tab` to
@@ -6643,7 +6655,8 @@ def beam_deformation(field: NodeField, fespace: FiniteElementSpace, material: El
     
     # Raises
     
-    `RuntimeError` if the cells of `fespace` are not SEG2, if `field` does not
+    `RuntimeError` if `field` and `fespace` stand on different `Coords`, if the
+    cells of `fespace` are not SEG2, if `field` does not
     carry every unknown of the configuration, if `material` has no zone on
     `fespace` or its zone lacks `E` or the inertia (`I`, or `I_y` and `I_z` in
     3-D), if a cell has zero length, or if a shear stiffness `G·A_s` is not
@@ -7304,8 +7317,9 @@ def deformation(u: NodeField, fespace: FiniteElementSpace, measure: builtins.str
     
     # Raises
     
-    - `RuntimeError` if `u` does not carry one component per spatial axis, on
-      a `HERMITE3` or `MODEL_EMBEDDED` subspace, or on a degenerate cell.
+    - `RuntimeError` if `u` and `fespace` stand on different `Coords`, if `u`
+      does not carry one component per spatial axis, on a `HERMITE3` or
+      `MODEL_EMBEDDED` subspace, or on a degenerate cell.
     - `ValueError` for an unknown `measure`.
     
     # Notes
@@ -7568,11 +7582,12 @@ def eigen(a: Matrix, b: Matrix, count: builtins.int, shift: builtins.float = 0.0
     
     # Raises
     
-    `RuntimeError` if `a` or `b` has no assembled values or is not symmetric, if
-    `a` carries a unilateral relation, if `a − shift·b` is singular, if a mode
-    does not converge, or if the modes found are not independent ("neither a nor
-    b is positive definite on the modes found"). `ValueError` for an unknown
-    `normalization`. `KeyboardInterrupt` on `Ctrl+C`.
+    `RuntimeError` if `a` and `b` stand on different `Coords`, if one has no
+    assembled values or is not symmetric, if `a` carries a unilateral relation, if
+    `a − shift·b` is singular, if a mode does not converge, or if the modes found
+    are not independent ("neither a nor b is positive definite on the modes
+    found"). `ValueError` for an unknown `normalization`. `KeyboardInterrupt` on
+    `Ctrl+C`.
     
     # Notes
     
@@ -7814,7 +7829,8 @@ def export_vtk(mesh: Mesh, path: builtins.str, field: typing.Optional[typing.Any
     # Raises
     
     - `TypeError` if `field` is none of the types above.
-    - `RuntimeError` if a file cannot be written.
+    - `RuntimeError` if `mesh` and `field` stand on different `Coords`, or if a
+      file cannot be written.
     """
 
 def export_vtm(meshes: typing.Any, fields: typing.Sequence[typing.Any], path: builtins.str, *, binary: builtins.bool = False) -> builtins.list[builtins.str]:
@@ -7869,7 +7885,7 @@ def export_vtm(meshes: typing.Any, fields: typing.Sequence[typing.Any], path: bu
       `Evolution`.
     - `RuntimeError`, before any file is written, for an evolution of scalars,
       in another variable than `t`, or at other times than another one; for a
-      component carried twice on one support; for meshes on different
+      component carried twice on one support; for meshes or fields on different
       `Coords`; for two meshes writing one file. Also if a file cannot be
       written.
     """
@@ -8199,8 +8215,9 @@ def gradient(field: NodeField, fespace: FiniteElementSpace) -> ElementField:
     
     # Raises
     
-    `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-    value per node does not interpolate, or on a degenerate cell.
+    `RuntimeError` if `field` and `fespace` stand on different `Coords`, on a
+    `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one value per node does
+    not interpolate, or on a degenerate cell.
     """
 
 def grid_surface(contour: Mesh, element_type: builtins.str, size: typing.Optional[builtins.float] = None, band: builtins.int = 0, prefer_quads: builtins.bool = False, relax: typing.Optional[builtins.str] = None) -> Mesh:
@@ -8436,10 +8453,10 @@ def integral(field: typing.Any, component: builtins.str, fespace: typing.Optiona
     
     - `TypeError` if `field` is a `NodeField` without `fespace`, or neither a
       `NodeField` nor an `ElementField`.
-    - `RuntimeError` if a `NodeField` does not define `component` at every node
-      of `fespace`, if no zone of an `ElementField` carries it, or for a
-      `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per node
-      does not interpolate it.
+    - `RuntimeError` if a `NodeField` and `fespace` stand on different `Coords`,
+      if the field does not define `component` at every node of `fespace`, if no
+      zone of an `ElementField` carries it, or for a `NodeField` on a `HERMITE3`
+      or `MODEL_EMBEDDED` subspace: one value per node does not interpolate it.
     
     # Notes
     
@@ -8561,8 +8578,9 @@ def internal_forces(model: Model, state: ElementField, solution: NodeField, mate
     
     # Raises
     
-    `RuntimeError` if `state` or `materials` has no zone on the FE subspace of a
-    sub-model that reads it, or lacks a component it reads.
+    `RuntimeError` if `model` and `solution` stand on different `Coords`, or if
+    `state` or `materials` has no zone on the FE subspace of a sub-model that
+    reads it, or lacks a component it reads.
     """
 
 def interp_to_gauss(field: NodeField, fespace: FiniteElementSpace) -> ElementField:
@@ -8586,8 +8604,9 @@ def interp_to_gauss(field: NodeField, fespace: FiniteElementSpace) -> ElementFie
     
     # Raises
     
-    `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-    value per node does not interpolate.
+    `RuntimeError` if `field` and `fespace` stand on different `Coords`, or on a
+    `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one value per node does
+    not interpolate.
     """
 
 def intersection(a: Mesh, b: Mesh) -> Mesh:
@@ -9824,8 +9843,9 @@ def project_on_basis_matrix(matrix: Matrix, modes: typing.Sequence[dict]) -> Mat
     `ValueError` if a mode lacks a key. `RuntimeError` if the modes do not share
     one support whose nodes are exactly theirs — a slice or a union of lists needs
     its own: `s = pyrucast.mesh.poi1_from_nodes([m["node"] for m in modes])`, then
-    `[{**m, "support": s} for m in modes]` — or if a mode is complex, or if
-    `matrix` has no assembled values or carries none of the modes' unknowns.
+    `[{**m, "support": s} for m in modes]` — or if a mode is complex, if `matrix`
+    and the shapes stand on different `Coords`, or if `matrix` has no assembled
+    values or carries none of the modes' unknowns.
     """
 
 def project_on_basis_node(field: NodeField, modes: typing.Sequence[dict]) -> NodeField:
@@ -9854,10 +9874,11 @@ def project_on_basis_node(field: NodeField, modes: typing.Sequence[dict]) -> Nod
     `ValueError` if a mode lacks a key. `RuntimeError` if the modes do not share
     one support whose nodes are exactly theirs — a slice or a union of lists needs
     its own: `s = pyrucast.mesh.poi1_from_nodes([m["node"] for m in modes])`, then
-    `[{**m, "support": s} for m in modes]` — or if a mode is complex, or if
-    `field` carries none of the modes' duals on the supports of their shapes (a
-    displacement given for a force, or a field on other supports:
-    `pyrucast.node_field.restrict_like` brings it onto theirs).
+    `[{**m, "support": s} for m in modes]` — or if a mode is complex, if `field`
+    and the shapes stand on different `Coords`, or if `field` carries none of the
+    modes' duals on the supports of their shapes (a displacement given for a
+    force, or a field on other supports: `pyrucast.node_field.restrict_like`
+    brings it onto theirs).
     """
 
 def project_on_sphere(mesh: Mesh, center: typing.Sequence[builtins.float], radius: builtins.float) -> Mesh:
@@ -9910,7 +9931,8 @@ def psca(x: typing.Any, y: typing.Any) -> typing.Any:
     # Raises
     
     - `TypeError` if `y` is not of the type of `x`, or `x` none of the four.
-    - `RuntimeError` if two sub-fields sit on different supports.
+    - `RuntimeError` if the two fields stand on different `Coords`, or two
+      sub-fields on different supports.
     
     # See also
     
@@ -9950,10 +9972,10 @@ def quadratic_eigen(mass: Matrix, stiffness: Matrix, damping: typing.Optional[Ma
     
     # Raises
     
-    `RuntimeError` if a matrix carries relations (project it on real modes
-    first) or has no assembled values, if the three together are not square, or
-    if the QZ iteration does not converge. `ValueError` for an unknown
-    `normalization`. `KeyboardInterrupt` on `Ctrl+C`.
+    `RuntimeError` if two matrices stand on different `Coords`, if one carries
+    relations (project it on real modes first) or has no assembled values, if the
+    three together are not square, or if the QZ iteration does not converge.
+    `ValueError` for an unknown `normalization`. `KeyboardInterrupt` on `Ctrl+C`.
     
     # Notes
     
@@ -10068,6 +10090,7 @@ def recombine(coordinates: NodeField, modes: typing.Sequence[dict]) -> NodeField
     one support whose nodes are exactly theirs — a slice or a union of lists needs
     its own: `s = pyrucast.mesh.poi1_from_nodes([m["node"] for m in modes])`, then
     `[{**m, "support": s} for m in modes]` — or if a mode is complex, if
+    `coordinates` and the modes' support stand on different `Coords`, if
     `coordinates` carries no `alpha`, or if two shapes lie on supports their sum
     cannot combine.
     """
@@ -10536,10 +10559,10 @@ def shell_deformation(field: NodeField, fespace: FiniteElementSpace, formulation
     # Raises
     
     - `ValueError` for an unknown `formulation`.
-    - `RuntimeError` if `field` does not carry the six shell DOFs, on a
-      `HERMITE3` or `MODEL_EMBEDDED` subspace, if a subspace of `fespace` is
-      not a TRI3 or QUA4 surface in a 3-D configuration, or if a cell is
-      degenerate.
+    - `RuntimeError` if `field` and `fespace` stand on different `Coords`, if
+      `field` does not carry the six shell DOFs, on a `HERMITE3` or
+      `MODEL_EMBEDDED` subspace, if a subspace of `fespace` is not a TRI3 or QUA4
+      surface in a 3-D configuration, or if a cell is degenerate.
     """
 
 def sin(field: typing.Any) -> typing.Any:
@@ -10689,16 +10712,18 @@ def solve(matrix: Matrix, rhs: NodeField, method: builtins.str = 'lu', relations
     
     # Raises
     
-    `RuntimeError` if `matrix` has no assembled values or is not square, if a
-    method other than `"cholesky"` meets an exactly zero pivot (an unknown nothing
-    holds at all), if `check_singular` finds the matrix singular to rounding, if
-    `"ldlt"` or `"ldmt"` misses the known solution it is checked on, if `"ldlt"` or
+    `RuntimeError` if `matrix` and `rhs` stand on different `Coords`, if `matrix`
+    has no assembled values or is not square, if a method other than `"cholesky"`
+    meets an exactly zero pivot (an unknown nothing holds at all), if
+    `check_singular` finds the matrix singular to rounding, if `"ldlt"` or
+    `"ldmt"` misses the known solution it is checked on, if `"ldlt"` or
     `"cholesky"` meets a matrix not declared symmetric, if `"ldmt"` meets a matrix
-    whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that is
-    not positive definite, if there is not enough memory for the factors, if a
-    relation is out of the scope of `"eliminate"`, or if the active-set loop has not
-    converged after `max_iter` status changes. `ValueError` for an unknown `method`,
-    `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
+    whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that
+    is not positive definite, if there is not enough memory for the factors, if a
+    relation is out of the scope of `"eliminate"`, or if the active-set loop has
+    not converged after `max_iter` status changes. `ValueError` for an unknown
+    `method`, `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on
+    `Ctrl+C`.
     
     # Notes
     
@@ -10812,9 +10837,10 @@ def strain(model: Model, solution: NodeField, materials: ElementField) -> Elemen
     
     # Raises
     
-    `RuntimeError` on a degenerate cell, for any law that differentiates the
-    solution, if a beam's shear stiffness `G·A_s` is not positive, or if
-    `materials` lacks a component a beam reads.
+    `RuntimeError` if `model` and `solution` stand on different `Coords`, on a
+    degenerate cell, for any law that differentiates the solution, if a beam's
+    shear stiffness `G·A_s` is not positive, or if `materials` lacks a component a
+    beam reads.
     """
 
 def stress_measure(stress: ElementField, gradient: ElementField, target: builtins.str) -> ElementField:
@@ -11249,7 +11275,8 @@ def to_arrays(groups: dict, *, node_fields: typing.Sequence[NodeField] = [], ele
     
     - `TypeError` if a value of `groups` is not a `Mesh`.
     - `ValueError` if `order` is unknown.
-    - `RuntimeError` if the groups do not all lie on one `Coords`.
+    - `RuntimeError` if the groups and the fields do not all lie on one
+      `Coords`.
     """
 
 def to_nodes(field: ElementField, reduction: builtins.str = 'average') -> NodeField:
@@ -11488,6 +11515,10 @@ def update_contact(model: Model, displacement: NodeField) -> Model:
     
     A new `Model`.
     
+    # Raises
+    
+    `RuntimeError` if `model` and `displacement` stand on different `Coords`.
+    
     # Notes
     
     A master facet collapsed by the displacement is not detected.
@@ -11664,7 +11695,8 @@ def xty(x: typing.Any, y: typing.Any, pairs: typing.Optional[typing.Sequence[tup
     # Raises
     
     - `TypeError` if `y` is not of the type of `x`, or `x` none of the four.
-    - `RuntimeError` if two sub-fields sit on different supports.
+    - `RuntimeError` if the two fields stand on different `Coords`, or two
+      sub-fields on different supports.
     
     # Notes
     
