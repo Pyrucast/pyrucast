@@ -100,7 +100,8 @@ pub fn shell_deformation(
     formulation: ShellFormulation,
 ) -> Result<ElementField> {
     let components = Field::components(field);
-    let view = field.view_at(fespace, SubFiniteElementSpace::coords)?;
+    field.check_same_coords(fespace)?;
+    let view = field.view();
     let mut out = ElementField::empty();
     for sub in fespace {
         out.add_sub(Handle::new(shell_deformation_zone(

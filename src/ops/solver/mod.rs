@@ -66,7 +66,8 @@
 //! # Ok::<(), pyrucast::PyrucastError>(())
 //! ```
 
-use crate::containers::matrix::{Matrix, SubMatrix};
+use crate::aggregate::Aggregate;
+use crate::containers::matrix::Matrix;
 use crate::containers::node_field::NodeField;
 use crate::error::Result;
 use crate::interrupt::{Cancel, NoCancel};
@@ -428,7 +429,7 @@ pub fn solve_cancellable_with_options(
     cancel: &dyn Cancel,
 ) -> Result<NodeField> {
     cancel.check()?;
-    rhs.ensure_coords_of(matrix, SubMatrix::coords)?;
+    rhs.check_same_coords(matrix)?;
     match options.relations {
         // The path is decided by `relations` and by the blocks, before any
         // cache is looked at. Each path keeps its own artefact in the matrix's

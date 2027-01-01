@@ -1146,11 +1146,8 @@ crate::impl_aggregate!(Mesh, SubMesh, submesh, "submesh(es)", {
     fn display_extra(&self) -> Option<String> {
         Some(format!(", {} cell(s) total", self.cell_count()))
     }
-    fn check_push(&self, h: &Handle<SubMesh>) -> Result<()> {
-        if self.is_empty() {
-            return Ok(());
-        }
-        crate::coords::ensure_same_coords(&self.coords()?, &h.read().coords())
+    fn sub_coords(sub: &SubMesh) -> Option<Handle<Coords>> {
+        Some(sub.coords())
     }
 });
 

@@ -6,7 +6,6 @@
 use crate::aggregate::Aggregate;
 use crate::containers::field::{Field, SubField};
 use crate::containers::matrix::dof_key;
-use crate::containers::mesh::SubMesh;
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::error::{PyrucastError, Result};
 use crate::ops::solver::{real_support_zone, Mode, MODAL_COORDINATE, MODAL_FORCE};
@@ -71,7 +70,7 @@ pub fn project_on_basis(field: &NodeField, modes: &[Mode]) -> Result<NodeField> 
     }
     let (zone, _) = real_support_zone(modes, "project_on_basis")?;
     for mode in modes {
-        field.ensure_coords_of(&mode.shape, SubNodeField::coords)?;
+        field.check_same_coords(&mode.shape)?;
     }
     // A zone of `field` that carries a dual on the support of a shape's zone.
     let meets = |mode: &Mode| {
@@ -167,7 +166,7 @@ pub fn recombine(coordinates: &NodeField, modes: &[Mode]) -> Result<NodeField> {
         return Ok(NodeField::default());
     }
     real_support_zone(modes, "recombine")?;
-    coordinates.ensure_coords_of(&modes[0].support, SubMesh::coords)?;
+    coordinates.check_same_coords(&modes[0].support)?;
     if !coordinates
         .components()
         .iter()

@@ -53,6 +53,7 @@ pub mod subdivide;
 #[cfg(feature = "viz-interactive")]
 pub mod window;
 
+use crate::aggregate::Aggregate;
 use crate::containers::field::Field as _;
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::error::{PyrucastError, Result};
@@ -327,7 +328,10 @@ impl FieldArg<'_> {
     /// paired with the mesh zone by zone, by identity, when it is drawn.
     fn data_on(&self, mesh: &Mesh) -> Result<field_color::FieldData> {
         Ok(match self {
-            FieldArg::Node(f) => field_color::FieldData::Node(f.view_at(mesh, SubMesh::coords)?),
+            FieldArg::Node(f) => {
+                f.check_same_coords(mesh)?;
+                field_color::FieldData::Node(f.view())
+            }
             FieldArg::Element(f) => field_color::FieldData::Element(f.view()),
         })
     }
@@ -560,7 +564,7 @@ pub(crate) fn render_evolution_field(
     // The frames share their supports: the first one answers for all, before
     // any window opens.
     if let (Some(mesh), FrameField::Node(first)) = (mesh, &frames[0]) {
-        first.ensure_coords_of(mesh, SubMesh::coords)?;
+        first.check_same_coords(mesh)?;
     }
     match save {
         Some(path) => {

@@ -281,11 +281,10 @@ pub fn to_arrays(
             cell_fields: Vec::new(),
         });
     };
-    for zone in node_fields.iter().filter_map(|f| f.items().first()) {
-        ensure_same_coords(&coords, &zone.read().coords())?;
-    }
-    for zone in element_fields.iter().filter_map(|(f, _)| f.items().first()) {
-        ensure_same_coords(&coords, &zone.read().support().read().coords())?;
+    let on_nodes = node_fields.iter().filter_map(|f| f.shared_coords());
+    let on_cells = element_fields.iter().filter_map(|(f, _)| f.shared_coords());
+    for theirs in on_nodes.chain(on_cells) {
+        ensure_same_coords(&coords, &theirs)?;
     }
     let c = coords.read();
     let dim = c.dim() as usize;

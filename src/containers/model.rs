@@ -2148,16 +2148,8 @@ pub struct Model {
 }
 
 crate::impl_aggregate!(Model, SubModel, sub_model, "sub-model(s)", {
-    /// Refuse a sub-model on another `Coords` than the sub-models already
-    /// there: the model's degrees of freedom are node ids, which only mean
-    /// something inside one `Coords`.
-    fn check_push(&self, h: &Handle<SubModel>) -> Result<()> {
-        match self.subs.first() {
-            Some(first) => {
-                crate::coords::ensure_same_coords(&first.read().coords(), &h.read().coords())
-            }
-            None => Ok(()),
-        }
+    fn sub_coords(sub: &SubModel) -> Option<Handle<Coords>> {
+        Some(sub.coords())
     }
     fn post_push(&mut self) {
         // The block set changed ⇒ every cached sparsity is stale.

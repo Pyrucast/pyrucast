@@ -35,6 +35,7 @@
 //! assert_eq!(h.read().0, 42);
 //! ```
 
+use crate::coords::{ensure_same_coords, Coords};
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use std::any::Any;
@@ -301,11 +302,40 @@ pub trait Aggregate: Default {
         self.items().iter().any(|existing| existing.same_object(h))
     }
 
-    /// Hook called before inserting a single handle. Override to enforce
-    /// domain-specific constraints (e.g. same `Coords` for `Mesh`).
-    /// The default accepts everything.
-    fn check_push(&self, _h: &Handle<Self::Sub>) -> crate::error::Result<()> {
-        Ok(())
+    /// The `Coords` the nodes of `sub` belong to. `None`, the default, for a sub
+    /// that holds no node.
+    fn sub_coords(_sub: &Self::Sub) -> Option<Handle<Coords>> {
+        None
+    }
+
+    /// The `Coords` the nodes of this aggregate belong to: its first sub's, as
+    /// [`Aggregate::check_push`] keeps them all on one. `None` when it holds no
+    /// node.
+    fn shared_coords(&self) -> Option<Handle<Coords>> {
+        let first = self.items().first()?;
+        Self::sub_coords(&first.read())
+    }
+
+    /// Refuse ("mismatched Coords") an `other` whose nodes belong to another
+    /// `Coords`: a node id only names a node inside its own. An operator that
+    /// matches the nodes of two objects by id runs it once, when it starts. An
+    /// aggregate that holds no node is never refused.
+    fn check_same_coords<B: Aggregate>(&self, other: &B) -> crate::error::Result<()> {
+        match (self.shared_coords(), other.shared_coords()) {
+            (Some(own), Some(theirs)) => ensure_same_coords(&own, &theirs),
+            _ => Ok(()),
+        }
+    }
+
+    /// Hook called before inserting a single handle. The default refuses
+    /// ("mismatched Coords") a sub whose nodes belong to another `Coords` than
+    /// the first sub's. Override to enforce another constraint.
+    fn check_push(&self, h: &Handle<Self::Sub>) -> crate::error::Result<()> {
+        let new = Self::sub_coords(&h.read());
+        match (self.shared_coords(), new) {
+            (Some(own), Some(new)) => ensure_same_coords(&own, &new),
+            _ => Ok(()),
+        }
     }
 
     /// Hook called after a handle has been successfully pushed. Override to
@@ -371,7 +401,9 @@ pub trait Aggregate: Default {
     /// handle identity** ([`Handle::same_object`]): a sub already present is
     /// skipped. This is the union semantics of `|`.
     fn try_extend_from(&mut self, other: &Self) -> crate::error::Result<()> {
-        check_joinable(self, other)?;
+        if let Some(h) = other.items().first() {
+            self.check_push(h)?;
+        }
         // Scanning the whole list per handle makes a chain of unions quadratic
         // in the zone count. Past a handful of zones, index the identities once.
         const SCAN_BELOW: usize = 16;
@@ -395,17 +427,6 @@ pub trait Aggregate: Default {
             self.post_push();
         }
         Ok(())
-    }
-}
-
-/// Refuse `other` when its subs could not join those of `agg`
-/// ([`Aggregate::check_push`]). The subs of `other` already meet that check
-/// among themselves, so the first one answers for all; without any, nothing is
-/// refused.
-pub(crate) fn check_joinable<A: Aggregate>(agg: &A, other: &A) -> Result<()> {
-    match other.items().first() {
-        Some(h) => agg.check_push(h),
-        None => Ok(()),
     }
 }
 
@@ -1017,13 +1038,13 @@ macro_rules! impl_identity_pymethods {
 /// sites) but no longer generates methods.
 ///
 /// An optional trailing `{ … }` block is forwarded verbatim into the
-/// `impl Aggregate` body to override default methods (`check_push`,
-/// `display_extra`, …).
+/// `impl Aggregate` body to override default methods (`sub_coords`,
+/// `check_push`, `display_extra`, …).
 ///
 /// # Usage
 /// ```text
 /// impl_aggregate!(Mesh, SubMesh, submesh, "submesh(es)", {
-///     fn check_push(&self, h: &Handle<SubMesh>) -> Result<()> { … }
+///     fn sub_coords(sub: &SubMesh) -> Option<Handle<Coords>> { … }
 ///     fn display_extra(&self) -> Option<String> { … }
 /// });
 /// impl_aggregate!(Model, SubModel, sub_model, "sub-model(s)");

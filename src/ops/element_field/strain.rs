@@ -21,7 +21,7 @@
 
 use crate::aggregate::Aggregate;
 use crate::containers::element_field::ElementField;
-use crate::containers::model::{Model, SubModel};
+use crate::containers::model::Model;
 use crate::containers::node_field::NodeField;
 use crate::error::Result;
 use crate::handle::Handle;
@@ -104,7 +104,8 @@ pub fn strain(
     materials: &ElementField,
 ) -> Result<ElementField> {
     // One view of the solution for every law: building it indexes every node.
-    let view = solution.view_at(model, SubModel::coords)?;
+    solution.check_same_coords(model)?;
+    let view = solution.view();
     let mut out = ElementField::empty();
     for h in model {
         let sub = h.read();

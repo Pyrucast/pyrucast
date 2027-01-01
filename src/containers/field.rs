@@ -37,7 +37,7 @@
 //! assert_eq!(SubField::min(&f, None).unwrap(), -3.0);
 //! ```
 
-use crate::aggregate::{check_joinable, Aggregate};
+use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::element_field::{ElementField, SubElementField};
 use crate::containers::mesh::SubMesh;
@@ -1863,7 +1863,7 @@ where
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> Result<f64> {
-        check_joinable(self, other)?;
+        self.check_same_coords(other)?;
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());
@@ -1940,7 +1940,7 @@ where
     where
         Self: Sized,
     {
-        check_joinable(self, other)?;
+        self.check_same_coords(other)?;
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());

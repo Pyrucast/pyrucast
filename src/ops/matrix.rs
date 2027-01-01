@@ -926,7 +926,7 @@ pub fn project_on_basis(matrix: &Matrix, modes: &[Mode]) -> Result<Matrix> {
     }
     let (zone, ranks) = real_support_zone(modes, "project_on_basis")?;
     for mode in modes {
-        mode.shape.ensure_coords_of(matrix, SubMatrix::coords)?;
+        mode.shape.check_same_coords(matrix)?;
     }
     let (rows, cols) = matrix.dof_key_orders()?;
     let vars = matrix.dof_vars();

@@ -85,7 +85,7 @@ use crate::containers::mesh::Mesh;
 use crate::containers::mesh::SubMesh;
 use crate::containers::model::SubModel;
 use crate::containers::node_field::{NodeField, SubNodeField};
-use crate::coords::Coords;
+use crate::coords::{ensure_same_coords, Coords};
 use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuard};
 use crate::models::{MatrixKind, Physics, RelationSense, IMPOSED};
@@ -2698,6 +2698,9 @@ pub struct Matrix {
 }
 
 crate::impl_aggregate!(Matrix, SubMatrix, sub_matrix, "sub-matrix(es)", {
+    fn sub_coords(sub: &SubMatrix) -> Option<Handle<Coords>> {
+        Some(sub.coords())
+    }
     /// Refuse a block whose row and column supports stand on two `Coords`, or
     /// on another `Coords` than the first block's: a degree of freedom is a
     /// node id, which only means something inside one `Coords`.
@@ -2709,12 +2712,11 @@ crate::impl_aggregate!(Matrix, SubMatrix, sub_matrix, "sub-matrix(es)", {
                 b.col_support().read().coords(),
             )
         };
-        crate::coords::ensure_same_coords(&row, &col)?;
-        let Some(first) = self.subs.first() else {
-            return Ok(());
-        };
-        let a = first.read().coords();
-        crate::coords::ensure_same_coords(&a, &row)
+        ensure_same_coords(&row, &col)?;
+        match self.shared_coords() {
+            Some(own) => ensure_same_coords(&own, &row),
+            None => Ok(()),
+        }
     }
     fn post_push(&mut self) {
         self.assembled = None;
@@ -5319,7 +5321,7 @@ impl Matrix {
         if self.is_empty() {
             return Ok(NodeField::default());
         }
-        x_field.ensure_coords_of(self, SubMatrix::coords)?;
+        x_field.check_same_coords(self)?;
         let x = x_field.gather(&self.col_dofs()?);
         let y = self.mul_values(&x)?;
         self.field_from_row_values(&y)

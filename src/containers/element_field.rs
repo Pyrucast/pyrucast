@@ -770,16 +770,8 @@ pub struct ElementField {
 }
 
 crate::impl_aggregate!(ElementField, SubElementField, subfield, "subfield(s)", {
-    /// Refuse a zone whose FE subspace stands on another `Coords` than the
-    /// first zone's: node ids, hence the whole field, only mean something
-    /// inside one `Coords`.
-    fn check_push(&self, h: &Handle<SubElementField>) -> Result<()> {
-        let Some(first) = self.subs.first() else {
-            return Ok(());
-        };
-        let a = first.read().support().read().coords();
-        let b = h.read().support().read().coords();
-        crate::coords::ensure_same_coords(&a, &b)
+    fn sub_coords(sub: &SubElementField) -> Option<Handle<crate::coords::Coords>> {
+        Some(sub.support().read().coords())
     }
 
     /// Refuse a zone carrying, on its support, a component a zone of the field

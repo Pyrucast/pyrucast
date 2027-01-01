@@ -17,10 +17,11 @@
 //! already-integrated nodal forces, `Σ_nodes f`) is a plain value reduction
 //! instead — see [`crate::containers::field::Field::sum`].
 
+use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::element_field::ElementField;
 use crate::containers::field::SubField;
-use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
+use crate::containers::finite_element_space::FiniteElementSpace;
 use crate::containers::node_field::NodeField;
 use crate::error::{PyrucastError, Result};
 use crate::models::kernel;
@@ -73,7 +74,8 @@ use std::collections::HashMap;
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn integral(field: &NodeField, fespace: &FiniteElementSpace, component: &str) -> Result<f64> {
-    let view = field.view_at(fespace, SubFiniteElementSpace::coords)?;
+    field.check_same_coords(fespace)?;
+    let view = field.view();
     let mut total = 0.0;
     for sub_h in fespace {
         let submesh = sub_h.read().submesh();
