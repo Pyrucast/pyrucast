@@ -338,7 +338,7 @@ fn build_condensation(
         .iter()
         .enumerate()
         .filter(|&(_, &key)| {
-            lambda_var == Some(dof_var(key) as usize) && mult_nodes.contains(&dof_node(key))
+            lambda_var == Some(dof_var(key)) && mult_nodes.contains(&dof_node(key))
         })
         .map(|(j, &key)| (dof_node(key), j))
         .collect();
@@ -411,7 +411,7 @@ fn build_condensation(
                          ({:?}, '{}'), which is not a physics DOF of the matrix",
                         rel.multiplier,
                         dof_node(key),
-                        vars[dof_var(key) as usize]
+                        vars[dof_var(key)]
                     )));
                 }
                 Ok((idx, coefficient))
@@ -459,7 +459,7 @@ fn build_condensation(
                     "elimination: master DOF ({:?}, '{}') is a slave of another \
                      relation — chaining is out of scope",
                     dof_node(key),
-                    vars[dof_var(key) as usize]
+                    vars[dof_var(key)]
                 )));
             }
             masters.push((m_idx, coefficient));

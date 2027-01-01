@@ -1187,18 +1187,18 @@ fn reindex(from: &Matrix, onto: &Matrix) -> Result<(Vec<usize>, Vec<usize>)> {
     let (from_rows, from_cols) = from.dof_key_orders()?;
     let (onto_rows, onto_cols) = onto.dof_key_orders()?;
     let onto_vars = onto.dof_vars();
-    let slot: HashMap<&str, u32> = onto_vars
+    let slot: HashMap<&str, usize> = onto_vars
         .iter()
         .enumerate()
-        .map(|(i, v)| (v.as_str(), i as u32))
+        .map(|(i, v)| (v.as_str(), i))
         .collect();
     // `from`'s variable slots, resolved once in `onto`'s table.
-    let to_onto: Vec<u32> = from.dof_vars().iter().map(|v| slot[v.as_str()]).collect();
+    let to_onto: Vec<usize> = from.dof_vars().iter().map(|v| slot[v.as_str()]).collect();
     let rank = |keys: &[DofKey], onto_keys: &[DofKey]| -> Vec<usize> {
         let index: HashMap<DofKey, usize> =
             onto_keys.iter().enumerate().map(|(i, &k)| (k, i)).collect();
         keys.iter()
-            .map(|&k| index[&dof_key(dof_node(k), to_onto[dof_var(k) as usize])])
+            .map(|&k| index[&dof_key(dof_node(k), to_onto[dof_var(k)])])
             .collect()
     };
     Ok((rank(&from_rows, &onto_rows), rank(&from_cols, &onto_cols)))
@@ -1231,12 +1231,12 @@ fn pairs_of(matrices: &[&Matrix]) -> Vec<(String, String)> {
 fn row_partners(m: &Matrix, pairs: &[(String, String)]) -> Result<Vec<(usize, usize)>> {
     let (rows, cols) = m.dof_key_orders()?;
     let vars = m.dof_vars();
-    let slot: HashMap<&str, u32> = vars
+    let slot: HashMap<&str, usize> = vars
         .iter()
         .enumerate()
-        .map(|(i, v)| (v.as_str(), i as u32))
+        .map(|(i, v)| (v.as_str(), i))
         .collect();
-    let mut primal_of: HashMap<u32, u32> = HashMap::new();
+    let mut primal_of: HashMap<usize, usize> = HashMap::new();
     for (primal, dual) in pairs {
         if let (Some(&d), Some(&p)) = (slot.get(dual.as_str()), slot.get(primal.as_str())) {
             primal_of.entry(d).or_insert(p);
@@ -1259,7 +1259,7 @@ fn multiplier_columns(m: &Matrix) -> Result<Vec<bool>> {
     let vars = m.dof_vars();
     Ok(cols
         .iter()
-        .map(|&k| vars[dof_var(k) as usize] == MULTIPLIER)
+        .map(|&k| vars[dof_var(k)] == MULTIPLIER)
         .collect())
 }
 

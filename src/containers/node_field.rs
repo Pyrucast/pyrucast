@@ -1459,7 +1459,7 @@ impl NodeField {
         let reads = view.resolve_reads(vars);
         keys.iter()
             .map(|&k| {
-                view.value_at_slot(dof_node(k), dof_var(k) as usize, &reads)
+                view.value_at_slot(dof_node(k), dof_var(k), &reads)
                     .unwrap_or(0.0)
             })
             .collect()

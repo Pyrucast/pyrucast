@@ -1052,7 +1052,7 @@ mod tests {
         let (offsets, cols, vals) = csr.csr_data();
         let keys: Vec<_> = (0..)
             .take(n)
-            .map(|j| dof_key(NodeId(j), u32::from(j >= 6)))
+            .map(|j| dof_key(NodeId(j), usize::from(j >= 6)))
             .collect();
         let system = System {
             offsets,

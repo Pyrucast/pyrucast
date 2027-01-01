@@ -124,7 +124,7 @@ impl Unknowns<'_> {
         let key = self.keys[free];
         Err(PyrucastError::Message(format!(
             "{SINGULAR}. What nothing holds moves most on `{}` of node {} — {ADVICE}",
-            self.vars[dof_var(key) as usize],
+            self.vars[dof_var(key)],
             dof_node(key).0,
         )))
     }

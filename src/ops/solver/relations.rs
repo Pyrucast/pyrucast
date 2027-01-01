@@ -34,7 +34,7 @@ pub(super) struct RelationRow {
 pub(super) fn dofs_named(name: &str, vars: &[String], keys: &[DofKey]) -> Vec<usize> {
     let named = vars.iter().position(|v| v == name);
     (0..keys.len())
-        .filter(|&k| named == Some(dof_var(keys[k]) as usize))
+        .filter(|&k| named == Some(dof_var(keys[k])))
         .collect()
 }
 
@@ -57,7 +57,7 @@ pub(super) fn read_relations(matrix: &Matrix) -> Result<Vec<RelationRow>> {
     let lambda_col_of: HashMap<NodeId, usize> = col_keys
         .iter()
         .enumerate()
-        .filter(|(_, k)| Some(dof_var(**k) as usize) == lambda)
+        .filter(|(_, k)| Some(dof_var(**k)) == lambda)
         .map(|(j, &k)| (dof_node(k), j))
         .collect();
     let senses = matrix.inequality_senses();
