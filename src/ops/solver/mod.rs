@@ -126,10 +126,10 @@ pub use unilateral::ActiveSetMethod;
 /// // Either way, the same solution: the unknowns, and each relation's
 /// // multiplier at its node.
 /// let lagrange = solver::solve(&k, &charge)?;
-/// let elimine = solver::solve_with_options(&k, &charge, &SolveOptions {
+/// let eliminated = solver::solve_with_options(&k, &charge, &SolveOptions {
 ///     relations: RelationMethod::Eliminate, ..Default::default() })?;
 /// let m = system.multiplier_mesh().get(0)?.read().connectivity()[0];
-/// assert!((elimine.value(m, "lambda")? - lagrange.value(m, "lambda")?).abs() < 1e-9);
+/// assert!((eliminated.value(m, "lambda")? - lagrange.value(m, "lambda")?).abs() < 1e-9);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

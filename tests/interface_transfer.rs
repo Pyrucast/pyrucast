@@ -151,19 +151,19 @@ fn the_interface_renders_equal_and_opposite_fluxes() -> Result<()> {
 
     let dual = format!("j_{SPECIES}");
     // Sum on each side of the interface: the two faces looking at each other.
-    let cote_a: f64 = [&geom.left[1], &geom.left[2]]
+    let side_a: f64 = [&geom.left[1], &geom.left[2]]
         .iter()
         .map(|n| f.value(n.id(), &dual).unwrap_or(0.0))
         .sum();
-    let cote_b: f64 = [&geom.right[0], &geom.right[3]]
+    let side_b: f64 = [&geom.right[0], &geom.right[3]]
         .iter()
         .map(|n| f.value(n.id(), &dual).unwrap_or(0.0))
         .sum();
 
-    assert!(cote_a.abs() > 1e-9, "the interface must carry a flux");
+    assert!(side_a.abs() > 1e-9, "the interface must carry a flux");
     assert!(
-        (cote_a + cote_b).abs() < 1e-9 * cote_a.abs().max(1.0),
-        "the two sides must cancel: {cote_a} and {cote_b}"
+        (side_a + side_b).abs() < 1e-9 * side_a.abs().max(1.0),
+        "the two sides must cancel: {side_a} and {side_b}"
     );
     Ok(())
 }
