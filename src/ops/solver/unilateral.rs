@@ -33,7 +33,7 @@
 //! # Tolerance
 //!
 //! The loop runs on the balanced system (see [`super::scaling`]), whose unknowns,
-//! multipliers and gaps all compare: `ε = tol · max|x|`, with `x` the solution of
+//! multipliers and gaps are all comparable: `ε = tol · max|x|`, with `x` the solution of
 //! the status, on the multipliers and on the gaps alike. Rounding leaves on a
 //! multiplier an error of the size of the forces inside the structure, whatever
 //! the reaction itself: where nothing presses, an active relation has `λ = 0` up to
@@ -409,7 +409,7 @@ fn update_status(
     let tol = tol * x.iter().fold(0.0_f64, |largest, v| largest.max(v.abs()));
     let mut changed = false;
     for (ineq, active) in inequalities.iter().zip(status.iter_mut()) {
-        // What must not go below zero: the push λ = −μ of an active relation (see
+        // What must not go below zero: the push μ = −λ of an active relation (see
         // the module documentation), the gap C·u − g of an inactive one, both
         // counted for a `≥`.
         let margin = if *active {

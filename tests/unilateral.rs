@@ -463,15 +463,15 @@ fn schur_falls_back_when_base_is_singular() -> Result<()> {
     Ok(())
 }
 
-/// A bar that its bound alone holds and nothing presses against it: two opposite
-/// fluxes stretch it by some 1e9, so rounding leaves about 1e-7 on a multiplier that
-/// is zero. Its sign is that of the rounding, and one of the two senses reads it as a
-/// pull: releasing the bound would leave the bar free. The bound holds, the fluxes give
-/// the profile, whichever way the system is solved.
+/// A bar held by its bound alone, with nothing pressing it against that bound: two
+/// opposite fluxes of 2.3e11 stretch it, and rounding leaves -4e-5 on a multiplier
+/// that is zero. Its sign is that of the rounding, and `≤` reads it as a pull:
+/// releasing the bound would leave the bar free. The bound holds, the fluxes give the
+/// profile, whichever way the system is solved.
 #[test]
 fn a_bound_nothing_presses_still_holds_the_bar() -> Result<()> {
     let conductivity = 1e9 / 3.0;
-    let flux = 0.7 * conductivity;
+    let flux = 700.0 * conductivity;
     for sense in [RelationSense::GreaterEqual, RelationSense::LessEqual] {
         let (nodes, coords, mut model, materials) = heat_bar()?;
         let bound = SubModel::dirichlet(&poi1(&nodes[N_ELEMS])?, &model, "T", sense)?;
@@ -500,9 +500,9 @@ fn a_bound_nothing_presses_still_holds_the_bar() -> Result<()> {
                     ..Default::default()
                 };
                 let solution = solver::solve_with_options(&k, &rhs, &options)?;
-                // T = 2 past the second flux, and the slope 0.7 before it.
+                // T = 2 past the second flux, and the slope 700 before it.
                 for (i, node) in nodes.iter().enumerate() {
-                    let expected = 2.0 - 0.7 * H * N_ELEMS.saturating_sub(i + 1) as f64;
+                    let expected = 2.0 - 700.0 * H * N_ELEMS.saturating_sub(i + 1) as f64;
                     let got = solution.value(node.id(), "T")?;
                     assert!(
                         (got - expected).abs() < TOL,
@@ -516,8 +516,8 @@ fn a_bound_nothing_presses_still_holds_the_bar() -> Result<()> {
     Ok(())
 }
 
-/// The tolerance has no unit: a bar 1e12 times less conducting, under a flux as much
-/// smaller, keeps its temperatures and takes the same statuses, its multiplier 1e12
+/// The tolerance has no unit: a bar 1e12 times less conductive, under a flux smaller
+/// by the same factor, keeps its temperatures and takes the same statuses, its multiplier 1e12
 /// times smaller. A bound that must release does, however small its pull.
 #[test]
 fn the_statuses_do_not_depend_on_the_units() -> Result<()> {
