@@ -34,8 +34,8 @@ use pyo3::prelude::*;
 ///   `NodeField` nor an `ElementField`.
 /// - `RuntimeError` if a `NodeField` does not define `component` at every node
 ///   of `fespace`, if no zone of an `ElementField` carries it, for a
-///   `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per
-///   node does not interpolate it, or if a `NodeField` stands on another
+///   `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace (one value per
+///   node does not interpolate it), or if a `NodeField` stands on another
 ///   `Coords` than `fespace` — a node number only means something inside one
 ///   `Coords`.
 ///

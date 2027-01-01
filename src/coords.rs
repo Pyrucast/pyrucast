@@ -201,6 +201,25 @@ pub(crate) fn ensure_field_on_fespace(
     Ok(())
 }
 
+/// An operator reading a nodal field at the matrix's node numbers — rows and
+/// columns are node numbers — compares the field's `Coords` with the matrix's
+/// and refuses the other: a node number only means something inside one
+/// `Coords`, and the numbers of another `Coords` name other nodes. An empty
+/// operand carries no numbering: nothing can be mixed, so it is not checked.
+pub(crate) fn ensure_field_on_matrix(
+    field: &crate::containers::node_field::NodeField,
+    matrix: &crate::containers::matrix::Matrix,
+) -> Result<()> {
+    use crate::aggregate::Aggregate;
+    if !field.is_empty()
+        && !matrix.is_empty()
+        && let Some(coords) = matrix.iter().next().map(|h| h.read().coords())
+    {
+        ensure_same_coords(&coords, &field.coords()?)?;
+    }
+    Ok(())
+}
+
 /// The same refusal for a model: its sub-models all stand on one `Coords`
 /// (their `Aggregate::check_push`), and an operator reading a nodal solution
 /// at their nodes compares the solution's `Coords` with the model's and

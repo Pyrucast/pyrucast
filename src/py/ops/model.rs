@@ -353,14 +353,23 @@ pub fn restrict(model: PyRef<'_, PyModel>, mesh: PyRef<'_, PyMesh>) -> PyResult<
 ///
 /// A new `Model`.
 ///
+/// # Raises
+///
+/// `RuntimeError` if `displacement` stands on another `Coords` than `model` —
+/// a node number only means something inside one `Coords`. An empty
+/// `displacement` reads zero everywhere, as at rest.
+///
 /// # Notes
 ///
 /// A master facet collapsed by the displacement is not detected.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
-pub fn update_contact(model: PyRef<'_, PyModel>, displacement: PyRef<'_, PyNodeField>) -> PyModel {
-    PyModel {
-        inner: model::update_contact(&model.inner, &displacement.inner),
-    }
+pub fn update_contact(
+    model: PyRef<'_, PyModel>,
+    displacement: PyRef<'_, PyNodeField>,
+) -> PyResult<PyModel> {
+    Ok(PyModel {
+        inner: model::update_contact(&model.inner, &displacement.inner)?,
+    })
 }

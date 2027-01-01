@@ -66,7 +66,6 @@
 //! # Ok::<(), pyrucast::PyrucastError>(())
 //! ```
 
-use crate::aggregate::Aggregate;
 use crate::containers::matrix::Matrix;
 use crate::containers::node_field::NodeField;
 use crate::error::Result;
@@ -439,16 +438,9 @@ pub fn solve_cancellable_with_options(
     options: &SolveOptions,
     cancel: &dyn Cancel,
 ) -> Result<NodeField> {
-    // A node number only means something inside one `Coords`: the right-hand
-    // side is read at the matrix's row DOFs — node numbers — so the two must
-    // stand on one. An empty operand carries no numbering: nothing can be
-    // mixed, so it is not checked.
-    if !matrix.is_empty()
-        && !rhs.is_empty()
-        && let Some(coords) = matrix.iter().next().map(|h| h.read().coords())
-    {
-        crate::coords::ensure_same_coords(&coords, &rhs.coords()?)?;
-    }
+    // The right-hand side is read at the matrix's row DOFs — node numbers:
+    // the two must stand on one Coords.
+    crate::coords::ensure_field_on_matrix(rhs, matrix)?;
     cancel.check()?;
     match options.relations {
         // The path is decided by `relations` and by the blocks, before any
@@ -465,6 +457,7 @@ pub fn solve_cancellable_with_options(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aggregate::Aggregate;
     use crate::atoms::{ElementType, Node};
     use crate::containers::finite_element_space::FiniteElementSpace;
     use crate::containers::mesh::{Mesh, SubMesh};
@@ -474,7 +467,7 @@ mod tests {
     use crate::models::RelationSense;
     use crate::ops::{element_field, matrix, mesh, model};
 
-    /// The right-hand side is read at the matrix's row DOFs — node numbers: a
+    /// The right-hand side is read at the matrix's row DOFs — node numbers: an
     /// rhs on another `Coords` shares those numbers, not the nodes.
     #[test]
     fn solve_refuses_a_rhs_on_another_coords() {

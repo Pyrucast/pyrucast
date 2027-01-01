@@ -118,6 +118,8 @@ pub fn project_on_basis(field: &NodeField, modes: &[Mode]) -> Result<NodeField> 
 /// # Errors
 ///
 /// - `coordinates` does not carry [`MODAL_COORDINATE`];
+/// - `coordinates` stands on another `Coords` than the modes' (« mismatched
+///   Coords »);
 /// - the modes do not share one support whose nodes are exactly theirs, or
 ///   one is complex ([`Mode`]);
 /// - two shapes lie on supports their sum cannot combine.
@@ -154,6 +156,18 @@ pub fn project_on_basis(field: &NodeField, modes: &[Mode]) -> Result<NodeField> 
 /// // u = 3·φ, and φ = 1 at the point.
 /// let u = node_field::recombine(&NodeField::from_sub(q), &modes)?;
 /// assert_eq!(u.value(p.id(), "u")?, 3.0);
+/// // Coordinates on another `Coords` share the node numbers, not the nodes:
+/// // refused.
+/// # let other = Handle::new(Coords::new(1).unwrap());
+/// # let s = Node::create_in(other.clone(), &[0.0]).unwrap();
+/// # let support_b = {
+/// #     let mut sm = SubMesh::new(other, ElementType::POI1);
+/// #     sm.add_cell(&[s.id()]).unwrap();
+/// #     Handle::new(sm)
+/// # };
+/// # let mut q_b = SubNodeField::from_poi1(&support_b, vec!["alpha".into()])?;
+/// # q_b.set_value(s.id(), "alpha", 3.0)?;
+/// assert!(node_field::recombine(&NodeField::from_sub(q_b), &modes).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn recombine(coordinates: &NodeField, modes: &[Mode]) -> Result<NodeField> {
@@ -170,6 +184,9 @@ pub fn recombine(coordinates: &NodeField, modes: &[Mode]) -> Result<NodeField> {
             "recombine: the coordinates carry no `{MODAL_COORDINATE}`"
         )));
     }
+    // The coordinates are read at the modes' node numbers: they must stand on
+    // the modes' Coords.
+    crate::coords::ensure_same_coords(&coordinates.coords()?, &modes[0].node.coords())?;
     let keys: Vec<_> = modes
         .iter()
         .map(|mode| dof_key(mode.node.id(), 0))
@@ -201,9 +218,8 @@ mod tests {
 
     /// A chain of three unit springs (heat conduction, k = 1) held at its
     /// first node by a relation, a unit mass on each other node, and its three
-    /// modes normalized by the mass.
-    fn chain() -> (Matrix, Matrix, Vec<Node>, Vec<Mode>) {
-        let coords = Handle::new(Coords::new(1).unwrap());
+    /// modes normalized by the mass — on `coords`.
+    fn chain_on(coords: Handle<Coords>) -> (Matrix, Matrix, Vec<Node>, Vec<Mode>) {
         let n: Vec<Node> = (0..4)
             .map(|i| Node::create_in(coords.clone(), &[i as f64]).unwrap())
             .collect();
@@ -236,6 +252,10 @@ mod tests {
         m.assemble().unwrap();
         let modes = eigen(&k, &m, 3, 0.0, Normalization::Mass).unwrap();
         (k, m, n, modes)
+    }
+
+    fn chain() -> (Matrix, Matrix, Vec<Node>, Vec<Mode>) {
+        chain_on(Handle::new(Coords::new(1).unwrap()))
     }
 
     /// `mode` again, on the support `zone`: its handles shared.
@@ -392,5 +412,47 @@ mod tests {
         // No mode: nothing to project on, an empty result.
         assert!(matrix::project_on_basis(&k, &[]).unwrap().is_empty());
         assert!(recombine(&modes[0].shape, &[]).unwrap().is_empty());
+    }
+
+    /// The coordinates are read at the modes' node numbers: coordinates on
+    /// another `Coords` share those numbers, not the nodes — refused.
+    #[test]
+    fn recombine_refuses_coordinates_on_another_coords() {
+        let (_, _, _, modes) = chain();
+        let mut q = SubNodeField::from_poi1(
+            &modes[0].support.unit().unwrap(),
+            vec![MODAL_COORDINATE.into()],
+        )
+        .unwrap();
+        q.set_value(modes[0].node.id(), MODAL_COORDINATE, 1.0)
+            .unwrap();
+        // The modes' own Coords: nothing refused.
+        assert!(recombine(&NodeField::from_sub(q), &modes).is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let (_, _, n_b, _) = chain_on(Handle::new(Coords::new(1).unwrap()));
+        let mut q_b = SubNodeField::from_poi1(
+            &mesh::poi1_from_nodes(&n_b[1..]).unwrap().unit().unwrap(),
+            vec![MODAL_COORDINATE.into()],
+        )
+        .unwrap();
+        q_b.set_value(n_b[1].id(), MODAL_COORDINATE, 1.0).unwrap();
+        let err = recombine(&NodeField::from_sub(q_b), &modes).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+    }
+
+    /// The shapes are read at the matrix's node numbers: modes on another
+    /// `Coords` share those numbers, not the nodes — refused.
+    #[test]
+    fn project_on_basis_refuses_modes_on_another_coords() {
+        let (k, _, _, modes) = chain();
+        // The modes' own matrix: nothing refused.
+        assert!(matrix::project_on_basis(&k, &modes).is_ok());
+
+        // The same chain on another Coords: the same node numbers, other
+        // nodes.
+        let (_, _, _, modes_b) = chain_on(Handle::new(Coords::new(1).unwrap()));
+        let err = matrix::project_on_basis(&k, &modes_b).unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 }

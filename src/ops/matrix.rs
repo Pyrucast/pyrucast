@@ -881,6 +881,8 @@ impl Matrix {
 /// # Errors
 ///
 /// - `matrix` has no assembled values, or carries none of the modes' unknowns;
+/// - the modes' shapes stand on another `Coords` than `matrix`'s (« mismatched
+///   Coords »);
 /// - the modes do not share one support whose nodes are exactly theirs, or
 ///   one is complex ([`crate::ops::solver::Mode`]).
 ///
@@ -917,6 +919,28 @@ impl Matrix {
 /// let (a, b) = (modes[0].node.id(), modes[1].node.id());
 /// assert!((k_star.get(a, "f_alpha", a, "alpha")? - 2.0).abs() < 1e-9);
 /// assert!(k_star.get(a, "f_alpha", b, "alpha")?.abs() < 1e-9);
+/// // The modes of a second bar on another `Coords`: the same node numbers,
+/// // other nodes — refused.
+/// # let other = Handle::new(Coords::new(1).unwrap());
+/// # let n_b: Vec<Node> = (0..2).map(|i| Node::create_in(other.clone(), &[i as f64]).unwrap()).collect();
+/// # let support_b = {
+/// #     let mut sm = SubMesh::new(other, ElementType::POI1);
+/// #     for x in &n_b { sm.add_cell(&[x.id()]).unwrap(); }
+/// #     Handle::new(sm)
+/// # };
+/// # let dense_b = |entries: &[(usize, usize, f64)]| -> pyrucast::Result<Matrix> {
+/// #     let mut z = SubMatrix::new(support_b.clone(), support_b.clone(), vec!["f".into()],
+/// #         vec!["u".into()], DofOrdering::NodesThenVars, Symmetry::Full)?;
+/// #     for &(i, j, v) in entries { z.add_entry(n_b[i].id(), "f", n_b[j].id(), "u", v)?; }
+/// #     let mut m = Matrix::empty();
+/// #     m.add_sub(Handle::new(z))?;
+/// #     m.assemble()?;
+/// #     Ok(m)
+/// # };
+/// # let (k_b, m_b) = (dense_b(&[(0, 0, 3.0), (0, 1, -1.0), (1, 0, -1.0), (1, 1, 3.0)])?,
+/// #     dense_b(&[(0, 0, 1.0), (1, 1, 1.0)])?);
+/// # let modes_b = solver::eigen(&k_b, &m_b, 2, 0.0, Normalization::Mass)?;
+/// assert!(matrix::project_on_basis(&k, &modes_b).is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn project_on_basis(matrix: &Matrix, modes: &[Mode]) -> Result<Matrix> {
@@ -933,6 +957,11 @@ pub fn project_on_basis(matrix: &Matrix, modes: &[Mode]) -> Result<Matrix> {
         return Err(PyrucastError::Message(
             "project_on_basis: the matrix carries none of the modes' unknowns".into(),
         ));
+    }
+    // The shapes are read at the matrix's node numbers: each must stand on
+    // the matrix's Coords.
+    for mode in modes {
+        crate::coords::ensure_field_on_matrix(&mode.shape, matrix)?;
     }
     // Per mode, the product K φ on the rows, and φ read at each row through
     // the primal its dual is paired with — a name no shape carries otherwise.

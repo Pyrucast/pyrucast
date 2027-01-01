@@ -135,8 +135,8 @@ zone avec `|` (cf. [Évolution](../evolution.md)).
 Les fonctions `ops` prennent leurs conteneurs **par référence** et renvoient
 `Result<T>` (converti en exception Python `RuntimeError`, ou `KeyboardInterrupt`
 pour une interruption), sauf celles qui ne peuvent pas échouer
-(`update_contact`, `mask_sub`). Les signatures ci-dessous
-omettent souvent le `&` et le `Result` pour la lisibilité.
+(`mask_sub`). Les signatures ci-dessous omettent souvent le `&` et le `Result`
+pour la lisibilité.
 
 ### `ops::mesh` — construction et transformation de maillages
 
@@ -344,7 +344,7 @@ transforment un modèle, en ont une.
 | `mean_value(nodes: &Mesh, target: &Model, variable: &str, sense: RelationSense) -> Model` | `mean_value(nodes, target, variable, sense="=") -> Model` |
 | `contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool) -> Model` | `contact(slave, master, target, smooth_normals=False) -> Model` |
 | `restrict(model: &Model, mesh: &Mesh) -> Result<Model>` | `restrict(model, mesh) -> Model`, et la méthode `Model.restrict(mesh)` (nom plat `restrict_model`) |
-| `update_contact(model: &Model, displacement: &NodeField) -> Model` | `update_contact(model, displacement) -> Model`, et la méthode `Model.update_contact(displacement)` |
+| `update_contact(model: &Model, displacement: &NodeField) -> Result<Model>` | `update_contact(model, displacement) -> Model`, et la méthode `Model.update_contact(displacement)` |
 
 **Même ordre partout.** Le support d'abord — l'espace EF balayé, ou les
 maillages qui portent une contrainte, celui qui porte les relations en tête

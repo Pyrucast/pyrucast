@@ -3937,6 +3937,12 @@ class Model:
         
         A new `Model`.
         
+        # Raises
+        
+        `RuntimeError` if `displacement` stands on another `Coords` than `model` —
+        a node number only means something inside one `Coords`. An empty
+        `displacement` reads zero everywhere, as at rest.
+        
         # Notes
         
         A master facet collapsed by the displacement is not detected.
@@ -5821,8 +5827,9 @@ class SubMesh:
           directly. Element field: nodal values fitted per element from
           the Gauss values (least squares local to the cell — the
           discontinuities between elements stay visible; with a single
-          Gauss point the colour is constant per element).
-          Default `None` ⇒ uniform face colour.
+          Gauss point the colour is constant per element). A node field on
+          another `Coords` raises `RuntimeError`: its values are looked up
+          by node number. Default `None` ⇒ uniform face colour.
         - `component`: component name to display when `field` is set
           (defaults to the field's first component). In the
           interactive window, click the top button or press `Tab` to
@@ -7827,7 +7834,9 @@ def export_vtk(mesh: Mesh, path: builtins.str, field: typing.Optional[typing.Any
     # Raises
     
     - `TypeError` if `field` is none of the types above.
-    - `RuntimeError` if a file cannot be written.
+    - `RuntimeError` if a file cannot be written, or if a node field stands on
+      another `Coords` than the mesh — a node number only means something
+      inside one `Coords`.
     """
 
 def export_vtm(meshes: typing.Any, fields: typing.Sequence[typing.Any], path: builtins.str, *, binary: builtins.bool = False) -> builtins.list[builtins.str]:
@@ -7883,8 +7892,8 @@ def export_vtm(meshes: typing.Any, fields: typing.Sequence[typing.Any], path: bu
     - `RuntimeError`, before any file is written, for an evolution of scalars,
       in another variable than `t`, or at other times than another one; for a
       component carried twice on one support; for meshes on different
-      `Coords`; for two meshes writing one file. Also if a file cannot be
-      written.
+      `Coords`; for a node field on another `Coords` than the meshes'; for two
+      meshes writing one file. Also if a file cannot be written.
     """
 
 def external_forces(model: Model, materials: ElementField) -> NodeField:
@@ -8453,8 +8462,8 @@ def integral(field: typing.Any, component: builtins.str, fespace: typing.Optiona
       `NodeField` nor an `ElementField`.
     - `RuntimeError` if a `NodeField` does not define `component` at every node
       of `fespace`, if no zone of an `ElementField` carries it, for a
-      `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace: one value per
-      node does not interpolate it, or if a `NodeField` stands on another
+      `NodeField` on a `HERMITE3` or `MODEL_EMBEDDED` subspace (one value per
+      node does not interpolate it), or if a `NodeField` stands on another
       `Coords` than `fespace` — a node number only means something inside one
       `Coords`.
     
@@ -9845,8 +9854,10 @@ def project_on_basis_matrix(matrix: Matrix, modes: typing.Sequence[dict]) -> Mat
     `ValueError` if a mode lacks a key. `RuntimeError` if the modes do not share
     one support whose nodes are exactly theirs — a slice or a union of lists needs
     its own: `s = pyrucast.mesh.poi1_from_nodes([m["node"] for m in modes])`, then
-    `[{**m, "support": s} for m in modes]` — or if a mode is complex, or if
-    `matrix` has no assembled values or carries none of the modes' unknowns.
+    `[{**m, "support": s} for m in modes]` — or if a mode is complex, if
+    `matrix` has no assembled values or carries none of the modes' unknowns, or
+    if the modes' shapes stand on another `Coords` than `matrix`'s — a node
+    number only means something inside one `Coords`.
     """
 
 def project_on_basis_node(field: NodeField, modes: typing.Sequence[dict]) -> NodeField:
@@ -10089,8 +10100,9 @@ def recombine(coordinates: NodeField, modes: typing.Sequence[dict]) -> NodeField
     one support whose nodes are exactly theirs — a slice or a union of lists needs
     its own: `s = pyrucast.mesh.poi1_from_nodes([m["node"] for m in modes])`, then
     `[{**m, "support": s} for m in modes]` — or if a mode is complex, if
-    `coordinates` carries no `alpha`, or if two shapes lie on supports their sum
-    cannot combine.
+    `coordinates` carries no `alpha`, if `coordinates` stands on another `Coords`
+    than the modes' — a node number only means something inside one `Coords` — or
+    if two shapes lie on supports their sum cannot combine.
     """
 
 def regularize(mesh: Mesh, sweeps: builtins.int = 20, angular: builtins.bool = True, in_place: builtins.bool = False) -> Mesh:
@@ -11273,7 +11285,9 @@ def to_arrays(groups: dict, *, node_fields: typing.Sequence[NodeField] = [], ele
     
     - `TypeError` if a value of `groups` is not a `Mesh`.
     - `ValueError` if `order` is unknown.
-    - `RuntimeError` if the groups do not all lie on one `Coords`.
+    - `RuntimeError` if the groups do not all lie on one `Coords`, or if a node
+      field stands on another `Coords` than the groups — a node number only
+      means something inside one `Coords`.
     """
 
 def to_nodes(field: ElementField, reduction: builtins.str = 'average') -> NodeField:
@@ -11511,6 +11525,12 @@ def update_contact(model: Model, displacement: NodeField) -> Model:
     # Returns
     
     A new `Model`.
+    
+    # Raises
+    
+    `RuntimeError` if `displacement` stands on another `Coords` than `model` —
+    a node number only means something inside one `Coords`. An empty
+    `displacement` reads zero everywhere, as at rest.
     
     # Notes
     

@@ -215,9 +215,10 @@ struct SubOut {
 /// Lay `groups` and the fields out as flat arrays — see the module
 /// documentation for the rules.
 ///
-/// Errors when the meshes do not share one `Coords`, when two zones of an
-/// element field carry the same component on one submesh, or when two zones
-/// of one element type use different Gauss rules.
+/// Errors when the meshes do not share one `Coords`, when a node field
+/// stands on another `Coords` than the meshes' (« mismatched Coords »), when
+/// two zones of an element field carry the same component on one submesh, or
+/// when two zones of one element type use different Gauss rules.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -244,6 +245,26 @@ struct SubOut {
 /// assert_eq!(out.blocks[0].groups, ["plaque", "tout"]);
 /// assert_eq!(out.blocks[0].node_tags, [1, 2, 3, 2, 4, 3]);
 /// assert_eq!(out.blocks[0].cell_tags, [1, 2]);
+/// // A node field on another `Coords` shares the nodes' numbers, not the
+/// // nodes: refused.
+/// # use pyrucast::containers::node_field::NodeField;
+/// # let other = Handle::new(Coords::new(2).unwrap());
+/// # let n_b: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
+/// #     .iter().map(|p| Node::create_in(other.clone(), p).unwrap()).collect();
+/// # let mut sm_b = SubMesh::new(other, ElementType::TRI3);
+/// # sm_b.add_cell(&[n_b[0].id(), n_b[1].id(), n_b[2].id()])?;
+/// # sm_b.add_cell(&[n_b[1].id(), n_b[3].id(), n_b[2].id()])?;
+/// # let plaque_b = Mesh::from_submesh(sm_b);
+/// # let f_b = NodeField::from_submesh(&plaque_b.get(0)?, vec!["T".into()])?;
+/// assert!(to_arrays(
+///     &[("plaque".into(), &plaque)],
+///     &[&f_b],
+///     &[],
+///     NodeOrder::Pyrucast,
+///     1
+/// )
+/// .map(|_| ())
+/// .is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn to_arrays(
@@ -280,6 +301,13 @@ pub fn to_arrays(
             cell_fields: Vec::new(),
         });
     };
+    // The node fields are read at the nodes' numbers: they must stand on the
+    // meshes' Coords, as the meshes do.
+    for field in node_fields {
+        if !field.is_empty() {
+            crate::coords::ensure_same_coords(&field.coords()?, &coords)?;
+        }
+    }
     let c = coords.read();
     let dim = c.dim() as usize;
 
@@ -620,6 +648,7 @@ fn element_field(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::atoms::Node;
     use crate::containers::finite_element_space::FiniteElementSpace;
     use crate::coords::Coords;
     use crate::ops::mesh::arrays::{
@@ -848,5 +877,51 @@ mod tests {
         )
         .unwrap();
         assert!(out.cell_fields[0].cell_tags.is_empty());
+    }
+
+    /// The node fields are read at the nodes' numbers: a field on another
+    /// `Coords` shares those numbers, not the nodes — refused.
+    #[test]
+    fn to_arrays_refuses_a_field_on_another_coords() {
+        let coords = Handle::new(Coords::new(2).unwrap());
+        let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+            .iter()
+            .map(|p| Node::create_in(coords.clone(), p).unwrap())
+            .collect();
+        let mut sm = SubMesh::new(coords, ElementType::TRI3);
+        sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
+        let mesh = Mesh::from_submesh(sm);
+        let field = NodeField::from_submesh(&mesh.get(0).unwrap(), vec!["T".into()]).unwrap();
+        // The field's own Coords: nothing refused.
+        assert!(to_arrays(
+            &[("m".into(), &mesh)],
+            &[&field],
+            &[],
+            NodeOrder::Pyrucast,
+            1
+        )
+        .is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(2).unwrap());
+        let n_b: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+            .iter()
+            .map(|p| Node::create_in(other.clone(), p).unwrap())
+            .collect();
+        let mut sm_b = SubMesh::new(other, ElementType::TRI3);
+        sm_b.add_cell(&[n_b[0].id(), n_b[1].id(), n_b[2].id()])
+            .unwrap();
+        let mesh_b = Mesh::from_submesh(sm_b);
+        let field_b = NodeField::from_submesh(&mesh_b.get(0).unwrap(), vec!["T".into()]).unwrap();
+        let err = to_arrays(
+            &[("m".into(), &mesh)],
+            &[&field_b],
+            &[],
+            NodeOrder::Pyrucast,
+            1,
+        )
+        .map(|_| ())
+        .unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 }

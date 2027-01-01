@@ -703,7 +703,8 @@ waiver, recorded in `tests/python/test_mirror_completeness.py`.
 - `coords()` is reserved for the **return to the container**: it returns the
   `Coords` carried. In Rust it is on `Node`, `Mesh`, `SubMesh`,
   `SubFiniteElementSpace`, `NodeField`, `SubNodeField`, `SubElementField` and
-  `SubMatrix` — the two sub-fields through the `SubField` trait; in Python,
+  `SubMatrix` — `SubElementField` through the `SubField` trait, `SubNodeField`
+  with a method of its own that the trait implementation delegates to; in Python,
   on `Node` and `Mesh`. The *values* are therefore called **position** everywhere:
   `position()` / `set_position(…)` on `Node` as on `Coords`, and `node_field::positions(mesh)`
   for the field that reads them all. Never `coordinates`: `mesh.coords()` facing

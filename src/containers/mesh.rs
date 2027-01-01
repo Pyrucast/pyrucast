@@ -1666,6 +1666,9 @@ impl Mesh {
     /// is drawn on the right edge; `scale` pins its bounds (default:
     /// the data's own min/max).
     ///
+    /// Errors when a node field stands on another `Coords` than the mesh's
+    /// (« mismatched Coords »): its values are looked up by node number.
+    ///
     /// For a single submesh, use
     /// [`crate::viz::render_submesh_with_field`] with the submesh handle.
     // Eight orthogonal rendering options, all optional at the Python layer:

@@ -328,6 +328,22 @@ impl FieldArg<'_> {
             FieldArg::Element(f) => field_color::FieldData::Element(f.view()),
         }
     }
+
+    /// A node field is looked up by node number: it must stand on the `Coords`
+    /// the cells' nodes belong to, or the numbers name other nodes. An empty
+    /// field carries no numbering: nothing can be mixed, so it is not checked.
+    fn ensure_on_coords(
+        &self,
+        coords: &crate::handle::Handle<crate::coords::Coords>,
+    ) -> Result<()> {
+        use crate::aggregate::Aggregate;
+        if let FieldArg::Node(f) = self
+            && !f.is_empty()
+        {
+            crate::coords::ensure_same_coords(&f.coords()?, coords)?;
+        }
+        Ok(())
+    }
 }
 
 /// Render a [`crate::containers::mesh::Mesh`] coloured by a field
@@ -335,6 +351,9 @@ impl FieldArg<'_> {
 /// File export draws the supplied `component`; the interactive window
 /// adds a clickable button (top-centre) and a `Tab` keyboard shortcut
 /// to cycle through every component (union of the zones').
+///
+/// Errors when a node field stands on another `Coords` than the mesh's
+/// (« mismatched Coords »).
 #[allow(clippy::too_many_arguments)] // see `Mesh::plot_with_field`
 pub(crate) fn render_mesh_with_field(
     mesh: &crate::containers::mesh::Mesh,
@@ -347,6 +366,7 @@ pub(crate) fn render_mesh_with_field(
     title: Option<&str>,
 ) -> Result<()> {
     check_revolve(mesh, &view)?;
+    field.ensure_on_coords(&mesh.coords()?)?;
     let data = field.data();
     let resolved = field_color::resolve_component(&data, component)?;
     match save {
@@ -382,6 +402,9 @@ pub(crate) fn render_mesh_with_field(
 /// Render a [`crate::containers::mesh::SubMesh`] (by handle, so
 /// element-field zones can be matched by identity) coloured by a field
 /// component. Same semantics as `render_mesh_with_field`.
+///
+/// Errors when a node field stands on another `Coords` than the submesh's
+/// (« mismatched Coords »).
 #[allow(clippy::too_many_arguments)] // see `Mesh::plot_with_field`
 pub fn render_submesh_with_field(
     submesh: &crate::handle::Handle<crate::containers::mesh::SubMesh>,
@@ -394,6 +417,7 @@ pub fn render_submesh_with_field(
     title: Option<&str>,
 ) -> Result<()> {
     check_revolve(&*submesh.read(), &view)?;
+    field.ensure_on_coords(&submesh.read().coords())?;
     let data = field.data();
     let resolved = field_color::resolve_component(&data, component)?;
     match save {
@@ -957,5 +981,55 @@ mod tests {
             ),
             "the rectangle is pinned to the default it was riding"
         );
+    }
+
+    /// A node field is looked up by node number: a field on another `Coords`
+    /// shares those numbers, not the nodes — refused by the check itself and
+    /// by the render entry, before anything is drawn.
+    #[test]
+    fn a_field_on_another_coords_is_refused() {
+        use crate::aggregate::Aggregate;
+        use crate::atoms::Node;
+        use crate::containers::mesh::{Mesh, SubMesh};
+        use crate::containers::node_field::NodeField;
+        use crate::coords::Coords;
+        use crate::handle::Handle;
+        let coords = Handle::new(Coords::new(1).unwrap());
+        let n: Vec<Node> = (0..3)
+            .map(|i| Node::create_in(coords.clone(), &[i as f64]).unwrap())
+            .collect();
+        let mesh = Mesh::from_submesh(SubMesh::poi1_from_nodes(&n).unwrap());
+        let own = NodeField::from_submesh(&mesh.get(0).unwrap(), vec!["T".into()]).unwrap();
+
+        // The mesh's own Coords: nothing refused.
+        assert!(FieldArg::Node(&own)
+            .ensure_on_coords(&mesh.coords().unwrap())
+            .is_ok());
+
+        // Another Coords: the same node numbers name other nodes.
+        let other = Handle::new(Coords::new(1).unwrap());
+        let n_b: Vec<Node> = (0..3)
+            .map(|i| Node::create_in(other.clone(), &[i as f64]).unwrap())
+            .collect();
+        let mesh_b = Mesh::from_submesh(SubMesh::poi1_from_nodes(&n_b).unwrap());
+        let foreign = NodeField::from_submesh(&mesh_b.get(0).unwrap(), vec!["T".into()]).unwrap();
+        let err = FieldArg::Node(&foreign)
+            .ensure_on_coords(&mesh.coords().unwrap())
+            .unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
+
+        // The render entry refuses it before anything is drawn.
+        let err = render_submesh_with_field(
+            &mesh.get(0).unwrap(),
+            FieldArg::Node(&foreign),
+            None,
+            ColorScale::default(),
+            0,
+            View::default(),
+            Some(std::path::Path::new("never_written.svg")),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("mismatched Coords"), "{err}");
     }
 }

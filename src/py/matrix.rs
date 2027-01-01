@@ -476,11 +476,11 @@ impl PyMatrix {
 #[pymethods]
 impl PyMatrix {
     /// `matrix * x` — either a matrix-vector product against a `NodeField` (`x`
-    /// read at the matrix's column DOFs — on the matrix's own `Coords`, a node
-    /// number only meaning something inside one — the result a fresh `NodeField` over its row
-    /// DOFs; an empty field for a matrix without any block) or, for a `float`, a scalar scale: a fresh `Matrix` whose blocks
-    /// carry the scaled `factor` (lazy — no value is rewritten). The scaled
-    /// result is assembled if the matrix was.
+    /// read at the matrix's column DOFs, the result a fresh `NodeField` over
+    /// its row DOFs; a field on another `Coords` is refused; an empty field
+    /// for a matrix without any block) or, for a `float`, a scalar scale: a
+    /// fresh `Matrix` whose blocks carry the scaled `factor` (lazy — no value
+    /// is rewritten). The scaled result is assembled if the matrix was.
     fn __mul__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = rhs.py();
         if let Ok(field) = rhs.extract::<PyRef<'_, PyNodeField>>() {

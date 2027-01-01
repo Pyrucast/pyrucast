@@ -711,8 +711,9 @@ pub fn project_on_basis(
 /// one support whose nodes are exactly theirs — a slice or a union of lists needs
 /// its own: `s = pyrucast.mesh.poi1_from_nodes([m["node"] for m in modes])`, then
 /// `[{**m, "support": s} for m in modes]` — or if a mode is complex, if
-/// `coordinates` carries no `alpha`, or if two shapes lie on supports their sum
-/// cannot combine.
+/// `coordinates` carries no `alpha`, if `coordinates` stands on another `Coords`
+/// than the modes' — a node number only means something inside one `Coords` — or
+/// if two shapes lie on supports their sum cannot combine.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn recombine(

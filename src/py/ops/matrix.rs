@@ -209,8 +209,10 @@ pub fn tangent(
 /// `ValueError` if a mode lacks a key. `RuntimeError` if the modes do not share
 /// one support whose nodes are exactly theirs — a slice or a union of lists needs
 /// its own: `s = pyrucast.mesh.poi1_from_nodes([m["node"] for m in modes])`, then
-/// `[{**m, "support": s} for m in modes]` — or if a mode is complex, or if
-/// `matrix` has no assembled values or carries none of the modes' unknowns.
+/// `[{**m, "support": s} for m in modes]` — or if a mode is complex, if
+/// `matrix` has no assembled values or carries none of the modes' unknowns, or
+/// if the modes' shapes stand on another `Coords` than `matrix`'s — a node
+/// number only means something inside one `Coords`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(name = "project_on_basis_matrix")]

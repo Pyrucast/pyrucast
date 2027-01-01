@@ -159,8 +159,9 @@ impl PySubMesh {
     ///   directly. Element field: nodal values fitted per element from
     ///   the Gauss values (least squares local to the cell — the
     ///   discontinuities between elements stay visible; with a single
-    ///   Gauss point the colour is constant per element).
-    ///   Default `None` ⇒ uniform face colour.
+    ///   Gauss point the colour is constant per element). A node field on
+    ///   another `Coords` raises `RuntimeError`: its values are looked up
+    ///   by node number. Default `None` ⇒ uniform face colour.
     /// - `component`: component name to display when `field` is set
     ///   (defaults to the field's first component). In the
     ///   interactive window, click the top button or press `Tab` to
