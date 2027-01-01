@@ -77,8 +77,8 @@ use crate::models::{kernel, owned_components};
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::new(&maillage, Interpolation::ModelEmbedded)?;
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::new(&mesh, Interpolation::ModelEmbedded)?;
 /// # let support = mesh::poi1_from_nodes(&n)?;
 /// # let u = NodeField::from_submesh(&support.get(0)?,
 /// #     vec!["u_x".into(), "u_y".into(), "r_z".into()])?;
@@ -86,8 +86,7 @@ use crate::models::{kernel, owned_components};
 /// #     vec!["E".into(), "A".into(), "I".into(), "G".into(), "A_s".into()])?;
 /// # for c in ["E", "A", "I", "G", "A_s"] { mat.get(0)?.write().set_uniform(c, 1.0)?; }
 /// // A beam's **generalized** strains: elongation, curvature, distortion —
-/// // not a tensor, the section being reduced to
-/// // trois nombres.
+/// // not a tensor, the section being reduced to three numbers.
 /// u.get(0)?.write().set_value(n[1].id(), "u_x", 1.0)?;
 /// let d = element_field::beam_deformation(&u, &fes, &mat)?;
 /// assert_eq!(d.get(0)?.read().components(),

@@ -58,7 +58,7 @@ use std::any::Any;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -67,14 +67,14 @@ use std::any::Any;
 /// // are derived from two methods only, `items` and `items_mut`. One same
 /// // vocabulary therefore holds for meshes, fields, models and
 /// // matrices.
-/// assert_eq!(maillage.len(), 1);
-/// assert!(!maillage.is_empty());
-/// assert_eq!(maillage.iter().count(), 1);
+/// assert_eq!(mesh.len(), 1);
+/// assert!(!mesh.is_empty());
+/// assert_eq!(mesh.iter().count(), 1);
 /// // And the union shares the zones rather than copying them.
 /// # use pyrucast::handle::Handle as H;
-/// let deux = maillage.union(&support)?;
-/// assert_eq!(deux.len(), 2);
-/// assert!(H::same_object(&deux.get(0)?, &maillage.get(0)?));
+/// let both = mesh.union(&support)?;
+/// assert_eq!(both.len(), 2);
+/// assert!(H::same_object(&both.get(0)?, &mesh.get(0)?));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub trait Aggregate: Default {
@@ -254,7 +254,7 @@ pub trait Aggregate: Default {
     /// The sole sub-handle of a **unitary** aggregate (exactly one sub).
     ///
     /// This is the parent→sub coercion primitive (see `CONVENTIONS.md`,
-    /// « Agrégats : un ou plusieurs ») used at the few boundaries that
+    /// "Aggregates: one or several, transparently") used at the few boundaries that
     /// genuinely need a single sub — e.g. a `SubNodeField` support accepting
     /// a unitary `Mesh`. Errors with a clear message if the aggregate holds
     /// zero or more than one sub.
@@ -447,7 +447,7 @@ pub(crate) fn repeated_sub<A: Aggregate>(agg: &A) -> Option<(usize, usize)> {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -455,11 +455,11 @@ pub(crate) fn repeated_sub<A: Aggregate>(agg: &A) -> Option<(usize, usize)> {
 /// # use pyrucast::aggregate::DebugItems;
 /// // A `Debug` view that **dereferences** the handles: without it, an
 /// // aggregate would show as a list of pointers. The output is a
-/// // **map** `#tag: objet`, le tag identifiant la zone.
-/// let rendu = format!("{:?}", DebugItems(Aggregate::items(&maillage)));
-/// assert!(rendu.starts_with('{'));
-/// assert!(rendu.contains('#'));
-/// assert!(rendu.contains("TRI3"));
+/// // **map** `#tag: object`, the tag naming the zone.
+/// let text = format!("{:?}", DebugItems(Aggregate::items(&mesh)));
+/// assert!(text.starts_with('{'));
+/// assert!(text.contains('#'));
+/// assert!(text.contains("TRI3"));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub struct DebugItems<'a, S: Any + Send + Sync>(pub &'a [Handle<S>]);
@@ -520,7 +520,7 @@ impl<S: Any + Send + Sync + std::fmt::Debug> std::fmt::Debug for DebugItem<'_, S
 ///
 /// ```
 /// # use pyrucast::aggregate::normalize_index;
-/// // L'indexation négative de Python, portée telle quelle en Rust.
+/// // Python's negative indexing, the same in Rust.
 /// assert_eq!(normalize_index(-1, 3), Some(2));
 /// assert_eq!(normalize_index(0, 3), Some(0));
 /// assert_eq!(normalize_index(3, 3), None); // hors bornes
@@ -874,7 +874,7 @@ macro_rules! impl_aggregate_pymethods {
 /// Define the **three display levels** as pymethods on a `pyclass` wrapper
 /// whose payload implements [`Display`](std::fmt::Display),
 /// [`Debug`](std::fmt::Debug) and [`crate::dump::Dump`] — see `CONVENTIONS.md`
-/// § « Trois niveaux d'affichage » :
+/// § "Three display levels":
 ///
 /// * `__str__` → the payload's `Display`: one line, identity and key dimensions;
 /// * `__repr__` → its `Debug`: counters, names, metadata, always bounded;
@@ -1165,10 +1165,9 @@ macro_rules! impl_aggregate_std_traits {
                     <$T as $crate::aggregate::Aggregate>::sub_display_name(),
                 )?;
                 // The zones' identifiers — what the user handles.
-                // Elided beyond three: the summary must stay of a bounded size whatever the
-                // object (`CONVENTIONS.md` § "Three display levels"), without which 300
-                // zones would give a
-                // ligne de 2 700 caractères.
+                // Elided beyond three: the summary stays bounded whatever the object
+                // (`CONVENTIONS.md` § "Three display levels"); 300 zones would
+                // give a line of 2,700 characters.
                 let items = $crate::aggregate::Aggregate::items(self);
                 if !items.is_empty() {
                     f.write_str(" [")?;
@@ -1209,12 +1208,12 @@ macro_rules! impl_aggregate_std_traits {
             /// # let coords = Handle::new(Coords::new(2).unwrap());
             /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
             /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-            /// # let faire = |t| {
+            /// # let mesh_of = |t| {
             /// #     let mut sm = SubMesh::new(coords.clone(), t);
             /// #     sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
             /// #     Handle::new(sm)
             /// # };
-            /// # let (a, b) = (faire(ElementType::SEG2), faire(ElementType::SEG2));
+            /// # let (a, b) = (mesh_of(ElementType::SEG2), mesh_of(ElementType::SEG2));
             /// // Two sub-objects alone cannot name their aggregate: the constructor is
             /// // carried by the aggregate type.
             /// let m = Mesh::union_subs(&a, &b)?;

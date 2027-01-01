@@ -89,7 +89,7 @@ pub(crate) fn check_components(kind: &str, components: &[String]) -> Result<()> 
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -170,15 +170,15 @@ impl<const N: usize> IntoComponentNames for [&str; N] {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
 /// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// // A read view on **every** zone at once: the guards are taken once, and
 /// // concurrent reads do not wait for each other.
-/// let vue = temp.view();
-/// assert_eq!(vue.components(), &["T".to_string()]);
+/// let view = temp.view();
+/// assert_eq!(view.components(), &["T".to_string()]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub struct FieldView<S: Any + Send + Sync> {
@@ -203,7 +203,7 @@ impl<S: Any + Send + Sync> FieldView<S> {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
     /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
     /// #                                    vec!["T".into()]).unwrap();
@@ -436,7 +436,7 @@ pub const ABSENT_COMPONENT: usize = usize::MAX;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -524,7 +524,7 @@ pub trait SubField {
     /// // A material laid out "the other way round" from the convention.
     /// let mat = SubElementField::from_uniform_per_component(
     ///     fes.get(0)?, vec!["nu".into(), "E".into()], &[0.3, 210_000.0])?;
-    /// // La table absorbe l'écart d'ordre : la lecture reste juste.
+    /// // The table absorbs the difference of order: the reading stays right.
     /// let table = mat.resolve_components(&["E", "nu"], "material")?;
     /// assert_eq!(table, vec![1, 0]);
     /// let row = mat.point_values(0, 0)?;
@@ -853,10 +853,10 @@ pub trait SubField {
         Ok(sum)
     }
 
-    /// Per-row scalar product `∑_c selfᵣ,c · otherᵣ,c`, one value per row —
-    /// Cast3M's `PSCA`. Unlike [`SubField::dot`] (which reduces the whole field
-    /// to a single number), this reduces **over components only**, keeping the
-    /// support: the result is a fresh single-component field (component
+    /// Per-row scalar product `∑_c selfᵣ,c · otherᵣ,c`, one value per row.
+    /// Unlike [`SubField::dot`] (which reduces the whole field to a single
+    /// number), this reduces **over components only**, keeping the support:
+    /// the result is a fresh single-component field (component
     /// `"psca"`) on the same support, holding the node-by-node (or
     /// point-by-point) scalar product.
     ///
@@ -1468,7 +1468,7 @@ macro_rules! __field_op {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -2119,7 +2119,7 @@ impl<A: Aggregate> Field for A where A::Sub: SubField {}
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -2184,7 +2184,7 @@ impl MapValues for ElementField {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -3060,8 +3060,8 @@ mod tests {
         f.set(0, 1, -10.0).unwrap();
         f.set(1, 0, 20.0).unwrap();
         f.set(1, 1, -20.0).unwrap();
-        assert_eq!(SubField::min(&f, None).unwrap(), -20.0); // dans V
-        assert_eq!(SubField::max(&f, None).unwrap(), 20.0); // dans U
+        assert_eq!(SubField::min(&f, None).unwrap(), -20.0); // in V
+        assert_eq!(SubField::max(&f, None).unwrap(), 20.0); // in U
     }
 
     #[test]
@@ -3163,7 +3163,7 @@ mod tests {
             s.set_uniform("k", -2.0).unwrap();
             s.set_uniform("E", 210e9).unwrap();
         }
-        // Toutes zones et toutes composantes confondues.
+        // Over every zone and every component.
         assert_eq!(Field::min(&ef, None).unwrap(), -2.0);
         assert_eq!(Field::max(&ef, None).unwrap(), 210e9);
     }

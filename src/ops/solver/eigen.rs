@@ -244,7 +244,7 @@ const KRYLOV_TOLERANCE: f64 = 1e-12;
 /// - `a` carries a unilateral relation;
 /// - `a − shift·b` is singular;
 /// - a mode does not converge, or the modes found are not independent
-///   (« neither a nor b is positive definite on the modes found »).
+///   ("neither a nor b is positive definite on the modes found").
 ///
 /// # Limitations
 ///

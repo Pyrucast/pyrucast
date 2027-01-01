@@ -172,7 +172,7 @@ pub fn psca(py: Python<'_>, x: &Bound<'_, PyAny>, y: &Bound<'_, PyAny>) -> PyRes
 
 /// Generate a `#[pyfunction] $name(field)` that dispatches over the four field
 /// wrapper types and applies the matching `ops::field::$name`, **and** the four
-/// methods that are its « sujet » face. The documentation is written once, at
+/// methods that carry it on the field. The documentation is written once, at
 /// the call site, and reaches the free function and the four methods alike.
 macro_rules! define_polymorphic_pyfunction {
     ($(#[doc = $doc:literal])* $name:ident) => {

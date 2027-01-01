@@ -234,15 +234,15 @@ struct SubOut {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
 /// # sm.add_cell(&[n[1].id(), n[3].id(), n[2].id()])?;
-/// let plaque = Mesh::from_submesh(sm);
+/// let plate = Mesh::from_submesh(sm);
 /// // The same mesh under two names: its cells are exported once, in a block
 /// // naming both groups.
 /// let out = to_arrays(
-///     &[("plaque".into(), &plaque), ("tout".into(), &plaque)],
+///     &[("plate".into(), &plate), ("whole".into(), &plate)],
 ///     &[], &[], NodeOrder::Pyrucast, 1)?;
 /// assert_eq!(out.node_tags, [1, 2, 3, 4]);
 /// assert_eq!(out.blocks.len(), 1);
-/// assert_eq!(out.blocks[0].groups, ["plaque", "tout"]);
+/// assert_eq!(out.blocks[0].groups, ["plate", "whole"]);
 /// assert_eq!(out.blocks[0].node_tags, [1, 2, 3, 2, 4, 3]);
 /// assert_eq!(out.blocks[0].cell_tags, [1, 2]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
