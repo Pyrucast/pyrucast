@@ -943,10 +943,9 @@ impl Cdt {
     }
 
     /// Does point `p` **encroach** a constrained edge (lie strictly inside its
-    /// diametral circle, i.e. see it under an obtuse angle)? Looks at the
-    /// constrained edges of `seed_a`, `seed_b` and their immediate neighbors.
-    /// Local by design — a circumcenter only ever encroaches an edge bordering
-    /// the triangle it falls in or an adjacent one — so the scan stays O(1).
+    /// diametral circle, i.e. see it under an obtuse angle)? Looks only at the
+    /// constrained edges of `seed_a`, `seed_b` and their immediate neighbors, so
+    /// that the scan stays O(1): it can miss a longer edge farther away.
     fn is_encroaching(&self, p: Point2, seed_a: usize, seed_b: usize) -> bool {
         let encroached = |ti: usize| {
             let t = &self.tris[ti];
@@ -1310,8 +1309,9 @@ fn mesh_domain(
 // ─── Smoothing and QUA4 recombination (pure, parallelizable) ─────────────
 
 /// Laplacian smoothing of interior nodes. A proposed move is rejected if it
-/// would invert (or degenerate) any incident triangle, so the total meshed
-/// area is preserved exactly and no cell flips.
+/// would invert (or degenerate) any incident triangle, and taken back if a
+/// neighbor that moved at the same time turned one, so the total meshed area
+/// is preserved exactly and no cell flips.
 fn smooth(pts: &mut [Point2], is_boundary: &[bool], tris: &[[u32; 3]], iters: usize) {
     let n = pts.len();
     let mut ring: Vec<Vec<u32>> = vec![Vec::new(); n];
@@ -1353,6 +1353,21 @@ fn smooth(pts: &mut [Point2], is_boundary: &[bool], tris: &[[u32; 3]], iters: us
                     *p = cand;
                 }
             });
+        // Putting a triangle back can turn the one beside it: go over them
+        // until no node moves back.
+        let mut settled = false;
+        while !settled {
+            settled = true;
+            for t in tris {
+                let [a, b, c] = t.map(|k| k as usize);
+                if cross2(pts[a], pts[b], pts[c]) <= 0.0 {
+                    for k in [a, b, c] {
+                        settled &= pts[k] == old[k];
+                        pts[k] = old[k];
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1670,6 +1685,22 @@ mod tests {
                 smallest > 15.0,
                 "{sides} sides, offset {offset}: smallest angle {smallest} degrees"
             );
+        }
+    }
+
+    #[test]
+    fn very_uneven_sides_leave_no_cell_inside_out() {
+        // Tiny triangles beside large ones: two neighbors smoothed together can
+        // turn their triangle.
+        let degrees: [f64; 9] = [0.0, 0.39, 0.78, 0.95, 90.1, 148.1, 200.6, 247.6, 305.33];
+        let pts = degrees.map(|d| (d.to_radians().cos(), d.to_radians().sin()));
+        let contour = loop_mesh(Handle::new(Coords::new(2).unwrap()), &pts);
+        let want: f64 = (0..9)
+            .map(|i| 0.5 * (degrees[(i + 1) % 9] - degrees[i]).to_radians().sin())
+            .sum();
+        for element in [ElementType::TRI3, ElementType::QUA4] {
+            let mesh = triangulate_surface(&contour, element, Some(0.5)).unwrap();
+            assert!((mesh_area(&mesh) - want).abs() < 1e-12, "{element:?}");
         }
     }
 
