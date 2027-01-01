@@ -173,17 +173,13 @@ fn in_circle(a: Point2, b: Point2, c: Point2, d: Point2) -> f64 {
     ax * (by * cd - bd * cy) - ay * (bx * cd - bd * cx) + ad * (bx * cy - by * cx)
 }
 
+/// Center of the circle through `a`, `b` and `c`, computed relative to `a`: on
+/// absolute coordinates, the rounding error far from the origin exceeds the
+/// sides of a small triangle.
 fn circumcenter(a: Point2, b: Point2, c: Point2) -> Point2 {
-    let d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
-    let ux = ((a.x * a.x + a.y * a.y) * (b.y - c.y)
-        + (b.x * b.x + b.y * b.y) * (c.y - a.y)
-        + (c.x * c.x + c.y * c.y) * (a.y - b.y))
-        / d;
-    let uy = ((a.x * a.x + a.y * a.y) * (c.x - b.x)
-        + (b.x * b.x + b.y * b.y) * (a.x - c.x)
-        + (c.x * c.x + c.y * c.y) * (b.x - a.x))
-        / d;
-    Point2::new(ux, uy)
+    let (u, v) = (b - a, c - a);
+    let (uu, vv) = (u.norm_squared(), v.norm_squared());
+    a + Vector2::new(v.y * uu - u.y * vv, u.x * vv - v.x * uu) / (2.0 * orient(a, b, c))
 }
 
 fn bbox(pts: &[Point2]) -> (Point2, Point2) {
@@ -1058,7 +1054,7 @@ impl Cdt {
 
     /// Ruppert refinement of every `inside` triangle too large for `h` or too
     /// flat: insert its circumcenter. No constrained (contour) edge is ever
-    /// split, the boundary keeps exactly the input nodes: a circumcenter that
+    /// split, so the boundary keeps exactly the input nodes. A circumcenter that
     /// encroaches a contour edge, or falls outside the domain, is dropped —
     /// trading a slightly worse triangle near that edge for an untouched
     /// contour.
@@ -1553,6 +1549,7 @@ mod tests {
     use crate::atoms::Node;
     use crate::coords::Coords;
     use crate::handle::Handle;
+    use crate::ops::mesh::translate;
     use std::collections::HashSet;
 
     fn loop_mesh(coords: Handle<Coords>, pts: &[(f64, f64)]) -> Mesh {
@@ -1671,33 +1668,40 @@ mod tests {
 
     #[test]
     fn a_contour_much_finer_than_the_size_gives_no_flat_triangle() {
-        // A round hole whose sides are 2546 times shorter than the size.
-        let (radius, sides, size) = (0.005, 800, 0.1);
-        let coords = Handle::new(Coords::new(2).unwrap());
-        let mut contour = discretized_square(coords.clone(), 1.0, 10);
-        let hole: Vec<(f64, f64)> = (0..sides)
-            .map(|k| {
-                let a = -std::f64::consts::TAU * k as f64 / sides as f64;
-                (0.5 + radius * a.cos(), 0.5 + radius * a.sin())
-            })
-            .collect();
-        contour
-            .add_sub(loop_mesh(coords, &hole).get(0).unwrap())
-            .unwrap();
-        let mesh = triangulate_surface(&contour, ElementType::TRI3, Some(size)).unwrap();
+        // A round hole whose sides are far shorter than the size, near the
+        // origin then far from it.
+        let (radius, size) = (0.005, 0.1);
+        for (sides, offset) in [(800, 0.0), (40, 1e6)] {
+            let coords = Handle::new(Coords::new(2).unwrap());
+            let mut contour = discretized_square(coords.clone(), 1.0, 10);
+            let hole: Vec<(f64, f64)> = (0..sides)
+                .map(|k| {
+                    let a = -std::f64::consts::TAU * k as f64 / sides as f64;
+                    (0.5 + radius * a.cos(), 0.5 + radius * a.sin())
+                })
+                .collect();
+            contour
+                .add_sub(loop_mesh(coords, &hole).get(0).unwrap())
+                .unwrap();
+            let contour = translate(&contour, &[offset, offset]).unwrap();
+            let mesh = triangulate_surface(&contour, ElementType::TRI3, Some(size)).unwrap();
 
-        let mut smallest = f64::INFINITY;
-        for cell in 0..mesh.cell_count() {
-            let p = [0, 1, 2].map(|node| {
-                let position = mesh.node(0, cell, node).unwrap().position().unwrap();
-                Point2::new(position[0], position[1])
-            });
-            for i in 0..3 {
-                let (next, last) = (p[(i + 1) % 3], p[(i + 2) % 3]);
-                smallest = smallest.min((next - p[i]).angle(&(last - p[i])).to_degrees());
+            let mut smallest = f64::INFINITY;
+            for cell in 0..mesh.cell_count() {
+                let p = [0, 1, 2].map(|node| {
+                    let position = mesh.node(0, cell, node).unwrap().position().unwrap();
+                    Point2::new(position[0], position[1])
+                });
+                for i in 0..3 {
+                    let (next, last) = (p[(i + 1) % 3], p[(i + 2) % 3]);
+                    smallest = smallest.min((next - p[i]).angle(&(last - p[i])).to_degrees());
+                }
             }
+            assert!(
+                smallest > 15.0,
+                "{sides} sides, offset {offset}: smallest angle {smallest} degrees"
+            );
         }
-        assert!(smallest > 15.0, "smallest angle: {smallest} degrees");
     }
 
     #[test]

@@ -76,7 +76,7 @@ franche.
 |---|---|---:|---:|---:|---:|
 | rectangle 1 × 0,63 | mailles | 286 | 96 | **60** | **60** |
 | | pire | 0,425 | 0,389 | **0,999** | **0,999** |
-| plaque, marche sur la grille | mailles | 394 | 124 | **80** | **80** |
+| plaque, marche sur la grille | mailles | 388 | 124 | **80** | **80** |
 | | pire | 0,489 | 0,669 | **1,000** | **1,000** |
 
 Les deux mailleurs en grille rendent le maillage qu'on dessinerait à la main :
@@ -136,9 +136,9 @@ la sensibilité d'un mailleur à la discrétisation du contour.
 
 | forme | | triangulate | pave | grid | grid2 |
 |---|---|---:|---:|---:|---:|
-| base coupée | mailles | 2 050 | 816 | **456** | **456** |
+| base coupée | mailles | 2 068 | 816 | **456** | **456** |
 | | pire | 0,412 | 0,118 | 0,860 | **0,916** |
-| base d'un seul tenant | mailles | 2 089 | 827 | 471 | **456** |
+| base d'un seul tenant | mailles | 2 091 | 827 | 471 | **456** |
 | | pire | 0,419 | 0,415 | 0,287 | **0,651** |
 
 `grid_surface2` rend **exactement le même nombre de mailles dans les deux cas**.
@@ -160,7 +160,7 @@ Ici le classement s'inverse, et c'est le seul endroit où il le fait.
 |---|---|---:|---:|---:|---:|
 | maison | mailles | 1 723 | 611 | **447** | 450 |
 | | pire | 0,484 | 0,515 | 0,365 | **0,548** |
-| carré arrondi | mailles | 1 866 | 665 | 418 | **404** |
+| carré arrondi | mailles | 1 838 | 665 | 418 | **404** |
 | | pire | **0,474** | 0,360 | 0,340 | 0,467 |
 | cercle R = 1 | mailles | 1 496 | 547 | **312** | 530 |
 | | pire | **0,527** | 0,081 | 0,179 | 0,444 |
