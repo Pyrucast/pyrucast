@@ -10,10 +10,10 @@
 //!
 //! # Rules
 //!
-//! - All meshes share one `Coords`. The nodes they reference are numbered in
-//!   order of **first appearance** (group after group, submesh after submesh,
-//!   cell after cell), tags `first_tag..`; their coordinates keep the
-//!   `Coords` dimension.
+//! - All meshes and fields share one `Coords`. The nodes the meshes reference
+//!   are numbered in order of **first appearance** (group after group, submesh
+//!   after submesh, cell after cell), tags `first_tag..`; their coordinates
+//!   keep the `Coords` dimension.
 //! - A cell that sits in several groups — the same element type over the same
 //!   nodes, as every gmsh or MED import produces — is exported **once**, in a
 //!   block listing all its groups. The search only runs for the types present
@@ -46,6 +46,7 @@ use crate::containers::element_field::ElementField;
 use crate::containers::field::{Field, SubField};
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::NodeField;
+use crate::coords::ensure_same_coords;
 use crate::error::{err, Result};
 use crate::handle::{Handle, ReadGuards};
 use crate::ops::mesh::arrays::NodeOrder;
@@ -215,9 +216,9 @@ struct SubOut {
 /// Lay `groups` and the fields out as flat arrays — see the module
 /// documentation for the rules.
 ///
-/// Errors when the meshes do not share one `Coords`, when two zones of an
-/// element field carry the same component on one submesh, or when two zones
-/// of one element type use different Gauss rules.
+/// Errors when the meshes and the fields do not share one `Coords`, when two
+/// zones of an element field carry the same component on one submesh, or when
+/// two zones of one element type use different Gauss rules.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -280,6 +281,12 @@ pub fn to_arrays(
             cell_fields: Vec::new(),
         });
     };
+    for zone in node_fields.iter().filter_map(|f| f.items().first()) {
+        ensure_same_coords(&coords, &zone.read().coords())?;
+    }
+    for zone in element_fields.iter().filter_map(|(f, _)| f.items().first()) {
+        ensure_same_coords(&coords, &zone.read().support().read().coords())?;
+    }
     let c = coords.read();
     let dim = c.dim() as usize;
 

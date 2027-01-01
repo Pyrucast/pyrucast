@@ -160,7 +160,8 @@ impl PySubMesh {
     ///   the Gauss values (least squares local to the cell — the
     ///   discontinuities between elements stay visible; with a single
     ///   Gauss point the colour is constant per element).
-    ///   Default `None` ⇒ uniform face colour.
+    ///   Default `None` ⇒ uniform face colour. `RuntimeError` for a field on
+    ///   another `Coords` than the submesh.
     /// - `component`: component name to display when `field` is set
     ///   (defaults to the field's first component). In the
     ///   interactive window, click the top button or press `Tab` to

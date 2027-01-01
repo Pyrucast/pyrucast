@@ -650,7 +650,8 @@ impl PyEvolution {
     ///
     /// `save` writes a PNG/SVG (a single `frame`, default = last for fields);
     /// omit it for the interactive window. `mesh` supplies the surface for
-    /// field evolutions (node frames default to a point cloud). `x_label` /
+    /// field evolutions (node frames default to a point cloud); it must stand on
+    /// the `Coords` of the fields, or `RuntimeError` is raised. `x_label` /
     /// `y_label` label the curve's axes, by default the variable's and the
     /// ordinate's names; `title` names the figure — above a curve, below a
     /// field frame (or as the window title), as for `Mesh.plot`.

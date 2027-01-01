@@ -30,6 +30,7 @@ use crate::containers::evolution::{Evolution, ValueKind};
 use crate::containers::field::SubField;
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::NodeField;
+use crate::coords::ensure_same_coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::ops::export::arrays::{
@@ -482,7 +483,7 @@ pub(crate) fn stem(path: &Path) -> &str {
 ///
 /// - **Blocks.** Each `(name, mesh)` of `groups` is a block: a `.vtu` holding
 ///   the cells of `mesh` and the nodes they reference, named `name` in the
-///   `.vtm`. All meshes lie on one `Coords`; points are its active
+///   `.vtm`. Meshes and fields lie on one `Coords`; points are its active
 ///   configuration, padded to 3-D with `z = 0`.
 /// - **Fields.** A zone lands on a submesh of a mesh when it stands on it: a
 ///   node-field zone on the submesh's POI1 companion, an element-field zone
@@ -508,8 +509,8 @@ pub(crate) fn stem(path: &Path) -> &str {
 ///
 /// Everything refused is refused before the first file is written: an
 /// evolution of scalars, in another variable than `t`, or at other times
-/// than another one; a component carried twice on one support; meshes on
-/// different `Coords`; two meshes writing one file. Returns the files
+/// than another one; a component carried twice on one support; meshes or
+/// fields on different `Coords`; two meshes writing one file. Returns the files
 /// written: the `.vtu`, then the `.vtm`, then the index of a series.
 ///
 /// ```
@@ -606,7 +607,7 @@ pub fn write(
         .map(|(_, mesh)| mesh.coords())
         .collect::<Result<Vec<_>>>()?;
     for pair in coords.windows(2) {
-        crate::coords::ensure_same_coords(&pair[0], &pair[1])?;
+        ensure_same_coords(&pair[0], &pair[1])?;
     }
     // Each mesh's `.vtu` takes its name, every character outside
     // `[A-Za-z0-9._-]` turned to `_`.
@@ -654,6 +655,17 @@ pub fn write(
             }
         }
         zones.push((on_nodes, on_cells));
+    }
+    // A zone on another `Coords` than the meshes would land on none of them. An
+    // evolution keeps its supports: the first time answers for all.
+    if let Some(shared) = coords.first() {
+        let (on_nodes, on_cells) = &zones[0];
+        for zone in on_nodes {
+            ensure_same_coords(shared, &zone.read().coords())?;
+        }
+        for zone in on_cells {
+            ensure_same_coords(shared, &zone.read().support().read().coords())?;
+        }
     }
 
     // ── The zones standing on each mesh, at each time ───────────────────────

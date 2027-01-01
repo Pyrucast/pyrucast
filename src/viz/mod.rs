@@ -54,6 +54,7 @@ pub mod subdivide;
 pub mod window;
 
 use crate::containers::field::Field as _;
+use crate::containers::mesh::{Mesh, SubMesh};
 use crate::error::{PyrucastError, Result};
 use crate::viz::drawable::Drawable;
 use std::path::Path;
@@ -286,7 +287,7 @@ pub(crate) fn render<D: Drawable>(
 /// [`MeshStyle`] (geometry only, no field). `Surface` draws the opaque
 /// skin; `Wireframe` draws every edge.
 pub(crate) fn render_submesh_styled(
-    sm: &crate::containers::mesh::SubMesh,
+    sm: &SubMesh,
     view: View,
     save: Option<&Path>,
     style: MeshStyle,
@@ -301,7 +302,7 @@ pub(crate) fn render_submesh_styled(
 /// Render a [`crate::containers::mesh::Mesh`] in the chosen [`MeshStyle`]
 /// (geometry only, no field).
 pub(crate) fn render_mesh_styled(
-    mesh: &crate::containers::mesh::Mesh,
+    mesh: &Mesh,
     view: View,
     save: Option<&Path>,
     style: MeshStyle,
@@ -321,12 +322,14 @@ pub enum FieldArg<'a> {
 }
 
 impl FieldArg<'_> {
-    /// Take the zero-copy views (read guards on every zone).
-    fn data(&self) -> field_color::FieldData {
-        match self {
-            FieldArg::Node(f) => field_color::FieldData::Node(f.view()),
+    /// Take the zero-copy views (read guards on every zone) to colour `mesh`.
+    /// A node field on another `Coords` is refused here; an element field is
+    /// paired with the mesh zone by zone, by identity, when it is drawn.
+    fn data_on(&self, mesh: &Mesh) -> Result<field_color::FieldData> {
+        Ok(match self {
+            FieldArg::Node(f) => field_color::FieldData::Node(f.view_at(mesh, SubMesh::coords)?),
             FieldArg::Element(f) => field_color::FieldData::Element(f.view()),
-        }
+        })
     }
 }
 
@@ -335,9 +338,12 @@ impl FieldArg<'_> {
 /// File export draws the supplied `component`; the interactive window
 /// adds a clickable button (top-centre) and a `Tab` keyboard shortcut
 /// to cycle through every component (union of the zones').
+///
+/// Errors when a node field stands on another `Coords` than the mesh, or when
+/// no zone of an element field lives on one of its submeshes.
 #[allow(clippy::too_many_arguments)] // see `Mesh::plot_with_field`
 pub(crate) fn render_mesh_with_field(
-    mesh: &crate::containers::mesh::Mesh,
+    mesh: &Mesh,
     field: FieldArg<'_>,
     component: Option<&str>,
     scale: ColorScale,
@@ -347,7 +353,7 @@ pub(crate) fn render_mesh_with_field(
     title: Option<&str>,
 ) -> Result<()> {
     check_revolve(mesh, &view)?;
-    let data = field.data();
+    let data = field.data_on(mesh)?;
     let resolved = field_color::resolve_component(&data, component)?;
     match save {
         Some(path) => {
@@ -384,7 +390,7 @@ pub(crate) fn render_mesh_with_field(
 /// component. Same semantics as `render_mesh_with_field`.
 #[allow(clippy::too_many_arguments)] // see `Mesh::plot_with_field`
 pub fn render_submesh_with_field(
-    submesh: &crate::handle::Handle<crate::containers::mesh::SubMesh>,
+    submesh: &crate::handle::Handle<SubMesh>,
     field: FieldArg<'_>,
     component: Option<&str>,
     scale: ColorScale,
@@ -394,7 +400,7 @@ pub fn render_submesh_with_field(
     title: Option<&str>,
 ) -> Result<()> {
     check_revolve(&*submesh.read(), &view)?;
-    let data = field.data();
+    let data = field.data_on(&Mesh::from_zone(submesh.clone()))?;
     let resolved = field_color::resolve_component(&data, component)?;
     match save {
         Some(path) => {
@@ -530,10 +536,11 @@ pub enum FrameField {
 /// a frame slider (← / → also step) on top of the usual field controls.
 ///
 /// `mesh` supplies the surface geometry; when `None`, node frames are drawn as
-/// a coloured point cloud (element frames require a `mesh`).
+/// a coloured point cloud (element frames require a `mesh`). Node frames on
+/// another `Coords` than `mesh` are refused.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_evolution_field(
-    mesh: Option<&crate::containers::mesh::Mesh>,
+    mesh: Option<&Mesh>,
     frames: &[FrameField],
     abscissas: &[f64],
     abscissa_label: &str,
@@ -549,6 +556,11 @@ pub(crate) fn render_evolution_field(
         return Err(PyrucastError::Message(
             "evolution plot: no tabulated frame".into(),
         ));
+    }
+    // The frames share their supports: the first one answers for all, before
+    // any window opens.
+    if let (Some(mesh), FrameField::Node(first)) = (mesh, &frames[0]) {
+        first.ensure_coords_of(mesh, SubMesh::coords)?;
     }
     match save {
         Some(path) => {
@@ -603,7 +615,7 @@ pub(crate) fn render_evolution_field(
 /// `mesh` is `None` and the frame is a node field).
 #[allow(clippy::too_many_arguments)]
 fn render_one_frame(
-    mesh: Option<&crate::containers::mesh::Mesh>,
+    mesh: Option<&Mesh>,
     frame: &FrameField,
     component: Option<&str>,
     scale: ColorScale,
