@@ -727,7 +727,7 @@ pub fn lump(m: &Matrix) -> Result<Matrix> {
     'rows: for i in 0..n {
         let (row, col) = (row_keys[i], col_keys[i]);
         let node = dof_node(row);
-        let (dual, primal) = (dof_var(row) as usize, dof_var(col) as usize);
+        let (dual, primal) = (dof_var(row), dof_var(col));
         if dof_node(col) != node || (primal_of[dual] != NONE && primal_of[dual] != primal) {
             return Err(PyrucastError::Message(format!(
                 "lump: row {i} and column {i} do not pair one degree of freedom \

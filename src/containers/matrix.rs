@@ -1546,7 +1546,7 @@ impl SubMatrix {
     /// `slot_of` names each variable by its index in the aggregate's table
     /// ([`Matrix::dof_vars`]); it is resolved **once per block**, so no DOF ever
     /// touches a string.
-    pub(crate) fn row_dof_keys(&self, slot_of: &HashMap<String, u32>) -> Vec<DofKey> {
+    pub(crate) fn row_dof_keys(&self, slot_of: &HashMap<String, usize>) -> Vec<DofKey> {
         self.row_dof_keys_with(&self.row_support.read(), slot_of)
     }
 
@@ -1555,7 +1555,7 @@ impl SubMatrix {
     pub(crate) fn row_dof_keys_with(
         &self,
         row_support: &SubMesh,
-        slot_of: &HashMap<String, u32>,
+        slot_of: &HashMap<String, usize>,
     ) -> Vec<DofKey> {
         Self::keys(
             row_support.connectivity(),
@@ -1567,7 +1567,7 @@ impl SubMatrix {
 
     /// Column DOFs as packed [`DofKey`]s — the column twin of
     /// [`row_dof_keys`](Self::row_dof_keys).
-    pub(crate) fn col_dof_keys(&self, slot_of: &HashMap<String, u32>) -> Vec<DofKey> {
+    pub(crate) fn col_dof_keys(&self, slot_of: &HashMap<String, usize>) -> Vec<DofKey> {
         self.col_dof_keys_with(&self.col_support.read(), slot_of)
     }
 
@@ -1576,7 +1576,7 @@ impl SubMatrix {
     pub(crate) fn col_dof_keys_with(
         &self,
         col_support: &SubMesh,
-        slot_of: &HashMap<String, u32>,
+        slot_of: &HashMap<String, usize>,
     ) -> Vec<DofKey> {
         Self::keys(
             col_support.connectivity(),
@@ -1594,7 +1594,7 @@ impl SubMatrix {
     /// names up in a table that was made to contain them. A miss would mean the
     /// caller built the table from something else, which is a bug here and not
     /// a condition a user can produce.
-    fn var_slots(&self, vars: &[String], slot_of: &HashMap<String, u32>) -> Vec<u32> {
+    fn var_slots(&self, vars: &[String], slot_of: &HashMap<String, usize>) -> Vec<usize> {
         vars.iter()
             .map(|v| {
                 *slot_of.get(v).unwrap_or_else(|| {
@@ -1605,7 +1605,7 @@ impl SubMatrix {
     }
 
     /// `n` DOF keys in matrix order, from a node list and its variables' slots.
-    fn keys(nodes: &[NodeId], slots: &[u32], ordering: DofOrdering, n: usize) -> Vec<DofKey> {
+    fn keys(nodes: &[NodeId], slots: &[usize], ordering: DofOrdering, n: usize) -> Vec<DofKey> {
         let (n_nodes, n_vars) = (nodes.len(), slots.len());
         (0..n)
             .map(|i| {
@@ -2559,18 +2559,18 @@ impl AssembledData {
         }
         // `other`'s names in the merged table: `self`'s first, then the new ones.
         let mut vars = (*self.vars).clone();
-        let slot: Vec<u32> = other
+        let slot: Vec<usize> = other
             .vars
             .iter()
             .map(|name| match vars.iter().position(|v| v == name) {
-                Some(i) => i as u32,
+                Some(i) => i,
                 None => {
                     vars.push(name.clone());
-                    (vars.len() - 1) as u32
+                    vars.len() - 1
                 }
             })
             .collect();
-        let rekey = |k: DofKey| dof_key(dof_node(k), slot[dof_var(k) as usize]);
+        let rekey = |k: DofKey| dof_key(dof_node(k), slot[dof_var(k)]);
         let (rows, other_rows) = merged_order(&self.row_keys, &other.row_keys, rekey);
         let (cols, other_cols) = merged_order(&self.col_keys, &other.col_keys, rekey);
         // Where each merged rank lands once sorted by the permutation (stable,
@@ -2845,7 +2845,7 @@ pub type DofOrder = std::sync::Arc<Vec<DofKey>>;
 /// assert_eq!((dof_node(k), dof_var(k)), (NodeId(7), 2));
 /// ```
 #[inline]
-pub fn dof_key(node: NodeId, var_slot: u32) -> DofKey {
+pub fn dof_key(node: NodeId, var_slot: usize) -> DofKey {
     ((node.0 as u64) << 32) | var_slot as u64
 }
 
@@ -2870,8 +2870,8 @@ pub fn dof_node(key: DofKey) -> NodeId {
 /// assert_eq!(dof_var(dof_key(NodeId(7), 2)), 2);
 /// ```
 #[inline]
-pub fn dof_var(key: DofKey) -> u32 {
-    (key & 0xffff_ffff) as u32
+pub fn dof_var(key: DofKey) -> usize {
+    (key & 0xffff_ffff) as usize
 }
 
 /// A **seen-set** over DOF keys, direct-addressed when the node ids are dense
@@ -2912,7 +2912,7 @@ impl DofSeen {
     fn insert(&mut self, key: DofKey) -> bool {
         match self {
             DofSeen::Dense { flags, n_vars } => {
-                let i = dof_node(key).0 as usize * *n_vars + dof_var(key) as usize;
+                let i = dof_node(key).0 as usize * *n_vars + dof_var(key);
                 let fresh = !flags[i];
                 flags[i] = true;
                 fresh
@@ -2924,7 +2924,7 @@ impl DofSeen {
 
 /// Spell a packed key for an error message — `"node 9 · imposed"`.
 fn dof_text(key: DofKey, vars: &[String]) -> String {
-    format!("node {} · {}", dof_node(key).0, vars[dof_var(key) as usize])
+    format!("node {} · {}", dof_node(key).0, vars[dof_var(key)])
 }
 
 /// Record one conjugate pair in the two global orders.
@@ -3305,7 +3305,7 @@ impl AssemblyPattern {
 
     fn named(&self, keys: &[DofKey]) -> Vec<NamedDof> {
         keys.iter()
-            .map(|&k| (dof_node(k), self.vars[dof_var(k) as usize].clone()))
+            .map(|&k| (dof_node(k), self.vars[dof_var(k)].clone()))
             .collect()
     }
 }
@@ -3585,11 +3585,11 @@ impl Matrix {
     /// sort by the node's permutation index, so the per-node variable order is
     /// preserved); otherwise **first-seen**: the blocks alone decide it.
     fn collect_dof_keys(&self, row: bool, vars: &[String]) -> Vec<DofKey> {
-        let slot_of: HashMap<String, u32> = vars
+        let slot_of: HashMap<String, usize> = vars
             .iter()
             .cloned()
             .enumerate()
-            .map(|(i, v)| (v, i as u32))
+            .map(|(i, v)| (v, i))
             .collect();
 
         // Size the seen-set before filling it: the DOF total bounds the output,
@@ -3669,11 +3669,11 @@ impl Matrix {
     ///
     /// [`pairs_are_mutual_transposes`]: Self::pairs_are_mutual_transposes
     fn collect_conjugate_dof_keys(&self, vars: &[String]) -> Result<(Vec<DofKey>, Vec<DofKey>)> {
-        let slot_of: HashMap<String, u32> = vars
+        let slot_of: HashMap<String, usize> = vars
             .iter()
             .cloned()
             .enumerate()
-            .map(|(i, v)| (v, i as u32))
+            .map(|(i, v)| (v, i))
             .collect();
 
         // Both sides bound the seen-sets here, the walk filling them in step.
@@ -3802,7 +3802,7 @@ impl Matrix {
     /// Materialise packed keys into `(node, variable name)` pairs.
     fn name_dofs(keys: &[DofKey], vars: &[String]) -> Vec<NamedDof> {
         keys.iter()
-            .map(|&k| (dof_node(k), vars[dof_var(k) as usize].clone()))
+            .map(|&k| (dof_node(k), vars[dof_var(k)].clone()))
             .collect()
     }
 
@@ -3818,11 +3818,11 @@ impl Matrix {
         row_keys: &[DofKey],
         col_keys: &[DofKey],
     ) -> Vec<(usize, usize, f64)> {
-        let slot_of: HashMap<String, u32> = vars
+        let slot_of: HashMap<String, usize> = vars
             .iter()
             .cloned()
             .enumerate()
-            .map(|(i, v)| (v, i as u32))
+            .map(|(i, v)| (v, i))
             .collect();
         let row_map: HashMap<DofKey, usize> =
             row_keys.iter().enumerate().map(|(i, &k)| (k, i)).collect();
@@ -4057,7 +4057,7 @@ impl Matrix {
                 None => vec![true; keys.len()],
                 Some(names) => keys
                     .iter()
-                    .map(|k| names.contains(&vars[dof_var(*k) as usize].as_str()))
+                    .map(|k| names.contains(&vars[dof_var(*k)].as_str()))
                     .collect(),
             }
         };
@@ -4205,7 +4205,7 @@ impl Matrix {
     /// let cles = k.row_dof_keys()?;
     /// let nommes = k.row_dofs()?;
     /// assert_eq!(dof_node(cles[0]), nommes[0].0);
-    /// assert_eq!(noms[dof_var(cles[0]) as usize], nommes[0].1);
+    /// assert_eq!(noms[dof_var(cles[0])], nommes[0].1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn dof_vars(&self) -> std::sync::Arc<Vec<String>> {
@@ -4243,7 +4243,7 @@ impl Matrix {
     /// // dual name in the table — not the name itself.
     /// let cles = k.row_dof_keys()?;
     /// assert_eq!(dof_node(cles[0]), a.id());
-    /// assert_eq!(k.dof_vars()[dof_var(cles[0]) as usize], "q");
+    /// assert_eq!(k.dof_vars()[dof_var(cles[0])], "q");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn row_dof_keys(&self) -> Result<DofOrder> {
@@ -4293,7 +4293,7 @@ impl Matrix {
     /// // Same shape on the column side, over the **primal** variables.
     /// let cles = k.col_dof_keys()?;
     /// assert_eq!(dof_node(cles[0]), a.id());
-    /// assert_eq!(k.dof_vars()[dof_var(cles[0]) as usize], "T");
+    /// assert_eq!(k.dof_vars()[dof_var(cles[0])], "T");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn col_dof_keys(&self) -> Result<DofOrder> {
@@ -4557,7 +4557,7 @@ impl Matrix {
         // *computed* block's values live (its COO is empty). Fall back to the
         // per-block COO sum only for an unassembled (literal) matrix.
         if let Some(a) = &self.assembled {
-            let slot = |name: &str| a.vars.iter().position(|v| v == name).map(|i| i as u32);
+            let slot = |name: &str| a.vars.iter().position(|v| v == name);
             let find = |keys: &[DofKey], node: NodeId, name: &str| {
                 slot(name).and_then(|s| keys.iter().position(|&k| k == dof_key(node, s)))
             };
@@ -4615,7 +4615,7 @@ impl Matrix {
     /// ```
     pub fn iter_entries(&self) -> Result<Vec<MatrixEntry>> {
         if let Some(a) = &self.assembled {
-            let named = |key: DofKey| (dof_node(key), a.vars[dof_var(key) as usize].clone());
+            let named = |key: DofKey| (dof_node(key), a.vars[dof_var(key)].clone());
             return Ok(a
                 .csr
                 .triplets()
@@ -5187,11 +5187,11 @@ impl Matrix {
         }
         // Global DOF key → flat index, one hash pass over eight-byte keys.
         let index: HashMap<DofKey, usize> = keys.iter().enumerate().map(|(i, &k)| (k, i)).collect();
-        let slot_of: HashMap<&str, u32> = a
+        let slot_of: HashMap<&str, usize> = a
             .vars
             .iter()
             .enumerate()
-            .map(|(i, v)| (v.as_str(), i as u32))
+            .map(|(i, v)| (v.as_str(), i))
             .collect();
 
         // Group the blocks by support slot; union their variables per group.
@@ -5234,7 +5234,7 @@ impl Matrix {
             let ncomp = g.vars.len();
             let vals = sub.values_mut();
             // The variables are resolved to slots once per zone, never per node.
-            let slots: Vec<Option<u32>> = g
+            let slots: Vec<Option<usize>> = g
                 .vars
                 .iter()
                 .map(|v| slot_of.get(v.as_str()).copied())
@@ -6028,7 +6028,7 @@ mod tests {
         };
         let names = |k: &Matrix, keys: DofOrder| -> Vec<String> {
             keys.iter()
-                .map(|&d| k.dof_vars()[dof_var(d) as usize].clone())
+                .map(|&d| k.dof_vars()[dof_var(d)].clone())
                 .collect()
         };
 

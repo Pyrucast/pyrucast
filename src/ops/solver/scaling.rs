@@ -76,7 +76,7 @@ impl SystemScaling {
         let scaled = |row: usize, k: usize| vals[k].abs() * jacobi[row] * jacobi[cols[k]];
 
         // 2. The relations, if any, on the scaled matrix.
-        let lambda = vars.iter().position(|v| v == MULTIPLIER).map(|i| i as u32);
+        let lambda = vars.iter().position(|v| v == MULTIPLIER);
         let relations = dofs_named(IMPOSED, vars, row_keys);
         let mut is_relation_row = vec![false; row_keys.len()];
         for &row in &relations {

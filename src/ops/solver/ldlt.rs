@@ -410,7 +410,7 @@ mod tests {
         let unknowns = Unknowns {
             vars: &["u".into(), MULTIPLIER.into()],
             keys: &(0..n)
-                .map(|i| dof_key(NodeId(0), u32::from(i >= first_multiplier)))
+                .map(|i| dof_key(NodeId(0), usize::from(i >= first_multiplier)))
                 .collect::<Vec<_>>(),
         };
         let options = SolveOptions {

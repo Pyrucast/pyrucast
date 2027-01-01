@@ -50,7 +50,7 @@ impl DofIndex {
         if slots <= keys.len().saturating_mul(8).max(1024) {
             let mut at = vec![u32::MAX; slots];
             for (i, &k) in keys.iter().enumerate() {
-                at[dof_node(k).0 as usize * n_vars + dof_var(k) as usize] = i as u32;
+                at[dof_node(k).0 as usize * n_vars + dof_var(k)] = i as u32;
             }
             DofIndex::Dense { at, n_vars }
         } else {
@@ -69,7 +69,7 @@ impl DofIndex {
     fn get(&self, key: DofKey) -> usize {
         let found = match self {
             DofIndex::Dense { at, n_vars } => at
-                .get(dof_node(key).0 as usize * *n_vars + dof_var(key) as usize)
+                .get(dof_node(key).0 as usize * *n_vars + dof_var(key))
                 .copied()
                 .filter(|&i| i != u32::MAX)
                 .map(|i| i as usize),
@@ -123,11 +123,11 @@ pub fn build_pattern(k: &Matrix) -> Result<AssemblyPattern> {
     // Both at once: they usually come out of one conjugate walk, and asking
     // separately would run it twice.
     let (row_keys, col_keys) = k.dof_key_orders()?;
-    let slot_of: HashMap<String, u32> = vars
+    let slot_of: HashMap<String, usize> = vars
         .iter()
         .cloned()
         .enumerate()
-        .map(|(i, v)| (v, i as u32))
+        .map(|(i, v)| (v, i))
         .collect();
     let row_map = DofIndex::build(&row_keys, vars.len());
     let col_map = DofIndex::build(&col_keys, vars.len());
