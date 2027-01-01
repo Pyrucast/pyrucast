@@ -24,7 +24,7 @@
 //! Constraint enforcement (edges that must appear in the final mesh), hole
 //! removal and refinement are layered on top.
 
-use super::{circumcenter, cross2, point_in_triangle};
+use super::{circumcenter, cross2, in_circle, point_in_triangle};
 use crate::atoms::{Point2, Vector2};
 use crate::error::{PyrucastError, Result};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -1404,20 +1404,6 @@ fn super_triangle(points: &[Point2]) -> [Point2; 3] {
     ]
 }
 
-/// Sign of the in-circle predicate: `> 0` means `d` lies **inside** the
-/// circumcircle of `(a, b, c)`, assuming `(a, b, c)` is CCW.
-#[inline]
-fn in_circle(a: Point2, b: Point2, c: Point2, d: Point2) -> f64 {
-    let va = a - d;
-    let vb = b - d;
-    let vc = c - d;
-    let am = va.norm_squared();
-    let bm = vb.norm_squared();
-    let cm = vc.norm_squared();
-    va.x * (vb.y * cm - bm * vc.y) - va.y * (vb.x * cm - bm * vc.x)
-        + am * (vb.x * vc.y - vb.y * vc.x)
-}
-
 /// `in_circle(a, b, c, d) > 0`, but tolerant of points that are meant to be
 /// exactly cocircular — `circle`/`arc`-built contours routinely hand the
 /// triangulator dozens of points sampled on the very same circle. In exact
@@ -1536,7 +1522,7 @@ pub fn delaunay_2d(points: &[Point2]) -> Result<Vec<[usize; 3]>> {
 /// # use pyrucast::atoms::Point2;
 /// # use pyrucast::ops::mesh::triangulation;
 /// // A constraint forces an edge to survive the triangulation, even
-/// // si Delaunay seul aurait choisi l'autre diagonale.
+/// // if Delaunay alone would have picked the other diagonal.
 /// let square = [Point2::new(0.0, 0.0), Point2::new(1.0, 0.0),
 ///              Point2::new(1.0, 1.0), Point2::new(0.0, 1.0)];
 /// let cells = triangulation::constrained_delaunay_2d(&square, &[(1, 3)])?;
@@ -1770,7 +1756,7 @@ pub fn triangulate_polygon_with_holes_refined(
         )));
     }
 
-    // Flatten and build constraints — same as the unrefined façade.
+    // Flatten and build constraints — same as the unrefined function.
     let mut points: Vec<Point2> = outer.to_vec();
     let mut hole_starts: Vec<usize> = Vec::with_capacity(holes.len());
     for hole in holes {

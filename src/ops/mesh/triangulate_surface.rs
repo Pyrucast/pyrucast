@@ -31,7 +31,7 @@
 
 use super::contour::{self, Domain, Frame};
 use super::rank::{resolve_ranked, RANK};
-use super::triangulation::circumcenter;
+use super::triangulation::{circumcenter, cross2, in_circle};
 use crate::aggregate::Aggregate;
 use crate::atoms::{ElementType, NodeId, Point2, Vector2};
 use crate::containers::mesh::{Mesh, SubMesh};
@@ -155,25 +155,6 @@ pub fn triangulate_surface_cancellable(
 
 // ─── Geometric primitives (2-D) ───────────────────────────────────────────
 
-#[inline]
-fn orient(a: Point2, b: Point2, c: Point2) -> f64 {
-    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-}
-
-#[inline]
-fn in_circle(a: Point2, b: Point2, c: Point2, d: Point2) -> f64 {
-    let ax = a.x - d.x;
-    let ay = a.y - d.y;
-    let bx = b.x - d.x;
-    let by = b.y - d.y;
-    let cx = c.x - d.x;
-    let cy = c.y - d.y;
-    let ad = ax * ax + ay * ay;
-    let bd = bx * bx + by * by;
-    let cd = cx * cx + cy * cy;
-    ax * (by * cd - bd * cy) - ay * (bx * cd - bd * cx) + ad * (bx * cy - by * cx)
-}
-
 fn bbox(pts: &[Point2]) -> (Point2, Point2) {
     let mut lo = Point2::new(f64::INFINITY, f64::INFINITY);
     let mut hi = Point2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
@@ -212,9 +193,9 @@ fn tri_min_angle(a: Point2, b: Point2, c: Point2) -> f64 {
 }
 
 fn point_in_tri_strict(p: Point2, a: Point2, b: Point2, c: Point2) -> bool {
-    let o1 = orient(a, b, p);
-    let o2 = orient(b, c, p);
-    let o3 = orient(c, a, p);
+    let o1 = cross2(a, b, p);
+    let o2 = cross2(b, c, p);
+    let o3 = cross2(c, a, p);
     (o1 > 0.0 && o2 > 0.0 && o3 > 0.0) || (o1 < 0.0 && o2 < 0.0 && o3 < 0.0)
 }
 
@@ -249,7 +230,7 @@ fn ear_clip(poly: &[u32], pts: &[Point2]) -> Vec<[u32; 3]> {
             let next = idx[(i + 1) % m];
             let (a, b, c) = (poly[prev], poly[cur], poly[next]);
             let (pa, pb, pc) = (pts[a as usize], pts[b as usize], pts[c as usize]);
-            if orient(pa, pb, pc) <= 0.0 {
+            if cross2(pa, pb, pc) <= 0.0 {
                 continue;
             }
             let mut ok = true;
@@ -432,9 +413,9 @@ impl Cdt {
                 self.jpts[tri.v[1] as usize],
                 self.jpts[tri.v[2] as usize],
             );
-            let o0 = orient(a, b, p);
-            let o1 = orient(b, c, p);
-            let o2 = orient(c, a, p);
+            let o0 = cross2(a, b, p);
+            let o1 = cross2(b, c, p);
+            let o2 = cross2(c, a, p);
             if o0 >= 0.0 && o1 >= 0.0 && o2 >= 0.0 {
                 return t;
             }
@@ -459,7 +440,7 @@ impl Cdt {
                 self.jpts[tri.v[1] as usize],
                 self.jpts[tri.v[2] as usize],
             );
-            if orient(a, b, p) >= -1e-12 && orient(b, c, p) >= -1e-12 && orient(c, a, p) >= -1e-12 {
+            if cross2(a, b, p) >= -1e-12 && cross2(b, c, p) >= -1e-12 && cross2(c, a, p) >= -1e-12 {
                 return i;
             }
         }
@@ -583,7 +564,7 @@ impl Cdt {
             self.jpts[tri.v[1] as usize],
             self.jpts[tri.v[2] as usize],
         );
-        let o = [orient(ja, jb, p), orient(jb, jc, p), orient(jc, ja, p)];
+        let o = [cross2(ja, jb, p), cross2(jb, jc, p), cross2(jc, ja, p)];
         let (emin, &omin) = o
             .iter()
             .enumerate()
@@ -650,7 +631,7 @@ impl Cdt {
                 self.pts[v as usize],
                 self.pts[w as usize],
             );
-            if !(orient(rp, ru, rw) > 0.0 && orient(rp, rw, rv) > 0.0) {
+            if !(cross2(rp, ru, rw) > 0.0 && cross2(rp, rw, rv) > 0.0) {
                 continue;
             }
             let (n1, n2) = self.flip_edge(ti, e);
@@ -697,8 +678,8 @@ impl Cdt {
                 }
                 let m = t.v[(k + 1) % 3];
                 let n = t.v[(k + 2) % 3];
-                let om = orient(pa, self.jpts[m as usize], pb);
-                let on = orient(pa, self.jpts[n as usize], pb);
+                let om = cross2(pa, self.jpts[m as usize], pb);
+                let on = cross2(pa, self.jpts[n as usize], pb);
                 if om >= 0.0 && on <= 0.0 {
                     start_tri = Some((i, m, n));
                     break 'outer;
@@ -742,7 +723,7 @@ impl Cdt {
             if r == b {
                 break;
             }
-            let side = orient(pa, pb, self.jpts[r as usize]);
+            let side = cross2(pa, pb, self.jpts[r as usize]);
             if side > 0.0 {
                 upper.push(r);
                 p = r;
@@ -925,7 +906,7 @@ impl Cdt {
                 self.pts[apex_t as usize],
                 self.pts[apex_n as usize],
             );
-            if !(orient(pa, pu, pb) > 0.0 && orient(pa, pb, pv) > 0.0) {
+            if !(cross2(pa, pu, pb) > 0.0 && cross2(pa, pb, pv) > 0.0) {
                 continue; // flip would invert/degenerate a triangle
             }
             let (nt1, nt2) = self.flip_edge(ti, e);
@@ -1027,7 +1008,7 @@ impl Cdt {
                         self.pts[b as usize],
                     );
                     // Flip only across a convex quad (else it would invert).
-                    if !(orient(pa, pu, pb) > 0.0 && orient(pa, pb, pv) > 0.0) {
+                    if !(cross2(pa, pu, pb) > 0.0 && cross2(pa, pb, pv) > 0.0) {
                         continue;
                     }
                     let cur = tri_min_angle(pu, pv, pa).min(tri_min_angle(pv, pu, pb));
@@ -1108,7 +1089,7 @@ impl Cdt {
                     self.pts[lt.v[1] as usize],
                     self.pts[lt.v[2] as usize],
                 );
-                orient(a, b, cc) >= 0.0 && orient(b, c, cc) >= 0.0 && orient(c, a, cc) >= 0.0
+                cross2(a, b, cc) >= 0.0 && cross2(b, c, cc) >= 0.0 && cross2(c, a, cc) >= 0.0
             };
 
             // A circumcenter outside the domain, or in the diametral circle of a
@@ -1366,7 +1347,7 @@ fn smooth(pts: &mut [Point2], is_boundary: &[bool], tris: &[[u32; 3]], iters: us
                             old[k as usize]
                         }
                     };
-                    orient(q(t[0]), q(t[1]), q(t[2])) > 0.0
+                    cross2(q(t[0]), q(t[1]), q(t[2])) > 0.0
                 });
                 if safe {
                     *p = cand;
@@ -1389,7 +1370,7 @@ fn quad_quality(pts: &[Point2], a: u32, u: u32, b: u32, v: u32) -> Option<f64> {
         let prev = quad[(i + 3) % 4];
         let cur = quad[i];
         let next = quad[(i + 1) % 4];
-        if orient(prev, cur, next) <= 0.0 {
+        if cross2(prev, cur, next) <= 0.0 {
             return None;
         }
         let v1 = prev - cur;
