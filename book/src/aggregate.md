@@ -129,8 +129,9 @@ deux `Handle` sur le même objet (`Handle::same_object`).
 Chaque type dit, par `sub_coords`, sur quel `Coords` sont les nœuds d'une de ses
 zones. Le trait en tire `coords()`, le `Coords` de l'agrégat, et
 `a.check_same_coords(&b)`, qui refuse deux agrégats posés sur deux `Coords`.
-`check_push` refuse de même une zone ajoutée. `finalize` tourne en fin d'union ;
-les champs l'utilisent pour fusionner leurs zones.
+De même, `check_push` refuse d'ajouter une zone posée sur un autre `Coords`.
+`finalize` tourne en fin d'union ; les champs l'utilisent pour fusionner leurs
+zones.
 
 `add_sub` et `add_subs` ajoutent en place, sans dédoublonner ni appeler
 `finalize` ; ils servent à construire un agrégat et ne sont pas exposés en

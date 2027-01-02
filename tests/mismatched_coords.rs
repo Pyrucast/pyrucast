@@ -179,18 +179,27 @@ fn the_products_and_the_sum_of_matrices() -> Result<()> {
     Ok(())
 }
 
-/// A renumbered matrix has its own order of the nodes: the refusal comes
-/// before either order is read.
+/// The sum reads the order of the first matrix, which has no place for the nodes
+/// of a longer one: the refusal comes before.
 #[test]
 fn a_renumbered_matrix_is_refused_like_another() -> Result<()> {
-    let bodies = [Body::new()?, Body::new()?];
-    let coords = bodies[1].plate.coords()?;
+    let bar = |cells: usize| -> Result<Matrix> {
+        let coords = Handle::new(Coords::new(1)?);
+        let start = Node::create_in(coords.clone(), &[0.0])?;
+        let end = Node::create_in(coords, &[1.0])?;
+        let line = mesh::line(&start, &end, cells, ElementType::SEG2)?;
+        let fes = FiniteElementSpace::lagrange1(&line)?;
+        let heat = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+        matrix::stiffness(&heat, &element_field::material_field(&heat, &[("k", 1.0)])?)
+    };
+    let (short, long) = (bar(2)?, bar(4)?);
+    let coords = short.coords()?;
     let mut reversed: Vec<NodeId> = coords.read().iter_live().collect();
     reversed.reverse();
     coords.write().set_permutation(reversed)?;
-    refuses("renumbered", &bodies, |b| {
-        &bodies[0].stiffness + &b.stiffness
-    });
+    assert!((&short + &short).is_ok());
+    let refusal = (&short + &long).err().map(|e| e.to_string());
+    assert_eq!(refusal.as_deref(), Some("mismatched Coords"));
     Ok(())
 }
 
