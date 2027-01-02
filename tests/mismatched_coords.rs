@@ -256,6 +256,28 @@ fn the_fields_read_at_the_gauss_points() -> Result<()> {
     Ok(())
 }
 
+/// The wall is found by its nodes in the fluid, which orients it, and in the
+/// structure.
+#[test]
+fn the_wall_between_a_fluid_and_a_structure() -> Result<()> {
+    let bodies = [Body::new()?, Body::new()?];
+    let wall = &bodies[0].fes;
+    let plate =
+        |b: &Body| model::shell(&b.fes, ShellFormulation::Thick, MaterialSymmetry::Isotropic);
+    let fluid = |b: &Body| {
+        let below = mesh::extrude(&b.plate, &[0.0, 0.0, -1.0], 1, None)?;
+        model::acoustic_fluid(&FiniteElementSpace::lagrange1(&below)?)
+    };
+    let (own_plate, own_fluid) = (plate(&bodies[0])?, fluid(&bodies[0])?);
+    refuses("fluid_structure, fluid", &bodies, |b| {
+        model::fluid_structure(wall, &own_plate, &fluid(b)?)
+    });
+    refuses("fluid_structure, structure", &bodies, |b| {
+        model::fluid_structure(wall, &plate(b)?, &own_fluid)
+    });
+    Ok(())
+}
+
 /// These pair two fields by subspace: one from elsewhere would have no
 /// counterpart, and give an empty field.
 #[test]

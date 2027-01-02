@@ -8021,7 +8021,8 @@ def fluid_structure(fespace: FiniteElementSpace, structure: Model, fluid: Model)
     
     # Raises
     
-    `RuntimeError` if the cells are not a boundary, if `structure` has no
+    `RuntimeError` if `fespace`, `structure` and `fluid` stand on different
+    `Coords`, if the cells are not a boundary, if `structure` has no
     displacements or does not carry a node of Σ, if `fluid` has no `phi`, or if a
     cell of Σ is not a face of exactly one cell of the fluid, or on a
     `HERMITE3` or `MODEL_EMBEDDED` subspace.
