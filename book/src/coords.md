@@ -126,8 +126,10 @@ dedans :
 | changer de configuration | un changement d'indice, rien à renuméroter | un autre objet, et ce qui le référence à reconstruire |
 | limite | toutes les configurations ont les **mêmes nœuds** | des jeux de tailles différentes sont possibles |
 
-Des `Coords` distincts servent aux domaines vraiment indépendants. Une opération
-sur deux objets de `Coords` différents lève l'erreur « mismatched Coords ».
+Des `Coords` distincts servent aux domaines vraiment indépendants. Un calcul qui
+en mélange deux lève une erreur, le plus souvent « mismatched Coords ». Une
+opération qui cherche ce que deux objets ont en commun, comme `restrict` ou
+`mesh.intersection`, n'y trouve rien.
 
 ## Côté Rust
 
