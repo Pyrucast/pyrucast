@@ -1373,6 +1373,10 @@ macro_rules! __subfield_field_op {
 /// #                   values: vec![0.0; rows * components.len()], components })
 /// #     }
 /// # }
+/// # // These points belong to no `Coords`.
+/// # impl Temps {
+/// #     fn coords(&self) -> Option<Handle<pyrucast::coords::Coords>> { None }
+/// # }
 /// # let t = Temps { support: Handle::new(Points), components: vec!["T".into()],
 /// #                 values: vec![1.0, 2.0] };
 /// // `Temps`: a one-component sub-field holding `[1.0, 2.0]`; its aggregate
