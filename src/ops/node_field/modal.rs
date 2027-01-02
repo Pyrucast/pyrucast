@@ -70,7 +70,7 @@ pub fn project_on_basis(field: &NodeField, modes: &[Mode]) -> Result<NodeField> 
     }
     let (zone, _) = real_support_zone(modes, "project_on_basis")?;
     for mode in modes {
-        field.check_same_coords(&mode.shape)?;
+        field.check_same_coords(&mode.shape.coords()?)?;
     }
     // A zone of `field` that carries a dual on the support of a shape's zone.
     let meets = |mode: &Mode| {
@@ -166,7 +166,7 @@ pub fn recombine(coordinates: &NodeField, modes: &[Mode]) -> Result<NodeField> {
         return Ok(NodeField::default());
     }
     real_support_zone(modes, "recombine")?;
-    coordinates.check_same_coords(&modes[0].support)?;
+    coordinates.check_same_coords(&modes[0].support.coords()?)?;
     if !coordinates
         .components()
         .iter()

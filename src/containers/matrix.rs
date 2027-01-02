@@ -2713,10 +2713,7 @@ crate::impl_aggregate!(Matrix, SubMatrix, sub_matrix, "sub-matrix(es)", {
             )
         };
         ensure_same_coords(&row, &col)?;
-        match self.shared_coords() {
-            Some(own) => ensure_same_coords(&own, &row),
-            None => Ok(()),
-        }
+        self.check_same_coords(&row)
     }
     fn post_push(&mut self) {
         self.assembled = None;
@@ -5321,7 +5318,7 @@ impl Matrix {
         if self.is_empty() {
             return Ok(NodeField::default());
         }
-        x_field.check_same_coords(self)?;
+        x_field.check_same_coords(&self.coords()?)?;
         let x = x_field.gather(&self.col_dofs()?);
         let y = self.mul_values(&x)?;
         self.field_from_row_values(&y)

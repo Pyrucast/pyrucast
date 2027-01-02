@@ -9,6 +9,7 @@
 //! step, the seams, the smoothing — lives in [`super::front`]; this module
 //! only reads the surface in and vouches for it.
 //!
+use crate::aggregate::Aggregate;
 use crate::atoms::{ElementType, NodeId, Point3};
 use crate::containers::mesh::Mesh;
 use crate::error::{PyrucastError, Result};

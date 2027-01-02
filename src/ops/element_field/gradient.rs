@@ -102,7 +102,7 @@ pub(crate) const AXES: [&str; 3] = ["x", "y", "z"];
 /// ```
 pub fn gradient(field: &NodeField, fespace: &FiniteElementSpace) -> Result<ElementField> {
     let components = Field::components(field);
-    field.check_same_coords(fespace)?;
+    fespace.check_same_coords(&field.coords()?)?;
     let view = field.view();
     let mut out = ElementField::empty();
     for sub in fespace {

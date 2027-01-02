@@ -67,7 +67,7 @@ use crate::models::kernel;
 /// ```
 pub fn interp_to_gauss(field: &NodeField, fespace: &FiniteElementSpace) -> Result<ElementField> {
     let components = Field::components(field);
-    field.check_same_coords(fespace)?;
+    fespace.check_same_coords(&field.coords()?)?;
     let view = field.view();
     let mut out = ElementField::empty();
     for sub in fespace {

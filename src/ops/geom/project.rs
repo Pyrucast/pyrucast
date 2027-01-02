@@ -38,6 +38,7 @@
 //! normal. A 2-D segment takes `e_z` as its second tangent, so that `t × e_z`
 //! is its normal `(t_y, −t_x)` and one 3×3 system serves both dimensions.
 
+use crate::aggregate::Aggregate;
 use crate::atoms::point::pad3;
 use crate::atoms::{ElementType, NodeId, Point3, Vector2, Vector3};
 use crate::containers::mesh::Mesh;

@@ -429,7 +429,7 @@ pub fn solve_cancellable_with_options(
     cancel: &dyn Cancel,
 ) -> Result<NodeField> {
     cancel.check()?;
-    rhs.check_same_coords(matrix)?;
+    rhs.check_same_coords(&matrix.coords()?)?;
     match options.relations {
         // The path is decided by `relations` and by the blocks, before any
         // cache is looked at. Each path keeps its own artefact in the matrix's

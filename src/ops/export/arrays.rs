@@ -46,7 +46,6 @@ use crate::containers::element_field::ElementField;
 use crate::containers::field::{Field, SubField};
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::NodeField;
-use crate::coords::ensure_same_coords;
 use crate::error::{err, Result};
 use crate::handle::{Handle, ReadGuards};
 use crate::ops::mesh::arrays::NodeOrder;
@@ -281,10 +280,11 @@ pub fn to_arrays(
             cell_fields: Vec::new(),
         });
     };
-    let on_nodes = node_fields.iter().filter_map(|f| f.shared_coords());
-    let on_cells = element_fields.iter().filter_map(|(f, _)| f.shared_coords());
-    for theirs in on_nodes.chain(on_cells) {
-        ensure_same_coords(&coords, &theirs)?;
+    for f in node_fields {
+        f.check_same_coords(&coords)?;
+    }
+    for (f, _) in element_fields {
+        f.check_same_coords(&coords)?;
     }
     let c = coords.read();
     let dim = c.dim() as usize;

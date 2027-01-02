@@ -311,9 +311,9 @@ fn a_refused_export_writes_nothing() -> Result<()> {
     Ok(())
 }
 
-/// An aggregate without zones names no node: it agrees with every `Coords`.
+/// A field without zones names no node: it agrees with every `Coords`.
 #[test]
-fn an_empty_operand_is_never_refused() -> Result<()> {
+fn an_empty_field_is_never_refused() -> Result<()> {
     let own = Body::new()?;
     let (k, t) = (&own.stiffness, own.of(&["T"]));
     let nothing = NodeField::empty();
@@ -323,10 +323,11 @@ fn an_empty_operand_is_never_refused() -> Result<()> {
     assert!(field::psca(&t, &nothing)?.is_empty());
     let no_space = FiniteElementSpace::empty();
     assert!(element_field::interp_to_gauss(&t, &no_space)?.is_empty());
-    assert!(model::update_contact(&Model::empty(), &t)?.is_empty());
     let groups = [("plate".to_string(), &own.plate)];
     let arrays = to_arrays(&groups, &[&nothing], &[], NodeOrder::Pyrucast, 1)?;
     assert!(arrays.node_fields[0].values.is_empty());
+    // Without sub-model, a model has no `Coords` to compare.
+    assert!(model::update_contact(&Model::empty(), &t).is_err());
     Ok(())
 }
 

@@ -1863,7 +1863,9 @@ where
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> Result<f64> {
-        self.check_same_coords(other)?;
+        if let Ok(coords) = other.coords() {
+            self.check_same_coords(&coords)?;
+        }
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());
@@ -1940,7 +1942,9 @@ where
     where
         Self: Sized,
     {
-        self.check_same_coords(other)?;
+        if let Ok(coords) = other.coords() {
+            self.check_same_coords(&coords)?;
+        }
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());

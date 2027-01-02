@@ -1251,32 +1251,6 @@ impl Mesh {
         total
     }
 
-    /// Handle to the `Coords` of the first submesh.
-    ///
-    /// Returns an error if the mesh has no submeshes.
-    ///
-    /// ```
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::mesh::{Mesh, SubMesh};
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let n: Vec<Node> = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
-    /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
-    /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords.clone(), ElementType::TRI3));
-    /// # mesh.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # use pyrucast::handle::Handle as H;
-    /// // The mesh does not carry the `Coords`: it finds it through its zones.
-    /// assert!(H::same_object(&mesh.coords().unwrap(), &coords));
-    /// ```
-    pub fn coords(&self) -> Result<Handle<Coords>> {
-        let sm = self
-            .items()
-            .first()
-            .ok_or_else(|| PyrucastError::Message("coords: mesh has no submeshes".into()))?;
-        Ok(sm.read().coords())
-    }
-
     /// Refuse a mesh listing one zone twice, for an operator `op` that finds
     /// the boundary by counting the cells around each edge or facet: a zone
     /// given twice puts every edge under two cells, and the boundary would come

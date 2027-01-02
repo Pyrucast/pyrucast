@@ -132,7 +132,7 @@ opération qui met en face les nœuds de deux objets — ajouter deux matrices,
 multiplier une matrice par un champ, résoudre, dériver un champ sur un espace
 éléments finis, tracer ou exporter un champ sur un maillage — vérifie d'abord
 qu'ils sont sur le même `Coords`, et lève sinon l'erreur « mismatched Coords ».
-Un objet vide, sans aucune zone, n'a pas de nœud : il va avec tous.
+Un objet vide, sans aucune zone, n'a pas de nœud : il s'ajoute à tous les autres.
 
 ## Côté Rust
 

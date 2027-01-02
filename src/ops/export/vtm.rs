@@ -601,13 +601,11 @@ pub fn write(
             ));
         }
     }
-    let coords = groups
-        .iter()
-        .filter(|(_, mesh)| !mesh.is_empty())
-        .map(|(_, mesh)| mesh.coords())
-        .collect::<Result<Vec<_>>>()?;
-    for pair in coords.windows(2) {
-        ensure_same_coords(&pair[0], &pair[1])?;
+    let coords = groups.iter().find_map(|(_, mesh)| mesh.coords().ok());
+    if let Some(shared) = &coords {
+        for (_, mesh) in groups {
+            mesh.check_same_coords(shared)?;
+        }
     }
     // Each mesh's `.vtu` takes its name, every character outside
     // `[A-Za-z0-9._-]` turned to `_`.
@@ -658,7 +656,7 @@ pub fn write(
     }
     // A zone on another `Coords` than the meshes would land on none of them. An
     // evolution keeps its supports: the first time answers for all.
-    if let Some(shared) = coords.first() {
+    if let Some(shared) = &coords {
         let (on_nodes, on_cells) = &zones[0];
         for zone in on_nodes {
             ensure_same_coords(shared, &zone.read().coords())?;

@@ -127,10 +127,11 @@ le dérive de deux accesseurs, `items()` et `items_mut()` : `len`, `is_empty`,
 deux `Handle` sur le même objet (`Handle::same_object`).
 
 Chaque type dit, par `sub_coords`, sur quel `Coords` sont les nœuds d'une de ses
-zones. Le trait en tire deux refus : `check_push` écarte, à chaque ajout, une
-zone posée sur un autre `Coords` que la première, et `check_same_coords` permet
-à un opérateur de refuser deux objets posés sur deux `Coords`. `finalize` tourne
-en fin d'union ; les champs l'utilisent pour fusionner leurs zones.
+zones. Le trait en tire `coords()`, le `Coords` de l'agrégat, et
+`check_same_coords(&coords)`, qui refuse un autre `Coords` que le sien :
+`check_push` l'appelle pour chaque zone ajoutée, et un opérateur qui met en face
+les nœuds de deux objets l'appelle en commençant. `finalize` tourne en fin
+d'union ; les champs l'utilisent pour fusionner leurs zones.
 
 `add_sub` et `add_subs` ajoutent en place, sans dédoublonner ni appeler
 `finalize` ; ils servent à construire un agrégat et ne sont pas exposés en

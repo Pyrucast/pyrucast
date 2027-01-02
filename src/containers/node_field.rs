@@ -1083,29 +1083,6 @@ impl NodeField {
         field
     }
 
-    /// Handle to the owning `Coords` (from the first sub).
-    /// Errors if the aggregate is empty.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
-    /// # let b = Node::create_in(coords.clone(), &[1.0, 0.0]).unwrap();
-    /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap();
-    /// # use pyrucast::handle::Handle as H;
-    /// let u = NodeField::new(&support, vec!["T".into()]).unwrap();
-    /// assert!(H::same_object(&u.coords().unwrap(), &coords));
-    /// ```
-    pub fn coords(&self) -> Result<Handle<Coords>> {
-        let h = self.get(0)?;
-        Ok(h.read().coords())
-    }
-
     /// Value at `(node, component)` — the **first** sub defining both
     /// wins. Errors if no sub does.
     ///

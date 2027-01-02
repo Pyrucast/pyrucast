@@ -308,34 +308,32 @@ pub trait Aggregate: Default {
         None
     }
 
-    /// The `Coords` the nodes of this aggregate belong to: its first sub's, as
-    /// [`Aggregate::check_push`] keeps them all on one. `None` when it holds no
-    /// node.
-    fn shared_coords(&self) -> Option<Handle<Coords>> {
-        let first = self.items().first()?;
-        Self::sub_coords(&first.read())
+    /// The `Coords` the nodes of this aggregate belong to, read on its first sub.
+    /// Errors without subs, or when the subs hold no node.
+    fn coords(&self) -> Result<Handle<Coords>> {
+        let first = self.items().first();
+        let coords = first.and_then(|h| Self::sub_coords(&h.read()));
+        let name = Self::type_name();
+        coords.ok_or_else(|| PyrucastError::Message(format!("this {name} stands on no Coords")))
     }
 
-    /// Refuse ("mismatched Coords") an `other` whose nodes belong to another
-    /// `Coords`: a node id only names a node inside its own. An operator that
-    /// matches the nodes of two objects by id runs it once, when it starts. An
-    /// aggregate that holds no node is never refused.
-    fn check_same_coords<B: Aggregate>(&self, other: &B) -> crate::error::Result<()> {
-        match (self.shared_coords(), other.shared_coords()) {
-            (Some(own), Some(theirs)) => ensure_same_coords(&own, &theirs),
-            _ => Ok(()),
+    /// Refuse ("mismatched Coords") nodes that belong to another `Coords` than
+    /// this aggregate's: a node id only names a node inside its own. An operator
+    /// that matches the nodes of two objects by id runs it once, when it starts.
+    /// An aggregate that stands on no `Coords` refuses nothing.
+    fn check_same_coords(&self, other: &Handle<Coords>) -> Result<()> {
+        match self.coords() {
+            Ok(own) => ensure_same_coords(&own, other),
+            Err(_) => Ok(()),
         }
     }
 
-    /// Hook called before inserting a single handle. The default refuses
-    /// ("mismatched Coords") a sub whose nodes belong to another `Coords` than
-    /// the first sub's. Override to enforce another constraint.
-    fn check_push(&self, h: &Handle<Self::Sub>) -> crate::error::Result<()> {
+    /// Hook called before inserting a single handle. The default runs
+    /// [`Aggregate::check_same_coords`] on the new sub. Override to enforce
+    /// another constraint.
+    fn check_push(&self, h: &Handle<Self::Sub>) -> Result<()> {
         let new = Self::sub_coords(&h.read());
-        match (self.shared_coords(), new) {
-            (Some(own), Some(new)) => ensure_same_coords(&own, &new),
-            _ => Ok(()),
-        }
+        new.map_or(Ok(()), |coords| self.check_same_coords(&coords))
     }
 
     /// Hook called after a handle has been successfully pushed. Override to

@@ -98,7 +98,7 @@ pub fn internal_forces(
     solution: &NodeField,
     materials: &ElementField,
 ) -> Result<NodeField> {
-    solution.check_same_coords(model)?;
+    solution.check_same_coords(&model.coords()?)?;
     let mut out = NodeField::empty();
     for sub_h in model {
         // Bound first: the sub-model's guard ends here, and neither the support
