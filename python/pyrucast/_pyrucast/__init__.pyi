@@ -11121,8 +11121,8 @@ def tensor_ddot(a: ElementField, b: ElementField, a_prefix: builtins.str, b_pref
     
     # Raises
     
-    `RuntimeError` if, on a subspace both fields carry, a zone does not carry its
-    tensor, or several zones could.
+    `RuntimeError` if the two fields stand on different `Coords`, or if, on a
+    subspace both carry, a zone does not carry its tensor, or several zones could.
     """
 
 def tensor_dot(a: ElementField, b: ElementField, a_prefix: builtins.str, b_prefix: builtins.str, prefix: builtins.str) -> ElementField:
@@ -11149,8 +11149,8 @@ def tensor_dot(a: ElementField, b: ElementField, a_prefix: builtins.str, b_prefi
     
     # Raises
     
-    `RuntimeError` if, on a subspace both fields carry, a zone does not carry its
-    tensor, or several zones could.
+    `RuntimeError` if the two fields stand on different `Coords`, or if, on a
+    subspace both carry, a zone does not carry its tensor, or several zones could.
     """
 
 def thermal_strain(model: Model, temperature: ElementField, materials: ElementField, t_ref: builtins.float) -> ElementField:
@@ -11195,8 +11195,9 @@ def thermal_strain(model: Model, temperature: ElementField, materials: ElementFi
     
     # Raises
     
-    - `RuntimeError` if `temperature` lacks `"T"` on the FE space of a zone that
-      dilates.
+    - `RuntimeError` if `temperature` or `materials` stands on another `Coords`
+      than `model`, or if `temperature` lacks `"T"` on the FE space of a zone
+      that dilates.
     """
 
 def timoshenko(fespace: FiniteElementSpace) -> Model:

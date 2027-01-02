@@ -256,6 +256,32 @@ fn the_fields_read_at_the_gauss_points() -> Result<()> {
     Ok(())
 }
 
+/// These pair two fields by subspace: one from elsewhere would have no
+/// counterpart, and give an empty field.
+#[test]
+fn the_fields_paired_by_subspace() -> Result<()> {
+    let bodies = [Body::new()?, Body::new()?];
+    let own = &bodies[0];
+    let tensor = |b: &Body| {
+        let names = ["A_xx", "A_xy", "A_xz", "A_yy", "A_yz", "A_zz"];
+        ElementField::new(&b.fes, names.map(String::from).to_vec())
+    };
+    let a = tensor(own)?;
+    refuses("tensor_dot", &bodies, |b| {
+        element_field::tensor_dot(&a, &tensor(b)?, "A", "A", "p")
+    });
+    refuses("tensor_ddot", &bodies, |b| {
+        element_field::tensor_ddot(&a, &tensor(b)?, "A", "A")
+    });
+    refuses("thermal_strain, temperature", &bodies, |b| {
+        element_field::thermal_strain(&own.heat, &b.at_gauss, &own.conductivity, 20.0)
+    });
+    refuses("thermal_strain, material", &bodies, |b| {
+        element_field::thermal_strain(&own.heat, &own.at_gauss, &b.conductivity, 20.0)
+    });
+    Ok(())
+}
+
 #[test]
 fn the_operators_on_a_model_or_a_basis() -> Result<()> {
     let bodies = [Body::new()?, Body::new()?];

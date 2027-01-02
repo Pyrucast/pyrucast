@@ -290,8 +290,9 @@ pub fn interp_to_gauss(
 ///
 /// # Raises
 ///
-/// - `RuntimeError` if `temperature` lacks `"T"` on the FE space of a zone that
-///   dilates.
+/// - `RuntimeError` if `temperature` or `materials` stands on another `Coords`
+///   than `model`, or if `temperature` lacks `"T"` on the FE space of a zone
+///   that dilates.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn thermal_strain(
@@ -417,8 +418,8 @@ pub fn rotate_frame(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if, on a subspace both fields carry, a zone does not carry its
-/// tensor, or several zones could.
+/// `RuntimeError` if the two fields stand on different `Coords`, or if, on a
+/// subspace both carry, a zone does not carry its tensor, or several zones could.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn tensor_dot(
@@ -452,8 +453,8 @@ pub fn tensor_dot(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if, on a subspace both fields carry, a zone does not carry its
-/// tensor, or several zones could.
+/// `RuntimeError` if the two fields stand on different `Coords`, or if, on a
+/// subspace both carry, a zone does not carry its tensor, or several zones could.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn tensor_ddot(

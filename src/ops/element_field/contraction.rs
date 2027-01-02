@@ -128,6 +128,7 @@ fn operand_pairs(
     a_prefix: &str,
     b_prefix: &str,
 ) -> Result<Vec<(Handle<SubFiniteElementSpace>, Operand, Operand)>> {
+    a.check_same_coords(b)?;
     let mut pairs: Vec<(Handle<SubFiniteElementSpace>, Operand, Operand)> = Vec::new();
     for zone in a {
         let fespace = zone.read().support();
@@ -155,8 +156,8 @@ fn operand_pairs(
 /// p_yy` in 2-D, nine components in 3-D), followed by `p_zz` when both tensors
 /// carry their `zz` term. The order of the operands counts.
 ///
-/// Errors: on a subspace both fields carry, a zone that does not carry its
-/// tensor, or several zones that could.
+/// Errors: two fields on different `Coords`; on a subspace both fields carry, a
+/// zone that does not carry its tensor, or several zones that could.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;

@@ -72,7 +72,8 @@ const ALPHA: &str = "alpha";
 /// [`material_field`](fn@crate::ops::element_field::material_field) drops a
 /// name no law declares: a misspelt `alpha` gives no dilation, not an error.
 ///
-/// Errors: `temperature` without `"T"` on the FE space of a dilating zone.
+/// Errors: a `temperature` or a `material` on another `Coords` than `model`;
+/// `temperature` without `"T"` on the FE space of a dilating zone.
 ///
 /// Runs on the shared parallel driver
 /// [`kernel::element_pointwise`](fn@crate::models::kernel::element_pointwise),
@@ -132,6 +133,8 @@ pub fn thermal_strain(
     material: &ElementField,
     t_ref: f64,
 ) -> Result<ElementField> {
+    temperature.check_same_coords(model)?;
+    material.check_same_coords(model)?;
     let mut out = ElementField::empty();
     for sub_model in model {
         // What the zone needs, read under the sub-model lock and released
