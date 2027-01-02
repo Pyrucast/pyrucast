@@ -31,7 +31,7 @@
 
 use super::contour::{self, Domain, Frame};
 use super::rank::{resolve_ranked, RANK};
-use super::triangulation::{circumcenter, cross2, in_circle};
+use super::triangulation::{circumcenter, cross2, in_circle, signed_area};
 use crate::aggregate::Aggregate;
 use crate::atoms::{ElementType, NodeId, Point2, Vector2};
 use crate::containers::mesh::{Mesh, SubMesh};
@@ -206,13 +206,8 @@ fn ear_clip(poly: &[u32], pts: &[Point2]) -> Vec<[u32; 3]> {
         return Vec::new();
     }
     let mut idx: Vec<usize> = (0..n).collect();
-    let mut area = 0.0;
-    for i in 0..n {
-        let p = pts[poly[i] as usize];
-        let q = pts[poly[(i + 1) % n] as usize];
-        area += p.x * q.y - q.x * p.y;
-    }
-    if area < 0.0 {
+    let ring: Vec<Point2> = poly.iter().map(|&k| pts[k as usize]).collect();
+    if signed_area(&ring) < 0.0 {
         idx.reverse();
     }
     let mut tris = Vec::new();
@@ -1702,6 +1697,26 @@ mod tests {
             let mesh = triangulate_surface(&contour, element, Some(0.5)).unwrap();
             assert!((mesh_area(&mesh) - want).abs() < 1e-12, "{element:?}");
         }
+    }
+
+    #[test]
+    fn a_side_is_recovered_far_from_the_origin() {
+        // The Delaunay triangulation of these nodes misses a side of the
+        // contour: the small polygon around it is cut again.
+        let pts = [
+            (-0.256, 0.362),
+            (0.14, -0.21),
+            (0.124, -0.156),
+            (0.444, -0.016),
+            (0.433, -0.006),
+            (0.567, 0.0),
+        ];
+        let near = loop_mesh(Handle::new(Coords::new(2).unwrap()), &pts);
+        let far = translate(&near, &[1e7, 1e7]).unwrap();
+        let [near, far] = [near, far]
+            .map(|contour| triangulate_surface(&contour, ElementType::TRI3, Some(0.2)).unwrap());
+        let back = translate(&far, &[-1e7, -1e7]).unwrap();
+        assert!((mesh_area(&back) - mesh_area(&near)).abs() < 1e-7);
     }
 
     #[test]
