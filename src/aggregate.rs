@@ -302,29 +302,9 @@ pub trait Aggregate: Default {
         self.items().iter().any(|existing| existing.same_object(h))
     }
 
-    /// The `Coords` the nodes of `sub` belong to. `None`, the default, for a sub
-    /// that holds no node.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::Node;
-    /// # use pyrucast::containers::mesh::Mesh;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(1)?);
-    /// # let node = Node::create_in(coords.clone(), &[0.0])?;
-    /// let point = mesh::poi1_from_nodes(&[node])?;
-    /// let found = Mesh::sub_coords(&point.get(0)?.read());
-    /// assert!(found.is_some_and(|c| c.same_object(&coords)));
-    /// # Ok::<(), pyrucast::PyrucastError>(())
-    /// ```
-    fn sub_coords(_sub: &Self::Sub) -> Option<Handle<Coords>> {
-        None
-    }
-
-    /// The `Coords` the nodes of this aggregate belong to, read on its first sub.
-    /// Errors without subs, or when the subs hold no node.
+    /// The `Coords` of this aggregate: that of its first sub, since they all share
+    /// one. Errors without subs, or when the subs hold no node.
+    /// [`crate::impl_aggregate!`] writes it.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -341,10 +321,8 @@ pub trait Aggregate: Default {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     fn coords(&self) -> Result<Handle<Coords>> {
-        let first = self.items().first();
-        let coords = first.and_then(|h| Self::sub_coords(&h.read()));
         let name = Self::type_name();
-        coords.ok_or_else(|| PyrucastError::Message(format!("this {name} stands on no Coords")))
+        Err(PyrucastError::Message(format!("{name} has no Coords")))
     }
 
     /// Refuse ("mismatched Coords") an `other` whose nodes belong to another
@@ -371,14 +349,17 @@ pub trait Aggregate: Default {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     fn check_same_coords(&self, other: &impl Aggregate) -> Result<()> {
-        ensure_same_coords(self.coords().ok(), other.coords().ok())
+        match (self.coords(), other.coords()) {
+            (Ok(a), Ok(b)) => ensure_same_coords(&a, &b),
+            _ => Ok(()),
+        }
     }
 
-    /// Hook called before inserting a single handle. The default refuses
-    /// ("mismatched Coords") a sub on another `Coords` than this aggregate.
-    /// Override to enforce another constraint.
-    fn check_push(&self, h: &Handle<Self::Sub>) -> Result<()> {
-        ensure_same_coords(self.coords().ok(), Self::sub_coords(&h.read()))
+    /// Hook called before inserting a single handle, for what one aggregate
+    /// requires beyond the same `Coords`, already checked. The default accepts
+    /// everything.
+    fn check_push(&self, _h: &Handle<Self::Sub>) -> Result<()> {
+        Ok(())
     }
 
     /// Hook called after a handle has been successfully pushed. Override to
@@ -395,22 +376,19 @@ pub trait Aggregate: Default {
         Ok(())
     }
 
-    /// Check compatibility (via [`Aggregate::check_push`] and
-    /// [`Aggregate::check_add`]) then append a single handle.
+    /// [`Aggregate::add_subs`] for a single handle.
     fn add_sub(&mut self, h: Handle<Self::Sub>) -> crate::error::Result<()> {
-        self.check_push(&h)?;
-        self.check_add(&h)?;
-        self.push(h);
-        self.post_push();
-        Ok(())
+        let mut alone = Self::default();
+        alone.push(h);
+        self.add_subs(&alone)
     }
 
-    /// [`Aggregate::add_sub`] for a whole aggregate: append **every** sub of
-    /// `other` at the tail, in order, each one going through
-    /// [`Aggregate::check_push`] / [`Aggregate::post_push`]. Handles are
+    /// Append **every** sub of `other` at the tail, in order, once
+    /// [`Aggregate::check_same_coords`] has accepted `other`; each one goes through
+    /// [`Aggregate::check_push`] and [`Aggregate::check_add`]. Handles are
     /// shared (refcount bump), not deep-copied.
     ///
-    /// Like `add_sub` this is a low-level **concatenation** primitive: no
+    /// This is a low-level **concatenation** primitive: no
     /// deduplication, no [`Aggregate::finalize`]. The usual composition API
     /// is the union (`|` in Python, [`Aggregate::union`] in Rust), which
     /// leaves both operands untouched, skips subs already held and finalizes
@@ -433,17 +411,22 @@ pub trait Aggregate: Default {
     where
         Self: Sized,
     {
+        self.check_same_coords(other)?;
         for h in other.iter() {
-            self.add_sub(h.clone())?;
+            self.check_push(h)?;
+            self.check_add(h)?;
+            self.push(h.clone());
+            self.post_push();
         }
         Ok(())
     }
 
-    /// Check compatibility (via [`Aggregate::check_push`] on the first item of `other`)
-    /// then append handles from `other` into `self`, **deduplicating by
+    /// Check compatibility ([`Aggregate::check_same_coords`], then
+    /// [`Aggregate::check_push`] on the first item of `other`) then append handles from `other` into `self`, **deduplicating by
     /// handle identity** ([`Handle::same_object`]): a sub already present is
     /// skipped. This is the union semantics of `|`.
     fn try_extend_from(&mut self, other: &Self) -> crate::error::Result<()> {
+        self.check_same_coords(other)?;
         if let Some(h) = other.items().first() {
             self.check_push(h)?;
         }
@@ -1081,13 +1064,16 @@ macro_rules! impl_identity_pymethods {
 /// sites) but no longer generates methods.
 ///
 /// An optional trailing `{ … }` block is forwarded verbatim into the
-/// `impl Aggregate` body to override default methods (`sub_coords`,
-/// `check_push`, `display_extra`, …).
+/// `impl Aggregate` body to override default methods (`check_push`,
+/// `display_extra`, …).
+///
+/// `$Sub` must have a `coords()`, which gives its `Coords`, or an `Option` for a
+/// sub that may hold no node.
 ///
 /// # Usage
 /// ```text
 /// impl_aggregate!(Mesh, SubMesh, submesh, "submesh(es)", {
-///     fn sub_coords(sub: &SubMesh) -> Option<Handle<Coords>> { … }
+///     fn check_push(&self, h: &Handle<SubMesh>) -> Result<()> { … }
 ///     fn display_extra(&self) -> Option<String> { … }
 /// });
 /// impl_aggregate!(Model, SubModel, sub_model, "sub-model(s)");
@@ -1132,6 +1118,12 @@ macro_rules! impl_aggregate {
                 }
                 fn type_name() -> &'static str { stringify!($T) }
                 fn sub_display_name() -> &'static str { $name }
+                fn coords(&self) -> $crate::error::Result<$crate::handle::Handle<$crate::coords::Coords>> {
+                    let first = self.subs.first().and_then(|h| h.read().coords().into());
+                    first.ok_or_else(|| $crate::error::PyrucastError::Message(
+                        concat!("this ", stringify!($T), " stands on no Coords").into(),
+                    ))
+                }
                 $($override)*
             }
 

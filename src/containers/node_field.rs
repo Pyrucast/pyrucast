@@ -856,10 +856,6 @@ pub struct NodeField {
 }
 
 crate::impl_aggregate!(NodeField, SubNodeField, subfield, "subfield(s)", {
-    fn sub_coords(sub: &SubNodeField) -> Option<Handle<Coords>> {
-        Some(sub.coords())
-    }
-
     /// Refuse a zone carrying, on its support, a component a zone of the field
     /// already carries there: on one support, each component lives in one
     /// zone.
@@ -918,7 +914,7 @@ impl NodeField {
     pub fn support(&self) -> Mesh {
         let mut mesh = Mesh::empty();
         for h in self {
-            // Same `Coords` for every zone (`check_push`), hence for the mesh.
+            // Same `Coords` for every zone, hence for the mesh.
             mesh.push(h.read().support());
         }
         mesh
@@ -2280,7 +2276,7 @@ mod tests {
     }
 
     #[test]
-    fn nf_check_push_rejects_mismatched_cfg() {
+    fn nf_add_sub_rejects_mismatched_coords() {
         let (_cfg, _nodes, mesh) = make_two_zone_mesh();
         let mut f = NodeField::new(&mesh, vec!["T".into()]).unwrap();
         let cfg2 = Handle::new(Coords::new(1).unwrap());

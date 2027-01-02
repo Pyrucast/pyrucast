@@ -1113,12 +1113,7 @@ crate::impl_aggregate!(
     FiniteElementSpace,
     SubFiniteElementSpace,
     subspace,
-    "subspace(s)",
-    {
-        fn sub_coords(sub: &SubFiniteElementSpace) -> Option<Handle<Coords>> {
-            Some(sub.coords())
-        }
-    }
+    "subspace(s)"
 );
 crate::impl_aggregate_dump!(FiniteElementSpace);
 

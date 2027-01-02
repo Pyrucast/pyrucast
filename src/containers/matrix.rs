@@ -2698,22 +2698,12 @@ pub struct Matrix {
 }
 
 crate::impl_aggregate!(Matrix, SubMatrix, sub_matrix, "sub-matrix(es)", {
-    fn sub_coords(sub: &SubMatrix) -> Option<Handle<Coords>> {
-        Some(sub.coords())
-    }
-    /// Refuse a block whose row and column supports stand on two `Coords`, or
-    /// on another `Coords` than the first block's: a degree of freedom is a
-    /// node id, which only means something inside one `Coords`.
+    /// Refuse a block whose row and column supports stand on two `Coords`.
     fn check_push(&self, h: &Handle<SubMatrix>) -> Result<()> {
-        let (row, col) = {
-            let b = h.read();
-            (
-                b.row_support().read().coords(),
-                b.col_support().read().coords(),
-            )
-        };
-        ensure_same_coords(Some(row.clone()), Some(col))?;
-        ensure_same_coords(self.coords().ok(), Some(row))
+        let block = h.read();
+        let row = block.row_support().read().coords();
+        let col = block.col_support().read().coords();
+        ensure_same_coords(&row, &col)
     }
     fn post_push(&mut self) {
         self.assembled = None;
@@ -4998,8 +4988,8 @@ impl Matrix {
     fn keep(&self, keep: impl Fn(&[Physics]) -> bool) -> Matrix {
         // Built block by block rather than through `subset`: that one is
         // fallible on an out-of-range index, which selecting by predicate
-        // cannot produce — and `Matrix` is the one aggregate with no
-        // `check_push`, so appending never fails either.
+        // cannot produce. The kept blocks come from one matrix, hence one
+        // `Coords`: there is nothing to refuse, and a plain `push` never fails.
         let mut out = Matrix::empty();
         for h in self {
             if keep(h.read().physics()) {

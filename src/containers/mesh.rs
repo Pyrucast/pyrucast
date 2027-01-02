@@ -1146,9 +1146,6 @@ crate::impl_aggregate!(Mesh, SubMesh, submesh, "submesh(es)", {
     fn display_extra(&self) -> Option<String> {
         Some(format!(", {} cell(s) total", self.cell_count()))
     }
-    fn sub_coords(sub: &SubMesh) -> Option<Handle<Coords>> {
-        Some(sub.coords())
-    }
 });
 
 crate::impl_aggregate_dump!(Mesh);

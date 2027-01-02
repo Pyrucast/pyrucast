@@ -2148,9 +2148,6 @@ pub struct Model {
 }
 
 crate::impl_aggregate!(Model, SubModel, sub_model, "sub-model(s)", {
-    fn sub_coords(sub: &SubModel) -> Option<Handle<Coords>> {
-        Some(sub.coords())
-    }
     fn post_push(&mut self) {
         // The block set changed ⇒ every cached sparsity is stale.
         self.matrix_patterns = Default::default();
@@ -2630,7 +2627,7 @@ impl Model {
         // Built sub-model by sub-model rather than through `subset`: that one is
         // fallible on an out-of-range index, which selecting by predicate cannot
         // produce. The kept sub-models come from one model, hence one `Coords`:
-        // `check_push` has nothing to refuse, and a plain `push` never fails.
+        // there is nothing to refuse, and a plain `push` never fails.
         // Nothing matching yields an empty model.
         let mut out = Model::empty();
         for h in self {

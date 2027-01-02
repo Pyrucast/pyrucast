@@ -294,8 +294,8 @@ recalculée sur une seule.
   `store_factorization` le range. Le `Mutex` permet de le remplir depuis
   `solve(&Matrix)`, qui ne reçoit qu'une référence partagée.
 
-`check_push` refuse un bloc posé sur un autre `Coords`, et `post_push` vide
-`assembled` et `factorization`.
+`check_push` refuse un bloc dont les lignes et les colonnes sont sur deux
+`Coords`, et `post_push` vide `assembled` et `factorization`.
 
 Une ligne ou une colonne est une `DofKey` : un `u64` qui porte l'identifiant du
 nœud dans ses 32 bits hauts, et dans ses 32 bits bas le rang de son nom dans la

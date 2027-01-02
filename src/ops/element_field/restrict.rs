@@ -71,7 +71,7 @@ pub fn restrict(field: &ElementField, fespace: &FiniteElementSpace) -> ElementFi
     let components = Field::components(field);
     let view = field.view();
     // Every zone of a field stands on one `Coords`.
-    let coords = view.zones[0].support().read().coords();
+    let coords = view.zones[0].coords();
     let all = view.resolve_reads(&components);
     let mut out = ElementField::empty();
     for subspace in &fespace.deduplicate() {
@@ -163,7 +163,7 @@ pub fn restrict_like(field: &ElementField, target: &ElementField) -> ElementFiel
         })
         .collect();
     let view = field.view();
-    let coords = view.zones[0].support().read().coords();
+    let coords = view.zones[0].coords();
     let mut out = ElementField::empty();
     for (subspace, components) in wanted {
         // Another `Coords` first: no cell in common, the zone stays at 0.

@@ -59,7 +59,7 @@ use crate::containers::field::SubField;
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::containers::simplices::{Cloud, Simplices};
-use crate::coords::{ensure_same_coords, Coords};
+use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuard};
 use crate::parallel::*;
@@ -588,6 +588,15 @@ pub struct SubEvolution {
 }
 
 impl SubEvolution {
+    /// The `Coords` of its fields; `None` for a law, which holds no node.
+    pub(crate) fn coords(&self) -> Option<Handle<Coords>> {
+        match &self.values {
+            Values::Scalar { .. } => None,
+            Values::Node(f) => Some(f.first()?.read().coords()),
+            Values::Element(f) => Some(f.first()?.read().coords()),
+        }
+    }
+
     /// Build a law from `(abscissa, number)` samples — the abscissa a number
     /// for a curve, a tuple (`[f64; m]` or `Vec<f64>`) for a table of `m`
     /// variables. The samples are sorted; the variables are named
@@ -1689,17 +1698,7 @@ crate::impl_aggregate!(
     sub_evolution,
     "sub-evolution(s)",
     {
-        /// The `Coords` of the fields; a law of scalars holds no node.
-        fn sub_coords(sub: &SubEvolution) -> Option<Handle<Coords>> {
-            match &sub.values {
-                Values::Scalar { .. } => None,
-                Values::Node(f) => NodeField::sub_coords(&f.first()?.read()),
-                Values::Element(f) => ElementField::sub_coords(&f.first()?.read()),
-            }
-        }
-
-        /// Reject a sub-evolution whose value kind differs from the others', or
-        /// whose fields stand on another `Coords`.
+        /// Reject a sub-evolution whose value kind differs from the others'.
         fn check_push(&self, h: &Handle<SubEvolution>) -> Result<()> {
             if self.subs.is_empty() {
                 return Ok(());
@@ -1713,7 +1712,7 @@ crate::impl_aggregate!(
                     k.label()
                 )));
             }
-            ensure_same_coords(self.coords().ok(), Self::sub_coords(&h.read()))
+            Ok(())
         }
     }
 );

@@ -126,12 +126,11 @@ le dérive de deux accesseurs, `items()` et `items_mut()` : `len`, `is_empty`,
 (zone en tête), `T::union_subs(&a, &b)`. « Pas de doublon » y veut dire : pas
 deux `Handle` sur le même objet (`Handle::same_object`).
 
-Chaque type dit, par `sub_coords`, sur quel `Coords` sont les nœuds d'une de ses
-zones. Le trait en tire `coords()`, le `Coords` de l'agrégat, et
-`a.check_same_coords(&b)`, qui refuse deux agrégats posés sur deux `Coords`.
-De même, `check_push` refuse d'ajouter une zone posée sur un autre `Coords`.
-`finalize` tourne en fin d'union ; les champs l'utilisent pour fusionner leurs
-zones.
+`coords()` donne le `Coords` de l'agrégat, lu sur sa première zone : toutes ses
+zones partagent le même. `a.check_same_coords(&b)` refuse deux agrégats posés sur
+deux `Coords` ; une union ou un ajout de zone commence par là. `check_push`
+ajoute la règle propre à un agrégat. `finalize` tourne en fin d'union ; les
+champs l'utilisent pour fusionner leurs zones.
 
 `add_sub` et `add_subs` ajoutent en place, sans dédoublonner ni appeler
 `finalize` ; ils servent à construire un agrégat et ne sont pas exposés en
