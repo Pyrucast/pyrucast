@@ -319,9 +319,24 @@ fn a_refused_export_writes_nothing() -> Result<()> {
     Ok(())
 }
 
-/// A field without zones names no node: it agrees with every `Coords`.
 #[test]
-fn an_empty_field_is_never_refused() -> Result<()> {
+fn the_union_of_evolutions() -> Result<()> {
+    let bodies = [Body::new()?, Body::new()?];
+    let own = &bodies[0];
+    refuses("nodes", &bodies, |b| own.in_time()?.union(&b.in_time()?));
+    let at_gauss = |b: &Body| {
+        let frames = [(0.0, &b.at_gauss), (1.0, &b.at_gauss)];
+        Evolution::from_element_fields(&frames, OutOfRange::Error)
+    };
+    refuses("Gauss points", &bodies, |b| {
+        at_gauss(own)?.union(&at_gauss(b)?)
+    });
+    Ok(())
+}
+
+/// An aggregate without zones names no node: it agrees with every `Coords`.
+#[test]
+fn an_empty_operand_is_never_refused() -> Result<()> {
     let own = Body::new()?;
     let (k, t) = (&own.stiffness, own.of(&["T"]));
     let nothing = NodeField::empty();
@@ -334,8 +349,7 @@ fn an_empty_field_is_never_refused() -> Result<()> {
     let groups = [("plate".to_string(), &own.plate)];
     let arrays = to_arrays(&groups, &[&nothing], &[], NodeOrder::Pyrucast, 1)?;
     assert!(arrays.node_fields[0].values.is_empty());
-    // Without sub-model, a model has no `Coords` to compare.
-    assert!(model::update_contact(&Model::empty(), &t).is_err());
+    assert!(model::update_contact(&Model::empty(), &t)?.is_empty());
     Ok(())
 }
 

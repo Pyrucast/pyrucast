@@ -329,7 +329,7 @@ impl FieldArg<'_> {
     fn data_on(&self, mesh: &Mesh) -> Result<field_color::FieldData> {
         Ok(match self {
             FieldArg::Node(f) => {
-                mesh.check_same_coords(&f.coords()?)?;
+                f.check_same_coords(mesh)?;
                 field_color::FieldData::Node(f.view())
             }
             FieldArg::Element(f) => field_color::FieldData::Element(f.view()),
@@ -564,7 +564,7 @@ pub(crate) fn render_evolution_field(
     // The frames share their supports: the first one answers for all, before
     // any window opens.
     if let (Some(mesh), FrameField::Node(first)) = (mesh, &frames[0]) {
-        mesh.check_same_coords(&first.coords()?)?;
+        first.check_same_coords(mesh)?;
     }
     match save {
         Some(path) => {

@@ -137,6 +137,6 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn update_contact(model: &Model, displacement: &NodeField) -> Result<Model> {
-    displacement.check_same_coords(&model.coords()?)?;
+    displacement.check_same_coords(model)?;
     Ok(model.map_contacts(|contact| contact.updated(displacement)))
 }

@@ -74,7 +74,7 @@ use std::collections::HashMap;
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn integral(field: &NodeField, fespace: &FiniteElementSpace, component: &str) -> Result<f64> {
-    fespace.check_same_coords(&field.coords()?)?;
+    field.check_same_coords(fespace)?;
     let view = field.view();
     let mut total = 0.0;
     for sub_h in fespace {

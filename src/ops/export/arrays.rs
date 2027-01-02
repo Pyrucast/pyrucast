@@ -254,23 +254,7 @@ pub fn to_arrays(
     first_tag: i64,
 ) -> Result<Exported> {
     // ── The shared Coords ───────────────────────────────────────────────────
-    let mut coords = None;
-    for (name, mesh) in groups {
-        if mesh.is_empty() {
-            continue;
-        }
-        let c = mesh.coords()?;
-        match &coords {
-            None => coords = Some(c),
-            Some(first) if first.same_object(&c) => {}
-            Some(_) => {
-                return Err(err(format!(
-                    "to_arrays: group {name} lives on another Coords than the first group"
-                )));
-            }
-        }
-    }
-    let Some(coords) = coords else {
+    let Some(&(_, first)) = groups.iter().find(|(_, mesh)| !mesh.is_empty()) else {
         return Ok(Exported {
             node_tags: Vec::new(),
             node_coords: Vec::new(),
@@ -280,12 +264,20 @@ pub fn to_arrays(
             cell_fields: Vec::new(),
         });
     };
+    for (name, mesh) in groups {
+        mesh.check_same_coords(first).map_err(|_| {
+            err(format!(
+                "to_arrays: group {name} lives on another Coords than the first group"
+            ))
+        })?;
+    }
     for f in node_fields {
-        f.check_same_coords(&coords)?;
+        f.check_same_coords(first)?;
     }
     for (f, _) in element_fields {
-        f.check_same_coords(&coords)?;
+        f.check_same_coords(first)?;
     }
+    let coords = first.coords()?;
     let c = coords.read();
     let dim = c.dim() as usize;
 

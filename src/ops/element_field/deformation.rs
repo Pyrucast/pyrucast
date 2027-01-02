@@ -296,7 +296,7 @@ pub fn deformation(
     measure: StrainMeasure,
 ) -> Result<ElementField> {
     let components = Field::components(u);
-    fespace.check_same_coords(&u.coords()?)?;
+    u.check_same_coords(fespace)?;
     let view = u.view();
     let mut out = ElementField::empty();
     for sub in fespace {

@@ -59,6 +59,7 @@ use crate::containers::field::SubField;
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::containers::simplices::{Cloud, Simplices};
+use crate::coords::{ensure_same_coords, Coords};
 use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuard};
 use crate::parallel::*;
@@ -1688,7 +1689,17 @@ crate::impl_aggregate!(
     sub_evolution,
     "sub-evolution(s)",
     {
-        /// Reject a sub-evolution whose value kind differs from the others'.
+        /// The `Coords` of the fields; a law of scalars holds no node.
+        fn sub_coords(sub: &SubEvolution) -> Option<Handle<Coords>> {
+            match &sub.values {
+                Values::Scalar { .. } => None,
+                Values::Node(f) => NodeField::sub_coords(&f.first()?.read()),
+                Values::Element(f) => ElementField::sub_coords(&f.first()?.read()),
+            }
+        }
+
+        /// Reject a sub-evolution whose value kind differs from the others', or
+        /// whose fields stand on another `Coords`.
         fn check_push(&self, h: &Handle<SubEvolution>) -> Result<()> {
             if self.subs.is_empty() {
                 return Ok(());
@@ -1702,7 +1713,7 @@ crate::impl_aggregate!(
                     k.label()
                 )));
             }
-            Ok(())
+            ensure_same_coords(self.coords().ok(), Self::sub_coords(&h.read()))
         }
     }
 );

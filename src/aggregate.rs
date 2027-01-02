@@ -304,12 +304,42 @@ pub trait Aggregate: Default {
 
     /// The `Coords` the nodes of `sub` belong to. `None`, the default, for a sub
     /// that holds no node.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::Node;
+    /// # use pyrucast::containers::mesh::Mesh;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::ops::mesh;
+    /// # let coords = Handle::new(Coords::new(1)?);
+    /// # let node = Node::create_in(coords.clone(), &[0.0])?;
+    /// let point = mesh::poi1_from_nodes(&[node])?;
+    /// let found = Mesh::sub_coords(&point.get(0)?.read());
+    /// assert!(found.is_some_and(|c| c.same_object(&coords)));
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
     fn sub_coords(_sub: &Self::Sub) -> Option<Handle<Coords>> {
         None
     }
 
     /// The `Coords` the nodes of this aggregate belong to, read on its first sub.
     /// Errors without subs, or when the subs hold no node.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::Node;
+    /// # use pyrucast::containers::mesh::Mesh;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::ops::mesh;
+    /// # let coords = Handle::new(Coords::new(1)?);
+    /// # let node = Node::create_in(coords.clone(), &[0.0])?;
+    /// let point = mesh::poi1_from_nodes(&[node])?;
+    /// assert!(point.coords()?.same_object(&coords));
+    /// assert!(Mesh::empty().coords().is_err());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
     fn coords(&self) -> Result<Handle<Coords>> {
         let first = self.items().first();
         let coords = first.and_then(|h| Self::sub_coords(&h.read()));
@@ -317,23 +347,38 @@ pub trait Aggregate: Default {
         coords.ok_or_else(|| PyrucastError::Message(format!("this {name} stands on no Coords")))
     }
 
-    /// Refuse ("mismatched Coords") nodes that belong to another `Coords` than
-    /// this aggregate's: a node id only names a node inside its own. An operator
-    /// that matches the nodes of two objects by id runs it once, when it starts.
-    /// An aggregate that stands on no `Coords` refuses nothing.
-    fn check_same_coords(&self, other: &Handle<Coords>) -> Result<()> {
-        match self.coords() {
-            Ok(own) => ensure_same_coords(&own, other),
-            Err(_) => Ok(()),
-        }
+    /// Refuse ("mismatched Coords") an `other` whose nodes belong to another
+    /// `Coords`: a node id only names a node inside its own. An operator that
+    /// matches the nodes of two objects by id runs it once, when it starts.
+    /// Nothing is refused when one of them stands on no `Coords`.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::Node;
+    /// # use pyrucast::containers::mesh::Mesh;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::ops::mesh;
+    /// // Two points, each on a `Coords` of its own.
+    /// let point = || {
+    ///     let coords = Handle::new(Coords::new(1)?);
+    ///     mesh::poi1_from_nodes(&[Node::create_in(coords, &[0.0])?])
+    /// };
+    /// let (a, b) = (point()?, point()?);
+    /// assert!(a.check_same_coords(&a).is_ok());
+    /// assert!(a.check_same_coords(&b).is_err());
+    /// assert!(a.check_same_coords(&Mesh::empty()).is_ok());
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    fn check_same_coords(&self, other: &impl Aggregate) -> Result<()> {
+        ensure_same_coords(self.coords().ok(), other.coords().ok())
     }
 
-    /// Hook called before inserting a single handle. The default runs
-    /// [`Aggregate::check_same_coords`] on the new sub. Override to enforce
-    /// another constraint.
+    /// Hook called before inserting a single handle. The default refuses
+    /// ("mismatched Coords") a sub on another `Coords` than this aggregate.
+    /// Override to enforce another constraint.
     fn check_push(&self, h: &Handle<Self::Sub>) -> Result<()> {
-        let new = Self::sub_coords(&h.read());
-        new.map_or(Ok(()), |coords| self.check_same_coords(&coords))
+        ensure_same_coords(self.coords().ok(), Self::sub_coords(&h.read()))
     }
 
     /// Hook called after a handle has been successfully pushed. Override to

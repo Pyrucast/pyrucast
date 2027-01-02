@@ -104,7 +104,7 @@ pub fn strain(
     materials: &ElementField,
 ) -> Result<ElementField> {
     // One view of the solution for every law: building it indexes every node.
-    solution.check_same_coords(&model.coords()?)?;
+    solution.check_same_coords(model)?;
     let view = solution.view();
     let mut out = ElementField::empty();
     for h in model {

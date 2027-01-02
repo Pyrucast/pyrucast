@@ -30,7 +30,6 @@ use crate::containers::evolution::{Evolution, ValueKind};
 use crate::containers::field::SubField;
 use crate::containers::mesh::{Mesh, SubMesh};
 use crate::containers::node_field::NodeField;
-use crate::coords::ensure_same_coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::ops::export::arrays::{
@@ -601,10 +600,16 @@ pub fn write(
             ));
         }
     }
-    let coords = groups.iter().find_map(|(_, mesh)| mesh.coords().ok());
-    if let Some(shared) = &coords {
+    if let Some(&(_, first)) = groups.iter().find(|(_, mesh)| !mesh.is_empty()) {
         for (_, mesh) in groups {
-            mesh.check_same_coords(shared)?;
+            mesh.check_same_coords(first)?;
+        }
+        for field in fields {
+            match field {
+                VtkField::Node(f) => f.check_same_coords(first)?,
+                VtkField::Element(f) => f.check_same_coords(first)?,
+                VtkField::Evolution(e) => e.check_same_coords(first)?,
+            }
         }
     }
     // Each mesh's `.vtu` takes its name, every character outside
@@ -653,17 +658,6 @@ pub fn write(
             }
         }
         zones.push((on_nodes, on_cells));
-    }
-    // A zone on another `Coords` than the meshes would land on none of them. An
-    // evolution keeps its supports: the first time answers for all.
-    if let Some(shared) = &coords {
-        let (on_nodes, on_cells) = &zones[0];
-        for zone in on_nodes {
-            ensure_same_coords(shared, &zone.read().coords())?;
-        }
-        for zone in on_cells {
-            ensure_same_coords(shared, &zone.read().support().read().coords())?;
-        }
     }
 
     // ── The zones standing on each mesh, at each time ───────────────────────

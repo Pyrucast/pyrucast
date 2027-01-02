@@ -172,16 +172,18 @@ pub struct Coords {
     permutation: Option<Vec<NodeId>>,
 }
 
-/// Refuse two `Coords` that are not the same object ("mismatched Coords").
-///
-/// A node id only names a node inside its own `Coords`. Two aggregates — mesh,
-/// FE space, field, matrix, model — are compared by
-/// `Aggregate::check_same_coords`.
-pub(crate) fn ensure_same_coords(a: &Handle<Coords>, b: &Handle<Coords>) -> Result<()> {
-    if a.same_object(b) {
-        Ok(())
-    } else {
-        Err(PyrucastError::Message("mismatched Coords".into()))
+/// Refuse two `Coords` that are not the same object ("mismatched Coords"): a
+/// node id only names a node inside its own. `None`, for an object that holds no
+/// node, agrees with any other.
+pub(crate) fn ensure_same_coords(
+    a: Option<Handle<Coords>>,
+    b: Option<Handle<Coords>>,
+) -> Result<()> {
+    match (a, b) {
+        (Some(a), Some(b)) if !a.same_object(&b) => {
+            Err(PyrucastError::Message("mismatched Coords".into()))
+        }
+        _ => Ok(()),
     }
 }
 
