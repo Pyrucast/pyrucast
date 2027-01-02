@@ -1391,11 +1391,10 @@ fn super_triangle(points: &[Point2]) -> [Point2; 3] {
         min = min.zip_map(&p.coords, f64::min);
         max = max.zip_map(&p.coords, f64::max);
     }
-    let extents = (max - min).map(|d| d.max(1.0));
-    let dmax = extents.x.max(extents.y);
+    let dmax = (max - min).max();
     let centre = (min + max) * 0.5;
-    // A wide isoceles triangle sitting under the centre. 20× the AABB
-    // diagonal is overkill for robustness but trivial in cost.
+    // A wide isosceles triangle sitting under the centre. 20× the longest side
+    // of the bounding box is overkill for robustness but trivial in cost.
     let r = 20.0 * dmax;
     [
         Point2::new(centre.x - r, centre.y - r),
@@ -1425,8 +1424,7 @@ fn in_circle_tolerant(a: Point2, b: Point2, c: Point2, d: Point2) -> bool {
     let scale = (a - d)
         .norm_squared()
         .max((b - d).norm_squared())
-        .max((c - d).norm_squared())
-        .max(1.0);
+        .max((c - d).norm_squared());
     in_circle(a, b, c, d) > -1e-9 * scale * scale
 }
 
@@ -2185,25 +2183,29 @@ mod tests {
     }
 
     #[test]
-    fn refine_gives_the_same_triangles_far_from_the_origin() {
-        let mesh_at = |offset: f64| {
+    fn refine_gives_the_same_triangles_far_from_the_origin_and_at_a_small_scale() {
+        let mesh_at = |scale: f64, offset: f64| {
             let square = |low: f64, high: f64| {
                 [(low, low), (high, low), (high, high), (low, high)]
-                    .map(|(x, y)| p2(offset + x, offset + y))
+                    .map(|(x, y)| p2(offset + scale * x, offset + scale * y))
                     .to_vec()
             };
             let opts = RefinementOptions {
-                max_edge_length: Some(1.0),
+                max_edge_length: Some(scale),
                 min_angle_deg: Some(20.0),
             };
             triangulate_polygon_with_holes_refined(&square(0.0, 4.0), &[square(1.0, 3.0)], opts)
                 .unwrap()
         };
-        let (near, triangles) = mesh_at(0.0);
-        let (far, far_triangles) = mesh_at(1e6);
-        assert_eq!(triangles, far_triangles);
-        for (p, q) in near.iter().zip(&far) {
-            assert!((q - p - Vector2::repeat(1e6)).norm() < 1e-8);
+        let (reference, triangles) = mesh_at(1.0, 0.0);
+        // A power of two scales the coordinates without rounding them.
+        for (scale, offset) in [(1.0, 1e6), (1.0 / 16384.0, 1e4)] {
+            let (pts, moved_triangles) = mesh_at(scale, offset);
+            assert_eq!(triangles, moved_triangles, "scale {scale}, offset {offset}");
+            for (p, q) in reference.iter().zip(&pts) {
+                let want = p * scale + Vector2::repeat(offset);
+                assert!((q - want).norm() < 1e-6 * scale);
+            }
         }
     }
 
