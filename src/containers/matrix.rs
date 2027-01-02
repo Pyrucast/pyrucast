@@ -4201,11 +4201,11 @@ impl Matrix {
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // The compact form and the named form say the same thing: names are
     /// // live in the table, the key carries only their index.
-    /// let noms = k.dof_vars();
-    /// let cles = k.row_dof_keys()?;
-    /// let nommes = k.row_dofs()?;
-    /// assert_eq!(dof_node(cles[0]), nommes[0].0);
-    /// assert_eq!(noms[dof_var(cles[0])], nommes[0].1);
+    /// let names = k.dof_vars();
+    /// let keys = k.row_dof_keys()?;
+    /// let named = k.row_dofs()?;
+    /// assert_eq!(dof_node(keys[0]), named[0].0);
+    /// assert_eq!(names[dof_var(keys[0])], named[0].1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn dof_vars(&self) -> std::sync::Arc<Vec<String>> {
@@ -4241,9 +4241,9 @@ impl Matrix {
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // The compact form of a row DOF: the node, and the index of the
     /// // dual name in the table — not the name itself.
-    /// let cles = k.row_dof_keys()?;
-    /// assert_eq!(dof_node(cles[0]), a.id());
-    /// assert_eq!(k.dof_vars()[dof_var(cles[0])], "q");
+    /// let keys = k.row_dof_keys()?;
+    /// assert_eq!(dof_node(keys[0]), a.id());
+    /// assert_eq!(k.dof_vars()[dof_var(keys[0])], "q");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn row_dof_keys(&self) -> Result<DofOrder> {
@@ -4291,9 +4291,9 @@ impl Matrix {
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // Same shape on the column side, over the **primal** variables.
-    /// let cles = k.col_dof_keys()?;
-    /// assert_eq!(dof_node(cles[0]), a.id());
-    /// assert_eq!(k.dof_vars()[dof_var(cles[0])], "T");
+    /// let keys = k.col_dof_keys()?;
+    /// assert_eq!(dof_node(keys[0]), a.id());
+    /// assert_eq!(k.dof_vars()[dof_var(keys[0])], "T");
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn col_dof_keys(&self) -> Result<DofOrder> {
