@@ -51,7 +51,7 @@ use crate::models::{MatrixLayout, ResidualContribution};
 /// **added**, in a single zone over every loaded node.
 ///
 /// Errors: `model` and `solution` on different `Coords`; a sub-model that finds
-/// no zone of `state` or `materials` on its FE subspace, or misses a component
+/// no zone of `state` or `materials` on its FE subspace, or lacks a component
 /// there.
 ///
 /// ```

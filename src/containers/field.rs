@@ -524,7 +524,7 @@ pub trait SubField {
     /// // A material laid out "the other way round" from the convention.
     /// let mat = SubElementField::from_uniform_per_component(
     ///     fes.get(0)?, vec!["nu".into(), "E".into()], &[0.3, 210_000.0])?;
-    /// // The table absorbs the difference of order: the reading stays right.
+    /// // The table absorbs the difference in order: the values read are right.
     /// let table = mat.resolve_components(&["E", "nu"], "material")?;
     /// assert_eq!(table, vec![1, 0]);
     /// let row = mat.point_values(0, 0)?;

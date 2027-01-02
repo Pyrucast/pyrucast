@@ -83,9 +83,9 @@ fn an_interface_law_makes_the_field_jump() -> Result<()> {
 /// The operator is linear: `r = K·u` is not an approximation but an identity,
 /// and it is the only test that pins the *values* down. The antisymmetry, for
 /// its part, survives an error shared by both sides — both contributions are
-/// born of the same jump, up to the sign. It catches a jump read by position in
-/// an interpolated field that carries **every** component of the solution, the
-/// Dirichlet multiplier included.
+/// born of the same jump, up to the sign. This test catches a jump read by
+/// position in an interpolated field that carries **every** component of the
+/// solution, the Dirichlet multiplier included.
 #[test]
 fn the_interface_residual_is_its_matrix_applied_to_the_solution() -> Result<()> {
     let (geom, model, materials) = two_square_model(5.0)?;

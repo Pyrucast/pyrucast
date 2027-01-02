@@ -240,6 +240,7 @@ const KRYLOV_TOLERANCE: f64 = 1e-12;
 ///
 /// # Errors
 ///
+/// - `a` and `b` on different `Coords`;
 /// - `a` or `b` not assembled, or not symmetric;
 /// - `a` carries a unilateral relation;
 /// - `a − shift·b` is singular;
@@ -590,6 +591,7 @@ pub fn eigen_cancellable(
 ///
 /// # Errors
 ///
+/// - two matrices stand on different `Coords`;
 /// - a matrix carries relations (multipliers have no mass, and would give
 ///   infinite eigenvalues): project it first;
 /// - a matrix has no assembled values;

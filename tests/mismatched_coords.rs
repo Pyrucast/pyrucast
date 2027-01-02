@@ -185,8 +185,8 @@ fn the_products_and_the_sum_of_matrices() -> Result<()> {
 fn a_renumbered_matrix_is_refused_like_another() -> Result<()> {
     let bodies = [Body::new()?, Body::new()?];
     let coords = bodies[1].plate.coords()?;
-    let count = coords.read().node_count();
-    let reversed = (0..count as u32).rev().map(NodeId).collect();
+    let mut reversed: Vec<NodeId> = coords.read().iter_live().collect();
+    reversed.reverse();
     coords.write().set_permutation(reversed)?;
     refuses("renumbered", &bodies, |b| {
         &bodies[0].stiffness + &b.stiffness
@@ -206,6 +206,14 @@ fn every_way_to_solve() -> Result<()> {
             solver::solve_with_options(&bodies[0].held_stiffness, &b.flux, &options)
         });
     }
+    let mass = matrix::mass(&bodies[0].heat, &bodies[0].conductivity)?;
+    let norm = Normalization::Mass;
+    refuses("eigen", &bodies, |b| {
+        solver::eigen(&b.held_stiffness, &mass, 2, 0.0, norm)
+    });
+    refuses("quadratic_eigen", &bodies, |b| {
+        solver::quadratic_eigen(&mass, &b.stiffness, &mass, norm)
+    });
     Ok(())
 }
 

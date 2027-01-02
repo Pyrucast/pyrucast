@@ -58,7 +58,7 @@ use crate::ops::element_field::shell_deformation::shell_deformation_zone;
 ///
 /// Errors: `model` and `solution` on different `Coords`; a degenerate cell, for
 /// a law that differentiates the solution; a beam whose shear stiffness
-/// `G·A_s` is not positive, or that misses a component of `materials`.
+/// `G·A_s` is not positive, or that lacks a component of `materials`.
 ///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;

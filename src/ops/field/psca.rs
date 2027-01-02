@@ -20,7 +20,7 @@ use crate::error::Result;
 /// Two zones must lie on one support. Two aggregates pair their zones by
 /// support, and a support only one of them carries gives nothing; on different
 /// `Coords`, they are refused. A component only one side carries gives nothing
-/// either, the others are paired by name. For the **global** scalar product
+/// either; the others are paired by name. For the **global** scalar product
 /// (one float over the whole field), see `xty`.
 ///
 /// ```
