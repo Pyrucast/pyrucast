@@ -188,9 +188,13 @@ fn warm_start_survives_a_status_flip() -> Result<()> {
     check(&setup, &again, 2.0, -1.0)?;
 
     // …then push hard (q = 5): the relation must release from the warm start.
-    let strong = bounded_bar(5.0, 2.0, RelationSense::GreaterEqual)?;
-    let flipped = solver::solve(&k, &strong.rhs)?;
-    check(&strong, &flipped, 5.0, 0.0)
+    setup
+        .rhs
+        .get(0)?
+        .write()
+        .set_value(setup.nodes[N_ELEMS].id(), "q", 5.0)?;
+    let flipped = solver::solve(&k, &setup.rhs)?;
+    check(&setup, &flipped, 5.0, 0.0)
 }
 
 /// A two-term unilateral MPC `T(1) − T(0) ≥ 1` with no load: the unconstrained

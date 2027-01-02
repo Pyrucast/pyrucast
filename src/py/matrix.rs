@@ -477,9 +477,11 @@ impl PyMatrix {
 impl PyMatrix {
     /// `matrix * x` — either a matrix-vector product against a `NodeField` (`x`
     /// read at the matrix's column DOFs, result a fresh `NodeField` over its row
-    /// DOFs; an empty field for a matrix without any block) or, for a `float`, a scalar scale: a fresh `Matrix` whose blocks
-    /// carry the scaled `factor` (lazy — no value is rewritten). The scaled
-    /// result is assembled if the matrix was.
+    /// DOFs; an empty field for a matrix without any block) or, for a `float`, a
+    /// scalar scale: a fresh `Matrix` whose blocks carry the scaled `factor`
+    /// (lazy — no value is rewritten). The scaled result is assembled if the
+    /// matrix was. Raises if `x` stands on another `Coords` than the matrix, or
+    /// if the matrix is not assembled.
     fn __mul__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let py = rhs.py();
         if let Ok(field) = rhs.extract::<PyRef<'_, PyNodeField>>() {
@@ -525,8 +527,9 @@ impl PyMatrix {
     /// over the union of their DOFs: ready to solve. Nothing is evaluated
     /// again, so a matrix built on one configuration and one built on another
     /// add as they are. Unlike `|`, a block handed over twice counts twice:
-    /// `k + k` is `2k` where `k | k` is `k`. Raises if an operand carries a
-    /// computed block that was never assembled.
+    /// `k + k` is `2k` where `k | k` is `k`. Raises if the operands stand on
+    /// two `Coords`, or if one carries a computed block that was never
+    /// assembled.
     fn __add__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyMatrix> {
         let inner = match SumOperand::extract(rhs, "matrix + x")? {
             SumOperand::Aggregate(m) => (&self.inner + &m.inner)?,

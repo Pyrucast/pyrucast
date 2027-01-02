@@ -124,12 +124,17 @@ le dérive de deux accesseurs, `items()` et `items_mut()` : `len`, `is_empty`,
 `empty`, `unit`, `push`, `add_sub` / `add_subs`, `deduplicate`, et l'union sous des noms explicites —
 `a.union(&b)`, `a.union_sub(&h)` (zone en queue), `a.union_sub_first(&h)`
 (zone en tête), `T::union_subs(&a, &b)`. « Pas de doublon » y veut dire : pas
-deux `Handle` sur le même objet (`Handle::same_object`). Deux points de
-personnalisation seulement : `check_push`, qui vérifie la cohérence à chaque
-ajout, et `finalize`, qui tourne en fin d'union et que les champs utilisent pour
-fusionner leurs zones. `add_sub` et `add_subs` ajoutent en place, sans
-dédoublonner ni appeler `finalize` ; ils servent à construire un agrégat et ne
-sont pas exposés en Python.
+deux `Handle` sur le même objet (`Handle::same_object`).
+
+`coords()` donne le `Coords` de l'agrégat, lu sur sa première zone : toutes ses
+zones partagent le même. `a.check_same_coords(&b)` refuse deux agrégats posés sur
+deux `Coords` ; une union ou un ajout de zone commence par là. `check_push`
+ajoute la règle propre à un agrégat. `finalize` tourne en fin d'union ; les
+champs l'utilisent pour fusionner leurs zones.
+
+`add_sub` et `add_subs` ajoutent en place, sans dédoublonner ni appeler
+`finalize` ; ils servent à construire un agrégat et ne sont pas exposés en
+Python.
 
 C'est ce qui garantit qu'un sous-maillage, un sous-espace EF ou un sous-modèle
 s'indexent, se parcourent et se composent **strictement de la même façon** :

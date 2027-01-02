@@ -38,7 +38,8 @@ use std::path::Path;
 /// # Raises
 ///
 /// - `TypeError` if `field` is none of the types above.
-/// - `RuntimeError` if a file cannot be written.
+/// - `RuntimeError` if `mesh` and `field` stand on different `Coords`, or if a
+///   file cannot be written.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (mesh, path, field=None, binary=false))]
@@ -129,7 +130,7 @@ pub fn export_vtk(
 ///   `Evolution`.
 /// - `RuntimeError`, before any file is written, for an evolution of scalars,
 ///   in another variable than `t`, or at other times than another one; for a
-///   component carried twice on one support; for meshes on different
+///   component carried twice on one support; for meshes or fields on different
 ///   `Coords`; for two meshes writing one file. Also if a file cannot be
 ///   written.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
@@ -239,7 +240,8 @@ pub fn export_vtm(
 ///
 /// - `TypeError` if a value of `groups` is not a `Mesh`.
 /// - `ValueError` if `order` is unknown.
-/// - `RuntimeError` if the groups do not all lie on one `Coords`.
+/// - `RuntimeError` if the groups and the fields do not all lie on one
+///   `Coords`.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 #[pyo3(signature = (groups, *, node_fields = Vec::new(), element_fields = Vec::new(), gauss = false, order = crate::ops::mesh::NodeOrder::Pyrucast, first_tag = 1))]

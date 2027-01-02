@@ -59,6 +59,7 @@ use crate::containers::field::SubField;
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::node_field::{NodeField, SubNodeField};
 use crate::containers::simplices::{Cloud, Simplices};
+use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuard};
 use crate::parallel::*;
@@ -587,6 +588,15 @@ pub struct SubEvolution {
 }
 
 impl SubEvolution {
+    /// The `Coords` of its fields; `None` for a law, which holds no node.
+    pub(crate) fn coords(&self) -> Option<Handle<Coords>> {
+        match &self.values {
+            Values::Scalar { .. } => None,
+            Values::Node(f) => Some(f.first()?.read().coords()),
+            Values::Element(f) => Some(f.first()?.read().coords()),
+        }
+    }
+
     /// Build a law from `(abscissa, number)` samples — the abscissa a number
     /// for a curve, a tuple (`[f64; m]` or `Vec<f64>`) for a table of `m`
     /// variables. The samples are sorted; the variables are named
@@ -2381,6 +2391,9 @@ impl Evolution {
     /// window title, as for [`crate::containers::mesh::Mesh::plot`]. The axes
     /// are labelled with the variable's and the ordinate's names unless the
     /// caller gives others.
+    ///
+    /// Errors when node fields stand on another `Coords` than `mesh`
+    /// ("mismatched Coords"), before any window opens.
     #[cfg(feature = "viz")]
     #[allow(clippy::too_many_arguments)]
     pub fn plot(

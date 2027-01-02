@@ -50,6 +50,10 @@ use crate::models::{MatrixLayout, ResidualContribution};
 /// zones meeting at a seam, a support and the body it holds — their values are
 /// **added**, in a single zone over every loaded node.
 ///
+/// Errors: `model` and `solution` on different `Coords`; a sub-model that finds
+/// no zone of `state` or `materials` on its FE subspace, or lacks a component
+/// there.
+///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
 /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -94,6 +98,7 @@ pub fn internal_forces(
     solution: &NodeField,
     materials: &ElementField,
 ) -> Result<NodeField> {
+    solution.check_same_coords(model)?;
     let mut out = NodeField::empty();
     for sub_h in model {
         // Bound first: the sub-model's guard ends here, and neither the support

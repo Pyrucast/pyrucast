@@ -1,4 +1,4 @@
-//! Node-by-node scalar product of two fields — Cast3M `PSCA`.
+//! Node-by-node scalar product of two fields.
 //!
 //! A **free function and not a method**, unlike most of what a field can do:
 //! it takes two containers as peers, which the rule files under `ops`. It is
@@ -17,9 +17,11 @@ use crate::error::Result;
 /// node/point is `∑_c x_c·y_c` — a reduction over components only, the support
 /// is kept.
 ///
-/// `x` and `y` must sit on the same support/decomposition and carry the same
-/// components, aligned by name. For the **global** scalar product (one float
-/// over the whole field), see `xty`.
+/// Two zones must lie on one support. Two aggregates pair their zones by
+/// support, and a support only one of them carries gives nothing; on different
+/// `Coords`, they are refused. A component only one side carries gives nothing
+/// either; the others are paired by name. For the **global** scalar product
+/// (one float over the whole field), see `xty`.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -37,13 +39,13 @@ use crate::error::Result;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
-/// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
+/// # let mesh = Mesh::from_submesh(sm);
+/// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
-/// # let champ = |noms: Vec<String>| {
-/// #     NodeField::from_submesh(&support.get(0).unwrap(), noms).unwrap()
+/// # let field_of = |names: Vec<String>| {
+/// #     NodeField::from_submesh(&support.get(0).unwrap(), names).unwrap()
 /// # };
-/// # let temp = champ(vec!["T".into()]);
+/// # let temp = field_of(vec!["T".into()]);
 /// # {
 /// #     let mut z = temp.get(0).unwrap().write();
 /// #     z.set_value(n[0].id(), "T", 10.0).unwrap();
@@ -52,7 +54,7 @@ use crate::error::Result;
 /// # }
 /// // The scalar product **component by component**, summed: a field with one
 /// // component, named `psca`.
-/// let a = champ(vec!["u_x".into(), "u_y".into()]);
+/// let a = field_of(vec!["u_x".into(), "u_y".into()]);
 /// a.get(0)?.write().set_uniform("u_x", 3.0)?;
 /// a.get(0)?.write().set_uniform("u_y", 4.0)?;
 /// let p = field::psca(&a, &a)?;

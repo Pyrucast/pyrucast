@@ -810,7 +810,9 @@ peut différer ; `xty` accepte aussi des paires de noms, voir plus bas) et assoc
 [Champ](../field.md#entre-deux-champs) : la somme ne porte que sur les
 `(support, composante)` **partagés** par les deux champs ; un support ou une
 composante d'un seul côté n'a pas de vis-à-vis et **ne contribue pas**. Un nœud
-que plusieurs zones portent compte une fois dans `xty`.
+que plusieurs zones portent compte une fois dans `xty`. Deux champs sur des
+`Coords` différents n'ont aucun nœud en commun : ils sont
+[refusés](../coords.md#pourquoi-plusieurs-configurations-dans-un-seul-coords).
 
 - `xty` (produit scalaire **global**, `dot` / `dot_field`) → un `float` ;
 - `psca` (`pscal` / `pscal_field`) → un **champ** (composante `"psca"`), une zone

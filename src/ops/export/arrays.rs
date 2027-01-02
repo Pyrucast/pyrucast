@@ -10,10 +10,10 @@
 //!
 //! # Rules
 //!
-//! - All meshes share one `Coords`. The nodes they reference are numbered in
-//!   order of **first appearance** (group after group, submesh after submesh,
-//!   cell after cell), tags `first_tag..`; their coordinates keep the
-//!   `Coords` dimension.
+//! - All meshes and fields share one `Coords`. The nodes the meshes reference
+//!   are numbered in order of **first appearance** (group after group, submesh
+//!   after submesh, cell after cell), tags `first_tag..`; their coordinates
+//!   keep the `Coords` dimension.
 //! - A cell that sits in several groups — the same element type over the same
 //!   nodes, as every gmsh or MED import produces — is exported **once**, in a
 //!   block listing all its groups. The search only runs for the types present
@@ -215,9 +215,9 @@ struct SubOut {
 /// Lay `groups` and the fields out as flat arrays — see the module
 /// documentation for the rules.
 ///
-/// Errors when the meshes do not share one `Coords`, when two zones of an
-/// element field carry the same component on one submesh, or when two zones
-/// of one element type use different Gauss rules.
+/// Errors when the meshes and the fields do not share one `Coords`, when two
+/// zones of an element field carry the same component on one submesh, or when
+/// two zones of one element type use different Gauss rules.
 ///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
@@ -233,15 +233,15 @@ struct SubOut {
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()])?;
 /// # sm.add_cell(&[n[1].id(), n[3].id(), n[2].id()])?;
-/// let plaque = Mesh::from_submesh(sm);
+/// let plate = Mesh::from_submesh(sm);
 /// // The same mesh under two names: its cells are exported once, in a block
 /// // naming both groups.
 /// let out = to_arrays(
-///     &[("plaque".into(), &plaque), ("tout".into(), &plaque)],
+///     &[("plate".into(), &plate), ("whole".into(), &plate)],
 ///     &[], &[], NodeOrder::Pyrucast, 1)?;
 /// assert_eq!(out.node_tags, [1, 2, 3, 4]);
 /// assert_eq!(out.blocks.len(), 1);
-/// assert_eq!(out.blocks[0].groups, ["plaque", "tout"]);
+/// assert_eq!(out.blocks[0].groups, ["plate", "whole"]);
 /// assert_eq!(out.blocks[0].node_tags, [1, 2, 3, 2, 4, 3]);
 /// assert_eq!(out.blocks[0].cell_tags, [1, 2]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -254,23 +254,7 @@ pub fn to_arrays(
     first_tag: i64,
 ) -> Result<Exported> {
     // ── The shared Coords ───────────────────────────────────────────────────
-    let mut coords = None;
-    for (name, mesh) in groups {
-        if mesh.is_empty() {
-            continue;
-        }
-        let c = mesh.coords()?;
-        match &coords {
-            None => coords = Some(c),
-            Some(first) if first.same_object(&c) => {}
-            Some(_) => {
-                return Err(err(format!(
-                    "to_arrays: group {name} lives on another Coords than the first group"
-                )));
-            }
-        }
-    }
-    let Some(coords) = coords else {
+    let Some(&(_, first)) = groups.iter().find(|(_, mesh)| !mesh.is_empty()) else {
         return Ok(Exported {
             node_tags: Vec::new(),
             node_coords: Vec::new(),
@@ -280,6 +264,20 @@ pub fn to_arrays(
             cell_fields: Vec::new(),
         });
     };
+    for (name, mesh) in groups {
+        mesh.check_same_coords(first).map_err(|_| {
+            err(format!(
+                "to_arrays: group {name} lives on another Coords than the first group"
+            ))
+        })?;
+    }
+    for f in node_fields {
+        f.check_same_coords(first)?;
+    }
+    for (f, _) in element_fields {
+        f.check_same_coords(first)?;
+    }
+    let coords = first.coords()?;
     let c = coords.read();
     let dim = c.dim() as usize;
 

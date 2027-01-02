@@ -59,6 +59,9 @@ const DOFS: [&str; 6] = ["u_x", "u_y", "u_z", "r_x", "r_y", "r_z"];
 /// The field must carry the six shell DOFs; each subspace must be a `TRI3` or
 /// `QUA4` surface in a 3-D configuration, as the shell physics requires.
 ///
+/// Errors: `field` and `fespace` on different `Coords`; a missing unknown; a
+/// subspace that is not such a surface; a degenerate cell.
+///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{ElementType, Node};
@@ -97,6 +100,7 @@ pub fn shell_deformation(
     formulation: ShellFormulation,
 ) -> Result<ElementField> {
     let components = Field::components(field);
+    field.check_same_coords(fespace)?;
     let view = field.view();
     let mut out = ElementField::empty();
     for sub in fespace {

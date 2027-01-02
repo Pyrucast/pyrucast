@@ -93,6 +93,7 @@ use crate::aggregate::Aggregate;
 use crate::containers::field::{Overlaps, SubField, ABSENT_COMPONENT};
 use crate::containers::finite_element_space::{FiniteElementSpace, SubFiniteElementSpace};
 use crate::containers::mesh::SubMesh;
+use crate::coords::Coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use serde::{Deserialize, Serialize};
@@ -307,6 +308,28 @@ impl SubElementField {
     }
 
     // ── Structural accessors ────────────────────────────────────────────────
+
+    /// The `Coords` of the mesh it stands on, through its subspace.
+    ///
+    /// ```
+    /// # use pyrucast::aggregate::Aggregate;
+    /// # use pyrucast::atoms::{ElementType, Node};
+    /// # use pyrucast::containers::element_field::SubElementField;
+    /// # use pyrucast::containers::finite_element_space::FiniteElementSpace;
+    /// # use pyrucast::coords::Coords;
+    /// # use pyrucast::handle::Handle;
+    /// # use pyrucast::ops::mesh;
+    /// # let coords = Handle::new(Coords::new(1)?);
+    /// # let a = Node::create_in(coords.clone(), &[0.0])?;
+    /// # let b = Node::create_in(coords.clone(), &[1.0])?;
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh::line(&a, &b, 1, ElementType::SEG2)?)?;
+    /// let conductivity = SubElementField::new(fes.get(0)?, vec!["k".into()])?;
+    /// assert!(conductivity.coords().same_object(&coords)); // shared, not copied
+    /// # Ok::<(), pyrucast::PyrucastError>(())
+    /// ```
+    pub fn coords(&self) -> Handle<Coords> {
+        self.support.read().coords()
+    }
 
     /// Number of cells captured at construction.
     ///
@@ -770,18 +793,6 @@ pub struct ElementField {
 }
 
 crate::impl_aggregate!(ElementField, SubElementField, subfield, "subfield(s)", {
-    /// Refuse a zone whose FE subspace stands on another `Coords` than the
-    /// first zone's: node ids, hence the whole field, only mean something
-    /// inside one `Coords`.
-    fn check_push(&self, h: &Handle<SubElementField>) -> Result<()> {
-        let Some(first) = self.subs.first() else {
-            return Ok(());
-        };
-        let a = first.read().support().read().coords();
-        let b = h.read().support().read().coords();
-        crate::coords::ensure_same_coords(&a, &b)
-    }
-
     /// Refuse a zone carrying, on its support, a component a zone of the field
     /// already carries there: on one support, each component lives in one
     /// zone.
@@ -1142,7 +1153,7 @@ impl ElementField {
     pub fn support(&self) -> FiniteElementSpace {
         let mut fes = FiniteElementSpace::empty();
         for h in self {
-            // Same `Coords` for every zone (`check_push`), hence for the space.
+            // Same `Coords` for every zone, hence for the space.
             fes.push(h.read().support());
         }
         fes

@@ -17,6 +17,7 @@
 //! already-integrated nodal forces, `Σ_nodes f`) is a plain value reduction
 //! instead — see [`crate::containers::field::Field::sum`].
 
+use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::element_field::ElementField;
 use crate::containers::field::SubField;
@@ -31,7 +32,9 @@ use std::collections::HashMap;
 /// of `fespace`: `Σ_cell Σ_g (Σ_i f_i N_i(ξ_g)) |J|_g w_g`, for the single
 /// `component`. Summed over every subspace of `fespace`.
 ///
-/// `field` must define `component` at every node of `fespace` (else an error).
+/// Errors: `field` and `fespace` on different `Coords`; a node of `fespace`
+/// where `field` does not define `component`; a `HERMITE3` or `MODEL_EMBEDDED`
+/// subspace, whose field one value per node does not interpolate.
 /// Returns the total; see the module docs for the per-element counterpart.
 ///
 /// ```
@@ -71,6 +74,7 @@ use std::collections::HashMap;
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub fn integral(field: &NodeField, fespace: &FiniteElementSpace, component: &str) -> Result<f64> {
+    field.check_same_coords(fespace)?;
     let view = field.view();
     let mut total = 0.0;
     for sub_h in fespace {

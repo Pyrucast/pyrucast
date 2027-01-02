@@ -49,11 +49,10 @@ fn mesh_style(wireframe: bool, has_field: bool) -> PyResult<crate::viz::MeshStyl
     })
 }
 
-/// Resolve a `Handle<SubMesh>` from either a `SubMesh` view or a
-/// **unitary** `Mesh` (the parent→sub coercion — see `CONVENTIONS.md`,
-/// « Agrégats : un ou plusieurs »). Used wherever an API takes a single
-/// submesh support (`Matrix.block`, …). A multi-submesh
-/// `Mesh` is rejected with a clear error.
+/// Resolve a `Handle<SubMesh>` from either a `SubMesh` view or a **unitary**
+/// `Mesh` (the parent→sub coercion — see `CONVENTIONS.md`, "Aggregates: one or
+/// several, transparently"). Used wherever an API takes a single submesh support
+/// (`Matrix.block`, …). A multi-submesh `Mesh` is rejected with a clear error.
 pub(crate) fn submesh_handle(obj: &Bound<'_, PyAny>) -> PyResult<Handle<SubMesh>> {
     if let Ok(sm) = obj.extract::<PyRef<PySubMesh>>() {
         Ok(sm.handle.clone())
@@ -160,7 +159,8 @@ impl PySubMesh {
     ///   the Gauss values (least squares local to the cell — the
     ///   discontinuities between elements stay visible; with a single
     ///   Gauss point the colour is constant per element).
-    ///   Default `None` ⇒ uniform face colour.
+    ///   Default `None` ⇒ uniform face colour. `RuntimeError` for a field on
+    ///   another `Coords` than the submesh.
     /// - `component`: component name to display when `field` is set
     ///   (defaults to the field's first component). In the
     ///   interactive window, click the top button or press `Tab` to

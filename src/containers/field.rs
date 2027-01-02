@@ -89,7 +89,7 @@ pub(crate) fn check_components(kind: &str, components: &[String]) -> Result<()> 
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -170,15 +170,15 @@ impl<const N: usize> IntoComponentNames for [&str; N] {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
 /// # temp.get(0).unwrap().write().set_uniform("T", 4.0).unwrap();
 /// // A read view on **every** zone at once: the guards are taken once, and
 /// // concurrent reads do not wait for each other.
-/// let vue = temp.view();
-/// assert_eq!(vue.components(), &["T".to_string()]);
+/// let view = temp.view();
+/// assert_eq!(view.components(), &["T".to_string()]);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub struct FieldView<S: Any + Send + Sync> {
@@ -203,7 +203,7 @@ impl<S: Any + Send + Sync> FieldView<S> {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// # let support = mesh::poi1_from_nodes(&n).unwrap();
     /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
     /// #                                    vec!["T".into()]).unwrap();
@@ -436,7 +436,7 @@ pub const ABSENT_COMPONENT: usize = usize::MAX;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -524,7 +524,7 @@ pub trait SubField {
     /// // A material laid out "the other way round" from the convention.
     /// let mat = SubElementField::from_uniform_per_component(
     ///     fes.get(0)?, vec!["nu".into(), "E".into()], &[0.3, 210_000.0])?;
-    /// // La table absorbe l'écart d'ordre : la lecture reste juste.
+    /// // The table absorbs the difference in order: the values read are right.
     /// let table = mat.resolve_components(&["E", "nu"], "material")?;
     /// assert_eq!(table, vec![1, 0]);
     /// let row = mat.point_values(0, 0)?;
@@ -853,10 +853,10 @@ pub trait SubField {
         Ok(sum)
     }
 
-    /// Per-row scalar product `∑_c selfᵣ,c · otherᵣ,c`, one value per row —
-    /// Cast3M's `PSCA`. Unlike [`SubField::dot`] (which reduces the whole field
-    /// to a single number), this reduces **over components only**, keeping the
-    /// support: the result is a fresh single-component field (component
+    /// Per-row scalar product `∑_c selfᵣ,c · otherᵣ,c`, one value per row.
+    /// Unlike [`SubField::dot`] (which reduces the whole field to a single
+    /// number), this reduces **over components only**, keeping the support:
+    /// the result is a fresh single-component field (component
     /// `"psca"`) on the same support, holding the node-by-node (or
     /// point-by-point) scalar product.
     ///
@@ -1373,6 +1373,10 @@ macro_rules! __subfield_field_op {
 /// #                   values: vec![0.0; rows * components.len()], components })
 /// #     }
 /// # }
+/// # // These points belong to no `Coords`.
+/// # impl Temps {
+/// #     fn coords(&self) -> Option<Handle<pyrucast::coords::Coords>> { None }
+/// # }
 /// # let t = Temps { support: Handle::new(Points), components: vec!["T".into()],
 /// #                 values: vec![1.0, 2.0] };
 /// // `Temps`: a one-component sub-field holding `[1.0, 2.0]`; its aggregate
@@ -1468,7 +1472,7 @@ macro_rules! __field_op {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -1833,6 +1837,9 @@ where
     /// of `self` by component `b` of `other`; `None` multiplies each component
     /// by its namesake.
     ///
+    /// Errors when the two fields stand on different `Coords` ("mismatched
+    /// Coords").
+    ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::Node;
@@ -1854,12 +1861,13 @@ where
     /// f.set_value(n[1].id(), "f_y", -1.0)?;
     /// let (du, f) = (NodeField::from_sub(du), NodeField::from_sub(f));
     /// // The work of the force along the displacement: 2·10 + 3·(−1).
-    /// assert_eq!(du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_y", "f_y")])), 17.0);
+    /// assert_eq!(du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_y", "f_y")]))?, 17.0);
     /// // By name, nothing pairs.
-    /// assert_eq!(du.dot_field(&f, None), 0.0);
+    /// assert_eq!(du.dot_field(&f, None)?, 0.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
-    fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> f64 {
+    fn dot_field(&self, other: &Self, pairs: Option<&[(&str, &str)]>) -> Result<f64> {
+        self.check_same_coords(other)?;
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());
@@ -1893,15 +1901,15 @@ where
             })
             .collect();
         if let [zone] = zones[..] {
-            return links[0]
+            return Ok(links[0]
                 .iter()
                 .enumerate()
                 .flat_map(|(ci, partners)| partners.iter().map(move |&(j, rc)| (ci, j, rc)))
                 .map(|(ci, j, rc)| column_dot(zone, ci, rights[j], rc))
                 // From 0, not the -0 of an empty `sum`: no product, no work.
-                .fold(0.0, |acc, v| acc + v);
+                .fold(0.0, |acc, v| acc + v));
         }
-        sum_once(
+        Ok(sum_once(
             zones,
             |z, c| !links[z][c].is_empty(),
             |z, cols| {
@@ -1920,19 +1928,23 @@ where
                         .sum()
                 }
             },
-        )
+        ))
     }
 
-    /// Per-node/-point scalar product of two fields — Cast3M's `PSCA`. On each
+    /// Per-node/-point scalar product of two fields. On each
     /// support both sides carry, one `"psca"` zone holding `Σ x·y` over the
     /// components both carry there (paired as in [`Field::merge_field`]); a
     /// support — or component — present on only one side has no counterpart
     /// and yields no contribution. On a nodal field, two supports summing
     /// different components may not disagree at a node they share.
+    ///
+    /// Errors when the two fields stand on different `Coords` ("mismatched
+    /// Coords"), or when two such supports disagree at a shared node.
     fn pscal_field(&self, other: &Self) -> Result<Self>
     where
         Self: Sized,
     {
+        self.check_same_coords(other)?;
         let guards = ReadGuards::read(self.iter().chain(other.iter()));
         let both: Vec<&Self::Sub> = guards.iter().collect();
         let (zones, rights) = both.split_at(self.len());
@@ -2111,7 +2123,7 @@ impl<A: Aggregate> Field for A where A::Sub: SubField {}
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -2176,7 +2188,7 @@ impl MapValues for ElementField {
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let temp = NodeField::from_submesh(&support.get(0).unwrap(),
 /// #                                    vec!["T".into()]).unwrap();
@@ -3052,8 +3064,8 @@ mod tests {
         f.set(0, 1, -10.0).unwrap();
         f.set(1, 0, 20.0).unwrap();
         f.set(1, 1, -20.0).unwrap();
-        assert_eq!(SubField::min(&f, None).unwrap(), -20.0); // dans V
-        assert_eq!(SubField::max(&f, None).unwrap(), 20.0); // dans U
+        assert_eq!(SubField::min(&f, None).unwrap(), -20.0); // in V
+        assert_eq!(SubField::max(&f, None).unwrap(), 20.0); // in U
     }
 
     #[test]
@@ -3155,7 +3167,7 @@ mod tests {
             s.set_uniform("k", -2.0).unwrap();
             s.set_uniform("E", 210e9).unwrap();
         }
-        // Toutes zones et toutes composantes confondues.
+        // Over every zone and every component.
         assert_eq!(Field::min(&ef, None).unwrap(), -2.0);
         assert_eq!(Field::max(&ef, None).unwrap(), 210e9);
     }
@@ -3539,7 +3551,7 @@ mod tests {
         let mut nf = NodeField::from_sub(za);
         nf.add_sub(Handle::new(zb)).unwrap();
         // Dot with itself = Σ value²: 2² + 3² (zone A) + 5² (zone B) = 38.
-        assert_eq!(nf.dot_field(&nf, None), 38.0);
+        assert_eq!(nf.dot_field(&nf, None).unwrap(), 38.0);
     }
 
     #[test]
@@ -3580,16 +3592,17 @@ mod tests {
             .unwrap();
         // b counts once: Σ u·f = (10 + 40) + (90 + 160) + (250 + 360).
         let pairs = [("u_x", "f_x"), ("u_y", "f_y")];
-        assert_eq!(du.dot_field(&f, Some(&pairs)), 910.0);
+        assert_eq!(du.dot_field(&f, Some(&pairs)).unwrap(), 910.0);
         // A component in two products counts in each; one in none, in none:
         // u_x·f_x + u_x·f_y = 1·30 + 3·70 + 5·110.
         assert_eq!(
-            du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_x", "f_y")])),
+            du.dot_field(&f, Some(&[("u_x", "f_x"), ("u_x", "f_y")]))
+                .unwrap(),
             790.0
         );
         // A pair one side does not carry adds nothing; by name, nothing pairs.
-        assert_eq!(du.dot_field(&f, Some(&[("u_x", "T")])), 0.0);
-        assert_eq!(du.dot_field(&f, None), 0.0);
+        assert_eq!(du.dot_field(&f, Some(&[("u_x", "T")])).unwrap(), 0.0);
+        assert_eq!(du.dot_field(&f, None).unwrap(), 0.0);
         // A zone alone: a, b.
         let (z, g) = (du.get(0).unwrap(), f.get(0).unwrap());
         assert_eq!(
@@ -3601,12 +3614,13 @@ mod tests {
     #[test]
     fn field_dot_disjoint_supports_is_zero() {
         use crate::containers::node_field::NodeField;
-        let (sm_a, _) = poi1_support(1);
-        let (sm_b, _) = poi1_support(1);
+        // Two supports on the nodes of one `Coords`.
+        let (sm_a, nodes) = poi1_support(1);
+        let sm_b = Handle::new(SubMesh::poi1_from_nodes(&nodes).unwrap());
         let a = NodeField::from_sub(SubNodeField::from_poi1(&sm_a, vec!["T".into()]).unwrap());
         let b = NodeField::from_sub(SubNodeField::from_poi1(&sm_b, vec!["T".into()]).unwrap());
         // No zone of `a` shares a support with `b`: nothing to pair ⇒ 0.
-        assert_eq!(a.dot_field(&b, None), 0.0);
+        assert_eq!(a.dot_field(&b, None).unwrap(), 0.0);
     }
 
     // ─── SubField::pscal (per-node scalar product) ───────────────────────────
@@ -3845,7 +3859,7 @@ mod tests {
             move || {
                 ef.merge_field(&ef, |a, b| a + b).unwrap();
                 ef.merge_subfield(&zone, |a, b| a + b).unwrap();
-                ef.dot_field(&ef, None);
+                ef.dot_field(&ef, None).unwrap();
                 ef.pscal_field(&ef).unwrap();
             }
         };
@@ -3884,7 +3898,7 @@ mod tests {
                     view.view();
                 }),
                 Box::new(move || {
-                    ef.dot_field(&ef, None);
+                    ef.dot_field(&ef, None).unwrap();
                 }),
             ],
         );
@@ -4093,7 +4107,7 @@ mod tests {
         assert_eq!(Field::sum(&u, "T").unwrap(), 4.0);
         assert_eq!(Field::xtx(&u, None), 4.0);
         assert_eq!(Field::xtx(&u, Some(&["T"])), 4.0);
-        assert_eq!(u.dot_field(&u, None), 4.0);
+        assert_eq!(u.dot_field(&u, None).unwrap(), 4.0);
         // The same values in a single zone give the same numbers.
         let one = NodeField::new(
             &crate::ops::mesh::poi1_from_nodes(&square_in_two().3).unwrap(),
@@ -4149,7 +4163,7 @@ mod tests {
         assert_eq!(Field::sum(&u, "T").unwrap(), distinct);
         assert_eq!(Field::xtx(&u, None), squares);
         assert_eq!(Field::xtx(&u, Some(&["T"])), squares);
-        assert_eq!(u.dot_field(&u, None), squares);
+        assert_eq!(u.dot_field(&u, None).unwrap(), squares);
     }
 
     #[test]
@@ -4257,7 +4271,7 @@ mod tests {
                 [
                     Field::sum(&u, "T").unwrap(),
                     Field::xtx(&u, None),
-                    u.dot_field(&u, None),
+                    u.dot_field(&u, None).unwrap(),
                 ]
             })
         };
@@ -4332,8 +4346,8 @@ mod tests {
         drop(z);
         // Paired the same way from both ends: the product is symmetric.
         let points = left.get(0).unwrap().read().gauss_count() as f64;
-        assert_eq!(left.dot_field(&right, None), 50.0 * points);
-        assert_eq!(right.dot_field(&left, None), 50.0 * points);
+        assert_eq!(left.dot_field(&right, None).unwrap(), 50.0 * points);
+        assert_eq!(right.dot_field(&left, None).unwrap(), 50.0 * points);
         // One product per subspace, over every component both carry.
         let p = left.pscal_field(&right).unwrap();
         assert_eq!(p.len(), 1);

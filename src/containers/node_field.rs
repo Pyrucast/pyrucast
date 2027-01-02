@@ -97,7 +97,7 @@ use std::ops::{Index, IndexMut};
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // The values at the **nodes** of a POI1 support: one field zone.
 /// let support = mesh::poi1_from_nodes(&n)?;
 /// let mut f = SubNodeField::from_poi1(&support.get(0)?, vec!["T".into()])?;
@@ -105,8 +105,8 @@ use std::ops::{Index, IndexMut};
 /// assert_eq!(f.node_count(), 3);
 /// assert_eq!(f.value(n[0].id(), "T")?, 20.0);
 /// // A node outside the support is an error, not a zero.
-/// # let dehors = Node::create_in(coords.clone(), &[9.0, 9.0])?;
-/// assert!(f.value(dehors.id(), "T").is_err());
+/// # let outside = Node::create_in(coords.clone(), &[9.0, 9.0])?;
+/// assert!(f.value(outside.id(), "T").is_err());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Serialize, Deserialize)]
@@ -268,12 +268,12 @@ impl SubNodeField {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// # use pyrucast::handle::Handle as H;
     /// // On a TRI3, the field settles on the sub-mesh's **canonical POI1
     /// // companion**, materialised once and shared: two fields built that way
     /// // match under `same_support`.
-    /// let zone = maillage.get(0)?;
+    /// let zone = mesh.get(0)?;
     /// let a = SubNodeField::from_support(&zone, vec!["T".into()])?;
     /// let b = SubNodeField::from_support(&zone, vec!["q".into()])?;
     /// assert!(H::same_object(&a.support(), &b.support()));
@@ -363,8 +363,8 @@ impl SubNodeField {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
-    /// let f = SubNodeField::from_support(&maillage.get(0)?, vec!["T".into()])?;
+    /// # let mesh = Mesh::from_submesh(sm);
+    /// let f = SubNodeField::from_support(&mesh.get(0)?, vec!["T".into()])?;
     /// // Always a POI1: the support is the zone's POI1 companion.
     /// assert_eq!(f.support().read().element_type(), ElementType::POI1);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -498,8 +498,8 @@ impl SubNodeField {
     /// assert_eq!(u.index_of(a.id()), Some(0));
     /// assert_eq!(u.index_of(b.id()), Some(1));
     /// // A node foreign to the support: None, not an error.
-    /// let ailleurs = Node::create_in(coords.clone(), &[9.0, 9.0]).unwrap();
-    /// assert_eq!(u.index_of(ailleurs.id()), None);
+    /// let elsewhere = Node::create_in(coords.clone(), &[9.0, 9.0]).unwrap();
+    /// assert_eq!(u.index_of(elsewhere.id()), None);
     /// ```
     pub fn index_of(&self, nid: NodeId) -> Option<usize> {
         let support = self.support.read();
@@ -524,15 +524,15 @@ impl SubNodeField {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // The O(1) lookup **without retaking the lock**: for a tight loop
     /// // resolving many identifiers under a single guard.
-    /// let f = SubNodeField::from_support(&maillage.get(0)?, vec!["T".into()])?;
+    /// let f = SubNodeField::from_support(&mesh.get(0)?, vec!["T".into()])?;
     /// let support = f.support();
     /// let guard = support.read();
     /// assert_eq!(f.index_of_with(&guard, n[1].id()), Some(1));
-    /// # let etranger = Node::create_in(coords.clone(), &[9.0, 9.0])?;
-    /// assert_eq!(f.index_of_with(&guard, etranger.id()), None);
+    /// # let foreign = Node::create_in(coords.clone(), &[9.0, 9.0])?;
+    /// assert_eq!(f.index_of_with(&guard, foreign.id()), None);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn index_of_with(&self, support: &SubMesh, nid: NodeId) -> Option<usize> {
@@ -839,7 +839,7 @@ crate::impl_subfield_field_ops!(SubNodeField);
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// // The aggregate: one zone per support. Two physics laid on different
 /// // regions therefore cohabit in a single field.
 /// let support = mesh::poi1_from_nodes(&n)?;
@@ -856,13 +856,6 @@ pub struct NodeField {
 }
 
 crate::impl_aggregate!(NodeField, SubNodeField, subfield, "subfield(s)", {
-    fn check_push(&self, h: &Handle<SubNodeField>) -> Result<()> {
-        if self.is_empty() {
-            return Ok(());
-        }
-        crate::coords::ensure_same_coords(&self.coords()?, &h.read().coords())
-    }
-
     /// Refuse a zone carrying, on its support, a component a zone of the field
     /// already carries there: on one support, each component lives in one
     /// zone.
@@ -921,7 +914,7 @@ impl NodeField {
     pub fn support(&self) -> Mesh {
         let mut mesh = Mesh::empty();
         for h in self {
-            // Same `Coords` for every zone (`check_push`), hence for the mesh.
+            // Same `Coords` for every zone, hence for the mesh.
             mesh.push(h.read().support());
         }
         mesh
@@ -934,6 +927,10 @@ impl NodeField {
     /// `NodeId → index` map in O(1). Shadows the generic
     /// [`crate::containers::field::Field::view`] to return the node-specific
     /// [`NodeFieldView`].
+    ///
+    /// The view finds a node by its id and compares no `Coords`: an operator
+    /// reading at the nodes of another object runs
+    /// [`Aggregate::check_same_coords`] first.
     pub(crate) fn view(&self) -> NodeFieldView {
         NodeFieldView::new(self)
     }
@@ -1000,11 +997,11 @@ impl NodeField {
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap();
     /// // Components **per zone**: the multiphysics case, one list per sub-mesh
     /// // of the support.
-    /// let deux = mesh::poi1_from_nodes(&[a.clone()]).unwrap()
+    /// let both = mesh::poi1_from_nodes(&[a.clone()]).unwrap()
     ///     .union(&mesh::poi1_from_nodes(&[b.clone()]).unwrap()).unwrap();
     /// # use pyrucast::containers::field::Field;
     /// let f = NodeField::with_components_per_submesh(
-    ///     &deux,
+    ///     &both,
     ///     &[vec!["T".into()], vec!["UX".into()]],
     /// ).unwrap();
     /// assert_eq!(f.components(), vec!["T".to_string(), "UX".to_string()]);
@@ -1082,29 +1079,6 @@ impl NodeField {
         field
     }
 
-    /// Handle to the owning `Coords` (from the first sub).
-    /// Errors if the aggregate is empty.
-    ///
-    /// ```
-    /// # use pyrucast::aggregate::Aggregate;
-    /// # use pyrucast::atoms::{ElementType, Node};
-    /// # use pyrucast::containers::node_field::NodeField;
-    /// # use pyrucast::coords::Coords;
-    /// # use pyrucast::handle::Handle;
-    /// # use pyrucast::ops::mesh;
-    /// # let coords = Handle::new(Coords::new(2).unwrap());
-    /// # let a = Node::create_in(coords.clone(), &[0.0, 0.0]).unwrap();
-    /// # let b = Node::create_in(coords.clone(), &[1.0, 0.0]).unwrap();
-    /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap();
-    /// # use pyrucast::handle::Handle as H;
-    /// let u = NodeField::new(&support, vec!["T".into()]).unwrap();
-    /// assert!(H::same_object(&u.coords().unwrap(), &coords));
-    /// ```
-    pub fn coords(&self) -> Result<Handle<Coords>> {
-        let h = self.get(0)?;
-        Ok(h.read().coords())
-    }
-
     /// Value at `(node, component)` — the **first** sub defining both
     /// wins. Errors if no sub does.
     ///
@@ -1151,8 +1125,8 @@ impl NodeField {
     /// let u = NodeField::new(&support, vec!["T".into()]).unwrap();
     /// // The variant that tells "absent from the support" from "is zero".
     /// assert_eq!(u.value_opt(a.id(), "T"), Some(0.0));
-    /// let ailleurs = Node::create_in(coords.clone(), &[9.0, 9.0]).unwrap();
-    /// assert_eq!(u.value_opt(ailleurs.id(), "T"), None);
+    /// let elsewhere = Node::create_in(coords.clone(), &[9.0, 9.0]).unwrap();
+    /// assert_eq!(u.value_opt(elsewhere.id(), "T"), None);
     /// ```
     pub fn value_opt(&self, nid: NodeId, component: &str) -> Option<f64> {
         for h in self {
@@ -1396,7 +1370,7 @@ impl NodeField {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// let support = mesh::poi1_from_nodes(&n)?;
     /// let f = NodeField::from_submesh(&support.get(0)?, vec!["T".into()])?;
     /// f.get(0)?.write().set_value(n[1].id(), "T", 50.0)?;
@@ -1442,11 +1416,11 @@ impl NodeField {
     /// # z.set_value(n[1].id(), "T", 50.0)?;
     /// # let f = NodeField::from_sub(z);
     /// // The same values as `gather`, without a `String` per DOF.
-    /// let noms = vec!["T".to_string()];
-    /// let cles = vec![dof_key(n[0].id(), 0), dof_key(n[1].id(), 0)];
-    /// assert_eq!(f.gather_keys(&cles, &noms), vec![10.0, 50.0]);
+    /// let names = vec!["T".to_string()];
+    /// let keys = vec![dof_key(n[0].id(), 0), dof_key(n[1].id(), 0)];
+    /// assert_eq!(f.gather_keys(&keys, &names), vec![10.0, 50.0]);
     /// // A DOF no zone defines is zero, as everywhere else.
-    /// assert_eq!(f.gather_keys(&[dof_key(n[0].id(), 1)], &["absente".into()]), vec![0.0]);
+    /// assert_eq!(f.gather_keys(&[dof_key(n[0].id(), 1)], &["absent".into()]), vec![0.0]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn gather_keys(
@@ -1488,7 +1462,7 @@ impl NodeField {
     /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
     /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-    /// # let maillage = Mesh::from_submesh(sm);
+    /// # let mesh = Mesh::from_submesh(sm);
     /// // The inverse of `gather`: together they bridge the abstract field and
     /// // the flat vectors of linear algebra.
     /// let dofs = vec![(n[0].id(), "T".to_string()), (n[1].id(), "T".to_string())];
@@ -2302,7 +2276,7 @@ mod tests {
     }
 
     #[test]
-    fn nf_check_push_rejects_mismatched_cfg() {
+    fn nf_add_sub_rejects_mismatched_coords() {
         let (_cfg, _nodes, mesh) = make_two_zone_mesh();
         let mut f = NodeField::new(&mesh, vec!["T".into()]).unwrap();
         let cfg2 = Handle::new(Coords::new(1).unwrap());
@@ -2434,9 +2408,9 @@ mod tests {
         let f = SubNodeField::from_support(&zone, vec!["T".into()]).unwrap();
         assert!(
             !zone.read().is_sealed(),
-            "le champ ne scelle pas le maillage donné en argument"
+            "the field does not seal the mesh it was given"
         );
-        assert!(f.support().read().is_sealed(), "c'est le compagnon POI1");
+        assert!(f.support().read().is_sealed(), "its POI1 companion is");
         assert_eq!(f.node_count(), 3);
 
         // A second field on the same zone falls back on the same support.
@@ -2454,23 +2428,23 @@ mod tests {
     fn growing_the_mesh_moves_later_fields_to_another_support() {
         let (_coords, n, zone) = two_triangles();
 
-        let mut avant = SubNodeField::from_support(&zone, vec!["T".into()]).unwrap();
-        avant.set_value(n[0].id(), "T", 20.0).unwrap();
+        let mut before = SubNodeField::from_support(&zone, vec!["T".into()]).unwrap();
+        before.set_value(n[0].id(), "T", 20.0).unwrap();
 
         // The mesh not being sealed, it can still grow.
         zone.write()
             .add_cell(&[n[1].id(), n[3].id(), n[2].id()])
             .unwrap();
-        let apres = SubNodeField::from_support(&zone, vec!["T".into()]).unwrap();
+        let after = SubNodeField::from_support(&zone, vec!["T".into()]).unwrap();
 
         // A fresh support: the two fields no longer match…
-        assert!(!avant.same_support(&apres));
-        assert_eq!(apres.node_count(), 4);
-        assert!((&avant + &apres).is_err());
+        assert!(!before.same_support(&after));
+        assert_eq!(after.node_count(), 4);
+        assert!((&before + &after).is_err());
 
         // …but the old one is not invalidated: it lives on the old companion.
-        assert_eq!(avant.node_count(), 3);
-        assert_eq!(avant.value(n[0].id(), "T").unwrap(), 20.0);
-        assert!(avant.value(n[3].id(), "T").is_err());
+        assert_eq!(before.node_count(), 3);
+        assert_eq!(before.value(n[0].id(), "T").unwrap(), 20.0);
+        assert!(before.value(n[3].id(), "T").is_err());
     }
 }

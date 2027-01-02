@@ -225,8 +225,7 @@ Une zone stocke sa connectivité **à plat** : un `Vec<NodeId>` où la maille `i
 occupe les entrées `[i·n, (i+1)·n)`, `n` étant le nombre de nœuds du type.
 Elle porte aussi son `Handle<Coords>`, sa couleur, son drapeau de scellement et
 ses deux caches. `Mesh` est l'agrégat de `Handle<SubMesh>` ; il ne porte pas de
-`Coords` lui-même et le retrouve par sa première zone, et son `check_push`
-refuse une zone d'un autre `Coords`.
+`Coords` lui-même et le retrouve par sa première zone.
 
 ```rust,ignore
 {{#include ../../tests/doc_conteneurs.rs:maillage}}

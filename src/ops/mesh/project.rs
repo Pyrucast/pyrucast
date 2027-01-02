@@ -5,6 +5,7 @@
 //! element types, face colours and connectivity structure, nodes shared
 //! between cells of the source shared in the copy.
 
+use crate::aggregate::Aggregate;
 use crate::containers::mesh::Mesh;
 use crate::error::{PyrucastError, Result};
 

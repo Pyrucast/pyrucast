@@ -86,7 +86,7 @@ use std::fmt;
 /// #     .iter().map(|p| Node::create_in(coords.clone(), p).unwrap()).collect();
 /// # let mut sm = SubMesh::new(coords.clone(), ElementType::TRI3);
 /// # sm.add_cell(&[n[0].id(), n[1].id(), n[2].id()]).unwrap();
-/// # let maillage = Mesh::from_submesh(sm);
+/// # let mesh = Mesh::from_submesh(sm);
 /// # use pyrucast::coords::CoordinateFrame;
 /// // The frame belongs to the **geometry**, not to a physics: it is what
 /// // changes the integration measure dΩ, hence stiffness, mass, distributed
@@ -172,11 +172,8 @@ pub struct Coords {
     permutation: Option<Vec<NodeId>>,
 }
 
-/// Refuse two `Coords` that are not the same object (« mismatched Coords »).
-///
-/// A node id only names a node inside its own `Coords`, so every zone of an
-/// aggregate — mesh, FE space, field, matrix, model — must share one: this is
-/// the check their `Aggregate::check_push` runs on each new zone.
+/// Refuse two `Coords` that are not the same object ("mismatched Coords"): a
+/// node id only names a node inside its own.
 pub(crate) fn ensure_same_coords(a: &Handle<Coords>, b: &Handle<Coords>) -> Result<()> {
     if a.same_object(b) {
         Ok(())
@@ -192,8 +189,8 @@ impl Coords {
     ///
     /// ```
     /// # use pyrucast::coords::Coords;
-    /// let plan = Coords::new(2).unwrap();
-    /// assert_eq!(plan.dim(), 2);
+    /// let plane = Coords::new(2).unwrap();
+    /// assert_eq!(plane.dim(), 2);
     /// assert!(Coords::new(0).is_err()); // the dimension must be ≥ 1
     /// ```
     pub fn new(dim: u8) -> Result<Self> {
@@ -735,9 +732,9 @@ impl Coords {
     /// ```
     /// # use pyrucast::coords::Coords;
     /// let mut c = Coords::new(2).unwrap();
-    /// let deformee = c.add_config("deformed"); // clone de la configuration active
+    /// let deformed = c.add_config("deformed"); // a copy of the active configuration
     /// assert_eq!(c.names(), &["default".to_string(), "deformed".to_string()]);
-    /// assert_eq!(deformee, 1);
+    /// assert_eq!(deformed, 1);
     /// ```
     pub fn add_config(&mut self, name: impl Into<String>) -> usize {
         let copy = self.configs[self.active].clone();
@@ -752,8 +749,8 @@ impl Coords {
     /// # use pyrucast::coords::Coords;
     /// let mut c = Coords::new(2).unwrap();
     /// let id = c.add_node(&[0.0, 0.0]).unwrap();
-    /// let deformee = c.add_config("deformed");
-    /// c.select(deformee).unwrap();
+    /// let deformed = c.add_config("deformed");
+    /// c.select(deformed).unwrap();
     /// c.set_position(id, &[0.1, 0.0]).unwrap(); // writes in "deformed" only
     /// c.select(0).unwrap();
     /// assert_eq!(c.position(id).unwrap(), &[0.0, 0.0]);

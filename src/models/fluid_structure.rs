@@ -36,12 +36,14 @@
 //! The material is `rho_fluid`, not `rho`: on a shell, Σ carries the shell's
 //! own cells, and a component named `rho` would be the structure's.
 
+use crate::aggregate::Aggregate;
 use crate::atoms::NodeId;
 use crate::containers::element_field::SubElementField;
 use crate::containers::field::ABSENT_ROW;
 use crate::containers::finite_element_space::SubFiniteElementSpace;
 use crate::containers::mesh::SubMesh;
 use crate::containers::model::{Model, SubModel};
+use crate::coords::ensure_same_coords;
 use crate::error::{PyrucastError, Result};
 use crate::handle::Handle;
 use crate::models::acoustic_fluid::POTENTIAL;
@@ -107,10 +109,10 @@ pub struct FluidStructure {
 
 impl FluidStructure {
     /// The coupling on the zone `fespace` of Σ between `structure` and
-    /// `fluid`. Errors unless the cells are a boundary (one dimension below
-    /// the space), `structure` carries the displacements and every node of Σ
-    /// carries them, `fluid` carries `phi`, and every cell of Σ is the face of
-    /// exactly one cell of the fluid.
+    /// `fluid`. Errors unless the three stand on one `Coords`, the cells are a
+    /// boundary (one dimension below the space), `structure` carries the
+    /// displacements and every node of Σ carries them, `fluid` carries `phi`,
+    /// and every cell of Σ is the face of exactly one cell of the fluid.
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -166,6 +168,10 @@ impl FluidStructure {
             .map(|axis| component_of("FluidStructure (structure)", structure, &primal_name(axis)))
             .collect::<Result<Vec<_>>>()?;
         components.push(component_of("FluidStructure (fluid)", fluid, POTENTIAL)?);
+        // The wall is found in both by its nodes.
+        let coords = fespace.read().coords();
+        ensure_same_coords(&coords, &structure.coords()?)?;
+        ensure_same_coords(&coords, &fluid.coords()?)?;
         let reversed = orientation(&submesh, fluid)?;
         // Every node of Σ carries the displacements in the structure.
         let (first, _) = &components[0];
@@ -386,5 +392,5 @@ crate::physics_operator! {
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn fluid_structure(fespace, structure: Model, fluid: Model) via SubModel::fluid_structure;
-    python: "The wet wall where an acoustic fluid meets a structure.\n\nOn the wetted surface Σ the fluid follows the wall (`∇phi·n = u·n`) and its\npressure loads it: one symmetric term of the mass, `ρ_f ∫_Σ N n N` between the\ndisplacements of `structure` and the potential `phi` of `fluid`, with `n` out\nof the fluid. No relation, no stiffness.\n\nΣ shares its nodes with both: build the fluid on the nodes of the wall. The\nnormal needs no care: each cell of Σ is found among the faces of the fluid,\nand turned out of it.\n\nMaterial: `rho_fluid`, the density of the fluid (not `rho`, which on a shell\nwould be the structure's).\n\n# Parameters\n\n- `fespace`: the FE space of the wall Σ, of boundary cells.\n- `structure`: the model whose displacements `u_x…` the wall carries — a\n  shell, a solid.\n- `fluid`: the model of the fluid (`pyrucast.model.acoustic_fluid`), whose\n  `phi` the wall carries and whose cells Σ bounds.\n\n# Returns\n\nA `Model` with one sub-model per zone of `fespace`.\n\n# Raises\n\n`RuntimeError` if the cells are not a boundary, if `structure` has no\ndisplacements or does not carry a node of Σ, if `fluid` has no `phi`, or if a\ncell of Σ is not a face of exactly one cell of the fluid, or on a\n`HERMITE3` or `MODEL_EMBEDDED` subspace."
+    python: "The wet wall where an acoustic fluid meets a structure.\n\nOn the wetted surface Σ the fluid follows the wall (`∇phi·n = u·n`) and its\npressure loads it: one symmetric term of the mass, `ρ_f ∫_Σ N n N` between the\ndisplacements of `structure` and the potential `phi` of `fluid`, with `n` out\nof the fluid. No relation, no stiffness.\n\nΣ shares its nodes with both: build the fluid on the nodes of the wall. The\nnormal needs no care: each cell of Σ is found among the faces of the fluid,\nand turned out of it.\n\nMaterial: `rho_fluid`, the density of the fluid (not `rho`, which on a shell\nwould be the structure's).\n\n# Parameters\n\n- `fespace`: the FE space of the wall Σ, of boundary cells.\n- `structure`: the model whose displacements `u_x…` the wall carries — a\n  shell, a solid.\n- `fluid`: the model of the fluid (`pyrucast.model.acoustic_fluid`), whose\n  `phi` the wall carries and whose cells Σ bounds.\n\n# Returns\n\nA `Model` with one sub-model per zone of `fespace`.\n\n# Raises\n\n`RuntimeError` if `fespace`, `structure` and `fluid` stand on different\n`Coords`, if the cells are not a boundary, if `structure` has no\ndisplacements or does not carry a node of Σ, if `fluid` has no `phi`, or if a\ncell of Σ is not a face of exactly one cell of the fluid, or on a\n`HERMITE3` or `MODEL_EMBEDDED` subspace."
 }

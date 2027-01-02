@@ -370,8 +370,8 @@ motif des matrices n'est pas écrit ; il se recalcule au premier assemblage.
 
 `Model` est l'agrégat de `Handle<SubModel>`. Il garde aussi le motif de chaque
 genre de matrice, dans `matrix_patterns`, un tableau de
-`OnceLock<Arc<AssemblyPattern>>` à une case par `MatrixKind`. Son `check_push`
-refuse un sous-modèle d'un autre `Coords`, et son `post_push` vide les motifs.
+`OnceLock<Arc<AssemblyPattern>>` à une case par `MatrixKind`. Son `post_push`
+vide les motifs.
 `ops::matrix::assemble_kind` demande ses blocs à chaque sous-modèle, puis
 prend le motif du modèle, construit au premier appel par
 `ops::scatter::build_pattern`, et y répartit les valeurs en parallèle.

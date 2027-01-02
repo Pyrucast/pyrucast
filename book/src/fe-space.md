@@ -659,8 +659,7 @@ zone, a écarté en amont les espaces qu'il ne sait pas interpoler.
 
 `FiniteElementSpace` n'est qu'un `Vec<Handle<SubFiniteElementSpace>>` : il ne
 garde pas de `Mesh`. `mesh()` en reconstruit un avec la zone de chaque
-sous-espace, partagée, dans l'ordre, et `check_push` refuse un sous-espace sur
-d'autres `Coords` que le premier.
+sous-espace, partagée, dans l'ordre.
 
 Les constructeurs sont `FiniteElementSpace::lagrange1(&mesh)`,
 `FiniteElementSpace::new(&mesh, interpolation)` (Gauss partout) et

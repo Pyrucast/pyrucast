@@ -3,14 +3,13 @@
 //! Hierarchy:
 //!
 //! - [`SubMatrix`] — one COO block.  Structure is fully declared at
-//!   construction time via two POI1 [`SubMesh`] handles (row/col node
-//!   sets), two variable-name lists (dual / primal), and a
-//!   [`DofOrdering`] that maps `(node_local_idx, var_idx)` to a flat
-//!   matrix-row or -column index.  The node sets are **read from the
-//!   supports**, never copied into the block: the supports are sealed, so
-//!   the numbering cannot drift (see `book/src/developper/parallelisme.md`
-//!   § Zéro-copie).  The actual non-zeros are stored in a
-//!   [`nalgebra_sparse::CooMatrix`]; [`SubMatrix::add_entry`] appends
+//!   construction time via two POI1 [`SubMesh`] handles (row/col node sets),
+//!   two variable-name lists (dual / primal), and a [`DofOrdering`] that maps
+//!   `(node_local_idx, var_idx)` to a flat matrix-row or -column index.  The
+//!   node sets are **read from the supports**, never copied into the block: the
+//!   supports are sealed, so the numbering cannot drift (see
+//!   `book/src/developper/parallelisme.md`).  The actual non-zeros are stored
+//!   in a [`nalgebra_sparse::CooMatrix`]; [`SubMatrix::add_entry`] appends
 //!   triplets that accumulate when read or assembled.
 //! - [`Matrix`] — aggregate of [`SubMatrix`] blocks (one
 //!   `Vec<Handle<SubMatrix>>`), produced by the assemblers of
@@ -86,7 +85,7 @@ use crate::containers::mesh::Mesh;
 use crate::containers::mesh::SubMesh;
 use crate::containers::model::SubModel;
 use crate::containers::node_field::{NodeField, SubNodeField};
-use crate::coords::Coords;
+use crate::coords::{ensure_same_coords, Coords};
 use crate::error::{PyrucastError, Result};
 use crate::handle::{Handle, ReadGuard};
 use crate::models::{MatrixKind, Physics, RelationSense, IMPOSED};
@@ -117,7 +116,7 @@ use std::sync::atomic::AtomicU64;
 /// #     sm.add_cell(&[b.id()]).unwrap();
 /// #     Handle::new(sm)
 /// # };
-/// # let bloc = || {
+/// # let block = || {
 /// #     let mut z = SubMatrix::new(
 /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
 /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -130,9 +129,9 @@ use std::sync::atomic::AtomicU64;
 /// # use pyrucast::containers::matrix::MatrixEntry;
 /// // An entry whose DOFs are **materialized**: no more indices, but
 /// // `(node, variable)` already resolved.
-/// let entrees: Vec<MatrixEntry> = bloc().iter_entries()?;
-/// assert_eq!(entrees.len(), 4);
-/// assert_eq!((entrees[0].1.as_str(), entrees[0].3.as_str()), ("q", "T"));
+/// let entries: Vec<MatrixEntry> = block().iter_entries()?;
+/// assert_eq!(entries.len(), 4);
+/// assert_eq!((entries[0].1.as_str(), entries[0].3.as_str()), ("q", "T"));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub type MatrixEntry = (NodeId, String, NodeId, String, f64);
@@ -158,7 +157,7 @@ pub type MatrixEntry = (NodeId, String, NodeId, String, f64);
 /// #     sm.add_cell(&[b.id()]).unwrap();
 /// #     Handle::new(sm)
 /// # };
-/// # let bloc = || {
+/// # let block = || {
 /// #     let mut z = SubMatrix::new(
 /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
 /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -217,7 +216,7 @@ impl DofOrdering {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -264,7 +263,7 @@ impl DofOrdering {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -551,16 +550,16 @@ impl crate::named::Named for Symmetry {
 /// #     sm.add_cell(&[b.id()]).unwrap();
 /// #     Handle::new(sm)
 /// # };
-/// # let mut bloc = SubMatrix::new(
+/// # let mut block = SubMatrix::new(
 /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
 /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-/// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-/// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+/// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+/// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
 /// // A **block**: its row and column supports, its variables
 /// // dual and primal, and its entries. Nothing lives in the aggregate.
-/// assert_eq!((bloc.n_rows(), bloc.n_cols()), (2, 2));
-/// assert_eq!(bloc.dual_vars(), &["q".to_string()]);
-/// assert_eq!(bloc.get(a.id(), "q", a.id(), "T").unwrap(), 2.0);
+/// assert_eq!((block.n_rows(), block.n_cols()), (2, 2));
+/// assert_eq!(block.dual_vars(), &["q".to_string()]);
+/// assert_eq!(block.get(a.id(), "q", a.id(), "T").unwrap(), 2.0);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone, Serialize, Deserialize)]
@@ -586,11 +585,10 @@ pub struct SubMatrix {
     /// recipe. `None` ⇒ **literal** block, `coo` holds the values.
     recipe: Option<ComputedRecipe>,
     /// The set of [`Physics`] natures of the sub-model that produced this block,
-    /// set by the assembler ([`crate::ops::matrix`]) for **both** the computed
-    /// and the literal path (so a Dirichlet C/Cᵀ pair is tagged too). **Empty**
-    /// for a block built directly, outside assembly (the « rien » case), or
-    /// carrying several natures for a coupled physics. Consumed by
-    /// [`Matrix::filter`](Matrix::filter).
+    /// set by the assembler ([`crate::ops::matrix`]) for **both** the computed and
+    /// the literal path (so a Dirichlet C/Cᵀ pair is tagged too). **Empty** for a
+    /// block built directly, outside assembly, or carrying several natures for a
+    /// coupled physics. Consumed by [`Matrix::filter`](Matrix::filter).
     physics: Vec<Physics>,
     /// Lazy scalar scale applied to every value this block emits — at direct
     /// accessors (`get`, `dense`, …) and at global assembly (`build_global_triplets`,
@@ -652,16 +650,16 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// // The block knows its two POI1 supports and its two sets of variables:
     /// // its dimensions follow, nodes × variables on each side.
-    /// assert_eq!((bloc.n_rows(), bloc.n_cols()), (2, 2));
+    /// assert_eq!((block.n_rows(), block.n_cols()), (2, 2));
     /// ```
     pub fn new(
         row_support: Handle<SubMesh>,
@@ -741,15 +739,15 @@ impl SubMatrix {
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
     /// # let zone = fes.get(0).unwrap();
     /// # let support = pyrucast::containers::mesh::SubMesh::to_poi1(&zone.read().submesh());
-    /// # let modele = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
-    /// # let mat = element_field::material_field(&modele, &[("k", 1.0)]).unwrap();
+    /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
+    /// # let mat = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// // The same seen from the constructor: a sized, empty template,
     /// // whose values will come from the sub-model's kernel.
     /// let z = SubMatrix::computed(
     ///     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     ///     DofOrdering::NodesThenVars, Symmetry::Full,
     ///     ComputedRecipe {
-    ///         submodel: modele.get(0)?,
+    ///         submodel: model.get(0)?,
     ///         fespaces: vec![zone.clone()],
     ///         material: Some(mat.get(0)?),
     ///         kind: MatrixKind::Stiffness,
@@ -812,7 +810,7 @@ impl SubMatrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -889,16 +887,16 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// // A hand-built block carries its values; a *computed* block carries
     /// // a recipe the assembler unwinds.
-    /// assert!(!bloc.is_computed());
+    /// assert!(!block.is_computed());
     /// ```
     pub fn is_computed(&self) -> bool {
         self.recipe.is_some()
@@ -917,23 +915,23 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert!(bloc.recipe().is_none()); // not a recipe: values
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert!(block.recipe().is_none()); // not a recipe: values
     /// ```
     pub fn recipe(&self) -> Option<&ComputedRecipe> {
         self.recipe.as_ref()
     }
 
     /// The set of [`Physics`] natures of the sub-model that produced this block —
-    /// **empty** for a block built outside assembly (the « rien » case), one entry
-    /// for a plain physics, several for a coupled one. Set by the assembler on
-    /// every block it emits (see [`crate::ops::matrix`]).
+    /// **empty** for a block built outside assembly, one entry for a plain
+    /// physics, several for a coupled one. Set by the assembler on every block
+    /// it emits (see [`crate::ops::matrix`]).
     ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
@@ -946,19 +944,19 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// # use pyrucast::models::Physics;
     /// // A hand-built block has no kind: `Matrix::filter` will
     /// // select it by none. Tagging it `Other` makes it reachable.
-    /// assert!(bloc.physics().is_empty());
-    /// bloc.set_physics(vec![Physics::Other]);
-    /// assert_eq!(bloc.physics(), &[Physics::Other]);
+    /// assert!(block.physics().is_empty());
+    /// block.set_physics(vec![Physics::Other]);
+    /// assert_eq!(block.physics(), &[Physics::Other]);
     /// ```
     pub fn physics(&self) -> &[Physics] {
         &self.physics
@@ -984,7 +982,7 @@ impl SubMatrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -997,7 +995,7 @@ impl SubMatrix {
     /// # use pyrucast::models::Physics;
     /// // The kind travels with the block up to the assembled matrix:
     /// // this is what `Matrix::filter` reads.
-    /// let mut z = bloc();
+    /// let mut z = block();
     /// z.set_physics(vec![Physics::Thermal]);
     /// assert_eq!(z.physics(), &[Physics::Thermal]);
     /// # Ok::<(), pyrucast::PyrucastError>(())
@@ -1027,12 +1025,12 @@ impl SubMatrix {
     /// # let mut sm = SubMesh::new(coords.clone(), ElementType::SEG2);
     /// # sm.add_cell(&[n[0].id(), n[1].id()]).unwrap();
     /// # let fes = FiniteElementSpace::lagrange1(&Mesh::from_submesh(sm)).unwrap();
-    /// # let appui = mesh::poi1_from_nodes(&n[..1]).unwrap();
-    /// let barre = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let plancher = model::dirichlet(&appui, &barre, "T", RelationSense::GreaterEqual)?;
-    /// let modele = barre.union(&plancher)?;
-    /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-    /// let k = matrix::stiffness(&modele, &materiaux)?;
+    /// # let held = mesh::poi1_from_nodes(&n[..1]).unwrap();
+    /// let bar = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
+    /// let floor = model::dirichlet(&held, &bar, "T", RelationSense::GreaterEqual)?;
+    /// let model = bar.union(&floor)?;
+    /// # let materials = element_field::material_field(&model, &[("k", 1.0)])?;
+    /// let k = matrix::stiffness(&model, &materials)?;
     /// // The block of the relation row carries the sense of the constraint that
     /// // built it; the conduction's block keeps the default.
     /// let senses: Vec<RelationSense> = k.iter().map(|b| b.read().row_sense()).collect();
@@ -1089,16 +1087,16 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// // The block's scale factor, applied at assembly — what
     /// // `&matrix / dt` sets without rewriting a single value.
-    /// assert_eq!(bloc.factor(), 1.0);
+    /// assert_eq!(block.factor(), 1.0);
     /// ```
     pub fn factor(&self) -> f64 {
         self.factor
@@ -1117,14 +1115,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert!(bloc.is_symmetric()); // declared at construction
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert!(block.is_symmetric()); // declared at construction
     /// ```
     pub fn is_symmetric(&self) -> bool {
         matches!(self.symmetry, Symmetry::Full)
@@ -1146,10 +1144,10 @@ impl SubMatrix {
     /// # let coords = Handle::new(Coords::new(1).unwrap());
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone()]).unwrap().get(0).unwrap();
-    /// # let bloc = SubMatrix::new(
+    /// # let block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// assert_eq!(bloc.symmetry(), Symmetry::Full);
+    /// assert_eq!(block.symmetry(), Symmetry::Full);
     /// ```
     pub fn symmetry(&self) -> Symmetry {
         self.symmetry
@@ -1168,15 +1166,15 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// // nodes of the row support × dual variables.
-    /// assert_eq!(bloc.n_rows(), 2);
+    /// assert_eq!(block.n_rows(), 2);
     /// ```
     pub fn n_rows(&self) -> usize {
         self.coo.nrows()
@@ -1195,14 +1193,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.n_cols(), 2);
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.n_cols(), 2);
     /// ```
     pub fn n_cols(&self) -> usize {
         self.coo.ncols()
@@ -1222,14 +1220,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.entry_count(), 4); // the four `add_entry` of the setup
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.entry_count(), 4); // the four `add_entry` of the setup
     /// ```
     pub fn entry_count(&self) -> usize {
         self.coo.nnz()
@@ -1255,13 +1253,13 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// let vide = bloc.memory_bytes();
-    /// bloc.add_entry(a.id(), "q", b.id(), "T", -1.0)?;
+    /// let empty = block.memory_bytes();
+    /// block.add_entry(a.id(), "q", b.id(), "T", -1.0)?;
     /// // One more entry: an index, an index and a value.
-    /// assert_eq!(bloc.memory_bytes(), vide + 24);
+    /// assert_eq!(block.memory_bytes(), empty + 24);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn memory_bytes(&self) -> usize {
@@ -1281,14 +1279,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.dual_vars(), &["q".to_string()]); // the rows
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.dual_vars(), &["q".to_string()]); // the rows
     /// ```
     pub fn dual_vars(&self) -> &[String] {
         &self.dual_vars
@@ -1307,14 +1305,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.primal_vars(), &["T".to_string()]); // the columns
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.primal_vars(), &["T".to_string()]); // the columns
     /// ```
     pub fn primal_vars(&self) -> &[String] {
         &self.primal_vars
@@ -1333,15 +1331,15 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// // The DOF ordering inside the block: nodes first, or variables first.
-    /// assert_eq!(bloc.ordering(), DofOrdering::NodesThenVars);
+    /// assert_eq!(block.ordering(), DofOrdering::NodesThenVars);
     /// ```
     pub fn ordering(&self) -> DofOrdering {
         self.ordering
@@ -1365,7 +1363,7 @@ impl SubMatrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -1377,7 +1375,7 @@ impl SubMatrix {
     /// # };
     /// # use pyrucast::handle::Handle as H;
     /// // The **row** support — the dual variables live there.
-    /// assert!(H::same_object(bloc().row_support(), &support));
+    /// assert!(H::same_object(block().row_support(), &support));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn row_support(&self) -> &Handle<SubMesh> {
@@ -1402,7 +1400,7 @@ impl SubMatrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -1415,7 +1413,7 @@ impl SubMatrix {
     /// # use pyrucast::handle::Handle as H;
     /// // The **column** one. It differs from the former as soon as the block
     /// // couples two meshes — a Lagrange block, an interface law.
-    /// assert!(H::same_object(bloc().col_support(), &support));
+    /// assert!(H::same_object(block().col_support(), &support));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn col_support(&self) -> &Handle<SubMesh> {
@@ -1436,15 +1434,15 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// // The union of both sets, deduplicated.
-    /// assert_eq!(bloc.field_names(), vec!["q".to_string(), "T".to_string()]);
+    /// assert_eq!(block.field_names(), vec!["q".to_string(), "T".to_string()]);
     /// ```
     pub fn field_names(&self) -> Vec<String> {
         let mut out = self.dual_vars.clone();
@@ -1470,16 +1468,16 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// let lignes = bloc.row_dofs();
-    /// assert_eq!(lignes.len(), bloc.n_rows());
-    /// assert_eq!(lignes[0], (a.id(), "q".to_string()));
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// let rows = block.row_dofs();
+    /// assert_eq!(rows.len(), block.n_rows());
+    /// assert_eq!(rows[0], (a.id(), "q".to_string()));
     /// ```
     pub fn row_dofs(&self) -> Vec<(NodeId, String)> {
         self.row_dofs_with(&self.row_support.read())
@@ -1513,14 +1511,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.col_dofs()[0], (a.id(), "T".to_string()));
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.col_dofs()[0], (a.id(), "T".to_string()));
     /// ```
     pub fn col_dofs(&self) -> Vec<(NodeId, String)> {
         self.col_dofs_with(&self.col_support.read())
@@ -1638,7 +1636,7 @@ impl SubMatrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -1764,7 +1762,7 @@ impl SubMatrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -1776,7 +1774,7 @@ impl SubMatrix {
     /// # };
     /// // The entries in **local** numbering, as the aggregate
     /// // pours into the global matrix through its translation table.
-    /// let z = bloc();
+    /// let z = block();
     /// let t: Vec<_> = z.local_triplets().collect();
     /// assert_eq!(t.len(), 4);
     /// assert_eq!(t[0], (0, 0, 2.0));
@@ -1803,17 +1801,17 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// // The three COO arrays **local** to the block, as the assembler
     /// // scatters into the global pattern.
-    /// let (lignes, colonnes, valeurs) = bloc.local_coo_arrays();
-    /// assert_eq!((lignes.len(), colonnes.len(), valeurs.len()), (4, 4, 4));
+    /// let (rows, cols, values) = block.local_coo_arrays();
+    /// assert_eq!((rows.len(), cols.len(), values.len()), (4, 4, 4));
     /// ```
     pub fn local_coo_arrays(&self) -> (&[usize], &[usize], &[f64]) {
         (
@@ -1837,15 +1835,15 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// # use pyrucast::handle::Handle as H;
-    /// assert!(H::same_object(&bloc.coords(), &coords));
+    /// assert!(H::same_object(&block.coords(), &coords));
     /// ```
     pub fn coords(&self) -> Handle<Coords> {
         self.row_support.read().coords()
@@ -1868,17 +1866,17 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.get(a.id(), "q", b.id(), "T")?, -1.0);
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.get(a.id(), "q", b.id(), "T")?, -1.0);
     /// // An absent coordinate returns **zero**, not an error: reading
     /// // a sparse block does not tell "zero" from "outside the pattern".
-    /// assert_eq!(bloc.get(a.id(), "q", a.id(), "absente")?, 0.0);
+    /// assert_eq!(block.get(a.id(), "q", a.id(), "absent")?, 0.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn get(
@@ -1994,16 +1992,16 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
     /// // Insertion order preserved; variable names already resolved.
-    /// assert_eq!(bloc.iter_entries()?.len(), 4);
-    /// assert_eq!(bloc.iter_entries()?[0].4, 2.0);
+    /// assert_eq!(block.iter_entries()?.len(), 4);
+    /// assert_eq!(block.iter_entries()?[0].4, 2.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn iter_entries(&self) -> Result<Vec<MatrixEntry>> {
@@ -2061,14 +2059,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.to_dmatrix()?[(0, 1)], -1.0);
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.to_dmatrix()?[(0, 1)], -1.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn to_dmatrix(&self) -> Result<DMatrix<f64>> {
@@ -2111,14 +2109,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.to_coo()?.nnz(), 4);
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.to_coo()?.nnz(), 4);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn to_coo(&self) -> Result<CooMatrix<f64>> {
@@ -2148,14 +2146,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.to_csr()?.nnz(), 4);
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.to_csr()?.nnz(), 4);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn to_csr(&self) -> Result<CsrMatrix<f64>> {
@@ -2177,14 +2175,14 @@ impl SubMatrix {
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
     /// # let support = mesh::poi1_from_nodes(&[a.clone(), b.clone()]).unwrap().get(0).unwrap();
-    /// # let mut bloc = SubMatrix::new(
+    /// # let mut block = SubMatrix::new(
     /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-    /// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-    /// # bloc.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
-    /// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
-    /// assert_eq!(bloc.to_csc()?.nrows(), 2);
+    /// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+    /// # block.add_entry(a.id(), "q", b.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", a.id(), "T", -1.0).unwrap();
+    /// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+    /// assert_eq!(block.to_csc()?.nrows(), 2);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn to_csc(&self) -> Result<CscMatrix<f64>> {
@@ -2672,14 +2670,14 @@ fn merged_order(
 /// #     sm.add_cell(&[b.id()]).unwrap();
 /// #     Handle::new(sm)
 /// # };
-/// # let mut bloc = SubMatrix::new(
+/// # let mut block = SubMatrix::new(
 /// #     support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
 /// #     DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
-/// # bloc.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
-/// # bloc.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
+/// # block.add_entry(a.id(), "q", a.id(), "T", 2.0).unwrap();
+/// # block.add_entry(b.id(), "q", b.id(), "T", 2.0).unwrap();
 /// // The aggregate: blocks, a global numbering, an assembled state.
 /// let mut k = Matrix::empty();
-/// k.add_sub(Handle::new(bloc))?;
+/// k.add_sub(Handle::new(block))?;
 /// k.assemble()?;
 /// assert_eq!((k.n_rows()?, k.n_cols()?), (2, 2));
 /// assert_eq!(k.to_csr()?.nnz(), 2);
@@ -2700,23 +2698,12 @@ pub struct Matrix {
 }
 
 crate::impl_aggregate!(Matrix, SubMatrix, sub_matrix, "sub-matrix(es)", {
-    /// Refuse a block whose row and column supports stand on two `Coords`, or
-    /// on another `Coords` than the first block's: a degree of freedom is a
-    /// node id, which only means something inside one `Coords`.
+    /// Refuse a block whose row and column supports stand on two `Coords`.
     fn check_push(&self, h: &Handle<SubMatrix>) -> Result<()> {
-        let (row, col) = {
-            let b = h.read();
-            (
-                b.row_support().read().coords(),
-                b.col_support().read().coords(),
-            )
-        };
-        crate::coords::ensure_same_coords(&row, &col)?;
-        let Some(first) = self.subs.first() else {
-            return Ok(());
-        };
-        let a = first.read().coords();
-        crate::coords::ensure_same_coords(&a, &row)
+        let block = h.read();
+        let row = block.row_support().read().coords();
+        let col = block.col_support().read().coords();
+        ensure_same_coords(&row, &col)
     }
     fn post_push(&mut self) {
         self.assembled = None;
@@ -2755,7 +2742,7 @@ crate::impl_aggregate!(Matrix, SubMatrix, sub_matrix, "sub-matrix(es)", {
 /// #     sm.add_cell(&[b.id()]).unwrap();
 /// #     Handle::new(sm)
 /// # };
-/// # let bloc = || {
+/// # let block = || {
 /// #     let mut z = SubMatrix::new(
 /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
 /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -2767,7 +2754,7 @@ crate::impl_aggregate!(Matrix, SubMatrix, sub_matrix, "sub-matrix(es)", {
 /// # };
 /// # use pyrucast::containers::matrix::NamedDof;
 /// let mut k = Matrix::empty();
-/// k.add_sub(Handle::new(bloc()))?;
+/// k.add_sub(Handle::new(block()))?;
 /// k.assemble()?;
 /// // A row or column DOF of the aggregate, in materialized form.
 /// let dofs: Vec<NamedDof> = k.row_dofs()?;
@@ -2826,11 +2813,11 @@ pub type DofKey = u64;
 /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
 /// # let k = matrix::stiffness(&model, &materials).unwrap();
 /// // It numbers the rows: one entry per row of the assembled CSR.
-/// let lignes: DofOrder = k.row_dof_keys()?;
-/// assert_eq!(lignes.len(), k.n_rows()?);
+/// let rows: DofOrder = k.row_dof_keys()?;
+/// assert_eq!(rows.len(), k.n_rows()?);
 /// // And it is **shared**, not rebuilt: two callers asking an assembled matrix
 /// // for its numbering get the very same allocation, not a copy of it.
-/// assert!(std::sync::Arc::ptr_eq(&lignes, &k.row_dof_keys()?));
+/// assert!(std::sync::Arc::ptr_eq(&rows, &k.row_dof_keys()?));
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 pub type DofOrder = std::sync::Arc<Vec<DofKey>>;
@@ -2997,7 +2984,7 @@ fn conjugate_lengths(rows: usize, cols: usize, what: &str) -> Result<()> {
 /// #     sm.add_cell(&[b.id()]).unwrap();
 /// #     Handle::new(sm)
 /// # };
-/// # let bloc = || {
+/// # let block = || {
 /// #     let mut z = SubMatrix::new(
 /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
 /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -3009,13 +2996,13 @@ fn conjugate_lengths(rows: usize, cols: usize, what: &str) -> Result<()> {
 /// # };
 /// # use pyrucast::ops::scatter;
 /// let mut k = Matrix::empty();
-/// k.add_sub(Handle::new(bloc()))?;
+/// k.add_sub(Handle::new(block()))?;
 /// k.assemble()?;
 /// // A pure function of the model's **structure**, not of its materials:
 /// // built once, reused from one assembly to the next.
-/// let motif = scatter::build_pattern(&k)?;
-/// assert_eq!(motif.nnz(), 4);
-/// assert_eq!(motif.row_offsets.len(), motif.row_keys.len() + 1);
+/// let pattern = scatter::build_pattern(&k)?;
+/// assert_eq!(pattern.nnz(), 4);
+/// assert_eq!(pattern.row_offsets.len(), pattern.row_keys.len() + 1);
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
 #[derive(Clone)]
@@ -3068,7 +3055,7 @@ pub struct AssemblyPattern {
 /// #     sm.add_cell(&[b.id()]).unwrap();
 /// #     Handle::new(sm)
 /// # };
-/// # let bloc = || {
+/// # let block = || {
 /// #     let mut z = SubMatrix::new(
 /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
 /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -3081,13 +3068,13 @@ pub struct AssemblyPattern {
 /// # use pyrucast::containers::matrix::BlockSlots;
 /// # use pyrucast::ops::scatter;
 /// let mut k = Matrix::empty();
-/// k.add_sub(Handle::new(bloc()))?;
+/// k.add_sub(Handle::new(block()))?;
 /// k.assemble()?;
 /// // A **literal** block lays its slots out in its COO order;
 /// // a computed block groups them per cell, in the order the kernel
 /// // writes them.
-/// let motif = scatter::build_pattern(&k)?;
-/// match &motif.block_slots[0] {
+/// let pattern = scatter::build_pattern(&k)?;
+/// match &pattern.block_slots[0] {
 ///     BlockSlots::Literal(slots) => assert_eq!(slots.len(), 4),
 ///     _ => unreachable!("this block carries its values"),
 /// }
@@ -3201,7 +3188,7 @@ impl AssemblyPattern {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -3213,11 +3200,11 @@ impl AssemblyPattern {
     /// # };
     /// # use pyrucast::ops::scatter;
     /// let mut k = Matrix::empty();
-    /// k.add_sub(Handle::new(bloc()))?;
+    /// k.add_sub(Handle::new(block()))?;
     /// k.assemble()?;
-    /// let motif = scatter::build_pattern(&k)?;
+    /// let pattern = scatter::build_pattern(&k)?;
     /// // The number of **stored** entries — the CSR's, not the blocks'.
-    /// assert_eq!(motif.nnz(), motif.col_indices.len());
+    /// assert_eq!(pattern.nnz(), pattern.col_indices.len());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn nnz(&self) -> usize {
@@ -3250,10 +3237,10 @@ impl AssemblyPattern {
     /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
-    /// # let motif = scatter::build_pattern(&k)?;
+    /// # let pattern = scatter::build_pattern(&k)?;
     /// // The pattern numbers in keys; names, it gives back on demand.
-    /// assert_eq!(motif.row_dofs()[0], (a.id(), "q".to_string()));
-    /// assert_eq!(motif.row_dofs().len(), motif.row_keys.len());
+    /// assert_eq!(pattern.row_dofs()[0], (a.id(), "q".to_string()));
+    /// assert_eq!(pattern.row_dofs().len(), pattern.row_keys.len());
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn row_dofs(&self) -> Vec<NamedDof> {
@@ -3283,9 +3270,9 @@ impl AssemblyPattern {
     /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
-    /// # let motif = scatter::build_pattern(&k)?;
+    /// # let pattern = scatter::build_pattern(&k)?;
     /// // On the columns, the primal variable.
-    /// assert_eq!(motif.col_dofs()[0], (a.id(), "T".to_string()));
+    /// assert_eq!(pattern.col_dofs()[0], (a.id(), "T".to_string()));
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn col_dofs(&self) -> Vec<NamedDof> {
@@ -3496,7 +3483,7 @@ impl Matrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -3508,9 +3495,9 @@ impl Matrix {
     /// # };
     /// # use std::sync::Arc;
     /// let mut k = Matrix::empty();
-    /// k.add_sub(Handle::new(bloc()))?;
+    /// k.add_sub(Handle::new(block()))?;
     /// k.assemble()?;
-    /// assert!(k.cached_factorization::<usize>().is_none()); // rien encore
+    /// assert!(k.cached_factorization::<usize>().is_none()); // nothing yet
     /// k.store_factorization(Arc::new(42usize));
     /// // The downcast is checked: another type yields nothing.
     /// assert!(k.cached_factorization::<String>().is_none());
@@ -3543,7 +3530,7 @@ impl Matrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -3555,7 +3542,7 @@ impl Matrix {
     /// # };
     /// # use std::sync::Arc;
     /// let mut k = Matrix::empty();
-    /// k.add_sub(Handle::new(bloc()))?;
+    /// k.add_sub(Handle::new(block()))?;
     /// k.assemble()?;
     /// // The solver drops its factorization here to reuse it as is at the next
     /// // step; any change to the matrix wipes it.
@@ -3994,30 +3981,30 @@ impl Matrix {
     /// # let coords = Handle::new(Coords::new(1).unwrap());
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
-    /// # let mut maillage = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
-    /// # maillage.add_cell(&[a.id(), b.id()]).unwrap();
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let appui = mesh::poi1_from_nodes(&[a.clone()]).unwrap();
+    /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+    /// # mesh.add_cell(&[a.id(), b.id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+    /// # let held = mesh::poi1_from_nodes(&[a.clone()]).unwrap();
     /// # let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// # let modele = conduction.union(&model::dirichlet(&appui, &conduction, "T", RelationSense::Equality)?)?;
-    /// # let materiaux = element_field::material_field(&modele, &[("k", 1.0)])?;
-    /// # let k = matrix::stiffness(&modele, &materiaux)?;
+    /// # let model = conduction.union(&model::dirichlet(&held, &conduction, "T", RelationSense::Equality)?)?;
+    /// # let materials = element_field::material_field(&model, &[("k", 1.0)])?;
+    /// # let k = matrix::stiffness(&model, &materials)?;
     /// // Without a filter: the largest |v| read on the dense matrix.
     /// let m = k.to_dmatrix()?;
     /// let max_abs = m.iter().map(|v| v.abs()).fold(0.0, f64::max);
     /// assert_eq!(k.norm(0, None, None)?, max_abs);
     /// // With a filter: the same maximum over the rows the name selects.
     /// let entries = k.iter_entries()?;
-    /// let sur_lignes = |nom: &str| {
+    /// let on_rows = |name: &str| {
     ///     entries
     ///         .iter()
-    ///         .filter(|(_, row_var, _, _, _)| row_var == nom)
+    ///         .filter(|(_, row_var, _, _, _)| row_var == name)
     ///         .map(|(_, _, _, _, v)| v.abs())
     ///         .fold(0.0, f64::max)
     /// };
-    /// assert_eq!(k.norm(0, Some(&["imposed"]), None)?, sur_lignes("imposed"));
+    /// assert_eq!(k.norm(0, Some(&["imposed"]), None)?, on_rows("imposed"));
     /// // A name the matrix does not carry is ignored; an empty list keeps nothing.
-    /// assert_eq!(k.norm(0, Some(&["q", "absent"]), None)?, sur_lignes("q"));
+    /// assert_eq!(k.norm(0, Some(&["q", "absent"]), None)?, on_rows("q"));
     /// assert_eq!(k.norm(0, Some(&[]), None)?, 0.0);
     /// // A matrix without blocks has no value either.
     /// assert_eq!(Matrix::empty().norm(0, None, None)?, 0.0);
@@ -4133,10 +4120,10 @@ impl Matrix {
     /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
-    /// // Un DDL de ligne : (nœud, variable **duale**).
-    /// let lignes = k.row_dofs().unwrap();
-    /// assert_eq!(lignes.len(), k.n_rows().unwrap());
-    /// assert_eq!(lignes[0].1, "q");
+    /// // A row DOF: (node, **dual** variable).
+    /// let rows = k.row_dofs().unwrap();
+    /// assert_eq!(rows.len(), k.n_rows().unwrap());
+    /// assert_eq!(rows[0].1, "q");
     /// ```
     pub fn row_dofs(&self) -> Result<Vec<NamedDof>> {
         let vars = self.dof_vars();
@@ -4167,7 +4154,7 @@ impl Matrix {
     /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
-    /// // Un DDL de colonne : (nœud, variable **primale**).
+    /// // A column DOF: (node, **primal** variable).
     /// assert_eq!(k.col_dofs().unwrap()[0].1, "T");
     /// ```
     pub fn col_dofs(&self) -> Result<Vec<NamedDof>> {
@@ -4327,8 +4314,8 @@ impl Matrix {
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // interned once only, rows and columns together.
-    /// let noms = k.field_names();
-    /// assert!(noms.contains(&"T".to_string()) && noms.contains(&"q".to_string()));
+    /// let names = k.field_names();
+    /// assert!(names.contains(&"T".to_string()) && names.contains(&"q".to_string()));
     /// ```
     ///
     /// ```
@@ -4353,8 +4340,8 @@ impl Matrix {
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
     /// // interned once only, rows and columns together.
-    /// let noms = k.field_names();
-    /// assert!(noms.contains(&"T".to_string()) && noms.contains(&"q".to_string()));
+    /// let names = k.field_names();
+    /// assert!(names.contains(&"T".to_string()) && names.contains(&"q".to_string()));
     /// ```
     pub fn field_names(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
@@ -4543,7 +4530,7 @@ impl Matrix {
     /// assert_eq!(k.get(a.id(), "q", a.id(), "T")?, 1.0);
     /// assert_eq!(k.get(a.id(), "q", b.id(), "T")?, -1.0);
     /// // A coordinate absent from the pattern is zero: reading does not raise.
-    /// assert_eq!(k.get(a.id(), "q", a.id(), "absente")?, 0.0);
+    /// assert_eq!(k.get(a.id(), "q", a.id(), "absent")?, 0.0);
     /// # Ok::<(), pyrucast::PyrucastError>(())
     /// ```
     pub fn get(
@@ -4875,7 +4862,7 @@ impl Matrix {
     /// # let model = model::heat_conduction(&fes, MaterialSymmetry::Isotropic).unwrap();
     /// # let materials = element_field::material_field(&model, &[("k", 1.0)]).unwrap();
     /// # let k = matrix::stiffness(&model, &materials).unwrap();
-    /// // Le support **ligne** : la cible de projection d'un second membre.
+    /// // The **row** support: what a right-hand side is projected onto.
     /// assert_eq!(k.row_mesh().unwrap().cell_count(), 2);
     /// ```
     pub fn row_mesh(&self) -> Result<Mesh> {
@@ -4922,8 +4909,8 @@ impl Matrix {
     ///
     /// Block order is preserved and handles are **shared** (refcount bump) via
     /// [`Aggregate::subset`]. Blocks with an **empty** nature set (built outside
-    /// assembly — the « rien » case) are never selected by a concrete nature; tag
-    /// them [`Physics::Other`] to reach them with `filter(Physics::Other)`. The
+    /// assembly) are never selected by a concrete nature; tag them
+    /// [`Physics::Other`] to reach them with `filter(Physics::Other)`. The
     /// result is **not assembled** — like any matrix with freshly added blocks,
     /// call [`Matrix::assemble`] before handing it to a solver.
     ///
@@ -4950,8 +4937,8 @@ impl Matrix {
     /// # use pyrucast::models::Physics;
     /// # use pyrucast::ops::model;
     /// // The result is **not** assembled: call `assemble` before solving.
-    /// let thermique = k.filter(Physics::Thermal);
-    /// assert_eq!(thermique.len(), 1);
+    /// let thermal = k.filter(Physics::Thermal);
+    /// assert_eq!(thermal.len(), 1);
     /// assert!(k.filter(Physics::Mechanical).is_empty());
     /// ```
     pub fn filter(&self, physics: Physics) -> Matrix {
@@ -4979,14 +4966,14 @@ impl Matrix {
     /// # let coords = Handle::new(Coords::new(1).unwrap());
     /// # let a = Node::create_in(coords.clone(), &[0.0]).unwrap();
     /// # let b = Node::create_in(coords.clone(), &[1.0]).unwrap();
-    /// # let mut maillage = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
-    /// # maillage.add_cell(&[a.id(), b.id()]).unwrap();
-    /// # let fes = FiniteElementSpace::lagrange1(&maillage).unwrap();
-    /// # let appui = mesh::poi1_from_nodes(&[a.clone()]).unwrap();
+    /// # let mut mesh = Mesh::from_submesh(SubMesh::new(coords, ElementType::SEG2));
+    /// # mesh.add_cell(&[a.id(), b.id()]).unwrap();
+    /// # let fes = FiniteElementSpace::lagrange1(&mesh).unwrap();
+    /// # let held = mesh::poi1_from_nodes(&[a.clone()]).unwrap();
     /// let conduction = model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?;
-    /// let m = conduction.union(&model::dirichlet(&appui, &conduction, "T", RelationSense::Equality)?)?;
-    /// let materiaux = element_field::material_field(&m, &[("k", 1.0)])?;
-    /// let k = matrix::stiffness(&m, &materiaux)?;
+    /// let m = conduction.union(&model::dirichlet(&held, &conduction, "T", RelationSense::Equality)?)?;
+    /// let materials = element_field::material_field(&m, &[("k", 1.0)])?;
+    /// let k = matrix::stiffness(&m, &materials)?;
     /// // The conduction block plus the Dirichlet's C / Cᵀ pair, all thermal…
     /// assert_eq!(k.filter(Physics::Thermal).len(), 3);
     /// // …and the conduction block alone once the constraint is excluded.
@@ -5001,8 +4988,8 @@ impl Matrix {
     fn keep(&self, keep: impl Fn(&[Physics]) -> bool) -> Matrix {
         // Built block by block rather than through `subset`: that one is
         // fallible on an out-of-range index, which selecting by predicate
-        // cannot produce — and `Matrix` is the one aggregate with no
-        // `check_push`, so appending never fails either.
+        // cannot produce. The kept blocks come from one matrix, hence one
+        // `Coords`: there is nothing to refuse, and a plain `push` never fails.
         let mut out = Matrix::empty();
         for h in self {
             if keep(h.read().physics()) {
@@ -5014,7 +5001,7 @@ impl Matrix {
     }
 
     /// The set of [`Physics`] natures present across this matrix's blocks —
-    /// first-seen order, deduplicated. Empty if no block is tagged (« rien »).
+    /// first-seen order, deduplicated. Empty if no block is tagged.
     /// A matrix aggregating several physics reports **several** tags here (e.g.
     /// a heat model with a Dirichlet → `[Thermal, Constraint]`).
     ///
@@ -5104,7 +5091,7 @@ impl Matrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -5116,7 +5103,7 @@ impl Matrix {
     /// # };
     /// # use pyrucast::containers::field::SubField;
     /// let mut k = Matrix::empty();
-    /// k.add_sub(Handle::new(bloc()))?;
+    /// k.add_sub(Handle::new(block()))?;
     /// k.assemble()?;
     /// // A flat vector, in column DOF order, becomes a field again —
     /// // laid on the **existing** POI1 supports, materializing no other.
@@ -5149,7 +5136,7 @@ impl Matrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -5161,7 +5148,7 @@ impl Matrix {
     /// # };
     /// # use pyrucast::containers::field::SubField;
     /// let mut k = Matrix::empty();
-    /// k.add_sub(Handle::new(bloc()))?;
+    /// k.add_sub(Handle::new(block()))?;
     /// k.assemble()?;
     /// // Its twin for the rows: the layout `A · x` comes in,
     /// // and whose components are the **dual** variables.
@@ -5272,6 +5259,9 @@ impl Matrix {
     /// zero everywhere. The `*` operator (`&matrix * &field`) is sugar for
     /// this method.
     ///
+    /// Errors: a matrix that is not assembled; `x_field` on another `Coords`
+    /// than the matrix ("mismatched Coords").
+    ///
     /// ```
     /// # use pyrucast::aggregate::Aggregate;
     /// # use pyrucast::atoms::{ElementType, Node};
@@ -5288,7 +5278,7 @@ impl Matrix {
     /// #     sm.add_cell(&[b.id()]).unwrap();
     /// #     Handle::new(sm)
     /// # };
-    /// # let bloc = || {
+    /// # let block = || {
     /// #     let mut z = SubMatrix::new(
     /// #         support.clone(), support.clone(), vec!["q".into()], vec!["T".into()],
     /// #         DofOrdering::NodesThenVars, Symmetry::Full).unwrap();
@@ -5301,7 +5291,7 @@ impl Matrix {
     /// # use pyrucast::containers::field::SubField;
     /// # use pyrucast::containers::node_field::NodeField;
     /// let mut k = Matrix::empty();
-    /// k.add_sub(Handle::new(bloc()))?;
+    /// k.add_sub(Handle::new(block()))?;
     /// k.assemble()?;
     /// // `x` is read at the **column** DOFs (primal), the result lives on the
     /// // **Row** DOFs (dual): K · u = f. The `*` operator is its sugar.
@@ -5318,6 +5308,7 @@ impl Matrix {
         if self.is_empty() {
             return Ok(NodeField::default());
         }
+        x_field.check_same_coords(self)?;
         let x = x_field.gather(&self.col_dofs()?);
         let y = self.mul_values(&x)?;
         self.field_from_row_values(&y)
@@ -5420,10 +5411,14 @@ impl Matrix {
     /// slot it already holds, so `k | k` is `k`, whereas a sum counts a
     /// contribution as many times as it is handed over — `k + k` is `2k`.
     ///
-    /// **Errors**: an operand that carries a computed block and was never
-    /// assembled — its values do not exist yet. An operand of written blocks
-    /// only is assembled on the way.
+    /// **Errors**: operands on two `Coords` ("mismatched Coords"); an operand
+    /// that carries a computed block and was never assembled — its values do
+    /// not exist yet. An operand of written blocks only is assembled on the
+    /// way.
     fn added(&self, other: &Matrix) -> Result<Matrix> {
+        let mut out = Matrix::empty();
+        out.add_subs(self)?;
+        out.add_subs(other)?;
         let (own_a, own_b);
         let a = match &self.assembled {
             Some(a) => a,
@@ -5439,11 +5434,6 @@ impl Matrix {
                 &own_b
             }
         };
-        let mut out = Matrix::empty();
-        for h in self.iter().chain(other.iter()) {
-            out.push(h.clone());
-        }
-        out.post_push();
         let coords = out.iter().next().map(|h| h.read().coords());
         let coords = coords.as_ref().map(|c| c.read());
         let perm = coords.as_ref().and_then(|c| c.permutation());
@@ -6322,7 +6312,7 @@ mod tests {
             .unwrap()
         };
 
-        // A fresh block is untagged — the "rien" case.
+        // A fresh block is untagged.
         let bare = make();
         assert!(bare.physics().is_empty());
 

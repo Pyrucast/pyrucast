@@ -931,6 +931,7 @@ pub fn read_gmsh_bytes(coords: Handle<Coords>, bytes: &[u8]) -> Result<Vec<(Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aggregate::Aggregate;
     use crate::error::PyrucastError;
 
     /// Fresh `Coords` of the given dimension, to read into.

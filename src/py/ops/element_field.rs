@@ -144,8 +144,9 @@ pub fn restrict_like(
 ///
 /// # Raises
 ///
-/// `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-/// value per node does not interpolate, or on a degenerate cell.
+/// `RuntimeError` if `field` and `fespace` stand on different `Coords`, on a
+/// `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one value per node does
+/// not interpolate, or on a degenerate cell.
 #[py_op(method_on = PyNodeField)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -193,8 +194,9 @@ pub fn gradient(
 ///
 /// # Raises
 ///
-/// - `RuntimeError` if `u` does not carry one component per spatial axis, on
-///   a `HERMITE3` or `MODEL_EMBEDDED` subspace, or on a degenerate cell.
+/// - `RuntimeError` if `u` and `fespace` stand on different `Coords`, if `u`
+///   does not carry one component per spatial axis, on a `HERMITE3` or
+///   `MODEL_EMBEDDED` subspace, or on a degenerate cell.
 /// - `ValueError` for an unknown `measure`.
 ///
 /// # Notes
@@ -234,8 +236,9 @@ pub fn deformation(
 ///
 /// # Raises
 ///
-/// `RuntimeError` on a `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one
-/// value per node does not interpolate.
+/// `RuntimeError` if `field` and `fespace` stand on different `Coords`, or on a
+/// `HERMITE3` or `MODEL_EMBEDDED` subspace, whose field one value per node does
+/// not interpolate.
 #[py_op(method_on = PyNodeField)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -287,8 +290,9 @@ pub fn interp_to_gauss(
 ///
 /// # Raises
 ///
-/// - `RuntimeError` if `temperature` lacks `"T"` on the FE space of a zone that
-///   dilates.
+/// - `RuntimeError` if `temperature` or `materials` stands on another `Coords`
+///   than `model`, or if `temperature` lacks `"T"` on the FE space of a zone
+///   that dilates.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn thermal_strain(
@@ -414,8 +418,8 @@ pub fn rotate_frame(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if, on a subspace both fields carry, a zone does not carry its
-/// tensor, or several zones could.
+/// `RuntimeError` if the two fields stand on different `Coords`, or if, on a
+/// subspace both carry, a zone does not carry its tensor, or several zones could.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn tensor_dot(
@@ -449,8 +453,8 @@ pub fn tensor_dot(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if, on a subspace both fields carry, a zone does not carry its
-/// tensor, or several zones could.
+/// `RuntimeError` if the two fields stand on different `Coords`, or if, on a
+/// subspace both carry, a zone does not carry its tensor, or several zones could.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn tensor_ddot(
@@ -667,9 +671,10 @@ pub fn principal_stress(
 ///
 /// # Raises
 ///
-/// `RuntimeError` on a degenerate cell, for any law that differentiates the
-/// solution, if a beam's shear stiffness `G·A_s` is not positive, or if
-/// `materials` lacks a component a beam reads.
+/// `RuntimeError` if `model` and `solution` stand on different `Coords`, on a
+/// degenerate cell, for any law that differentiates the solution, if a beam's
+/// shear stiffness `G·A_s` is not positive, or if `materials` lacks a component a
+/// beam reads.
 #[py_op(method_on = PyModel)]
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
@@ -747,7 +752,8 @@ pub fn cell_integral(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if the cells of `fespace` are not SEG2, if `field` does not
+/// `RuntimeError` if `field` and `fespace` stand on different `Coords`, if the
+/// cells of `fespace` are not SEG2, if `field` does not
 /// carry every unknown of the configuration, if `material` has no zone on
 /// `fespace` or its zone lacks `E` or the inertia (`I`, or `I_y` and `I_z` in
 /// 3-D), if a cell has zero length, or if a shear stiffness `G·A_s` is not
@@ -793,10 +799,10 @@ pub fn beam_deformation(
 /// # Raises
 ///
 /// - `ValueError` for an unknown `formulation`.
-/// - `RuntimeError` if `field` does not carry the six shell DOFs, on a
-///   `HERMITE3` or `MODEL_EMBEDDED` subspace, if a subspace of `fespace` is
-///   not a TRI3 or QUA4 surface in a 3-D configuration, or if a cell is
-///   degenerate.
+/// - `RuntimeError` if `field` and `fespace` stand on different `Coords`, if
+///   `field` does not carry the six shell DOFs, on a `HERMITE3` or
+///   `MODEL_EMBEDDED` subspace, if a subspace of `fespace` is not a TRI3 or QUA4
+///   surface in a 3-D configuration, or if a cell is degenerate.
 #[cfg_attr(feature = "stub-gen", pyo3_stub_gen::derive::gen_stub_pyfunction)]
 #[pyfunction]
 pub fn shell_deformation(

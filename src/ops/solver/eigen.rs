@@ -240,11 +240,12 @@ const KRYLOV_TOLERANCE: f64 = 1e-12;
 ///
 /// # Errors
 ///
+/// - `a` and `b` on different `Coords`;
 /// - `a` or `b` not assembled, or not symmetric;
 /// - `a` carries a unilateral relation;
 /// - `a − shift·b` is singular;
 /// - a mode does not converge, or the modes found are not independent
-///   (« neither a nor b is positive definite on the modes found »).
+///   ("neither a nor b is positive definite on the modes found").
 ///
 /// # Limitations
 ///
@@ -590,6 +591,7 @@ pub fn eigen_cancellable(
 ///
 /// # Errors
 ///
+/// - two matrices stand on different `Coords`;
 /// - a matrix carries relations (multipliers have no mass, and would give
 ///   infinite eigenvalues): project it first;
 /// - a matrix has no assembled values;
@@ -1428,7 +1430,8 @@ mod tests {
             .collect();
         let cross = a
             .shape
-            .dot_field(&m.mul_field(&b.shape).unwrap(), Some(&pairs));
+            .dot_field(&m.mul_field(&b.shape).unwrap(), Some(&pairs))
+            .unwrap();
         assert!(cross.abs() < 1e-12, "φ₁ᵀMφ₂ = {cross}");
     }
 

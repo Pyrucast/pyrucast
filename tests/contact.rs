@@ -479,7 +479,7 @@ fn relations_and_gaps(m: &Model) -> Result<(Vec<Row>, Vec<f64>)> {
 #[test]
 fn updating_at_rest_gives_the_contact_back() -> Result<()> {
     let (_, contact) = turning_floor()?;
-    let rest = model::update_contact(&contact, &NodeField::empty());
+    let rest = model::update_contact(&contact, &NodeField::empty()).unwrap();
     let (built, g0) = relations_and_gaps(&contact)?;
     let (again, g) = relations_and_gaps(&rest)?;
     assert_eq!(g, g0);
@@ -515,7 +515,7 @@ fn the_updated_relation_is_the_gap_linearised_at_x_plus_u() -> Result<()> {
         u.get(0)?.write().set_value(node.id(), "u_x", ux)?;
         u.get(0)?.write().set_value(node.id(), "u_y", uy)?;
     }
-    let updated = model::update_contact(&contact, &u);
+    let updated = model::update_contact(&contact, &u).unwrap();
     let (relations, gaps) = relations_and_gaps(&updated)?;
 
     // The oracle: the projection on a configuration laid at X + u.
@@ -575,7 +575,7 @@ fn a_sliding_slave_moves_to_the_next_facet() -> Result<()> {
     // closest point is now on B–C.
     u.get(0)?.write().set_value(nodes[4].id(), "u_x", 0.6)?;
     u.get(0)?.write().set_value(nodes[4].id(), "u_y", -0.5)?;
-    let updated = model::update_contact(&contact, &u);
+    let updated = model::update_contact(&contact, &u).unwrap();
     let (before, _) = relations_and_gaps(&contact)?;
     let (after, _) = relations_and_gaps(&updated)?;
     let masters = |r: &Row| -> Vec<NodeId> {
@@ -623,7 +623,7 @@ fn a_model_without_contact_is_unchanged() -> Result<()> {
         &FiniteElementSpace::lagrange1(&Mesh::from_submesh(bars))?,
         StrainMeasure::Linear,
     )?;
-    let same = model::update_contact(&bar, &NodeField::empty());
+    let same = model::update_contact(&bar, &NodeField::empty()).unwrap();
     assert_eq!(same.len(), bar.len());
     assert!(Handle::same_object(&same.get(0)?, &bar.get(0)?));
     Ok(())

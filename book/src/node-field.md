@@ -315,10 +315,9 @@ quand elle est son propre compagnon, et sinon garde le compagnon dans un
 `Arc` que la zone (son propre compagnon) ou que son cache (le compagnon d'une
 autre zone) ; dans le second cas, le champ ne référence pas la zone d'origine.
 
-`NodeField` est l'agrégat de `Handle<SubNodeField>`. Son `check_push` refuse
-une zone d'un autre `Coords`, son `check_add` une composante déjà portée sur le
-support de la zone (première règle), et son `finalize`, appelé à la fin de
-chaque union, est `ops::node_field::consolidate`.
+`NodeField` est l'agrégat de `Handle<SubNodeField>`. Son `check_add` refuse une
+composante déjà portée sur le support de la zone (première règle), et son
+`finalize`, appelé à la fin de chaque union, est `ops::node_field::consolidate`.
 
 ```rust,ignore
 {{#include ../../tests/doc_conteneurs.rs:champ_nodal}}

@@ -135,7 +135,7 @@ zone avec `|` (cf. [Évolution](../evolution.md)).
 Les fonctions `ops` prennent leurs conteneurs **par référence** et renvoient
 `Result<T>` (converti en exception Python `RuntimeError`, ou `KeyboardInterrupt`
 pour une interruption), sauf celles qui ne peuvent pas échouer
-(`update_contact`, `mask_sub`). Les signatures ci-dessous
+(`mask_sub`, `to_poi1`). Les signatures ci-dessous
 omettent souvent le `&` et le `Result` pour la lisibilité.
 
 ### `ops::mesh` — construction et transformation de maillages
@@ -290,7 +290,7 @@ par la sortie.
 | Rust (`ops::measure::…`) | Python (`pyrucast.measure.…`) |
 |---|---|
 | `integral(field: &NodeField, fespace, component) -> f64` / `integral_element(field: &ElementField, component) -> f64` | `integral(field, component, fespace=None) -> float` (dispatch par type ; `∫ f dΩ`, `fespace` requis pour un `NodeField`) |
-| `SubField::dot(&self, other, pairs: Option<&[(&str, &str)]>) -> Result<f64>` / `Field::dot_field(&self, other, pairs) -> f64` | `xty(x, y, pairs=None) -> float` (dispatch par type ; produit scalaire **global** de deux champs, composantes appariées par nom ou par `pairs`) |
+| `SubField::dot(&self, other, pairs: Option<&[(&str, &str)]>) -> Result<f64>` / `Field::dot_field(&self, other, pairs) -> Result<f64>` | `xty(x, y, pairs=None) -> float` (dispatch par type ; produit scalaire **global** de deux champs, composantes appariées par nom ou par `pairs`) |
 | `SubField::xtx(&self, components: Option<&[&str]>) -> f64` / `Field::xtx(&self, components) -> f64` | `xtx(x, components=None) -> float` (dispatch par type ; `Σ v²`, norme au carré, restreinte aux composantes nommées si on les donne) |
 
 ### `ops::field` — opérateurs génériques
@@ -344,7 +344,7 @@ transforment un modèle, en ont une.
 | `mean_value(nodes: &Mesh, target: &Model, variable: &str, sense: RelationSense) -> Model` | `mean_value(nodes, target, variable, sense="=") -> Model` |
 | `contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool) -> Model` | `contact(slave, master, target, smooth_normals=False) -> Model` |
 | `restrict(model: &Model, mesh: &Mesh) -> Result<Model>` | `restrict(model, mesh) -> Model`, et la méthode `Model.restrict(mesh)` (nom plat `restrict_model`) |
-| `update_contact(model: &Model, displacement: &NodeField) -> Model` | `update_contact(model, displacement) -> Model`, et la méthode `Model.update_contact(displacement)` |
+| `update_contact(model: &Model, displacement: &NodeField) -> Result<Model>` | `update_contact(model, displacement) -> Model`, et la méthode `Model.update_contact(displacement)` |
 
 **Même ordre partout.** Le support d'abord — l'espace EF balayé, ou les
 maillages qui portent une contrainte, celui qui porte les relations en tête

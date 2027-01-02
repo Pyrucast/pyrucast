@@ -469,7 +469,7 @@ fn vtm_text(blocks: &[(&str, String)]) -> String {
 
 /// The name of `path` up to its first dot: what names the folder of the
 /// `.vtu` files, the `.vtm` of a series and the block of a lone mesh
-/// (`out/chauffe.vtm.series` → `chauffe`).
+/// (`out/heating.vtm.series` → `heating`).
 pub(crate) fn stem(path: &Path) -> &str {
     let file = path
         .file_name()
@@ -482,7 +482,7 @@ pub(crate) fn stem(path: &Path) -> &str {
 ///
 /// - **Blocks.** Each `(name, mesh)` of `groups` is a block: a `.vtu` holding
 ///   the cells of `mesh` and the nodes they reference, named `name` in the
-///   `.vtm`. All meshes lie on one `Coords`; points are its active
+///   `.vtm`. Meshes and fields lie on one `Coords`; points are its active
 ///   configuration, padded to 3-D with `z = 0`.
 /// - **Fields.** A zone lands on a submesh of a mesh when it stands on it: a
 ///   node-field zone on the submesh's POI1 companion, an element-field zone
@@ -508,8 +508,8 @@ pub(crate) fn stem(path: &Path) -> &str {
 ///
 /// Everything refused is refused before the first file is written: an
 /// evolution of scalars, in another variable than `t`, or at other times
-/// than another one; a component carried twice on one support; meshes on
-/// different `Coords`; two meshes writing one file. Returns the files
+/// than another one; a component carried twice on one support; meshes or
+/// fields on different `Coords`; two meshes writing one file. Returns the files
 /// written: the `.vtu`, then the `.vtm`, then the index of a series.
 ///
 /// ```
@@ -530,11 +530,11 @@ pub(crate) fn stem(path: &Path) -> &str {
 /// # tri.add_cell(&[n[0].id(), n[2].id(), n[3].id()])?;
 /// # let mut seg = SubMesh::new(coords.clone(), ElementType::SEG2);
 /// # seg.add_cell(&[n[0].id(), n[1].id()])?;
-/// let plaque = Mesh::from_submesh(tri);
-/// let bas = Mesh::from_submesh(seg);
+/// let plate = Mesh::from_submesh(tri);
+/// let bottom = Mesh::from_submesh(seg);
 /// // A displacement on the plate's nodes, a stress on its cells.
-/// let u = NodeField::new(&plaque, vec!["u_x".into(), "u_y".into()])?;
-/// let fes = FiniteElementSpace::lagrange1(&plaque)?;
+/// let u = NodeField::new(&plate, vec!["u_x".into(), "u_y".into()])?;
+/// let fes = FiniteElementSpace::lagrange1(&plate)?;
 /// let sigma = ElementField::new(
 ///     &fes,
 ///     ["sigma_xx", "sigma_yy", "sigma_zz", "sigma_xy"].map(String::from).to_vec(),
@@ -542,15 +542,15 @@ pub(crate) fn stem(path: &Path) -> &str {
 /// # let dir = std::env::temp_dir().join(format!("pyrucast_vtm_doc_{}", std::process::id()));
 /// # std::fs::create_dir_all(&dir)?;
 /// let written = vtm::write(
-///     &[("plaque".into(), &plaque), ("bas".into(), &bas)],
+///     &[("plate".into(), &plate), ("bottom".into(), &bottom)],
 ///     &[VtkField::Node(&u), VtkField::Element(&sigma)],
-///     &dir.join("essai.vtm"),
+///     &dir.join("body.vtm"),
 ///     VtkEncoding::Ascii,
 /// )?;
 /// // One .vtu per mesh, then the .vtm ParaView opens.
 /// assert_eq!(
 ///     written,
-///     [dir.join("essai/plaque.vtu"), dir.join("essai/bas.vtu"), dir.join("essai.vtm")]
+///     [dir.join("body/plate.vtu"), dir.join("body/bottom.vtu"), dir.join("body.vtm")]
 /// );
 /// let plate = std::fs::read_to_string(&written[0])?;
 /// assert!(plate.contains(r#"Name="u" NumberOfComponents="3""#)); // a vector
@@ -600,13 +600,17 @@ pub fn write(
             ));
         }
     }
-    let coords = groups
-        .iter()
-        .filter(|(_, mesh)| !mesh.is_empty())
-        .map(|(_, mesh)| mesh.coords())
-        .collect::<Result<Vec<_>>>()?;
-    for pair in coords.windows(2) {
-        crate::coords::ensure_same_coords(&pair[0], &pair[1])?;
+    if let Some(&(_, first)) = groups.iter().find(|(_, mesh)| !mesh.is_empty()) {
+        for (_, mesh) in groups {
+            mesh.check_same_coords(first)?;
+        }
+        for field in fields {
+            match field {
+                VtkField::Node(f) => f.check_same_coords(first)?,
+                VtkField::Element(f) => f.check_same_coords(first)?,
+                VtkField::Evolution(e) => e.check_same_coords(first)?,
+            }
+        }
     }
     // Each mesh's `.vtu` takes its name, every character outside
     // `[A-Za-z0-9._-]` turned to `_`.
@@ -790,7 +794,7 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
-    /// A unit square of two TRI3 (`plaque`) and its bottom SEG2 (`bas`), plus
+    /// A unit square of two TRI3 (`plate`) and its bottom SEG2 (`bottom`), plus
     /// the four nodes.
     fn plate() -> (Mesh, Mesh, Vec<Node>) {
         let coords = Handle::new(Coords::new(2).unwrap());
@@ -807,8 +811,8 @@ mod tests {
     }
 
     /// `u = (i, 10 i)` at node `i` of the plate.
-    fn displacement(plaque: &Mesh, n: &[Node], scale: f64) -> NodeField {
-        let u = NodeField::new(plaque, names(&["u_x", "u_y"])).unwrap();
+    fn displacement(plate: &Mesh, n: &[Node], scale: f64) -> NodeField {
+        let u = NodeField::new(plate, names(&["u_x", "u_y"])).unwrap();
         let zone = u.get(0).unwrap();
         for (i, node) in n.iter().enumerate() {
             let i = i as f64 * scale;
@@ -819,8 +823,8 @@ mod tests {
     }
 
     /// `sigma_xx = 2` on the plate's cells.
-    fn stress(plaque: &Mesh) -> ElementField {
-        let fes = FiniteElementSpace::lagrange1(plaque).unwrap();
+    fn stress(plate: &Mesh) -> ElementField {
+        let fes = FiniteElementSpace::lagrange1(plate).unwrap();
         let sigma = ElementField::new(
             &fes,
             names(&["sigma_xx", "sigma_yy", "sigma_zz", "sigma_xy"]),
@@ -906,19 +910,19 @@ mod tests {
 
     #[test]
     fn a_field_lands_on_the_submeshes_that_carry_it() {
-        let (plaque, bas, n) = plate();
-        let (u, sigma) = (displacement(&plaque, &n, 1.0), stress(&plaque));
+        let (plate, bottom, n) = plate();
+        let (u, sigma) = (displacement(&plate, &n, 1.0), stress(&plate));
         let dir = scratch("lands");
         let written = write(
-            &[("plaque".into(), &plaque), ("bas".into(), &bas)],
+            &[("plate".into(), &plate), ("bottom".into(), &bottom)],
             &[VtkField::Node(&u), VtkField::Element(&sigma)],
-            &dir.join("essai.vtm"),
+            &dir.join("body.vtm"),
             VtkEncoding::Ascii,
         )
         .unwrap();
-        let vtm = std::fs::read_to_string(dir.join("essai.vtm")).unwrap();
-        assert!(vtm.contains(r#"<DataSet index="0" name="plaque" file="essai/plaque.vtu"/>"#));
-        assert!(vtm.contains(r#"<DataSet index="1" name="bas" file="essai/bas.vtu"/>"#));
+        let vtm = std::fs::read_to_string(dir.join("body.vtm")).unwrap();
+        assert!(vtm.contains(r#"<DataSet index="0" name="plate" file="body/plate.vtu"/>"#));
+        assert!(vtm.contains(r#"<DataSet index="1" name="bottom" file="body/bottom.vtu"/>"#));
 
         let plate = std::fs::read_to_string(&written[0]).unwrap();
         assert!(plate.contains(r#"<Piece NumberOfPoints="4" NumberOfCells="2">"#));
@@ -978,7 +982,7 @@ mod tests {
         let ((na, ca), (nb, cb)) = (on(&mesh_a, 1.0), on(&mesh_b, 2.0));
         let dir = scratch("two_supports");
         let written = write(
-            &[("tout".into(), &both)],
+            &[("whole".into(), &both)],
             &[
                 VtkField::Node(&na),
                 VtkField::Node(&nb),
@@ -1000,11 +1004,11 @@ mod tests {
 
     #[test]
     fn binary_appends_the_ascii_numbers() {
-        let (plaque, _bas, n) = plate();
-        let u = displacement(&plaque, &n, 1.0);
+        let (plate, _bottom, n) = plate();
+        let u = displacement(&plate, &n, 1.0);
         let dir = scratch("binary");
         let written = write(
-            &[("plaque".into(), &plaque)],
+            &[("plate".into(), &plate)],
             &[VtkField::Node(&u)],
             &dir.join("b.vtm"),
             VtkEncoding::Binary,
@@ -1051,42 +1055,39 @@ mod tests {
 
     #[test]
     fn a_series_writes_a_multiblock_per_time_and_an_index() {
-        let (plaque, bas, n) = plate();
-        let (rest, moved) = (
-            displacement(&plaque, &n, 0.0),
-            displacement(&plaque, &n, 1.0),
-        );
+        let (plate, bottom, n) = plate();
+        let (rest, moved) = (displacement(&plate, &n, 0.0), displacement(&plate, &n, 1.0));
         let mut u = Evolution::from_node_fields(&[(0.0, &rest), (30.0, &moved)], OutOfRange::Error)
             .unwrap();
         u.set_abscissa_types(names(&["t"])).unwrap();
-        let sigma = stress(&plaque);
+        let sigma = stress(&plate);
         let dir = scratch("series");
-        let index = dir.join("chauffe.vtm.series");
+        let index = dir.join("heating.vtm.series");
         let written = write(
-            &[("plaque".into(), &plaque), ("bas".into(), &bas)],
+            &[("plate".into(), &plate), ("bottom".into(), &bottom)],
             &[VtkField::Evolution(&u), VtkField::Element(&sigma)],
             &index,
             VtkEncoding::Ascii,
         )
         .unwrap();
-        let folder = dir.join("chauffe");
+        let folder = dir.join("heating");
         assert_eq!(
             written,
             [
-                folder.join("plaque_0000.vtu"),
-                folder.join("plaque_0001.vtu"),
-                folder.join("bas_0000.vtu"),
-                folder.join("bas_0001.vtu"),
-                folder.join("chauffe_0000.vtm"),
-                folder.join("chauffe_0001.vtm"),
+                folder.join("plate_0000.vtu"),
+                folder.join("plate_0001.vtu"),
+                folder.join("bottom_0000.vtu"),
+                folder.join("bottom_0001.vtu"),
+                folder.join("heating_0000.vtm"),
+                folder.join("heating_0001.vtm"),
                 index.clone(),
             ]
         );
         let json = std::fs::read_to_string(&index).unwrap();
-        assert!(json.contains("{ \"name\": \"chauffe/chauffe_0000.vtm\", \"time\": 0.0 },"));
-        assert!(json.contains("{ \"name\": \"chauffe/chauffe_0001.vtm\", \"time\": 30.0 }\n"));
+        assert!(json.contains("{ \"name\": \"heating/heating_0000.vtm\", \"time\": 0.0 },"));
+        assert!(json.contains("{ \"name\": \"heating/heating_0001.vtm\", \"time\": 30.0 }\n"));
         let vtm = std::fs::read_to_string(&written[5]).unwrap();
-        assert!(vtm.contains(r#"name="plaque" file="plaque_0001.vtu""#));
+        assert!(vtm.contains(r#"name="plate" file="plate_0001.vtu""#));
         let last = std::fs::read_to_string(&written[1]).unwrap();
         assert!(ascii_array(&last, "u").starts_with("0.0 0.0 0.0\n1.0 10.0 0.0\n"));
         // The fixed field, written again at the second time.
@@ -1096,8 +1097,8 @@ mod tests {
 
     #[test]
     fn refusals() {
-        let (plaque, bas, n) = plate();
-        let u = displacement(&plaque, &n, 1.0);
+        let (plate, bottom, n) = plate();
+        let u = displacement(&plate, &n, 1.0);
         let in_time = |e: Evolution, variable: &str| {
             let mut e = e;
             e.set_abscissa_types(names(&[variable])).unwrap();
@@ -1118,25 +1119,25 @@ mod tests {
         );
         let dir = scratch("refusals");
         let path = dir.join("x.vtm");
-        let plate = [("plaque".to_string(), &plaque)];
+        let group = [("plate".to_string(), &plate)];
         let refused = |groups: &[(String, &Mesh)], fields: &[VtkField<'_>]| {
             write(groups, fields, &path, VtkEncoding::Ascii)
                 .err()
                 .unwrap()
                 .to_string()
         };
-        assert!(refused(&plate, &[VtkField::Evolution(&scalars)]).contains("scalars"));
-        assert!(refused(&plate, &[VtkField::Evolution(&in_absc)]).contains("time `t`"));
+        assert!(refused(&group, &[VtkField::Evolution(&scalars)]).contains("scalars"));
+        assert!(refused(&group, &[VtkField::Evolution(&in_absc)]).contains("time `t`"));
         assert!(refused(
-            &plate,
+            &group,
             &[VtkField::Evolution(&one), VtkField::Evolution(&other)]
         )
         .contains("share their times"));
         assert!(
-            refused(&plate, &[VtkField::Node(&u), VtkField::Node(&u)]).contains("already carries")
+            refused(&group, &[VtkField::Node(&u), VtkField::Node(&u)]).contains("already carries")
         );
         assert!(
-            refused(&[("a b".into(), &plaque), ("a_b".into(), &bas)], &[])
+            refused(&[("a b".into(), &plate), ("a_b".into(), &bottom)], &[])
                 .contains("both write a_b.vtu")
         );
         // Nothing was written.

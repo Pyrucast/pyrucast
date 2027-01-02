@@ -24,6 +24,10 @@ use crate::models::kernel;
 /// the input, one value per `(cell, Gauss point)`. Runs on the shared parallel
 /// driver `models::kernel::nodal_pointwise`.
 ///
+/// Errors: `field` and `fespace` on different `Coords`; a `HERMITE3` or
+/// `MODEL_EMBEDDED` subspace, whose field one value per node does not
+/// interpolate.
+///
 /// ```
 /// # use pyrucast::aggregate::Aggregate;
 /// # use pyrucast::atoms::{Band, ElementType, Node};
@@ -63,6 +67,7 @@ use crate::models::kernel;
 /// ```
 pub fn interp_to_gauss(field: &NodeField, fespace: &FiniteElementSpace) -> Result<ElementField> {
     let components = Field::components(field);
+    field.check_same_coords(fespace)?;
     let view = field.view();
     let mut out = ElementField::empty();
     for sub in fespace {

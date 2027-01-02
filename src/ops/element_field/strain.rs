@@ -1,6 +1,6 @@
 //! The **generalized strain** of a model — the `B` of `ε = B·u`, sub-model by
 //! sub-model: the input each law of the model reads, produced from the nodal
-//! solution (Cast3M `EPSI`, extended to every physics).
+//! solution, whatever its physics.
 //!
 //! The adjoint of
 //! [`crate::ops::node_field::internal_forces`](fn@crate::ops::node_field::internal_forces):
@@ -56,6 +56,10 @@ use crate::ops::element_field::shell_deformation::shell_deformation_zone;
 /// The result feeds [`behavior::integrate`](fn@crate::ops::element_field::behavior::integrate)
 /// (`integrate_behavior` in Python) as is.
 ///
+/// Errors: `model` and `solution` on different `Coords`; a degenerate cell, for
+/// a law that differentiates the solution; a beam whose shear stiffness
+/// `G·A_s` is not positive, or that lacks a component of `materials`.
+///
 /// ```
 /// # use pyrucast::models::symmetry::MaterialSymmetry;
 /// # use pyrucast::ops::element_field::StrainMeasure;
@@ -79,14 +83,14 @@ use crate::ops::element_field::shell_deformation::shell_deformation_zone;
 /// # let support = mesh::poi1_from_nodes(&n).unwrap();
 /// # let mut mat = ElementField::new(&fes, vec!["k".into()])?;
 /// # mat.get(0)?.write().set_uniform("k", 1.0)?;
-/// let solide = model::elasticity(&fes, Kinematics::PlaneStrain, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
-/// let couple = solide.union(&model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?)?;
+/// let solid = model::elasticity(&fes, Kinematics::PlaneStrain, MaterialSymmetry::Isotropic, StrainMeasure::Linear)?;
+/// let coupled = solid.union(&model::heat_conduction(&fes, MaterialSymmetry::Isotropic)?)?;
 /// // One solution for both physics: u_x = 0.1·x and T = 5·y.
 /// let sol = NodeField::from_submesh(&support.get(0)?,
 ///     vec!["u_x".into(), "u_y".into(), "T".into()])?;
 /// sol.get(0)?.write().set_value(n[1].id(), "u_x", 0.2)?;
 /// sol.get(0)?.write().set_value(n[2].id(), "T", 10.0)?;
-/// let eps = element_field::strain(&couple, &sol, &mat)?;
+/// let eps = element_field::strain(&coupled, &sol, &mat)?;
 /// // Each law gets its own input: a strain for the solid, a gradient for
 /// // conduction.
 /// assert_eq!(eps.len(), 2);
@@ -100,6 +104,7 @@ pub fn strain(
     materials: &ElementField,
 ) -> Result<ElementField> {
     // One view of the solution for every law: building it indexes every node.
+    solution.check_same_coords(model)?;
     let view = solution.view();
     let mut out = ElementField::empty();
     for h in model {

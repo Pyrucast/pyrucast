@@ -1,6 +1,7 @@
 //! Node-to-surface unilateral contact.
 
 use super::single;
+use crate::aggregate::Aggregate;
 use crate::containers::mesh::Mesh;
 use crate::containers::model::{Model, SubModel};
 use crate::containers::node_field::NodeField;
@@ -81,6 +82,8 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool
 /// stays exact either way. A master facet collapsed by the displacement is not detected here:
 /// its normal is non-finite.
 ///
+/// Errors: `model` and `displacement` on different `Coords`.
+///
 /// ```
 /// # use pyrucast::ops::element_field::StrainMeasure;
 /// # use pyrucast::aggregate::Aggregate;
@@ -118,14 +121,14 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool
 /// # };
 /// // At u = 0, the contact as it was built: the gap is 1, on A–B.
 /// let rest = NodeField::empty();
-/// assert_eq!(gap(&model::update_contact(&contact, &rest)), gap(&contact));
+/// assert_eq!(gap(&model::update_contact(&contact, &rest)?), gap(&contact));
 /// // The slave slid by (1, −0.7), to (1.5, 0.3): it now projects on B–C, and
 /// // the relation reads the gap of that pairing on the positions at rest.
 /// let mut u = NodeField::new(&mesh::poi1_from_nodes(&[s.clone()])?,
 ///     vec!["u_x".into(), "u_y".into()])?;
 /// u.get(0)?.write().set_value(s.id(), "u_x", 1.0)?;
 /// u.get(0)?.write().set_value(s.id(), "u_y", -0.7)?;
-/// let moved = model::update_contact(&contact, &u);
+/// let moved = model::update_contact(&contact, &u)?;
 /// assert!(terms(&moved).contains(&c.id()) && !terms(&moved).contains(&a.id()));
 /// assert!((gap(&moved) + 1.0).abs() < 1e-12);
 /// // The same multiplier: the same unknown.
@@ -133,6 +136,7 @@ pub fn contact(slave: &Mesh, master: &Mesh, target: &Model, smooth_normals: bool
 ///            contact.multiplier_mesh().node(0, 0, 0)?.id());
 /// # Ok::<(), pyrucast::PyrucastError>(())
 /// ```
-pub fn update_contact(model: &Model, displacement: &NodeField) -> Model {
-    model.map_contacts(|contact| contact.updated(displacement))
+pub fn update_contact(model: &Model, displacement: &NodeField) -> Result<Model> {
+    displacement.check_same_coords(model)?;
+    Ok(model.map_contacts(|contact| contact.updated(displacement)))
 }

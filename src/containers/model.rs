@@ -2148,17 +2148,6 @@ pub struct Model {
 }
 
 crate::impl_aggregate!(Model, SubModel, sub_model, "sub-model(s)", {
-    /// Refuse a sub-model on another `Coords` than the sub-models already
-    /// there: the model's degrees of freedom are node ids, which only mean
-    /// something inside one `Coords`.
-    fn check_push(&self, h: &Handle<SubModel>) -> Result<()> {
-        match self.subs.first() {
-            Some(first) => {
-                crate::coords::ensure_same_coords(&first.read().coords(), &h.read().coords())
-            }
-            None => Ok(()),
-        }
-    }
     fn post_push(&mut self) {
         // The block set changed ⇒ every cached sparsity is stale.
         self.matrix_patterns = Default::default();
@@ -2638,7 +2627,7 @@ impl Model {
         // Built sub-model by sub-model rather than through `subset`: that one is
         // fallible on an out-of-range index, which selecting by predicate cannot
         // produce. The kept sub-models come from one model, hence one `Coords`:
-        // `check_push` has nothing to refuse, and a plain `push` never fails.
+        // there is nothing to refuse, and a plain `push` never fails.
         // Nothing matching yields an empty model.
         let mut out = Model::empty();
         for h in self {

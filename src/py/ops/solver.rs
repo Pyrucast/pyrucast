@@ -92,16 +92,18 @@ use pyrucast_macros::py_op;
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `matrix` has no assembled values or is not square, if a
-/// method other than `"cholesky"` meets an exactly zero pivot (an unknown nothing
-/// holds at all), if `check_singular` finds the matrix singular to rounding, if
-/// `"ldlt"` or `"ldmt"` misses the known solution it is checked on, if `"ldlt"` or
+/// `RuntimeError` if `matrix` and `rhs` stand on different `Coords`, if `matrix`
+/// has no assembled values or is not square, if a method other than `"cholesky"`
+/// meets an exactly zero pivot (an unknown nothing holds at all), if
+/// `check_singular` finds the matrix singular to rounding, if `"ldlt"` or
+/// `"ldmt"` misses the known solution it is checked on, if `"ldlt"` or
 /// `"cholesky"` meets a matrix not declared symmetric, if `"ldmt"` meets a matrix
-/// whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that is
-/// not positive definite, if there is not enough memory for the factors, if a
-/// relation is out of the scope of `"eliminate"`, or if the active-set loop has not
-/// converged after `max_iter` status changes. `ValueError` for an unknown `method`,
-/// `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on `Ctrl+C`.
+/// whose non-zeros do not sit symmetrically, if `"cholesky"` meets a matrix that
+/// is not positive definite, if there is not enough memory for the factors, if a
+/// relation is out of the scope of `"eliminate"`, or if the active-set loop has
+/// not converged after `max_iter` status changes. `ValueError` for an unknown
+/// `method`, `relations`, `active_set` or `verbosity`. `KeyboardInterrupt` on
+/// `Ctrl+C`.
 ///
 /// # Notes
 ///
@@ -223,11 +225,12 @@ pub fn solve(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if `a` or `b` has no assembled values or is not symmetric, if
-/// `a` carries a unilateral relation, if `a − shift·b` is singular, if a mode
-/// does not converge, or if the modes found are not independent ("neither a nor
-/// b is positive definite on the modes found"). `ValueError` for an unknown
-/// `normalization`. `KeyboardInterrupt` on `Ctrl+C`.
+/// `RuntimeError` if `a` and `b` stand on different `Coords`, if one has no
+/// assembled values or is not symmetric, if `a` carries a unilateral relation, if
+/// `a − shift·b` is singular, if a mode does not converge, or if the modes found
+/// are not independent ("neither a nor b is positive definite on the modes
+/// found"). `ValueError` for an unknown `normalization`. `KeyboardInterrupt` on
+/// `Ctrl+C`.
 ///
 /// # Notes
 ///
@@ -289,10 +292,10 @@ pub fn eigen<'py>(
 ///
 /// # Raises
 ///
-/// `RuntimeError` if a matrix carries relations (project it on real modes
-/// first) or has no assembled values, if the three together are not square, or
-/// if the QZ iteration does not converge. `ValueError` for an unknown
-/// `normalization`. `KeyboardInterrupt` on `Ctrl+C`.
+/// `RuntimeError` if two matrices stand on different `Coords`, if one carries
+/// relations (project it on real modes first) or has no assembled values, if the
+/// three together are not square, or if the QZ iteration does not converge.
+/// `ValueError` for an unknown `normalization`. `KeyboardInterrupt` on `Ctrl+C`.
 ///
 /// # Notes
 ///
